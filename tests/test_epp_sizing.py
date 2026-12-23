@@ -308,6 +308,7 @@ def test_the_analysis_gives_the_openvsp_drag_the_pods_own_corner_factor(
     monkeypatch.setattr(builder, "export_oml", lambda *_: (Path("oml.vsp3"), Path("oml.step")))
     monkeypatch.setattr(builder, "flight_condition", lambda *_: cond)
     monkeypatch.setattr(builder, "run_vspaero", lambda *_: (None, None))
+    monkeypatch.setattr(builder, "ensure_whole_oml", lambda *_: "")
     monkeypatch.setattr(builder, "derive_stability", lambda *_: None)
     monkeypatch.setattr(builder, "parasite_cd0", lambda *_, pod_factor: given.append(pod_factor) or 0.02)
     layout = SimpleNamespace(pod=pod, wing_station=0.3)
