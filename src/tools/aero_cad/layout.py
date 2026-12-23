@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Final, Optional
 
 from src.schemas.state import SizingOutput, TailSurface
-from src.tools.aero_cad.airfoil_geometry import AirfoilShape
+from src.tools.aero_cad.airfoil_geometry import AirfoilShape, camber_at, load_airfoil
 from src.tools.aero_cad.root_blend import section_at
 from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     DEFAULT_WING_STATION,
@@ -20,12 +20,12 @@ from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     MIN_BOOM_DIAMETER_M,
     QUARTER_CHORD,
     ROTOR_CLEARANCE_FRACTION,
+    SPAR_CHORD_STATION,
     TAIL_AIRFOIL_NAME,
     TAIL_BOOM_START_FRACTION,
     VTAIL_ASPECT_RATIO,
     VTAIL_TAPER_RATIO,
     WING_TAPER_RATIO,
-    WING_Z_FRACTION,
     LayoutSpec,
     has_tail_boom,
     layout_spec,
@@ -39,6 +39,7 @@ from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
 )
 from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.pod_shape import POD_PROFILE, PodShape
+from src.tools.sizing.wing_seat import wing_z_root_m
 
 WING_DIHEDRAL_DEG: Final[float] = 3.0
 WING_STATION_BOUNDS: Final[tuple[float, float]] = (0.10, 0.70)
@@ -205,11 +206,21 @@ def fuselage_radius_at(layout: AircraftLayout, x_m: float) -> float:
     return layout.pod.section_at(x_m).half_width_m
 
 
-def _main_wing(sizing: SizingOutput, wing_station: float, length: float, diameter: float) -> SurfacePlanform:
+def _wing_z_root_m(sizing: SizingOutput, pod: PodShape, root_chord_m: float) -> float:
+    """The wing root's height on the pod (`wing_seat`). A round pod's does not depend on the airfoil, which is then not
+    looked up: an old record may name one this installation does not know."""
+    if pod.is_round:
+        return wing_z_root_m(pod, 0.0, 0.0)
+    airfoil: AirfoilShape = load_airfoil(sizing.airfoil)
+    thickness_m: float = sizing.root_thickness_scale * airfoil.thickness_ratio * root_chord_m
+    return wing_z_root_m(pod, thickness_m, camber_at(airfoil, SPAR_CHORD_STATION) * root_chord_m)
+
+
+def _main_wing(sizing: SizingOutput, wing_station: float, pod: PodShape) -> SurfacePlanform:
     semi: float = sizing.wingspan_m / 2
     root: float = trapezoid_root_chord_m(sizing.wing_area_m2, sizing.wingspan_m, WING_TAPER_RATIO)
     return SurfacePlanform(
-        x_le_root_m=wing_station * length, z_root_m=WING_Z_FRACTION * diameter,
+        x_le_root_m=wing_station * pod.length_m, z_root_m=_wing_z_root_m(sizing, pod, root),
         semi_span_m=semi, root_chord_m=root, tip_chord_m=WING_TAPER_RATIO * root,
         dihedral_deg=WING_DIHEDRAL_DEG, is_symmetric=True,
     )
@@ -316,7 +327,7 @@ def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_
     sized: PodShape = sized_pod(sizing)
     pod: PodShape = sized if min_pod is None else sized.grown_to(min_pod)
     length, diameter = pod.length_m, pod.equivalent_diameter_m
-    wing: SurfacePlanform = _main_wing(sizing, wing_station, length, diameter)
+    wing: SurfacePlanform = _main_wing(sizing, wing_station, pod)
     tail = _place_tail(sizing, wing)
     spec: LayoutSpec = layout_spec(sizing.airframe_layout)
     tail_booms = _tail_booms(spec, length, diameter, tail, propeller_diameter_m)

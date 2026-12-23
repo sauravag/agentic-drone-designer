@@ -25,9 +25,10 @@ from src.schemas.fabrication import (DEFAULT_EPP_BELLY_PAD_THICKNESS_M, DEFAULT_
 from src.schemas.state import TailSurface
 from src.tools.aero_cad.root_blend import blend_volume_weight, check_root_scale
 from src.tools.sizing.errors import SparTubeError
-from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, WING_TAPER_RATIO, WING_Z_FRACTION,
+from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, WING_TAPER_RATIO,
                                       trapezoid_root_chord_m)
 from src.tools.sizing.pod_shape import PodShape
+from src.tools.sizing.wing_seat import wing_joint_y_m
 from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, BLOCK_WIDTH_FRACTION, nose_frontal_area_m2,
                                               nose_speed_ms, sizing_nose_length_m, sizing_pad_thickness_m)
 from src.tools.structures.gust_basis import default_service_ceiling_m
@@ -45,7 +46,6 @@ FOAM_VOLUME_FACTOR: Final[float] = 0.68  # airfoil section area / (t x c)
 BELLY_PAD_MIN_THICKNESS_M: Final[float] = DEFAULT_EPP_BELLY_PAD_THICKNESS_M
 NOSE_BLOCK_MIN_LENGTH_M: Final[float] = DEFAULT_EPP_NOSE_BLOCK_LENGTH_M
 BLOCK_CRUSH_ALLOW_PA: Final[float] = DEFAULT_EPP_BLOCK_CRUSH_ALLOW_PA
-POD_WIDEST_RADIUS_FRACTION: Final[float] = 0.5  # the wing station sits on the pod's constant section: r = D / 2
 
 
 @dataclass(frozen=True)
@@ -131,35 +131,26 @@ def epp_block_mass_kg(mtow_kg: float, pod: PodShape, pad_end_m: float, foam: Epp
 
 
 def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, aspect_ratio: float,
-                     fuselage_diameter_m: float, v_cruise_ms: float, airfoil_name: str, *, v_stall_ms: float,
+                     pod: PodShape, v_cruise_ms: float, airfoil_name: str, *, v_stall_ms: float,
                      v_loiter_ms: float, settings: FabricationSettings = DEFAULT_FABRICATION,
                      root_thickness_scale: float = 1.0, gust_rating_ms: Optional[float] = None,
                      altitude_m: float = default_service_ceiling_m()) -> "WingSparInputs":
     """The wing's spar-selection inputs from sizing geometry: the CAD wing's taper and root chord, the joint where the
-    spar meets a pod of this diameter at wing height (`tubes.joint_y_m`), the airfoil's thickness at the spar station
+    spar leaves this pod (`wing_seat.wing_joint_y_m`, on its constant section, where the wing stands) with the pod's
+    width, which a refusal carries (`SparTubeError.pod_width_m`), the airfoil's thickness at the spar station
     (the foam depth bound, blended by `root_thickness_scale`), the R30 dynamic pressure of the aerodynamic torque, and
     the airfoil and `altitude_m` (the service ceiling) of the TN 4197 flutter estimate. Sizing and the kit both build
     the inputs here, so they select the same spar."""
-    from src.tools.fabrication.tubes import joint_y_m  # noqa: PLC0415 (lazy: the CAD stack is optional for sizing)
-    from src.tools.structures.spar_tube import (  # noqa: PLC0415
+    from src.tools.structures.spar_tube import (  # noqa: PLC0415 (lazy: the CAD stack is optional for sizing)
         WingSparInputs, flight_q_pa, spar_station_thickness_ratio)
 
-    radius = POD_WIDEST_RADIUS_FRACTION * fuselage_diameter_m
     return WingSparInputs(
         mtow_kg=mtow_kg, semi_span_m=wingspan_m / 2.0,
-        joint_y_m=joint_y_m(radius, WING_Z_FRACTION * fuselage_diameter_m),
+        joint_y_m=wing_joint_y_m(pod.full_section, pod), pod_width_m=pod.width_m,
         root_chord_m=trapezoid_root_chord_m(wing_area_m2, wingspan_m, WING_TAPER_RATIO), aspect_ratio=aspect_ratio,
         v_cruise_ms=v_cruise_ms, spar_thickness_ratio=spar_station_thickness_ratio(airfoil_name),
         flight_q_pa=flight_q_pa(v_stall_ms, v_loiter_ms, settings), root_thickness_scale=root_thickness_scale,
         gust_rating_ms=gust_rating_ms, airfoil_name=airfoil_name, altitude_m=altitude_m)
-
-
-def pod_diameter_for_joint_m(joint_m: float) -> float:
-    """The pod whose spar joint (`wing_spar_inputs`, linear in the diameter) is `joint_m`: Task 6g's critic reads the
-    pod an EPP spar refusal was selected at from the refusal's joint."""
-    from src.tools.fabrication.tubes import joint_y_m  # noqa: PLC0415 (lazy, as `wing_spar_inputs`)
-
-    return joint_m / joint_y_m(POD_WIDEST_RADIUS_FRACTION, WING_Z_FRACTION)
 
 
 def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings = DEFAULT_FABRICATION, *,

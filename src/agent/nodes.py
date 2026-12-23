@@ -49,7 +49,6 @@ from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.propulsion.match_types import PropulsionMatchError
 from src.tools.fabrication.overwrap import OVERWRAP_GAP_CAUSE
 from src.tools.fabrication.spar_insert_plan import CAPACITY_CAUSES
-from src.tools.sizing.epp_mass import pod_diameter_for_joint_m
 from src.tools.sizing.errors import (BeyondGroup3Error, MassSpiralError, NeitherPowertrainError, SizingDivergenceError,
                                      SparTubeError)
 from src.tools.sizing.topology import GroupClassificationError
@@ -202,8 +201,7 @@ def stage_failure(stage: str, exc: Exception) -> StageError:
     if spar is not None:
         failure["wing_capacity"] = WingCapacityFailure(
             cause=spar.cause, multiplier=spar.bending_multiplier, shortfall=spar.shortfall,
-            pod_m=None if spar.joint_y_m is None else pod_diameter_for_joint_m(spar.joint_y_m),
-            refused_at_kg=spar.mtow_kg, diverged=_diverged(exc))
+            pod_m=spar.pod_width_m, refused_at_kg=spar.mtow_kg, diverged=_diverged(exc))
     return failure
 
 

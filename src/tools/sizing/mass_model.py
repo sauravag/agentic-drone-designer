@@ -356,7 +356,7 @@ def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam,
     pod: PodShape = geom.pod if kit is None else kit_pod(geom.pod, kit)
     settings: FabricationSettings = DEFAULT_FABRICATION if kit is None else kit.settings
     wing_spar: float = epp_wing_spar_mass_kg(wing_spar_inputs(
-        mtow_kg, geom.wing_area_m2, geom.wingspan_m, geom.aspect_ratio, pod.width_m, epp.v_cruise_ms,
+        mtow_kg, geom.wing_area_m2, geom.wingspan_m, geom.aspect_ratio, pod, epp.v_cruise_ms,
         epp.wing_airfoil, v_stall_ms=epp.v_stall_ms, v_loiter_ms=epp.v_loiter_ms, settings=settings,
         root_thickness_scale=epp.root_thickness_scale, gust_rating_ms=epp.gust_rating_ms,
         altitude_m=epp.service_ceiling_m),

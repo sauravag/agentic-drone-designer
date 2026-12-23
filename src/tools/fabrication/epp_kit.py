@@ -34,19 +34,20 @@ from src.schemas.requirements import EPP_WING
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
-from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, WING_Z_FRACTION, AircraftLayout, fuselage_radius_at
+from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, AircraftLayout
 from src.tools.fabrication import foam_checks, spar_inserts
 from src.tools.fabrication.foam_parts import foam_blocks, foam_panels
 from src.tools.fabrication.kit import FoamPart, KitPart, TubePart
 from src.tools.fabrication.pin_station import place_pin
 from src.tools.fabrication.structure_checks import flutter_altitude_m
-from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment, joint_y_m
+from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment
 from src.tools.fabrication.wing_parts import SERVO_PLATE_LABELS, socket_axis_m
 from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_sizes, sizing_pad_end_m,
                                       tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
 from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.wing_seat import wing_joint_y_m
 from src.tools.structures.gust_loads import wing_gust_basis
 from src.tools.structures.spar_tube import (WingSparInputs, epp_tail_search_text, epp_tail_spar, epp_wing_spar,
                                             spar_insert_notes, wing_spar_mass_kg)
@@ -68,16 +69,15 @@ def kit_wing_spar_inputs(sizing: SizingOutput, settings: FabricationSettings) ->
     if sizing.v_cruise_ms is None:
         raise KitUnavailable(f"the design has no cruise speed (it predates the wing stiffness checks); {RERUN_HINT}")
     return wing_spar_inputs(sizing.mtow_kg, sizing.wing_area_m2, sizing.wingspan_m, sizing.aspect_ratio,
-                            sized_pod(sizing).width_m, sizing.v_cruise_ms, sizing.airfoil,
+                            sized_pod(sizing), sizing.v_cruise_ms, sizing.airfoil,
                             v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms, settings=settings,
                             root_thickness_scale=sizing.root_thickness_scale, gust_rating_ms=sizing.gust_rating_ms,
                             altitude_m=flutter_altitude_m(sizing))
 
 
 def layout_joint_y_m(layout: AircraftLayout) -> float:
-    """Where the spar meets the skin at wing height in the layout (`build_kit.kit_spar_plan`'s joint)."""
-    radius = fuselage_radius_at(layout, socket_axis_m(layout, 0.0)[0])
-    return joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
+    """Where the spar leaves the pod in the layout (`wing_seat.wing_joint_y_m` at the socket's station): both kits'."""
+    return wing_joint_y_m(layout.pod.section_at(socket_axis_m(layout, 0.0)[0]), layout.pod)
 
 
 def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings, *,
@@ -87,7 +87,8 @@ def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: Fabric
     the first chord station the root rib takes (K-40), and the plywood root rib as the only rib station. Refused
     readably (`KitUnavailable`, naming the check) when no stock spar passes. `require_flutter`: as
     `structures.spar_tube.epp_wing_spar` (a gated flutter shortfall takes a stiffer root, else is reported)."""
-    wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout))
+    wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout),
+                               pod_width_m=layout.pod.width_m)
     try:
         spar = epp_wing_spar(wing, settings, insertion=True, require_flutter=require_flutter)
     except SparTubeError as exc:

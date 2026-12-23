@@ -381,11 +381,6 @@ def load_cases(mtow_kg: float, semi_span_m: float, y_m: float, boom_y_m: Optiona
 
 
 # ---------------------------------------------------------------------------------------- booms ---
-def joint_y_m(fuselage_radius_m: float, wing_z_m: float) -> float:
-    """Span station where the wing spar meets the fuselage skin."""
-    return math.sqrt(max(fuselage_radius_m**2 - wing_z_m**2, 0.0))
-
-
 def boom_tube(diameter_m: float, settings: FabricationSettings) -> TubeStock:
     """Stock tube for a boom of layout `diameter_m`: the largest tube of at least MIN_BOOM_DIAMETER_M that is no
     wider than the layout boom, or, when the layout boom is thinner than that floor, the smallest floor tube."""

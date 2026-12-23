@@ -32,6 +32,7 @@ from src.tools.fabrication.tubes import (NOMINAL_PIN, RATIO_EPS, LoadCase, SparP
 from src.tools.sizing.epp_mass import wing_spar_inputs
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures import spar_tube
 from src.tools.structures.spar_tube import (TIGHT_INSERTION_FACTOR, WingSpar, WingSparInputs, epp_wing_spar,
                                             foam_depth_at, wing_spar_mass_kg)
@@ -260,8 +261,8 @@ def test_the_refusal_names_the_deepest_fitting_root() -> None:
     """Ruling (fix round 1): the final refusal, and its multiplier, come from the deepest root that fits the joint
     (spec, lever 4), not from whichever root ranked highest first. On the g1-class wing at x1.02 every root fails
     its bond at equal rank; the 32 mm root is tried first, the 36 mm one is the deepest."""
-    wing = wing_spar_inputs(7.1, 1.5, 4.25, 4.25 * 4.25 / 1.5, 0.114, 18.0, "sd7037", v_stall_ms=8.3,
-                            v_loiter_ms=12.0)
+    wing = wing_spar_inputs(7.1, 1.5, 4.25, 4.25 * 4.25 / 1.5, PodShape.round_pod(0.114, 0.8), 18.0, "sd7037",
+                            v_stall_ms=8.3, v_loiter_ms=12.0)
     with pytest.raises(SparTubeError) as refused:
         epp_wing_spar(wing, _overload(wing, SLEEVE_OVERLOAD, T(36, 32)))
     assert str(refused.value).endswith("; with bonded inserts: the bonded 36 mm sleeve needs 64.0 mm of bond over the "

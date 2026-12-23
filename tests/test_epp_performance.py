@@ -24,6 +24,7 @@ from src.schemas.state import SizingOutput
 from src.tools.fabrication import wing_stiffness
 from src.tools.sizing import epp_mass
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_record import sized_pod
 from src.tools.structures import foam_impact, spar_tube
 from src.ui.examples import G1_HAND_LAUNCH
 from tests.reference_designs import RAPTOR_EPP_HAND, RAPTOR_EPP_PUSHER_RATING_MS, rated
@@ -73,7 +74,7 @@ def epp_sized() -> SizingOutput:
 
 
 def _wing_spar(s: SizingOutput) -> spar_tube.WingSpar:
-    wing = epp_mass.wing_spar_inputs(s.mtow_kg, s.wing_area_m2, s.wingspan_m, s.aspect_ratio, s.fuselage_diameter_m,
+    wing = epp_mass.wing_spar_inputs(s.mtow_kg, s.wing_area_m2, s.wingspan_m, s.aspect_ratio, sized_pod(s),
                                      s.v_cruise_ms, s.airfoil, v_stall_ms=s.v_stall_ms, v_loiter_ms=s.v_loiter_ms,
                                      gust_rating_ms=s.gust_rating_ms)  # Task 17: the rated design's spar
     return spar_tube.epp_wing_spar(wing, DEFAULT_FABRICATION)

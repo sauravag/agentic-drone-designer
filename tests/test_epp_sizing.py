@@ -23,6 +23,7 @@ from src.tools.sizing.epp_mass import (FOAM_VOLUME_FACTOR, EppFoam, airfoil_thic
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures.gust_loads import wing_gust_basis, wing_gust_cases
 from src.tools.structures.gust_basis import default_service_ceiling_m
@@ -71,8 +72,8 @@ def _wing_inputs(mtow: float = 7.1, span: float = 4.25, area: float = 1.5, v_cru
                  airfoil: str = "naca4415"):
     """A G1-class wing; the 15 % section leaves room for a uniform tube to the tip (thin sections step down:
     tests/test_epp_stiffness.py)."""
-    return wing_spar_inputs(mtow, area, span, span * span / area, 0.114, v_cruise, airfoil, v_stall_ms=8.3,
-                            v_loiter_ms=12.0)
+    return wing_spar_inputs(mtow, area, span, span * span / area, PodShape.round_pod(0.114, 0.8), v_cruise, airfoil,
+                            v_stall_ms=8.3, v_loiter_ms=12.0)
 
 
 def test_wing_spar_is_the_smallest_stock_tube_passing_strength_and_stiffness() -> None:
@@ -132,7 +133,7 @@ def test_epp_sizing_books_foam_wing_and_tail_with_their_spars(epp: Any) -> None:
     wing_t = airfoil_thickness_ratio(epp.airfoil)
     foam = FOAM_VOLUME_FACTOR * wing_t * epp.mean_chord_m * epp.wing_area_m2 * epp.epp_panel_density_kg_m3
     spar = epp_wing_spar_mass_kg(wing_spar_inputs(epp.mtow_kg, epp.wing_area_m2, epp.wingspan_m, epp.aspect_ratio,
-                                                  epp.fuselage_diameter_m, epp.v_cruise_ms, epp.airfoil,
+                                                  sized_pod(epp), epp.v_cruise_ms, epp.airfoil,
                                                   v_stall_ms=epp.v_stall_ms, v_loiter_ms=epp.v_loiter_ms), SETTINGS)
     assert breakdown["wing"] == pytest.approx(foam + spar, rel=1e-6)
     tail_t = airfoil_thickness_ratio(TAIL_AIRFOIL_NAME)

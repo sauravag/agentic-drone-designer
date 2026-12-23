@@ -37,8 +37,8 @@ LIGHT = {"payload_mass_kg": 0.5, "endurance_hours": 1.0}
 
 def _g1_class_wing(airfoil: str = "sd7037", span: float = 4.25, area: float = 1.5) -> WingSparInputs:
     """The reviewer's worked example: 7.1 kg, 4.25 m, taper 0.5 (tip chord ~0.235 m, ~21 mm thick at the tip)."""
-    return wing_spar_inputs(7.1, area, span, span * span / area, 0.114, 18.0, airfoil, v_stall_ms=8.3,
-                            v_loiter_ms=12.0)
+    return wing_spar_inputs(7.1, area, span, span * span / area, PodShape.round_pod(0.114, 0.8), 18.0, airfoil,
+                            v_stall_ms=8.3, v_loiter_ms=12.0)
 
 
 def _depth(wing: WingSparInputs):
@@ -168,7 +168,8 @@ def test_epp_spar_reports_the_insertion_when_only_it_fails(fresh_spar_cache: Non
 
 
 def test_epp_wing_spar_refuses_when_the_foam_is_too_thin_for_any_tube() -> None:
-    thin = wing_spar_inputs(7.1, 0.05, 0.6, 7.2, 0.114, 18.0, "naca0010", v_stall_ms=8.3, v_loiter_ms=12.0)
+    thin = wing_spar_inputs(7.1, 0.05, 0.6, 7.2, PodShape.round_pod(0.114, 0.8), 18.0, "naca0010", v_stall_ms=8.3,
+                            v_loiter_ms=12.0)
     with pytest.raises(SparTubeError, match="foam depth"):
         epp_wing_spar(thin, SETTINGS)
 
@@ -270,13 +271,12 @@ def test_kit_epp_spar_runs_at_the_widened_pods_joint(epp_sizing: Any) -> None:
 
 
 def test_a_flat_pods_spar_joint_is_at_its_width_as_sizing_books_it(epp_sizing: Any) -> None:
-    """Sizing selects the spar at the pod's width (`mass_model`). The kit's inputs must too: at a flat pod's equivalent
-    diameter the joint is millimetres off, and the build sheet would say the pod was widened when it was not."""
+    """The saddle is as wide as the pod, so the spar leaves it at half the width (Task 6), for sizing's inputs and in the
+    kit's layout alike: a joint elsewhere, and the build sheet would say the pod was widened when it was not."""
     pod = PodShape.flat(0.150, 0.100, epp_sizing.fuselage_length_m)  # wide enough for the spar insertion
     flat = epp_sizing.model_copy(update={"pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m})
-    as_wide = epp_sizing.model_copy(update={"fuselage_diameter_m": pod.width_m})  # a round pod of the same width
-    booked = epp_kit.kit_wing_spar_inputs(as_wide, SETTINGS)
-    assert epp_kit.kit_wing_spar_inputs(flat, SETTINGS).joint_y_m == booked.joint_y_m
+    booked = epp_kit.kit_wing_spar_inputs(flat, SETTINGS)
+    assert booked.joint_y_m == epp_kit.layout_joint_y_m(layout_from_sizing(flat, 0.30)) == 0.075
     assert epp_kit.spar_note(flat, epp_wing_spar(booked, SETTINGS, insertion=True).plan, SETTINGS) == ()
 
 

@@ -25,6 +25,7 @@ from src.tools.fabrication.tail_spars import tail_spar_tubes
 from src.tools.fabrication.wing_stiffness import WingStiffness, stiffen_spar
 from src.tools.sizing.epp_mass import wing_spar_inputs
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures import flutter as flutter_module
 from src.tools.structures import spar_tube
 from src.tools.structures.flutter import FlutterEstimate, PanelGeometry
@@ -186,8 +187,8 @@ def test_a_gated_wing_a_fix_closes_records_no_best_fix(g1, monkeypatch):
 # ------------------------------------------------------------------------------------------ the EPP wing ---
 def _epp_wing():
     """A G1-class foam wing (7.1 kg, 4.25 m span, sd7037), as test_epp_stiffness builds it."""
-    return wing_spar_inputs(7.1, 1.5, 4.25, 4.25 ** 2 / 1.5, 0.114, 18.0, "sd7037", v_stall_ms=8.3,
-                            v_loiter_ms=12.0)
+    return wing_spar_inputs(7.1, 1.5, 4.25, 4.25 ** 2 / 1.5, PodShape.round_pod(0.114, 0.8), 18.0, "sd7037",
+                            v_stall_ms=8.3, v_loiter_ms=12.0)
 
 
 @pytest.fixture()

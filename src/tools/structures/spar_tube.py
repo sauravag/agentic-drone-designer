@@ -128,7 +128,8 @@ class WingSparInputs:
     straight taper of `taper_ratio`. `root_thickness_scale` thickens the root section by the blend law
     (`aero_cad.root_blend`, user decision 2026-12-17: the EPP foam's depth envelope follows the blended root too).
     `airfoil_name` (required: no silent skip, fix round 1) and `altitude_m` (the service ceiling) set the TN 4197
-    flutter estimate (Task 9)."""
+    flutter estimate (Task 9). `pod_width_m` is the width of the pod the joint is on: the selection does not use it, a
+    refusal carries it to the critic (None: not known)."""
 
     mtow_kg: float
     semi_span_m: float
@@ -143,6 +144,7 @@ class WingSparInputs:
     root_thickness_scale: float = 1.0
     gust_rating_ms: Optional[float] = None  # the design's V_C gust rating (Task 6 decision A); None: the standard's
     altitude_m: float = default_service_ceiling_m()  # the flutter estimate's altitude (the service ceiling)
+    pod_width_m: Optional[float] = None
 
     def chord_at(self, y_m: float) -> float:
         return _taper_chord(self.root_chord_m, self.taper_ratio, self.semi_span_m, y_m)
@@ -572,7 +574,8 @@ def _select_wing_spar(search: _WingSearch) -> WingSpar:
         raise SparTubeError(f"{plain}; with bonded inserts: {fallback}",
                             bending_multiplier=getattr(fallback, "multiplier", None),
                             cause=getattr(fallback, "cause", None), shortfall=getattr(fallback, "shortfall", None),
-                            joint_y_m=wing.joint_y_m, mtow_kg=wing.mtow_kg) from fallback
+                            joint_y_m=wing.joint_y_m, mtow_kg=wing.mtow_kg,
+                            pod_width_m=wing.pod_width_m) from fallback
 
 
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,

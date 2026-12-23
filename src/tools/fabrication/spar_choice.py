@@ -36,7 +36,7 @@ from typing import Callable, Final, Hashable, Optional, Sequence, Union
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
-from src.tools.aero_cad.layout import WING_Z_FRACTION, AircraftLayout, fuselage_radius_at
+from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication.fuselage_parts import fuselage_parts, socket_axis_m, wing_box_plate_gap_m
 from src.tools.fabrication.kit_mass import areal_density_kg_m2
@@ -52,7 +52,6 @@ from src.tools.fabrication.tubes import (
     design_gust_cases,
     flight_dynamic_pressure_pa,
     hover_pitch_torque_nm,
-    joint_y_m,
     lightest_buildable,
     load_cases,
     plan_spar,
@@ -114,8 +113,7 @@ class _SparInputs:
 
 def _spar_inputs(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
                  settings: FabricationSettings) -> _SparInputs:
-    radius = fuselage_radius_at(layout, socket_axis_m(layout, 0.0)[0])
-    joint = joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
+    joint = epp_kit.layout_joint_y_m(layout)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
     depth = spar_depth_at(layout.wing, airfoil, settings, root_doubler_m=joint,
                           root_scale=layout.root_thickness_scale)

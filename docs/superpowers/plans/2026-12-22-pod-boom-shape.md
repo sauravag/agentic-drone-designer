@@ -366,7 +366,8 @@ def test_placement_boxes_are_unchanged(designs): ...                # battery_gr
 **Files:**
 - Create: `src/tools/sizing/wing_seat.py`
 - Modify: `src/tools/aero_cad/layout.py:204-211,284-300`, `src/tools/fabrication/spar_choice.py:115-122`, `epp_kit.py:76-79`,
-  `src/tools/sizing/epp_mass.py:131-160`
+  `src/tools/sizing/epp_mass.py:131-160`, `src/agent/nodes.py:52,205`, `src/tools/sizing/errors.py`,
+  `src/tools/structures/spar_tube.py` (pre-flight H5)
 - Test: `tests/test_wing_seat.py`
 
 **Interfaces:**
@@ -394,7 +395,8 @@ def test_lift_rotors_keep_their_clearance_from_the_flat_sides(): ...
 ```
 
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement**; the `WING_Z_FRACTION` / `joint_y_m` pairs become calls to these two
-  functions. `epp_mass.pod_diameter_for_joint_m` (`:155-160`) becomes `pod_width_for_joint_m(joint_m, pod)`.
+  functions. `epp_mass.pod_diameter_for_joint_m` goes: the spar refusal carries the width of its pod
+  (`SparTubeError.pod_width_m`, H5), because no pod is at hand where sizing failed.
 - [ ] **Step 4: Run** the new tests, `GOLDENS`, `HOST tests/test_epp_sizing.py tests/test_min_pod_width.py tests/test_wing_capacity_gate.py` — PASS.
 - [ ] **Step 5: Commit** `refactor: one rule for where the wing meets the pod`
 

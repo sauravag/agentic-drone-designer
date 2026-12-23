@@ -436,12 +436,8 @@ def test_a_design_with_neither_growth_nor_refusal_logs_nothing(tmp_path, monkeyp
     assert state["critic_log"][0]["gates"][0]["status"] == "not gated"
 
 
-def test_a_sizing_failure_records_the_spar_refusal_and_the_pod_from_its_joint() -> None:
-    from src.tools.fabrication.tubes import joint_y_m
-    from src.tools.sizing.epp_mass import POD_WIDEST_RADIUS_FRACTION
-    from src.tools.sizing.layouts import WING_Z_FRACTION
-
-    spar = SparTubeError("no spar", cause="insertion", shortfall=84 / 61, joint_y_m=0.061)
+def test_a_sizing_failure_records_the_spar_refusal_and_its_pods_width() -> None:
+    spar = SparTubeError("no spar", cause="insertion", shortfall=84 / 61, joint_y_m=0.061, pod_width_m=0.1409)
     try:
         raise NeitherPowertrainError("neither closes") from spar
     except NeitherPowertrainError as exc:
@@ -449,9 +445,7 @@ def test_a_sizing_failure_records_the_spar_refusal_and_the_pod_from_its_joint() 
     assert failure["failure_kind"] == "wing_capacity"
     record = failure["wing_capacity"]
     assert (record["cause"], record["shortfall"], record["multiplier"]) == ("insertion", 84 / 61, None)
-    pod = 0.2
-    assert record["pod_m"] == pytest.approx(0.061 / joint_y_m(POD_WIDEST_RADIUS_FRACTION * pod, WING_Z_FRACTION * pod)
-                                            * pod)
+    assert record["pod_m"] == 0.1409
     assert "wing_capacity" not in nodes.stage_failure("sizing", NeitherPowertrainError("x"))
 
 
@@ -507,7 +501,8 @@ def test_a_plain_socket_refusal_is_a_capacity_refusal_with_no_multiplier() -> No
 def test_when_the_levers_run_out_the_stage_gate_says_where_they_ended() -> None:
     """EPP at the x1.425 stand-in (task6g-logs/lever-walk-g1_epp_hand.log): the closure spirals to 7.4 kg. At the
     levers' end the gate stays refused and names the root, the pod and the aspect ratio, not "neither powertrain"."""
-    spar = SparTubeError("at 7.4 kg no stock spar works", cause="socket", joint_y_m=0.07, mtow_kg=7.4)
+    spar = SparTubeError("at 7.4 kg no stock spar works", cause="socket", joint_y_m=0.07, mtow_kg=7.4,
+                         pod_width_m=0.1617)
     exc = _wrapped(spar, divergence=True)
     failure = nodes.stage_failure("sizing", exc)
     assert failure["failure_kind"] == "wing_capacity" and failure["wing_capacity"]["diverged"]
