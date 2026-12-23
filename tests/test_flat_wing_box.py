@@ -289,14 +289,16 @@ def test_no_web_is_under_the_kits_minimum(case: str, has_contents: bool) -> None
 @pytest.mark.parametrize("case", list(FLAT_CASES))
 def test_the_upper_side_stringers_stop_at_the_box(case: str) -> None:
     """They would run through the plates and the wing's tubes. The four below go on past it, and the two in the top
-    but for a hatch over the box's middle."""
+    but for a hatch over the box's middle. On the foam aircraft the boards behind its belly pad take the place of the two
+    at the sides below."""
     built = flat_kit(case)
     box = part_solid(_parts(built)["WM-R"], S).bounding_box()
     middle = 0.5 * (box.min.X + box.max.X)
     crossing = {s.label.split(".")[0] for s in built.kit.linear
                 if s.kind == "stringer" and s.start_m[0] < middle < s.end_m[0]}
     is_open = any(h.lid_m[0] < middle < h.lid_m[1] for h in built.kit.hatches)
-    assert crossing == {f"ST-{k}" for k in ((5, 6, 7, 8) if is_open else (2, 3, 5, 6, 7, 8))}
+    below = (6, 7) if case == "g1_epp_hand" else (5, 6, 7, 8)
+    assert crossing == {f"ST-{k}" for k in (below if is_open else (2, 3, *below))}
     for name in ("ST-1", "ST-4"):
         pieces = [s for s in built.kit.linear if s.label.startswith(name)]
         ahead, behind = (max(s.end_m[0] for s in pieces if s.end_m[0] < middle),

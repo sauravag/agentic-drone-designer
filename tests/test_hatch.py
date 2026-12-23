@@ -308,7 +308,8 @@ def test_the_cover_and_the_top_stringers_lose_what_the_hatch_takes(case: str) ->
                   and s.end_m[0] > h.lid_m[0] + 1e-9]
         assert inside == []
     below = [s for s in built.kit.linear if s.label.startswith(("ST-6", "ST-7"))]
-    assert not any(s.label.endswith(("a", "b")) for s in below)
+    if case != "g1_epp_hand":  # there the panel behind the belly pad divides them
+        assert not any(s.label.endswith(("a", "b")) for s in below)
 
 
 @pytest.mark.parametrize("case", CASES)

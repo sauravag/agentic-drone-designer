@@ -166,7 +166,9 @@ def test_a_wingtip_that_touches_first(g1: Design) -> None:
 
 
 def test_an_epp_belly_landing_shoves_the_wing_forward(g1: Design, monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a round pod, at the mean over the pad's stroke. (A flat pod's is in `test_belly_backing`.)"""
     sizing, layout, spar = g1
+    layout = dataclasses.replace(layout, pod=PodShape.round_pod(0.16, layout.pod.length_m))
     assert "belly landing" not in _by_name(g1)  # a runway design's gear has no sourced stroke (ruling K-54)
     monkeypatch.setattr(epp_kit, "is_epp", lambda _s: True)
     monkeypatch.setattr(epp_kit, "booked_block_sizes", lambda _s: SimpleNamespace(pad_thickness_m=0.0225))
