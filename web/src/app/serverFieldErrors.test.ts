@@ -27,6 +27,14 @@ test("server errors show only while the field still holds the value that was sen
     .toEqual([["combat_radius_km", "too far"]]);
 });
 
+test("a rule between fields shows only while every field it is about is as it was sent", () => {
+  const sent = { design_wind_ms: 30, cruise_speed_ms: 25 };
+  const { onFields } = splitFieldErrors(["Design headwind (m/s): must be below the cruise speed (25 m/s)"], MODEL,
+    sent);
+  expect([...withServerErrors(new Map(), onFields, sent).keys()]).toEqual(["design_wind_ms"]);
+  expect([...withServerErrors(new Map(), onFields, { ...sent, cruise_speed_ms: 40 })]).toEqual([]);
+});
+
 test("with no server errors the local map is returned as is", () => {
   const local = new Map([["a", "b"]]);
   expect(withServerErrors(local, new Map(), {})).toBe(local);

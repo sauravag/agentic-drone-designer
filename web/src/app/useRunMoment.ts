@@ -1,42 +1,51 @@
 /**
- * The shell's three moments (setup, designing, ended) and every move between them: Design aircraft, Watch, auto-resume
- * after a reload, the run's outcome, opening an earlier run, Back to the mission sheet and New design. Each move that opens a stream renews
- * the mission scope, and the stream is given the signal that renew returned, so no late event reaches another mission.
+ * The shell's moments (setup, designing, ended, rerun) and every move between them: Design aircraft, Watch, auto-resume
+ * after a reload, the run's outcome, opening an earlier run, editing and re-running it, Back to the mission sheet and
+ * New design. Each move that
+ * opens a stream renews the mission scope, and the stream is given the signal that renew returned, so no late event
+ * reaches another mission.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
 
-import type { ActiveJob, FieldValue, RunDepth, RunListItem } from "../api/types";
+import type { ActiveJob, FieldValue, KitFormSchema, RerunDraft, RunDepth, RunListItem } from "../api/types";
 import type { MissionScope } from "../mission/missionScope";
 import type { MissionAction, MissionState } from "../mission/missionState";
-import { assumptionsAtDefault, buildRunRequest, fieldsSetCount } from "../mission/selectors";
+import { assumptionsAtDefault, buildRunRequest, fieldsSetCount, kitAtDefault } from "../mission/selectors";
 import type { EndedRun, ShownRun } from "../progress/RunScreen";
 import type { RunHistory } from "../rail/useRunHistory";
 import { outcomeOfListedRun } from "../run/runOutcome";
 import type { ActiveJobs } from "../run/useActiveJobs";
 import type { DesignGate } from "../run/useDesignGate";
-import { useStartRun } from "../run/useStartRun";
+import { postRun, useStartRun } from "../run/useStartRun";
 import { focusFieldById } from "../run/focusField";
 import { fieldInputId, MISSION_NAME_KEY, type SheetModel } from "../sheet/sheetModel";
 import { splitFieldErrors, type ServerFieldErrors } from "./serverFieldErrors";
+import { useServerKitErrors } from "./useServerKitErrors";
 
-/** Phase 3 has no follow-ups to a running design (Phase 5 adds them), so the designing moment locks both inputs. */
+/** A running design has no chat yet, so the designing moment locks both inputs. */
 export const DESIGNING_COMPOSER_REASON =
-  "A design is running; follow-ups come in a later version. New design starts over.";
+  "A design is running; ask about it once it finishes. New design starts over.";
 export const DESIGNING_SHEET_REASON = "Read-only while the design runs. New design starts over.";
 export const ENDED_COMPOSER_REASON =
   "This design has ended. Back to the mission sheet to change it, or New design to start over.";
 export const RESUMED_SHEET_REASON = "This view follows a run started earlier; the sheet holds your current draft.";
+export const RERUN_SHEET_REASON = "This view follows a re-run; the sheet holds your current draft.";
+export const REVIEW_SHEET_REASON = "Read-only while you review. Edit the values to change them.";
 export const ENDED_SHEET_REASON = "Read-only while this run's outcome is shown. Back to the mission sheet to edit it.";
 
 export type Moment =
   | { kind: "setup" }
-  | { kind: "designing"; jobId: string; missionName: string; signal: AbortSignal; isResumed: boolean }
+  | { kind: "designing"; jobId: string; missionName: string; signal: AbortSignal; isResumed: boolean;
+    /** A re-run started here: the sheet shows the mission draft, not what is being designed. */
+    isRerun?: true }
   /**
    * `missionName` is the designing moment's, so a resumed run keeps its own name once it ends; for a run opened from
    * history it is the row's. An opened run has no job and no progress.
    */
-  | { kind: "ended"; ended: ShownRun; missionName: string };
+  | { kind: "ended"; ended: ShownRun; missionName: string }
+  /** The run on screen is being edited, or its change reviewed; `run` is what Cancel goes back to. */
+  | { kind: "rerun"; run: ShownRun; missionName: string; draft: RerunDraft };
 
 const SETUP: Moment = { kind: "setup" };
 const NO_SERVER_ERRORS: ServerFieldErrors = new Map();
@@ -57,8 +66,17 @@ export function composerLockedReason(moment: Moment): string | null {
   return null;
 }
 
-export function sheetReadOnlyReason(moment: Moment): string | null {
-  if (moment.kind === "designing") return moment.isResumed ? RESUMED_SHEET_REASON : DESIGNING_SHEET_REASON;
+/** Why the sheet on screen is not what is being designed, or null when it is (or nothing is). */
+export function otherSheetReason(moment: Moment): string | null {
+  if (moment.kind !== "designing") return null;
+  if (moment.isRerun === true) return RERUN_SHEET_REASON;
+  return moment.isResumed ? RESUMED_SHEET_REASON : null;
+}
+
+/** `hasReview` is true while a re-run's review shows. */
+export function sheetReadOnlyReason(moment: Moment, hasReview = false): string | null {
+  if (moment.kind === "designing") return otherSheetReason(moment) ?? DESIGNING_SHEET_REASON;
+  if (moment.kind === "rerun") return hasReview ? REVIEW_SHEET_REASON : null;
   if (moment.kind === "ended") return ENDED_SHEET_REASON;
   return null;
 }
@@ -104,51 +122,59 @@ export interface RunMomentInput {
   scope: MissionScope;
   activeJobs: ActiveJobs;
   history: RunHistory;
+  /** The laser kit's form, to find the setting a server error names; left out, or null, when the schema has none. */
+  kitForm?: KitFormSchema | null;
 }
-
-/** What to focus once the sheet has expanded: the first problem (a blocked Design) or the sheet's first field (Back). */
-type PendingFocus = "firstProblem" | "firstField" | null;
 
 /** The collapsible sheet, and the presses that must open it before they can move focus into it. */
 function useSheetCollapse(showFirstProblem: () => boolean, model: SheetModel) {
   const [sheetCollapsed, setSheetCollapsed] = useState(false);
-  const [pendingFocus, setPendingFocus] = useState<PendingFocus>(null);
+  // What moves the focus, once the sheet has expanded and its fields are on the page and editable.
+  const [pendingFocus, setPendingFocus] = useState<(() => void) | null>(null);
 
   useEffect(() => {
     if (pendingFocus === null || sheetCollapsed) return;
     setPendingFocus(null);
-    if (pendingFocus === "firstProblem") {
-      showFirstProblem();
-      return;
-    }
-    const firstKey = model.sections[0]?.fields[0]?.key;
-    if (firstKey !== undefined) focusFieldById(fieldInputId(firstKey));
-  }, [pendingFocus, sheetCollapsed, showFirstProblem, model]);
+    pendingFocus();
+  }, [pendingFocus, sheetCollapsed]);
 
-  const onBlocked = useCallback((): void => {
-    if (showFirstProblem()) return;
+  /** Opens the sheet and, once that has rendered, moves the focus into it. */
+  const openSheetAt = useCallback((focus: () => void): void => {
     setSheetCollapsed(false);
-    setPendingFocus("firstProblem");
-  }, [showFirstProblem]);
-
-  /** Opens the sheet and, once its fields are on the page (and editable), focuses the first one. */
-  const openAtFirstField = useCallback((): void => {
-    setSheetCollapsed(false);
-    setPendingFocus("firstField");
+    setPendingFocus(() => focus);
   }, []);
 
+  /** Moves the focus to a field, first opening the sheet if the field is not on the page. */
+  const showOnSheet = useCallback((focus: () => boolean): void => {
+    if (!focus()) openSheetAt(focus);
+  }, [openSheetAt]);
+
+  const onBlocked = useCallback((): void => showOnSheet(showFirstProblem), [showOnSheet, showFirstProblem]);
+
+  const openAtFirstField = useCallback((): void => openSheetAt(() => {
+    const firstKey = model.sections[0]?.fields[0]?.key;
+    if (firstKey !== undefined) focusFieldById(fieldInputId(firstKey));
+  }), [openSheetAt, model]);
+
   const toggleSheet = useCallback((): void => setSheetCollapsed((collapsed) => !collapsed), []);
-  return { sheetCollapsed, setSheetCollapsed, onBlocked, toggleSheet, openAtFirstField };
+  const expandSheet = useCallback((): void => setSheetCollapsed(false), []);
+  return { sheetCollapsed, setSheetCollapsed, onBlocked, toggleSheet, expandSheet, openAtFirstField, openSheetAt,
+    showOnSheet };
 }
 
 export function useRunMoment(input: RunMomentInput) {
-  const { state, dispatch, depth, model, gate, scope, activeJobs, history } = input;
-  const run = useStartRun();
+  const { state, dispatch, depth, model, gate, scope, activeJobs, history, kitForm = null } = input;
   const [moment, setMoment] = useState<Moment>(SETUP);
+  // For the callbacks that a request holds on to: the moment on screen when it answers.
+  const momentNow = useRef(moment);
+  momentNow.current = moment;
   const [serverErrors, setServerErrors] = useState<ServerFieldErrors>(NO_SERVER_ERRORS);
+  const kitErrors = useServerKitErrors(state.kit);
   const sheet = useSheetCollapse(gate.showFirstProblem, model);
   const { setSheetCollapsed, openAtFirstField } = sheet;
   const { refresh: refreshJobs } = activeJobs;
+  // Watch or New design can cut a start off before the server has the job: it is listed once the start has settled.
+  const run = useStartRun(refreshJobs);
   const { refresh: refreshHistory } = history;
 
   const designing = useCallback((jobId: string, missionName: string, signal: AbortSignal, isResumed: boolean) => {
@@ -161,39 +187,42 @@ export function useRunMoment(input: RunMomentInput) {
     designing(job.job_id, job.mission_name, scope.renew(), true);
   }, [designing, scope]);
 
-  // An assumptions-only edit adds no thread entry, so it is checked on its own. A design that is starting counts as
-  // touched: resuming would renew the scope and abort its accepted POST.
+  const clearServerErrors = (): void => {
+    setServerErrors(NO_SERVER_ERRORS);
+    kitErrors.clear();
+  };
+
+  // An edit of the assumptions or the kit alone adds no thread entry, so each is checked on its own. A design that is
+  // starting counts as touched: resuming would renew the scope and drop its run.
   const isUntouched = moment.kind === "setup" && state.thread.length === 0 && fieldsSetCount(state) === 0
-    && assumptionsAtDefault(state) && !run.busy && !run.isStarting();
+    && assumptionsAtDefault(state) && kitAtDefault(state) && !run.busy && !run.isStarting();
   useAutoResume({ activeJobs, isUntouched, watch: onWatch });
   useRefreshOnVisible(refreshJobs, refreshHistory);
 
   const onStart = async (): Promise<void> => {
     if (depth === null) return; // the gate blocks Design without a depth; this keeps the type honest
-    // A press that re-enters before React re-renders must not renew the scope: that would abort the accepted POST.
+    // A press that re-enters before React re-renders must not renew the scope: that would drop the accepted run.
     if (run.isStarting()) return;
     const body = buildRunRequest(state, depth);
     const missionName = missionNameOf(state.values);
-    setServerErrors(NO_SERVER_ERRORS);
+    clearServerErrors();
     // The start's own signal: it travels into the designing moment and becomes the stream's.
     const signal = scope.renew();
-    const outcome = await run.start(body, signal);
-    if (signal.aborted) {
-      // Watch or New design cut this start off, but the server may already have accepted it: list it under Running
-      // now (the refresh New design made may have run before the server had the job).
-      refreshJobs();
-      return;
-    }
+    const outcome = await run.start(() => postRun(body), signal);
+    if (outcome.kind === "left") return;
     if (outcome.kind === "started") {
       designing(outcome.jobId, missionName, signal, false);
       refreshJobs();
     } else if (outcome.kind === "clarification") {
       dispatch({ type: "agentMessage", text: outcome.text });
     } else {
-      // Every field error is listed in the thread; those that name a sheet field are also marked on that field.
+      // Every field error is listed in the thread; those that name a sheet field or a part of the kit
+      // are also marked there.
       const { onFields } = splitFieldErrors(outcome.details, model, body.requirements);
+      const onKitCount = kitForm === null || state.kit === null ? 0
+        : kitErrors.show(outcome.details, kitForm, state.kit);
       setServerErrors(onFields);
-      if (onFields.size > 0) setSheetCollapsed(false);
+      if (onFields.size > 0 || onKitCount > 0) setSheetCollapsed(false);
       dispatch({ type: "error", message: outcome.message, details: outcome.details });
     }
   };
@@ -218,6 +247,33 @@ export function useRunMoment(input: RunMomentInput) {
     setSheetCollapsed(true);
   }, [scope, setSheetCollapsed]);
 
+  // Editing a run renews the scope as opening one does: a parse of the mission draft must not land behind it.
+  const openRerun = useCallback((draft: RerunDraft): void => {
+    const now = momentNow.current;
+    if (now.kind !== "ended") return;
+    scope.renew();
+    setMoment({ kind: "rerun", run: now.ended, missionName: now.missionName, draft });
+    setSheetCollapsed(false);
+  }, [scope, setSheetCollapsed]);
+
+  // Its button goes with the screen, so the results heading takes the focus. A re-run being started is left.
+  const cancelRerun = useCallback((): void => {
+    const now = momentNow.current;
+    if (now.kind !== "rerun") return;
+    scope.renew();
+    setMoment({ kind: "ended", ended: { ...now.run, shouldTakeFocus: true }, missionName: now.missionName });
+    setSheetCollapsed(true);
+  }, [scope, setSheetCollapsed]);
+
+  /** `signal` is the scope's when the re-run was sent: it becomes the stream's. */
+  const rerunStarted = useCallback((jobId: string, signal: AbortSignal): void => {
+    const now = momentNow.current;
+    if (now.kind !== "rerun") return;
+    setMoment({ kind: "designing", jobId, missionName: now.missionName, signal, isResumed: false, isRerun: true });
+    setSheetCollapsed(true);
+    refreshJobs();
+  }, [setSheetCollapsed, refreshJobs]);
+
   // The Back button unmounts with the panel, so focus moves into the sheet it opens, never to <body>.
   const backToSheet = useCallback((): void => {
     setMoment(SETUP);
@@ -231,13 +287,18 @@ export function useRunMoment(input: RunMomentInput) {
     dispatch({ type: "newDesign" });
     setMoment(SETUP);
     setSheetCollapsed(false);
-    setServerErrors(NO_SERVER_ERRORS);
+    clearServerErrors();
     refreshHistory();
     refreshJobs();
   };
 
   return {
-    busy: run.busy, moment, serverErrors, sheetCollapsed: sheet.sheetCollapsed, onBlocked: sheet.onBlocked,
-    toggleSheet: sheet.toggleSheet, onStart, newDesign, onWatch, onEnded, openRun, backToSheet,
+    busy: run.busy, moment, serverErrors, serverKitErrors: kitErrors.errors,
+    sheetCollapsed: sheet.sheetCollapsed, onBlocked: sheet.onBlocked,
+    toggleSheet: sheet.toggleSheet, expandSheet: sheet.expandSheet, openSheetAt: sheet.openSheetAt,
+    showOnSheet: sheet.showOnSheet,
+    onStart, newDesign, onWatch, onEnded, openRun, backToSheet, openRerun, cancelRerun, rerunStarted,
   };
 }
+
+export type RunMoment = ReturnType<typeof useRunMoment>;

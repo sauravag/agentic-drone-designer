@@ -2,6 +2,7 @@
 import type { DepthOption, RunDepth } from "../api/types";
 import type { ParseKind } from "../composer/useMissionChat";
 import { assumptionInputId, type AssumptionGroupModel } from "../sheet/assumptionModel";
+import { kitInputId } from "../sheet/kitModel";
 import { fieldInputId, type SheetModel } from "../sheet/sheetModel";
 import { countOf } from "../format/text";
 
@@ -16,8 +17,9 @@ export function defaultDepth(depths: readonly DepthOption[]): RunDepth | null {
 }
 
 /**
- * Why Design is blocked, in words, or null when it may start. `invalidCount` covers sheet fields and assumptions. A
- * parse in flight comes first: its answer is about to change the sheet, so a run must not start from the old one.
+ * Why Design is blocked, in words, or null when it may start. `invalidCount` covers sheet fields, assumptions and
+ * the kit. A parse in flight comes first: its answer is about to change the sheet, so a run must not start from
+ * the old one.
  */
 export function designBlocker(
   invalidCount: number,
@@ -31,15 +33,18 @@ export function designBlocker(
   return null;
 }
 
-/** The input id of the first invalid field as shown: sheet sections top to bottom, then the assumptions. */
+/** The input id of the first invalid field as shown: sheet sections top to bottom, the assumptions, then the kit. */
 export function firstInvalidFieldId(
   model: SheetModel,
   sheetErrors: ReadonlyMap<string, string>,
   groups: readonly AssumptionGroupModel[],
   assumptionErrors: ReadonlyMap<string, string>,
+  kitErrors: ReadonlyMap<string, string> = new Map(),
 ): string | null {
   const sheetKey = model.sections.flatMap((s) => s.fields).find((field) => sheetErrors.has(field.key))?.key;
   if (sheetKey !== undefined) return fieldInputId(sheetKey);
   const assumptionKey = groups.flatMap((g) => g.fields).find((field) => assumptionErrors.has(field.key))?.key;
-  return assumptionKey === undefined ? null : assumptionInputId(assumptionKey);
+  if (assumptionKey !== undefined) return assumptionInputId(assumptionKey);
+  const [kitKey] = kitErrors.keys(); // in the order shown
+  return kitKey === undefined ? null : kitInputId(kitKey);
 }

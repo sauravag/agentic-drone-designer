@@ -17,7 +17,7 @@
   border: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word; /* not anywhere, which would let a narrow column break "yes" in two */
 }
 
 .data-table th {

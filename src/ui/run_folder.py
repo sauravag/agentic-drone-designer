@@ -10,6 +10,7 @@ logs a warning, because old folders predate some files. Only `requirements.json`
 
 import json
 import logging
+import math
 import os
 import re
 import stat
@@ -30,6 +31,8 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.retired_payloads import LIDAR_REMOVED_NOTE, bom_names_retired, requirements_name_retired
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, RunLineage, SizingOutput
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
+from src.ui.option_guard import OPTIONS_MAX_BYTES, usable_options
+from src.ui.option_text import CLOSURE_MODE
 from src.ui.results_summary import VERDICT_LABELS
 
 logger = logging.getLogger(__name__)
@@ -38,6 +41,7 @@ CHAT_FILE: Final[str] = "design_chat.json"
 ORIGIN_FILE: Final[str] = "origin.json"
 SUMMARY_FILE: Final[str] = "run_summary.json"
 REQUIREMENTS_FILE: Final[str] = "requirements.json"
+OPTIONS_FILE: Final[str] = "options.json"
 # `pipeline.new_run_id` plus `create_run_dir`'s `-n`; never a `.first-cad` / `.discarded-cad` sibling.
 RUN_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[a-z0-9]+(?:-[a-z0-9]+)*$")
 STATUS_INTERRUPTED: Final[str] = "interrupted"
@@ -151,7 +155,7 @@ def read_json(path: Path, max_bytes: Optional[int] = None) -> Optional[Any]:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # RecursionError: brackets nested thousands deep
         warn_once(path, "could not read %s", path, exc_info=True)
         return None
 
@@ -202,7 +206,31 @@ def load_stage(run_dir: Path, name: str, model: type[_Model], path_fields: tuple
         return None
 
 
+def readable_options(path: Path, raw: list[Any]) -> tuple[dict[str, Any], ...]:
+    """The usable options of the list read from `path`; what is left out is logged once per file version."""
+    options, problem = usable_options(raw)
+    if problem:
+        warn_once(path, "%s holds options that cannot be used; skipping %s", path, problem, kind="options")
+    return options
+
+
 # ------------------------------------------------------------- the run view ---
+def _closure_options(run_dir: Path) -> tuple[dict[str, Any], ...]:
+    """The options the explorer saved with the run, so its record, zip, chat, verdict and cards all use the same."""
+    raw = read_json(run_dir / OPTIONS_FILE, OPTIONS_MAX_BYTES)
+    return readable_options(run_dir / OPTIONS_FILE, raw) if isinstance(raw, list) else ()
+
+
+def _explorer_mode(facts: Mapping[str, Any], status: str, options: tuple[dict[str, Any], ...]) -> str:
+    """The mode the summary recorded ("none" included, which always wins). A summary written before the field existed
+    has no such key; options.json was only ever written by the closure explorer (git history: no other mode saved it),
+    so a run that did not converge and has usable options in it is "closure". Without that, a reopened run would hide
+    the closing options its report lists."""
+    if "explorer_mode" not in facts and status == "not_converged" and options:
+        return CLOSURE_MODE
+    return _optional_text(facts.get("explorer_mode")) or "none"
+
+
 def _requirements(run_dir: Path) -> OperationalRequirements:
     data = read_json(run_dir / REQUIREMENTS_FILE)
     if not isinstance(data, dict):
@@ -266,7 +294,21 @@ def _overrides(summary: Mapping[str, Any]) -> dict[str, float]:
     raw = summary.get("final_overrides")
     if not isinstance(raw, dict):
         return {}
-    return {str(k): float(v) for k, v in raw.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    numbers = {str(name): _finite(value) for name, value in raw.items()}
+    dropped = [name for name, value in numbers.items() if value is None]
+    if dropped:
+        logger.warning("the summary's final_overrides hold no usable number for %r; ignoring them", dropped)
+    return {name: value for name, value in numbers.items() if value is not None}
+
+
+def _finite(value: Any) -> Optional[float]:
+    """The number, or None: JSON can hold an integer too large for a float, and 1e999 reads as infinity."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 def _pinned_powertrain(summary: Mapping[str, Any]) -> Optional[str]:
@@ -307,8 +349,10 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     facts: Mapping[str, Any] = summary or {}
     log, gates = _last_gates(run_dir)
     fcs = load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS)
+    assumptions = load_stage(run_dir, "assumptions.json", DesignAssumptions)
     fabrication = load_stage(run_dir, "fabrication.json", FabricationSettings)
     report_name = _optional_text(facts.get("report"))
+    options = _closure_options(run_dir)
     return AgentRunView(
         status=status, message=stored_run_message(status),
         run_id=run_dir.name, out_dir=run_dir, requirements=requirements,
@@ -321,11 +365,10 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         assumptions=(*_retired_payload_notes(run_dir), *_strings(facts.get("assumption_notes"))),
         gates=gates_with_flight_gust(gates, fcs), critic_log=log,  # a passing gust run's row too (Task 16)
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
-        design_assumptions=(load_stage(run_dir, "assumptions.json", DesignAssumptions)
-                            or DEFAULT_ASSUMPTIONS),
+        design_assumptions=assumptions or DEFAULT_ASSUMPTIONS, assumptions_recorded=assumptions is not None,
         fabrication=fabrication or DEFAULT_FABRICATION, fabrication_recorded=fabrication is not None,
-        explorer_mode=_optional_text(facts.get("explorer_mode")) or "none",
-        options=_dicts(read_json(run_dir / "options.json")),
+        explorer_mode=_explorer_mode(facts, status, options),
+        options=options,
         options_explanation=_optional_text(facts.get("options_explanation")),
         explorer_note=_optional_text(facts.get("explorer_note")), lineage=_lineage(facts),
         cost=load_stage(run_dir, "cost.json", CostEstimate), sizing_overrides=_overrides(facts),

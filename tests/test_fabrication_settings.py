@@ -165,3 +165,11 @@ def test_stiffness_settings_defaults() -> None:
 def test_stiffness_settings_reject_non_positive(field: str, value: float) -> None:
     with pytest.raises(ValidationError):
         FabricationSettings(**{field: value})
+
+
+def test_overwrap_layers_have_a_sanity_limit_on_input() -> None:
+    from src.schemas.fabrication import OVERWRAP_MAX_LAYERS_LIMIT
+    assert OVERWRAP_MAX_LAYERS_LIMIT == 1000
+    assert FabricationSettings(overwrap_max_layers=OVERWRAP_MAX_LAYERS_LIMIT).overwrap_max_layers == 1000
+    with pytest.raises(ValueError, match="overwrap_max_layers"):
+        FabricationSettings(overwrap_max_layers=OVERWRAP_MAX_LAYERS_LIMIT + 1)

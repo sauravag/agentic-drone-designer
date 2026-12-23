@@ -1,9 +1,12 @@
-/** Starts a design: `POST /api/runs` with the sheet as it stands. The only code here that calls the API. */
+/**
+ * Starts a run, a new design or a re-run: the one place that decides what happens to a start when the person leaves
+ * while it is on its way. It is never aborted: the browser would say so at once, before the server has listed the job.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BAD_RESPONSE_MESSAGE, postJson, readableFailure } from "../api/client";
 import { asRunStart } from "../api/guards";
-import type { RunRequestBody } from "../api/types";
+import type { RunRequestBody, RunStartResponse } from "../api/types";
 
 const RUNS_PATH = "/api/runs";
 export const ALREADY_STARTING_MESSAGE = "A design is already starting.";
@@ -11,13 +14,18 @@ export const ALREADY_STARTING_MESSAGE = "A design is already starting.";
 export type StartOutcome =
   | { kind: "started"; jobId: string }
   | { kind: "clarification"; text: string }
-  | { kind: "failed"; message: string; details: string[] };
+  | { kind: "failed"; message: string; details: string[] }
+  /** The screen that asked has gone, so the answer is not for it. */
+  | { kind: "left" };
 
 export interface StartRun {
   busy: boolean;
-  /** `signal` is the mission's: aborting it cancels the post (the caller then drops whatever comes back). */
-  start: (body: RunRequestBody, signal?: AbortSignal) => Promise<StartOutcome>;
-  /** True from a start's first line until it settles, even before React re-renders `busy`. */
+  /**
+   * `send` posts the start. `signal` is the mission's: once it aborts, the next start may go at once, and this one's
+   * outcome is "left" whatever the server answers.
+   */
+  start: (send: () => Promise<RunStartResponse>, signal: AbortSignal) => Promise<StartOutcome>;
+  /** True from a start's first line until it settles or is left, even before React re-renders `busy`. */
   isStarting: () => boolean;
 }
 
@@ -25,9 +33,14 @@ function failed(message: string, details: readonly string[] = []): StartOutcome 
   return { kind: "failed", message, details: [...details] };
 }
 
-async function post(body: RunRequestBody, signal: AbortSignal | undefined): Promise<StartOutcome> {
+/** `POST /api/runs` with the sheet as it stands. */
+export function postRun(body: RunRequestBody): Promise<RunStartResponse> {
+  return postJson(RUNS_PATH, body, asRunStart);
+}
+
+async function settled(send: () => Promise<RunStartResponse>): Promise<StartOutcome> {
   try {
-    const answer = await postJson(RUNS_PATH, body, asRunStart, signal);
+    const answer = await send();
     if (answer.job_id !== null) return { kind: "started", jobId: answer.job_id };
     if (answer.clarification !== null) return { kind: "clarification", text: answer.clarification };
     return failed(BAD_RESPONSE_MESSAGE);
@@ -39,11 +52,14 @@ async function post(body: RunRequestBody, signal: AbortSignal | undefined): Prom
   }
 }
 
-export function useStartRun(): StartRun {
+/** `onLeft` is called once a start that was left has settled: the server may have taken it, so list the jobs again. */
+export function useStartRun(onLeft: () => void): StartRun {
   const [busy, setBusy] = useState(false);
   // The state drives the UI; the ref closes the gap before React re-renders, so a double press posts once.
-  const inFlight = useRef(false);
+  const inFlight = useRef<symbol | null>(null);
   const mounted = useRef(true);
+  const onLeftNow = useRef(onLeft);
+  onLeftNow.current = onLeft;
 
   useEffect(() => {
     mounted.current = true;
@@ -52,19 +68,26 @@ export function useStartRun(): StartRun {
     };
   }, []);
 
-  const start = useCallback(async (body: RunRequestBody, signal?: AbortSignal): Promise<StartOutcome> => {
-    if (inFlight.current) return failed(ALREADY_STARTING_MESSAGE);
-    inFlight.current = true;
+  const start = useCallback<StartRun["start"]>(async (send, signal) => {
+    if (inFlight.current !== null) return failed(ALREADY_STARTING_MESSAGE);
+    const own = Symbol("start");
+    inFlight.current = own;
     setBusy(true);
-    try {
-      return await post(body, signal);
-    } finally {
-      inFlight.current = false;
+    const free = (): void => {
+      if (inFlight.current !== own) return; // left, and another has started since
+      inFlight.current = null;
       if (mounted.current) setBusy(false);
-    }
+    };
+    signal.addEventListener("abort", free, { once: true });
+    const outcome = await settled(send);
+    signal.removeEventListener("abort", free);
+    free();
+    if (!signal.aborted) return outcome;
+    onLeftNow.current();
+    return { kind: "left" };
   }, []);
 
-  const isStarting = useCallback((): boolean => inFlight.current, []);
+  const isStarting = useCallback((): boolean => inFlight.current !== null, []);
 
   return { busy, start, isStarting };
 }

@@ -57,11 +57,6 @@ test("an error is the input's description, not a second announcement", async () 
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("says the laser-kit settings are the defaults", () => {
-  render(<AssumptionsSection {...props()} />);
-  expect(screen.getByText("Laser kit: default settings (editable in a later version)")).toBeInTheDocument();
-});
-
 test("input ids are unique on the page and never reuse a sheet field id", () => {
   const model = buildSheetModel(SCHEMA);
   render(

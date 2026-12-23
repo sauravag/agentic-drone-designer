@@ -62,9 +62,8 @@ docker compose up web           # the new web UI: http://localhost:8090
 docker compose up ui            # the classic Streamlit form: http://localhost:8501
 ```
 
-Start either one or both: they run the same engine on the same `outputs/` folder. The new UI does not yet have explore
-alternatives, edit-and-rerun or the kit settings editor (Phase 5b); use the classic form for those. After pulling new
-code, add `--build` so the image is rebuilt.
+Start either one or both: they run the same engine on the same `outputs/` folder. After pulling new code, add
+`--build` so the image is rebuilt.
 
 Both are bound to 127.0.0.1, so they are not reachable from your network. Without an LLM key you can still design by
 filling in the requirements: the critic then uses its rule table, and the report uses a template narrative.
@@ -225,8 +224,13 @@ uses at most 3 LLM calls, and the conversation is saved with the run.
 **Edit and re-run.** The button beside the verdict opens a panel titled "Edit run #n and re-run" with every
 requirement filled in from that run. A changed field moves to the top and shows the old value with an arrow; the
 rest stay in an **All inputs** list. The new run keeps the parent's depth and kit settings, whatever the start page
-is set to now, and the panel's caption says so. **Re-run** starts it; **Cancel** closes the panel. The size class
-cannot go back to "auto" here; change that one in the form.
+is set to now, and the panel's caption says so. **Re-run** starts it; **Cancel** closes the panel.
+
+This panel edits the mission inputs only. To change design assumptions or laser kit settings on a re-run, use the new
+web UI, whose sheet holds all of them.
+
+Four things need a new design in both UIs: the mission name, the sensor type of a Custom payload, the EPP foam
+densities, and a chosen size class back to "auto".
 
 ![The Edit and re-run panel with the endurance changed](docs/images/ui-edit-rerun.png)
 
@@ -484,9 +488,10 @@ the Group 2 line on the way is reported in its new group, without a kit.
 retention) are not checked, and every kit says so. Kits above the Group 2 line are not enabled.
 
 To change the bed, kerf, sheet and tube stock or the structural allowables, use the **Laser kit settings** tab under
-**Advanced** in the web form, or pass `--fabrication PATH` (a `FabricationSettings` JSON) on the command line. A
-Group 3 design, or one where no stock tube passes the checks or a part does not fit the bed, gets no kit; the run
-falls back to the model estimate and the report says why.
+**Advanced** in the classic form or the **Laser kit settings** section of the new UI's mission sheet, or pass
+`--fabrication PATH` (a `FabricationSettings` JSON) on the command line. A Group 3 design, or one where no stock tube
+passes the checks or a part does not fit the bed, gets no kit; the run falls back to the model estimate and the report
+says why.
 
 ## Cost estimate
 
@@ -543,8 +548,8 @@ is refused with a message saying FPV is not in the CLI yet.
 A new web UI is being built to replace the Streamlit form: a React front end over a thin FastAPI back end that calls
 the same engine. The design is in
 [docs/superpowers/specs/2026-12-15-web-ui-design.md](docs/superpowers/specs/2026-12-15-web-ui-design.md). Phase 1, the
-API, and the setup, designing, results, history and design chat screens are merged. The Streamlit app stays until the new
-UI does everything it does.
+API, and the setup, designing, results, history and design chat screens are merged, with exploring, re-runs and the kit
+settings. The Streamlit app stays until the new UI is ready to replace it.
 
 `docker compose up web` serves the page and the API together on http://localhost:8090, with full depth and the simulated
 flight. To run the API on the host:
@@ -569,13 +574,44 @@ its own copy. The page is sent with a content security policy that allows only t
 | `GET /api/jobs/{job_id}/events` | Server-Sent Events: the progress steps and stage files as they land, then `done` with the run id (or an error) |
 | `GET /api/runs` | the history from the run folders, newest first, 50 per page; it survives restarts |
 | `GET /api/runs/{run_id}` | the run as JSON: the display rows the results view shows, plus raw arrays for charts |
+| `POST /api/runs/{run_id}/chat` | one design chat turn (question, checked what-ifs, optional proposal), saved with the run; needs an LLM key |
+| `POST /api/runs/{run_id}/explore` | what would make a design that works lighter, saved as `explore.json`; one at a time for the whole server (409 while one runs) |
+| `POST /api/runs/{run_id}/rerun/draft` | the mission sheet and kit settings of a run, ready to edit; for an option or a chat proposal, also its review |
+| `POST /api/runs/{run_id}/rerun/review` | an edited sheet → the old and new values and the change to run, or every problem with it (422); starts nothing |
+| `POST /api/runs/{run_id}/rerun` | run the reviewed change with the reviewed kit settings → a job id |
 | `GET /api/runs/{run_id}/files/{path}`, `GET /api/runs/{run_id}/viewer` | a run file, and the 3D viewer for a sandboxed iframe |
 
 One design worker runs the designs one at a time (OpenVSP and SITL are one per process), with at most 5 waiting.
 The server listens on 127.0.0.1 and accepts only `127.0.0.1` and `localhost` as hosts (`ISR_FORGE_ALLOWED_HOSTS` to
 change), refuses state-changing requests from another origin, and returns user and LLM text verbatim. Run folders
 and the catalogue come from `ISR_FORGE_OUTPUTS` and `ISR_FORGE_DB` (defaults `outputs/` and the usual catalogue).
-Chat, explore and re-run endpoints come with the later phases.
+
+### Explore, edit and re-run, and kit settings
+
+On a design that works, **Explore alternatives** checks what would make it lighter and saves the answer to the run
+folder. **Edit and re-run** reopens the mission sheet with that run's values, marks what you change, and lists old → new
+before anything runs; chat proposals and explore options open the same review. The laser kit settings are a section of
+the mission sheet.
+
+1. **Explore alternatives** is on the Overview tab, under the verdict, and also a button in the design chat's column. It
+   checks sizing and the parts list only, and can take a few minutes. One check runs at a time for the whole server. You
+   may leave the page: the check goes on, and its answer is there when you open the run again. Its time is limited, so
+   while a design is running it may mark some changes "not checked (ran out of time)"; explore again when the design has
+   finished. Exploring again replaces the saved answer.
+2. A run that did not close lists the changes that would close it instead. **Select** on any option opens its review.
+3. **Edit and re-run** needs a finished design. Change the sheet, then press **Review changes**. If something is wrong,
+   every problem is listed at once and marked at its field.
+4. **Review the change** lists each old and new value, the depth and which kit settings are used. **Re-run** starts a new
+   run linked to the original, which stays as it is. **Edit the values** goes back to the sheet; **Cancel** drops the edits.
+5. A re-run is as thorough as the original. If this machine cannot run that depth (a full design outside Docker), the
+   review says so and **Re-run** is off. For an older run that does not record its depth, the mission
+   sheet shows the depth choices.
+6. **Laser kit settings** apply to a new design or a re-run. A re-run starts from the original's settings; an older run
+   that does not record them starts from the defaults, and the review says so. The same goes for the design
+   assumptions. Settings too large for the form (over 100 tubes, for example) can't be edited, but a re-run keeps them.
+
+Exploring, options and re-runs need no LLM key. Only the design chat does, and without a key its suggestions are off and
+say why. What a re-run cannot change is listed under "Designer in the loop".
 
 ### Web UI (development)
 
@@ -594,9 +630,8 @@ Aero & CAD, 3D, Flight test, Critic, Report and Files tabs, with every file and 
 open from the left rail (every run on disk, 50 at a time, each with where it came from), even after a restart, and
 behave like the live run. The results dock holds the run's design chat: ask a follow-up and the assistant checks
 what-ifs with sizing + catalog before it answers; the chat is saved to the run folder in the same `design_chat.json`
-the Streamlit app writes (each UI adds its turns to what is already saved, so neither erases the other's; only two questions saved in the same instant can lose one, the last writer's). Explore,
-edit-and-rerun and the kit settings editor come in Phase 5b. `cd web && npm test` runs the
-front-end tests.
+the Streamlit app writes (each UI adds its turns to what is already saved, so neither erases the other's; only two
+questions saved in the same instant can lose one, the last writer's). `cd web && npm test` runs the front-end tests.
 
 Known behaviour: Watch keeps the draft. After watching a run from "Running now", the sheet stays read-only with your
 draft in it; once that run ends, "Back to the mission sheet" brings the draft back to edit (New design clears it).
@@ -624,7 +659,9 @@ Each run writes `outputs/<UTC timestamp>-<mission>/`:
 | `critic_log.json`, `run_summary.json` | every critic pass and the final status |
 | `requirements.json`, `sizing.json`, `aero.json`, `cad.json`, `fcs.json` | stage outputs |
 | `assumptions.json` | the design assumptions the run used |
+| `fabrication.json` | the laser kit settings the run used |
 | `options.json` | explorer options with their results (when the explorer ran) |
+| `explore.json` | the alternatives found by **Explore alternatives** in the new web UI (the classic form keeps its own in the session) |
 | `design_chat.json` | the design chat (once you chat in the web form) |
 | `origin.json` | where a run started through the web API came from (form, description or re-run) and its parent run |
 

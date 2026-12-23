@@ -9,6 +9,7 @@ import { fakeFetch, type FakeRoute } from "../test/fakeFetch";
 import { JOB_EVENTS, META_DOCKER, RAW_RUN_DETAIL, RUN_DETAIL } from "../test/fixtures";
 import { CHAT_BOX_LABEL } from "./chatCopy";
 import { ARCHIVE_LABEL } from "./download";
+import { EDIT_LABEL } from "./optionsCopy";
 import {
   designedInText, RESULTS_FAILED_PREFIX, RESULTS_LOADING_TEXT, RESULTS_STILL_WRITING_TEXT, TRY_AGAIN,
 } from "./resultsCopy";
@@ -44,7 +45,8 @@ function show(route: FakeRoute = { status: 200, json: RAW_RUN_DETAIL }, run = en
   const { calls } = fakeFetch({ [ROUTE]: route });
   const onBackToSheet = vi.fn();
   const user = userEvent.setup();
-  render(<ResultsScreen run={run} missionName="Demo" llm={META_DOCKER.llm} chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={onBackToSheet} />);
+  render(<ResultsScreen run={run} missionName="Demo" llm={META_DOCKER.llm}
+    chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={onBackToSheet} onOpenRerun={vi.fn()} />);
   return { calls, onBackToSheet, user };
 }
 
@@ -75,7 +77,7 @@ test("without focus the outcome is spoken once by its own region", async () => {
   await screen.findByRole("tab", { name: "Overview" });
 });
 
-test("the header holds only the heading, Download all and Back; the verdict sentence is said once", async () => {
+test("the header holds the heading and its three actions; the verdict sentence is said once", async () => {
   const { onBackToSheet, user } = show();
   await screen.findByRole("tab", { name: "Overview" });
   const sentence = RUN_DETAIL.summary?.verdict?.sentence ?? "";
@@ -83,7 +85,8 @@ test("the header holds only the heading, Download all and Back; the verdict sent
   expect(screen.getAllByText(sentence)).toHaveLength(1);
   const header = screen.getByRole("heading", { level: 2 }).closest("header") as HTMLElement;
   expect(within(header).queryByText(sentence)).toBeNull();
-  expect(within(header).getByRole("button", { name: ARCHIVE_LABEL })).toBeInTheDocument();
+  expect(within(header).getAllByRole("button").map((button) => button.textContent)).toEqual([
+    EDIT_LABEL, ARCHIVE_LABEL, BACK_TO_SHEET]);
   await user.click(within(header).getByRole("button", { name: BACK_TO_SHEET }));
   expect(onBackToSheet).toHaveBeenCalledTimes(1);
 });
@@ -192,7 +195,8 @@ test("a zip started on the Files tab still arrives after switching tabs, and the
   const held = holdArchive();
   const { saved } = spyOnSaves();
   const user = userEvent.setup();
-  render(<ResultsScreen run={ended()} missionName="Demo" llm={META_DOCKER.llm} chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={vi.fn()} />);
+  render(<ResultsScreen run={ended()} missionName="Demo" llm={META_DOCKER.llm}
+    chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={vi.fn()} onOpenRerun={vi.fn()} />);
   await user.click(await screen.findByRole("tab", { name: "Files" }));
   await user.click(within(screen.getByRole("tabpanel")).getByRole("button", { name: ARCHIVE_LABEL }));
   const header = screen.getByRole("heading", { level: 2 }).closest("header") as HTMLElement;
@@ -208,7 +212,8 @@ test("a zip that fails after a tab switch is said once in the screen's one downl
   const held = holdArchive();
   spyOnSaves();
   const user = userEvent.setup();
-  render(<ResultsScreen run={ended()} missionName="Demo" llm={META_DOCKER.llm} chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={vi.fn()} />);
+  render(<ResultsScreen run={ended()} missionName="Demo" llm={META_DOCKER.llm}
+    chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={vi.fn()} onOpenRerun={vi.fn()} />);
   const header = (await screen.findByRole("heading", { level: 2 })).closest("header") as HTMLElement;
   await screen.findByRole("tab", { name: "Overview" });
   await user.click(within(header).getByRole("button", { name: ARCHIVE_LABEL }));
@@ -226,7 +231,8 @@ test("leaving the results aborts a download in flight", async () => {
   spyOnSaves();
   const user = userEvent.setup();
   const { unmount } = render(
-    <ResultsScreen run={ended()} missionName="Demo" llm={META_DOCKER.llm} chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={vi.fn()} />);
+    <ResultsScreen run={ended()} missionName="Demo" llm={META_DOCKER.llm}
+    chatMaxChars={CHAT_MAX_CHARS} onBackToSheet={vi.fn()} onOpenRerun={vi.fn()} />);
   await screen.findByRole("tab", { name: "Overview" });
   const header = screen.getByRole("heading", { level: 2 }).closest("header") as HTMLElement;
   await user.click(within(header).getByRole("button", { name: ARCHIVE_LABEL }));

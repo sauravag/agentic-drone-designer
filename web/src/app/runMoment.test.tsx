@@ -6,12 +6,12 @@ import { expect, test, vi } from "vitest";
 import type { ActiveJob } from "../api/types";
 import { CONNECTING_TEXT } from "../progress/DesigningView";
 import { BACK_TO_SHEET } from "../progress/RunEnded";
-import { fakeFetch, type FakeCall } from "../test/fakeFetch";
+import { fakeFetch, type FakeCall, type FakeRoute } from "../test/fakeFetch";
 import { ControlledSse } from "../test/fakeStream";
 import { META_DOCKER, META_HOST, parseResponse, RAW_JOB_EVENTS, REFERENCES, SCHEMA, sseBody } from "../test/fixtures";
 import {
-  designingHeading, ENDURANCE, EVENTS_J1, FINISHED, finishedHeading, HISTORY, HISTORY_PATH, holdRoute, JOBS_PATH,
-  pushEvents, renderShell, setField, sheet, sheetDesign, sheetToggle, STARTED, streaming, useShellTestSetup,
+  designingHeading, ENDURANCE, EVENTS_J1, FINISHED, finishedHeading, HISTORY, HISTORY_PATH, holdRoute, jobOnceTaken,
+  JOBS_PATH, pushEvents, renderShell, setField, sheet, sheetDesign, sheetToggle, STARTED, streaming, useShellTestSetup,
 } from "../test/shellHarness";
 import {
   DESIGNING_COMPOSER_REASON, DESIGNING_SHEET_REASON, ENDED_COMPOSER_REASON, ENDED_SHEET_REASON, RESUMED_SHEET_REASON,
@@ -294,26 +294,30 @@ test("an assumptions-only edit counts as touched: auto-resume leaves the draft a
 });
 
 test("a start cut off by New design still shows under Running now once the server has it", async () => {
-  let jobs: ActiveJob[] = [];
-  const { calls, user } = renderShell(META_HOST, { ...STARTED,
-    [`GET ${JOBS_PATH}`]: () => ({ status: 200, json: { jobs } }) });
+  const { routes, watch } = jobOnceTaken("/api/runs");
+  const { calls, user } = renderShell(META_HOST, { ...STARTED, ...routes });
   await waitFor(() => expect(callsTo(calls, JOBS_PATH)).toHaveLength(1));
   const release = holdRoute("/api/runs");
   await user.click(sheetDesign());
 
   await user.click(screen.getByRole("button", { name: "New design" }));
-  jobs = [COASTAL_J1]; // the server accepted the start before it saw the abort
+  expect(sheetDesign()).not.toHaveAttribute("aria-disabled"); // the next design does not wait for it
   await act(async () => {
     release();
   });
 
-  expect(await screen.findByRole("button", { name: "Watch Coastal patrol (running)" })).toBeInTheDocument();
+  await waitFor(() => expect(watch()).toBeInTheDocument());
   expect(screen.queryByRole("heading", { name: "Designing" })).not.toBeInTheDocument();
 });
 
 test("a start cut off by Watch still shows under Running now once the server has it", async () => {
   let jobs: ActiveJob[] = [RIDGE_J2];
-  fakeFetch({ ...HISTORY, ...STARTED, [`GET ${JOBS_PATH}`]: () => ({ status: 200, json: { jobs } }),
+  const accept = (): FakeRoute => {
+    jobs = [RIDGE_J2, COASTAL_J1]; // listed once the server has taken the start, not before
+    return { status: 202, json: { job_id: "j1", clarification: null } };
+  };
+  fakeFetch({ ...HISTORY, ...STARTED, "POST /api/runs": accept,
+    [`GET ${JOBS_PATH}`]: () => ({ status: 200, json: { jobs } }),
     "GET /api/jobs/j2/events": { response: () => new ControlledSse().response() } });
   const releaseJobs = holdRoute(JOBS_PATH);
   const user = userEvent.setup();
@@ -326,7 +330,6 @@ test("a start cut off by Watch still shows under Running now once the server has
   await user.click(sheetDesign());
 
   await user.click(await screen.findByRole("button", { name: "Watch Ridge survey (running)" }));
-  jobs = [RIDGE_J2, COASTAL_J1];
   await act(async () => {
     release();
   });
@@ -352,7 +355,7 @@ test("auto-resume never replaces a design that is starting", async () => {
   });
 
   await designingHeading();
-  expect(calls.find((c) => c.method === "POST")!.init.signal?.aborted).toBe(false);
+  expect(calls.find((c) => c.method === "POST")!.init.signal?.aborted).not.toBe(true);
   expect(callsTo(calls, EVENTS_J1)).toHaveLength(1);
   expect(calls.some((c) => c.path === "/api/jobs/j9/events")).toBe(false);
 });

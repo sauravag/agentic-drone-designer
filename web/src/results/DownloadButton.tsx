@@ -18,7 +18,7 @@ export function DownloadButton({ label, state, onClick }: Props) {
   const stateText = state.kind === "downloading" ? DOWNLOADING_TEXT : state.kind === "failed" ? state.message : null;
   return (
     <>
-      <button type="button" onClick={onClick} aria-disabled={isBusy ? "true" : undefined}
+      <button type="button" className="button" onClick={onClick} aria-disabled={isBusy ? "true" : undefined}
         aria-describedby={stateText === null ? undefined : stateId}>{label}</button>
       {stateText !== null && (
         <>

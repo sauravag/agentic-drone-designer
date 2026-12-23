@@ -1,10 +1,9 @@
-"""One design-chat exchange (runs on the side pool) and the gate that allows one question per run at a time.
+"""One design-chat exchange (runs on the side pool).
 
 `agent_service.chat` is called through its module and `append_chat` through this module's globals so a test can replace
 either. Kept free of Streamlit.
 """
 import logging
-import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -33,25 +32,6 @@ class ChatTurn:
     view: AgentRunView
     history: tuple[ChatMessage, ...]
     saved: bool
-
-
-class ChatGate:
-    """The runs with a question in flight: `claim` is False when the run already has one."""
-
-    def __init__(self) -> None:
-        self._lock: threading.Lock = threading.Lock()
-        self._claimed: set[str] = set()
-
-    def claim(self, run_id: str) -> bool:
-        with self._lock:
-            if run_id in self._claimed:
-                return False
-            self._claimed.add(run_id)
-            return True
-
-    def release(self, run_id: str) -> None:
-        with self._lock:
-            self._claimed.discard(run_id)
 
 
 def ask(run_dir: Path, message: str, db_path: Path) -> ChatTurn:

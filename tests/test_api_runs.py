@@ -4,15 +4,19 @@ import json
 import threading
 from typing import Any, Final
 
+import pytest
+
 from src import pipeline
 from src.agent.parse_preview import FPV_CLARIFICATION
 from src.api.jobs import MAX_QUEUED_JOBS, Job, RunHooks
-from src.api.run_service import PARSE_NOTE_MAX_CHARS, PARSE_NOTES_MAX, RunSpec
+from src.api.run_service import INVALID_SHEET_MESSAGE, PARSE_NOTE_MAX_CHARS, PARSE_NOTES_MAX, RunSpec
 from src.api.settings import ApiSettings
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.ui.examples import G1_ELECTRIC_FW
+from src.ui.kit_form import kit_form
 from src.ui.plain_labels import FIELD_LABELS
 from src.ui.presenters import form_defaults
 from tests.agent_fakes import SRS_DRAFT, SRS_PROMPT, ScriptedLLM
@@ -283,3 +287,93 @@ def test_a_sheet_asking_for_the_removed_lidar_runs_unstated_with_a_note(tmp_path
     spec = _spec_of((tmp_path, catalog), sheet)
     assert (spec.requirements.payload_model, spec.requirements.payload_sensor_type) == ("custom", None)
     assert spec.parse_notes == (LIDAR_REMOVED_NOTE,)
+
+
+def _kit(**values: Any) -> dict[str, Any]:
+    form = kit_form(DEFAULT_FABRICATION)
+    return json.loads(form.model_copy(update={"values": {**form.values, **values}}).model_dump_json(by_alias=True))
+
+
+def test_kit_settings_reach_the_run(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        job_id = _start(client, kit=_kit(bed_width_m=500.0))
+        run_id = job_events(client, job_id)[-1][1]["run_id"]
+    recorded = json.loads((tmp_path / "outputs" / run_id / "fabrication.json").read_text())
+    assert recorded["bed_width_m"] == 0.5 and recorded["bed_height_m"] == DEFAULT_FABRICATION.bed_height_m
+
+
+def test_an_untouched_kit_is_the_default_kit(tmp_path, catalog):
+    seen: list[RunSpec] = []
+    def runner(spec: RunSpec, settings: ApiSettings, hooks: RunHooks) -> AgentRunView:
+        seen.append(spec)
+        return AgentRunView("converged", run_id=None)
+    with api_client(api_settings(tmp_path, catalog), runner) as client:
+        job_events(client, _start(client, kit=_kit()))
+    assert seen[0].fabrication == DEFAULT_FABRICATION
+
+
+def test_kit_errors_are_422_in_the_panels_words(tmp_path, catalog):
+    kit = _kit()
+    kit["sheets"] = [{**row, "Families": row["Families"].replace("rib", "").strip(", ")} for row in kit["sheets"]]
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(endurance_hours=99.0), "depth": "quick",
+                                                  "kit": kit})
+    body = response.json()
+    assert response.status_code == 422 and body["message"] == INVALID_SHEET_MESSAGE
+    assert body["field_errors"][0].startswith(FIELD_LABELS["endurance_hours"])
+    assert "Laser kit: part family 'rib' must be on exactly one sheet, found 0" in body["field_errors"]
+
+
+def test_a_kit_and_a_fabrication_together_are_422(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick", "kit": _kit(),
+                                                  "fabrication": DEFAULT_FABRICATION.model_dump(mode="json")})
+    assert response.status_code == 422
+    assert response.json()["message"] == "Send the kit settings as kit or as fabrication, not both."
+    assert response.json()["field_errors"] == []
+
+
+@pytest.mark.parametrize("bad", ["1e999", '"abc"'])
+def test_a_non_finite_or_text_kit_number_is_422(tmp_path, catalog, bad):
+    raw = json.dumps({"requirements": _sheet(), "depth": "quick", "kit": _kit(bed_width_m=0.0)}).replace(
+        '"bed_width_m": 0.0', f'"bed_width_m": {bad}')
+    assert f'"bed_width_m": {bad}' in raw
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", content=raw, headers={"content-type": "application/json"})
+    assert response.status_code == 422
+
+
+BLANK_TUBE = {"OD (mm)": None, "ID (mm)": None}
+
+
+@pytest.mark.parametrize("edits, error", [
+    ({"rods": "1" * 501}, "Rod diameters: Use at most 500 characters"),
+    ({"dbox": "1" * 501}, "D-box sheets: Use at most 500 characters"),
+    ({"tubes": [{"OD (mm)": 6, "ID (mm)": 4}] * 101}, "Tube stock takes at most 100 rows"),
+    ({"tubes": [BLANK_TUBE, {"OD (mm)": "6", "ID (mm)": 4}]}, "Tube row 1: OD (mm): Enter a number"),
+    ({"sheets": [{"Name": "n" * 201}]}, "Sheet row 1: Name: Use at most 200 characters"),
+    ({"values": {"bed_width_m": "abc"}}, "Bed width (mm): Enter a number"),
+    ({"values": {"bed_width": 1}}, "unknown setting 'bed_width'"),
+])
+def test_what_the_kits_shape_refuses_is_said_in_the_panels_words(tmp_path, catalog, edits, error):
+    """Rows are counted as every other kit error counts them: without the wholly blank ones."""
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick",
+                                                  "kit": {**_kit(), **edits}})
+    assert response.status_code == 422 and response.json()["field_errors"] == [f"Laser kit: {error}"]
+
+
+def test_a_kit_that_is_no_kit_is_422_in_words(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        for kit in ("x", {**_kit(), "extra": 1}, {**_kit(), "tubes": ["x"]}, {**_kit(), "tubes": 3}):
+            response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick", "kit": kit})
+            assert response.status_code == 422
+            assert all(e.startswith("Laser kit: ") for e in response.json()["field_errors"])
+
+
+def test_an_overflowing_kit_value_is_422(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick",
+                                                  "kit": _kit(sigma_allow_pa=1e305)})
+    assert response.status_code == 422 and response.json()["message"] == INVALID_SHEET_MESSAGE
+    assert response.json()["field_errors"][0].endswith(": number is too large")

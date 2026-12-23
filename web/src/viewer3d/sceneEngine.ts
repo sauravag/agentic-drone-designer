@@ -17,7 +17,7 @@ import {
   type Aircraft, buildAircraft, buildCgMarker, buildGround, buildScaleBar, buildTrail, disposeTree, GROUND_CLEARANCE_M,
   paintGround, repaintParts, type SceneColors,
 } from "./sceneBuild";
-import { chaseView, DEFAULT_DISTANCE_RADII, easeInOut, lerpView, placeCamera, viewOf } from "./sceneCamera";
+import { chaseView, easeInOut, fittingDistance, lerpView, placeCamera, viewOf } from "./sceneCamera";
 import { createReplayDriver, type ReplayDriver, type ReplayState } from "./sceneReplay";
 import type { SceneData } from "./sceneTypes";
 import { CONTEXT_LOST_TEXT } from "./viewerCopy";
@@ -167,13 +167,14 @@ function runEngine(
   controls: OrbitControls,
 ): SceneEngine {
   const { scene, camera, aircraft, cgMarker } = stage;
-  const { radius } = aircraft;
+  const { radius, reach } = aircraft;
   const target = aircraft.group.position;
   let active = true;
   let lastFrameMs: number | null = null;
   let cameraMode: CameraMode = "orbit";
   let headingDeg = 0;
   let ease: CameraEase | null = null;
+  let isFitted = true; // the distance is the engine's: false once the user zooms or drags, until a reset
   let followView = chaseView(radius);
   const lastTarget = new Vector3();
 
@@ -248,11 +249,22 @@ function runEngine(
     renderer.render(scene, camera);
   };
 
-  const resize = (width: number, height: number): void => {
+  const setPictureSize = (width: number, height: number): void => {
     renderer.setSize(width, height);
     camera.aspect = width > 0 && height > 0 ? width / height : 1;
     camera.updateProjectionMatrix();
   };
+
+  const resize = (width: number, height: number): void => {
+    setPictureSize(width, height);
+    if (!isFitted || cameraMode === "chase") return;
+    const distance = fittingDistance(camera, radius, reach);
+    if (ease) ease = { ...ease, to: { ...ease.to, distance } };
+    else placeAt({ ...currentView(), distance });
+  };
+
+  const onUserMove = (): void => { isFitted = false; };
+  controls.addEventListener("start", onUserMove); // a drag, the wheel or a pinch
 
   const applyMode = (mode: ViewMode): void => {
     const xray = mode === "xray";
@@ -299,11 +311,12 @@ function runEngine(
   // Start: draw the replay's first sample (or rest on the grid), frame the aircraft, then begin the loop.
   applyMode("shape");
   replay?.seek(replay.range.start);
-  const homeView = (): OrbitView => ({ ...VIEW_PRESETS.three_quarter, distance: DEFAULT_DISTANCE_RADII * radius });
-  placeAt(homeView());
+  const homeView = (): OrbitView =>
+    ({ ...VIEW_PRESETS.three_quarter, distance: fittingDistance(camera, radius, reach) });
   renderer.setPixelRatio(window.devicePixelRatio || 1);
   container.append(renderer.domElement);
-  resize(container.clientWidth, container.clientHeight);
+  setPictureSize(container.clientWidth, container.clientHeight);
+  placeAt(homeView());
   renderer.domElement.addEventListener(CONTEXT_LOST_EVENT, onContextLost);
   renderer.setAnimationLoop(frame);
 
@@ -327,6 +340,8 @@ function runEngine(
       moveCamera({ ...VIEW_PRESETS[preset], distance: currentView().distance }, false);
     }),
     orbit: whileActive((action: OrbitAction) => {
+      if (action === "reset") isFitted = true;
+      if (action === "zoomIn" || action === "zoomOut") isFitted = false;
       if (action === "reset") moveCamera(homeView(), false);
       else moveCamera(applyOrbit(currentView(), action, radius), true);
     }),

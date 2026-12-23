@@ -22,9 +22,10 @@ from src.ui import agent_service, design_loop
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
 from src.ui.chat_store import ChatTooLong, append_chat
-from src.ui.chat_text import (AIRFRAME_MODE, AUTO_OPEN_MODES, CHAT_FAILURE, CHAT_HEADING, LLM_FAILURE, MAX_MESSAGE_CHARS,
-                              NO_LLM_SHORT, OPENING_GATES, PLACEHOLDER, SAVE_FAILURE, SPINNER_TEXT, failed_gate_details,
-                              has_effect, knobs_text, rounds_text, stray_numbers_text, what_if_rows)
+from src.ui.chat_text import (AIRFRAME_MODE, AUTO_OPEN_MODES, CHAT_FAILURE, CHAT_HEADING, LLM_FAILURE,
+                              MAX_MESSAGE_CHARS, NO_LLM_SHORT, OPENING_GATES, PLACEHOLDER, REVIEW_CHANGE, SAVE_FAILURE,
+                              SPINNER_TEXT, failed_gate_details, has_effect, knobs_text, rounds_text,
+                              stray_numbers_text, what_if_rows)
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +95,7 @@ def _agent_extras(message: ChatMessage, ordinal: int, view: AgentRunView) -> Non
     st.caption(rounds_text(message.rounds))
     if message.proposal is not None and has_effect(message, view):
         st.markdown(f"Proposed: **{change_text(message.proposal, view)}**")
-        st.button("Review this change", key=f"{PROPOSAL_PREFIX}{ordinal}", on_click=design_loop.select_change,
+        st.button(REVIEW_CHANGE, key=f"{PROPOSAL_PREFIX}{ordinal}", on_click=design_loop.select_change,
                   args=(message.proposal, "chat"), help="Fills the review panel; nothing runs until you press Re-run")
 
 

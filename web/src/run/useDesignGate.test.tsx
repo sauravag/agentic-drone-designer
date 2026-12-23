@@ -1,4 +1,4 @@
-import { render, renderHook, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useReducer } from "react";
 import { expect, test, vi } from "vitest";
@@ -132,4 +132,21 @@ test("showFirstProblem returns true once it has focused the field", () => {
   // Act / Assert
   expect(result.current.showFirstProblem()).toBe(true);
   expect(screen.getByLabelText("Endurance (h)")).toHaveFocus();
+});
+
+test("the kit's invalid settings count in the blocker and are focused last; without a kit there are none", () => {
+  const form = SCHEMA.fabrication.form!;
+  const base = { model: MODEL, values: { ...SCHEMA.defaults }, groups: GROUPS,
+    assumptions: initMission(SCHEMA).assumptions, depth: "quick" as const };
+  const kit = { ...form.defaults, values: { ...form.defaults.values, bed_width_m: null, kerf_m: -1 } };
+  render(<input id="kit-bed_width_m" aria-label="Bed" />);
+
+  const { result } = renderHook(() => useDesignGate({ ...base, kitForm: form, kit }));
+  expect([...result.current.kitErrors.keys()]).toEqual(["bed_width_m", "kerf_m"]);
+  expect(result.current.blocker).toBe("Fix 2 fields on the sheet first.");
+  act(() => expect(result.current.showFirstProblem()).toBe(true));
+  expect(screen.getByLabelText("Bed")).toHaveFocus();
+
+  const none = renderHook(() => useDesignGate({ ...base, kitForm: null, kit: null })).result.current;
+  expect(none).toMatchObject({ blocker: null, kitErrors: new Map() });
 });

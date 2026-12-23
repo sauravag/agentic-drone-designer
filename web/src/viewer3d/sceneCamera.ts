@@ -11,8 +11,22 @@ const FULL_TURN_DEG = 360;
 const HALF_TURN_DEG = 180;
 const CHASE_BEHIND_RADII = 3.5;
 const CHASE_ABOVE_RADII = 1.0;
-/** The starting and reset distance, in bounding radii (viewer.js's start view: |(1.6, 1.0, -2.0)|). */
-export const DEFAULT_DISTANCE_RADII = Math.hypot(1.6, 1.0, 2.0);
+/** The nearest starting distance, in bounding radii (viewer.js's start view: |(1.6, 1.0, -2.0)|). */
+const DEFAULT_DISTANCE_RADII = Math.hypot(1.6, 1.0, 2.0);
+
+/** Room between the aircraft and the edge of the picture. */
+const FIT_MARGIN = 1.05;
+
+/**
+ * The starting and reset distance: DEFAULT_DISTANCE_RADII, or farther where the panel is so narrow, or the CG so far
+ * from the middle, that a wing tip or the tail would be cut off. A sphere of `reach` about the target fits the
+ * picture both ways, so the aircraft is whole from every side and in any attitude.
+ */
+export function fittingDistance(camera: PerspectiveCamera, radius: number, reach: number): number {
+  const halfHeight = Math.tan((camera.fov / 2) * DEG);
+  const halfAngle = Math.atan(halfHeight * Math.min(camera.aspect, 1));
+  return Math.max(DEFAULT_DISTANCE_RADII * radius, (FIT_MARGIN * reach) / Math.sin(halfAngle));
+}
 
 function wrapDeg(value: number): number {
   return ((value % FULL_TURN_DEG) + FULL_TURN_DEG) % FULL_TURN_DEG;

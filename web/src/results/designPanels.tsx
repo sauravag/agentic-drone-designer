@@ -24,6 +24,8 @@ export interface PanelProps {
   onOpenFiles: () => void;
   /** The results screen's one set of downloads (shared with its header; spoken by its status region). */
   downloads: Downloads;
+  /** The run's options, which Overview shows after the verdict. */
+  optionsPanel?: ReactNode;
 }
 
 function Section({ title, children, level = 3 }: { title: string; children: ReactNode; level?: 3 | 4 }) {

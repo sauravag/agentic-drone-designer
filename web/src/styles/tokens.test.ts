@@ -50,3 +50,12 @@ test("the 3D trail and scale bar keep 3:1 against the viewer background in both 
     }
   }
 });
+
+test("small red text keeps 4.5:1 on every surface it sits on, in both themes", () => {
+  for (const selector of [':root[data-theme="dark"]', ':root[data-theme="light"]']) {
+    for (const surface of ["--side", "--bg", "--card", "--card2"]) {
+      expect(contrast(valueIn(selector, "--red"), valueIn(selector, surface)), `${selector} ${surface}`)
+        .toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});

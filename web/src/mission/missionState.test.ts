@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 
 import type { FieldValue } from "../api/types";
 import { parseResponse, REFERENCES, SCHEMA } from "../test/fixtures";
@@ -274,4 +274,30 @@ test("the describe box's unsent text is part of the draft: kept by other moves, 
   expect(missionReducer(typed, { type: "edit", changes: { endurance_hours: 6 } }).describeText).toBe("six hours");
 
   expect(missionReducer(deepFreeze(typed), { type: "newDesign" }).describeText).toBe("");
+});
+
+describe("the laser kit", () => {
+  const defaults = SCHEMA.fabrication.form!.defaults;
+  const changed = { ...defaults, rods: "3" };
+
+  test("starts at the schema's defaults; an edit posts no note and resetKit puts them back", () => {
+    expect(initMission(SCHEMA)).toMatchObject({ kit: defaults, kitDefaults: defaults });
+    const s = run({ type: "setKit", kit: changed });
+    expect(s.kit).toBe(changed);
+    expect(s.thread).toEqual([]);
+    expect(missionReducer(s, { type: "resetKit" }).kit).toEqual(defaults);
+  });
+
+  test("New design resets it; a reference and Start from defaults leave it", () => {
+    const s = run({ type: "setKit", kit: changed });
+    expect(missionReducer(s, { type: "applyReference", reference: REFERENCES[0]! }).kit).toBe(changed);
+    expect(missionReducer(s, { type: "applyDefaults" }).kit).toBe(changed);
+    expect(missionReducer(s, { type: "newDesign" }).kit).toEqual(defaults);
+  });
+
+  test("without the kit form there is no kit, and none can be set", () => {
+    const none = initMission({ ...SCHEMA, fabrication: { ...SCHEMA.fabrication, form: null } });
+    expect(none).toMatchObject({ kit: null, kitDefaults: null });
+    expect(missionReducer(none, { type: "setKit", kit: changed })).toBe(none);
+  });
 });

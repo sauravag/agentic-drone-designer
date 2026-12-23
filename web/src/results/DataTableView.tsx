@@ -59,7 +59,9 @@ export function DataTableView({ table, caption, regionLabel = caption, rowHeader
           </table>
         )}
       </div>
-      {isCapped && <button type="button" className="table-show-all" onClick={showAll}>{showAllLabel(total)}</button>}
+      {isCapped && (
+        <button type="button" className="button table-show-all" onClick={showAll}>{showAllLabel(total)}</button>
+      )}
     </div>
   );
 }

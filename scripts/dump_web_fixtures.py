@@ -9,12 +9,14 @@ from pathlib import Path
 from typing import Any, Callable, Final
 
 from scripts.report_fixture import build_report_markdown
+from scripts.rerun_fixture import build_rerun_draft
 from src.api.schema_payload import build_references, build_schema
 
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
 WEB_FIXTURES_DIR: Final[Path] = REPO_ROOT / "web" / "src" / "test" / "fixtures"
 
-FIXTURES: Final[dict[str, Callable[[], Any]]] = {"schema.json": build_schema, "references.json": build_references}
+FIXTURES: Final[dict[str, Callable[[], Any]]] = {"schema.json": build_schema, "references.json": build_references,
+                                                  "rerun_draft.json": build_rerun_draft}
 # Plain-text fixtures, written and compared verbatim
 TEXT_FIXTURES: Final[dict[str, Callable[[], str]]] = {"report.md": build_report_markdown}
 

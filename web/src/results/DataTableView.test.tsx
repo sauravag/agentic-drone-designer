@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import type { DataTable } from "../api/types";
 import { RUN_DETAIL } from "../test/fixtures";
+import tableCss from "./DataTable.css?raw";
 import { DataTableView, EMPTY_TABLE_TEXT, TABLE_PAGE_ROWS, TextList, showAllLabel } from "./DataTableView";
 
 function longTable(count: number): DataTable {
@@ -73,4 +74,9 @@ test("a text list renders items, and nothing when empty", () => {
 test("the table carries the shared data-table class", () => {
   render(<DataTableView table={longTable(1)} caption="Parts" />);
   expect(screen.getByRole("table")).toHaveClass("data-table");
+});
+
+test("a narrow column keeps whole words: only a word wider than the table may break", () => {
+  const cellRule = tableCss.match(/\.data-table td \{([^}]*)\}/)?.[1] ?? "";
+  expect(cellRule).toMatch(/overflow-wrap:\s*break-word/); // "anywhere" lets a column shrink to "ye / s"
 });

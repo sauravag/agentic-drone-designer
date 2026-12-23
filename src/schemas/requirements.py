@@ -1,6 +1,7 @@
 """Operational requirements: the validated contract between the LLM parser and the physics tools."""
 
-from typing import Any, Final, Literal, Optional
+from dataclasses import dataclass
+from typing import Any, Callable, Final, Iterator, Literal, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -56,6 +57,101 @@ PAYLOAD_EDIT_TOLERANCE: Final[float] = 1e-6  # kg and W: typed back to the datas
 
 
 MISSION_NAME_MAX_CHARS: Final[int] = 200
+
+
+# ------------------------------------------------------------------------------------- the rules between fields ---
+def _headwind(v: Mapping[str, Any]) -> Optional[str]:
+    if v["design_wind_ms"] < v["cruise_speed_ms"]:
+        return None
+    return (f"design wind {v['design_wind_ms']} m/s must be below the cruise speed {v['cruise_speed_ms']} m/s: the "
+            "aircraft could not make headway on ingress")
+
+
+def _takeoff_altitude(v: Mapping[str, Any]) -> Optional[str]:
+    if v["takeoff_altitude_m"] < v["service_ceiling_m"]:
+        return None
+    return (f"take-off altitude {v['takeoff_altitude_m']} m must be below the service ceiling "
+            f"{v['service_ceiling_m']} m (both above mean sea level)")
+
+
+def _launch(v: Mapping[str, Any]) -> Optional[str]:
+    """The launch method, the topology and the runway must agree (see `resolved_launch_method`)."""
+    topology, method, has_runway = v["airframe_topology"], v["launch_method"], v["runway_available"]
+    if topology == "quadplane_vtol":
+        return None if method == "auto" else "a quadplane launches vertically: set launch_method='auto'"
+    stays_quadplane: bool = topology == "auto" and method == "auto" and not has_runway
+    if has_runway or stays_quadplane or method == "hand":
+        return None
+    if method == "runway":
+        return ("launch_method='runway' needs runway_available=True; without a runway a fixed-wing "
+                "launches by hand")
+    return "a fixed-wing without a runway needs launch_method='hand' (or choose a VTOL quadplane)"
+
+
+def _layout_is_built(v: Mapping[str, Any]) -> Optional[str]:
+    """A layout must be built for the topology; `auto` can resolve to either, so both must be."""
+    if v["airframe_topology"] != "auto":
+        topologies: tuple[str, ...] = (v["airframe_topology"],)
+    else:  # a hand launch rules the quadplane out
+        topologies = ("fixed_wing",) if v["launch_method"] == "hand" else ("fixed_wing", "quadplane_vtol")
+    missing = [t for t in topologies if (v["airframe_layout"], t) not in ENABLED_LAYOUTS]
+    if not missing:
+        return None
+    available = sorted({f"{layout} ({topology})" for layout, topology in ENABLED_LAYOUTS})
+    return (f"airframe layout {v['airframe_layout']!r} is not available yet for {', '.join(missing)}; available: "
+            f"{', '.join(available)}")
+
+
+def _epp_launch(v: Mapping[str, Any]) -> Optional[str]:
+    """An EPP wing needs a hand-launched fixed-wing (quadplanes force launch_method='auto'). Group 1 follows from the
+    hand-launch mass limit, which never exceeds the Group 1 ceiling."""
+    if v["wing_material"] != EPP_WING or v["launch_method"] == "hand":
+        return None
+    return f"{EPP_NEEDS_HAND_LAUNCH}: set launch_method='hand' (no runway, no VTOL)"
+
+
+def _epp_layout(v: Mapping[str, Any]) -> Optional[str]:
+    """An EPP wing needs a layout with kit parts."""
+    if v["wing_material"] != EPP_WING or v["airframe_layout"] in EPP_LAYOUTS:
+        return None
+    return (f"an EPP wing is not available yet for airframe layout {v['airframe_layout']!r}; available: "
+            f"{', '.join(EPP_LAYOUTS)}")
+
+
+@dataclass(frozen=True)
+class FieldRule:
+    """A rule between fields: the ones it reads, and why their values break it (None when they do not)."""
+    reads: tuple[str, ...]
+    broken: Callable[[Mapping[str, Any]], Optional[str]]
+
+
+# In the order the schema checks them: it raises the first broken one.
+REQUIREMENT_RULES: Final[tuple[FieldRule, ...]] = (
+    FieldRule(("design_wind_ms", "cruise_speed_ms"), _headwind),
+    FieldRule(("takeoff_altitude_m", "service_ceiling_m"), _takeoff_altitude),
+    FieldRule(("airframe_topology", "launch_method", "runway_available"), _launch),
+    FieldRule(("airframe_layout", "airframe_topology", "launch_method"), _layout_is_built),
+    FieldRule(("wing_material", "launch_method"), _epp_launch),
+    FieldRule(("wing_material", "airframe_layout"), _epp_layout),
+)
+
+
+def broken_rules(values: Mapping[str, Any]) -> Iterator[str]:
+    """The message of every rule that `values` break, in order. A rule waits for all the fields it reads: leave a
+    value out when it is not valid on its own."""
+    for rule in REQUIREMENT_RULES:
+        message = rule.broken(values) if all(name in values for name in rule.reads) else None
+        if message is not None:
+            yield message
+
+
+def with_legacy_launch(data: Any) -> Any:
+    """Records saved before launch methods existed could hold a fixed-wing with no runway (the form allowed it); that
+    was how a hand launch was expressed. Only an absent launch_method is migrated: a stated one is strict."""
+    if (isinstance(data, dict) and "launch_method" not in data and data.get("airframe_topology") == "fixed_wing"
+            and data.get("runway_available") is False):
+        return {**data, "launch_method": "hand"}
+    return data
 
 
 class OperationalRequirements(BaseModel):
@@ -122,65 +218,16 @@ class OperationalRequirements(BaseModel):
         return payload_edited(self.payload_model, self.payload_mass_kg, self.payload_power_w)
 
     @model_validator(mode="after")
-    def _flyable_site_and_wind(self) -> "OperationalRequirements":
-        if self.design_wind_ms >= self.cruise_speed_ms:
-            raise ValueError(f"design wind {self.design_wind_ms} m/s must be below the cruise speed "
-                             f"{self.cruise_speed_ms} m/s: the aircraft could not make headway on ingress")
-        if self.takeoff_altitude_m >= self.service_ceiling_m:
-            raise ValueError(f"take-off altitude {self.takeoff_altitude_m} m must be below the service ceiling "
-                             f"{self.service_ceiling_m} m (both above mean sea level)")
-        self._check_launch()
-        self._check_layout_enabled()
-        self._check_wing_material()
+    def _rules_between_fields(self) -> "OperationalRequirements":
+        """Raises the first of REQUIREMENT_RULES that is broken."""
+        for message in broken_rules(dict(self)):
+            raise ValueError(message)
         return self
-
-    def _check_wing_material(self) -> None:
-        """An EPP wing needs a hand-launched fixed-wing (quadplanes force launch_method='auto') on a layout with
-        kit parts. Group 1 follows from the hand-launch mass limit, which never exceeds the Group 1 ceiling."""
-        if self.wing_material != EPP_WING:
-            return
-        if self.launch_method != "hand":
-            raise ValueError(f"{EPP_NEEDS_HAND_LAUNCH}: set launch_method='hand' (no runway, no VTOL)")
-        if self.airframe_layout not in EPP_LAYOUTS:
-            raise ValueError(f"an EPP wing is not available yet for airframe layout {self.airframe_layout!r}; "
-                             f"available: {', '.join(EPP_LAYOUTS)}")
-
-    def _check_launch(self) -> None:
-        """The launch method, the topology and the runway must agree (see `resolved_launch_method`)."""
-        if self.airframe_topology == "quadplane_vtol":
-            if self.launch_method != "auto":
-                raise ValueError("a quadplane launches vertically: set launch_method='auto'")
-            return
-        stays_quadplane: bool = (self.airframe_topology == "auto" and self.launch_method == "auto"
-                                 and not self.runway_available)
-        if self.runway_available or stays_quadplane or self.launch_method == "hand":
-            return
-        if self.launch_method == "runway":
-            raise ValueError("launch_method='runway' needs runway_available=True; without a runway a fixed-wing "
-                             "launches by hand")
-        raise ValueError("a fixed-wing without a runway needs launch_method='hand' (or choose a VTOL quadplane)")
-
-    def _check_layout_enabled(self) -> None:
-        """A layout must be built for the topology; `auto` can resolve to either, so both must be."""
-        if self.airframe_topology != "auto":
-            topologies: tuple[str, ...] = (self.airframe_topology,)
-        else:  # a hand launch rules the quadplane out
-            topologies = ("fixed_wing",) if self.launch_method == "hand" else ("fixed_wing", "quadplane_vtol")
-        missing = [t for t in topologies if (self.airframe_layout, t) not in ENABLED_LAYOUTS]
-        if missing:
-            available = sorted({f"{layout} ({topology})" for layout, topology in ENABLED_LAYOUTS})
-            raise ValueError(f"airframe layout {self.airframe_layout!r} is not available yet for "
-                             f"{', '.join(missing)}; available: {', '.join(available)}")
 
     @model_validator(mode="before")
     @classmethod
     def _legacy_fixed_wing_without_runway(cls, data: Any) -> Any:
-        """Records saved before launch methods existed could hold a fixed-wing with no runway (the form allowed it);
-        that was how a hand launch was expressed. Only an absent launch_method is migrated: a stated one is strict."""
-        if (isinstance(data, dict) and "launch_method" not in data and data.get("airframe_topology") == "fixed_wing"
-                and data.get("runway_available") is False):
-            return {**data, "launch_method": "hand"}
-        return data
+        return with_legacy_launch(data)
 
     @model_validator(mode="before")
     @classmethod

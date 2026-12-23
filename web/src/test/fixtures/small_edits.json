@@ -1,0 +1,995 @@
+{
+  "runs": {
+    "default": {},
+    "fixed_class": {
+      "group_constraint": 2
+    },
+    "ark": {
+      "flight_controller": "ark_jetson_pab"
+    },
+    "separate_jetson": {
+      "companion_computer": true
+    },
+    "approved_knob": {}
+  },
+  "edits": [
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "combat_radius_km": 15.0
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "combat_radius_km": 15.4
+      },
+      "rows": [
+        [
+          "Range: radius from base (km)",
+          "15",
+          "15.4"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "combat_radius_km": 15.0000001
+      },
+      "rows": [
+        [
+          "Range: radius from base (km)",
+          "15",
+          "15.0000001"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "endurance_hours": 2.04
+      },
+      "rows": [
+        [
+          "Endurance (h)",
+          "2",
+          "2.04"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "service_ceiling_m": 500.4
+      },
+      "rows": [
+        [
+          "Service ceiling (m)",
+          "500",
+          "500.4"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "max_stall_speed_ms": 13.04
+      },
+      "rows": [
+        [
+          "Max stall speed at take-off (m/s)",
+          "13",
+          "13.04"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "design_wind_ms": 0.04
+      },
+      "rows": [
+        [
+          "Design headwind (m/s)",
+          "0",
+          "0.04"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "takeoff_altitude_m": 0.4
+      },
+      "rows": [
+        [
+          "Take-off altitude (m)",
+          "0",
+          "0.4"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "isa_temperature_offset_c": -0.4
+      },
+      "rows": [
+        [
+          "Day temperature vs standard (°C)",
+          "0",
+          "-0.4"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "ground_antenna_height_m": 2.04
+      },
+      "rows": [
+        [
+          "Ground antenna height (m)",
+          "2",
+          "2.04"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "payload_mass_kg": 0.64001
+      },
+      "rows": [
+        [
+          "Payload mass (kg)",
+          "0.64",
+          "0.64001"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "payload_power_w": 7.04
+      },
+      "rows": [
+        [
+          "Payload power (W)",
+          "7",
+          "7.04"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "cruise_speed_ms": 18.04
+      },
+      "rows": [
+        [
+          "Cruise speed (m/s)",
+          "18",
+          "18.04"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "hand_launch_max_mtow_kg": 9.066
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "hand_launch_max_mtow_kg": 9.06
+      },
+      "rows": [
+        [
+          "Max take-off mass for a hand launch (kg)",
+          "9.07",
+          "9.06"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "hand_launch_max_stall_speed_ms": 8.33
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "hand_launch_max_stall_speed_ms": 8.331
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "hand_launch_max_stall_speed_ms": 8.3284
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "hand_launch_max_stall_speed_ms": 8.338
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "hand_launch_max_stall_speed_ms": 8.328
+      },
+      "rows": [
+        [
+          "Max stall speed for a hand launch (m/s)",
+          "8.33",
+          "8.328"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "hand_launch_max_stall_speed_ms": 8.339
+      },
+      "rows": [
+        [
+          "Max stall speed for a hand launch (m/s)",
+          "8.33",
+          "8.339"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "design_assumptions",
+      "values": {
+        "battery_reserve_fraction": 0.2
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "design_assumptions",
+      "values": {
+        "battery_reserve_fraction": 0.2001
+      },
+      "rows": [
+        [
+          "Battery reserve",
+          "0.2",
+          "0.2001"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "design_assumptions",
+      "values": {
+        "jetson_power_w": 25.0001
+      },
+      "rows": [
+        [
+          "Jetson power (W)",
+          "25",
+          "25.0001"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "bed_width_m": 600.0
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "bed_width_m": 600.4
+      },
+      "rows": [
+        [
+          "Bed width (mm)",
+          "600",
+          "600.4"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "bed_width_m": 600.0000000001
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "kerf_m": 0.1501
+      },
+      "rows": [
+        [
+          "Kerf (mm)",
+          "0.15",
+          "0.1501"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "rods": "3,4,5,6,8"
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "rods": "3.0 4 5 6 8"
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "rods": "3, 4, 5, 6, 8.01"
+      },
+      "rows": [
+        [
+          "Rods",
+          "5 entries",
+          "5 entries: added 8.01 mm; removed 8 mm"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "rods": "4, 3, 5, 6, 8"
+      },
+      "rows": [
+        [
+          "Rods",
+          "5 entries",
+          "5 entries: reordered"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "dbox": "1.50, 2, 2.5, 3"
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "tubes.0.OD (mm)": 6.01
+      },
+      "rows": [
+        [
+          "Tubes",
+          "16 entries",
+          "16 entries: added 6.01 × 4 mm; removed 6 × 4 mm"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "tubes.0.OD (mm)": 6.0000000000001
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "sheets.0.Name": " Birch ply 3 mm "
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "sheets.0.Families": "former,  crutch plate , doubler,clamp, bulkhead,"
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "sheets.0.Families": "crutch, former, plate, doubler, clamp, bulkhead"
+      },
+      "rows": [
+        [
+          "Sheets",
+          "2 entries",
+          "2 entries: added Birch ply 3 mm (3 mm, 680 kg/m3: crutch, former, plate, doubler, clamp, bulkhead); removed Birch ply 3 mm (3 mm, 680 kg/m3: former, crutch, plate, doubler, clamp, bulkhead)"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "sheets.0.Name": "Birch  ply 3 mm"
+      },
+      "rows": [
+        [
+          "Sheets",
+          "2 entries",
+          "2 entries: added Birch  ply 3 mm (3 mm, 680 kg/m3: former, crutch, plate, doubler, clamp, bulkhead); removed Birch ply 3 mm (3 mm, 680 kg/m3: former, crutch, plate, doubler, clamp, bulkhead)"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "airframe_topology": "quadplane_vtol"
+      },
+      "rows": [
+        [
+          "Airframe",
+          "auto",
+          "quadplane"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "airframe_topology": "auto"
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "airframe_layout": "single_boom_vtail_pusher"
+      },
+      "rows": [
+        [
+          "Airframe layout",
+          "Pod-and-boom tractor",
+          "Single-boom V-tail pusher"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "launch_method": "runway"
+      },
+      "rows": [
+        [
+          "Launch",
+          "auto",
+          "runway take-off"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "propulsion_type": "electric"
+      },
+      "rows": [
+        [
+          "Propulsion",
+          "auto",
+          "electric"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "group_constraint": 2
+      },
+      "rows": [
+        [
+          "Size class (US DoD group)",
+          "auto",
+          "Group 2"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "group_constraint": "auto"
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "wing_material": "epp"
+      },
+      "rows": [],
+      "refused": [
+        "Wing material: EPP foam is for hand-launched fixed-wings, so choose hand launch as the Launch"
+      ]
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "payload_model": "NextVision X80"
+      },
+      "rows": [
+        [
+          "Payload",
+          "NextVision Raptor",
+          "NextVision X80"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "flight_controller": "ark_jetson_pab"
+      },
+      "rows": [
+        [
+          "Flight controller",
+          "Cube Orange+",
+          "ARK Jetson PAB (Orin NX 16 GB)"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "flight_controller": "ark_jetson_pab",
+        "companion_computer": true
+      },
+      "rows": [
+        [
+          "Flight controller",
+          "Cube Orange+",
+          "ARK Jetson PAB (Orin NX 16 GB)"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "companion_computer": true
+      },
+      "rows": [
+        [
+          "Jetson companion computer",
+          "no",
+          "yes"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "companion_computer": false
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "runway_available": false
+      },
+      "rows": [
+        [
+          "Runway available",
+          "yes",
+          "no"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "airspeed_sensor_fitted": false
+      },
+      "rows": [
+        [
+          "Airspeed sensor fitted",
+          "yes",
+          "no"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "endurance_hours": null
+      },
+      "rows": [],
+      "refused": [
+        "Endurance (h): enter a number"
+      ]
+    },
+    {
+      "run": "default",
+      "part": "requirements",
+      "values": {
+        "hand_launch_max_stall_speed_ms": null
+      },
+      "rows": [],
+      "refused": [
+        "Max stall speed for a hand launch (m/s): enter a number"
+      ]
+    },
+    {
+      "run": "default",
+      "part": "design_assumptions",
+      "values": {
+        "battery_reserve_fraction": null
+      },
+      "rows": [],
+      "refused": [
+        "Battery reserve (fraction): enter a number"
+      ]
+    },
+    {
+      "run": "default",
+      "part": "kit",
+      "values": {
+        "bed_width_m": null
+      },
+      "rows": [],
+      "refused": [
+        "Laser kit: Bed width (mm): enter a number"
+      ]
+    },
+    {
+      "run": "fixed_class",
+      "part": "requirements",
+      "values": {
+        "group_constraint": "auto"
+      },
+      "rows": [],
+      "refused": [
+        "Size class (US DoD group): Can be changed only in a new design."
+      ]
+    },
+    {
+      "run": "fixed_class",
+      "part": "requirements",
+      "values": {
+        "group_constraint": 3
+      },
+      "rows": [
+        [
+          "Size class (US DoD group)",
+          "Group 2",
+          "Group 3"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "fixed_class",
+      "part": "requirements",
+      "values": {
+        "group_constraint": 2
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "fixed_class",
+      "part": "requirements",
+      "values": {
+        "endurance_hours": 2.04
+      },
+      "rows": [
+        [
+          "Endurance (h)",
+          "2",
+          "2.04"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "ark",
+      "part": "requirements",
+      "values": {
+        "companion_computer": true
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "ark",
+      "part": "requirements",
+      "values": {
+        "companion_computer": false
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "ark",
+      "part": "requirements",
+      "values": {
+        "companion_computer": true,
+        "endurance_hours": 2.04
+      },
+      "rows": [
+        [
+          "Endurance (h)",
+          "2",
+          "2.04"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "ark",
+      "part": "requirements",
+      "values": {
+        "flight_controller": "cube_orange_plus"
+      },
+      "rows": [
+        [
+          "Flight controller",
+          "ARK Jetson PAB (Orin NX 16 GB)",
+          "Cube Orange+"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "ark",
+      "part": "requirements",
+      "values": {
+        "flight_controller": "cube_orange_plus",
+        "companion_computer": true
+      },
+      "rows": [
+        [
+          "Flight controller",
+          "ARK Jetson PAB (Orin NX 16 GB)",
+          "Cube Orange+"
+        ],
+        [
+          "Jetson companion computer",
+          "no",
+          "yes"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "separate_jetson",
+      "part": "requirements",
+      "values": {
+        "flight_controller": "ark_jetson_pab"
+      },
+      "rows": [
+        [
+          "Flight controller",
+          "Cube Orange+",
+          "ARK Jetson PAB (Orin NX 16 GB)"
+        ],
+        [
+          "Jetson companion computer",
+          "yes",
+          "no"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "separate_jetson",
+      "part": "requirements",
+      "values": {
+        "flight_controller": "ark_jetson_pab",
+        "companion_computer": false
+      },
+      "rows": [
+        [
+          "Flight controller",
+          "Cube Orange+",
+          "ARK Jetson PAB (Orin NX 16 GB)"
+        ],
+        [
+          "Jetson companion computer",
+          "yes",
+          "no"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "separate_jetson",
+      "part": "requirements",
+      "values": {
+        "companion_computer": false
+      },
+      "rows": [
+        [
+          "Jetson companion computer",
+          "yes",
+          "no"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "separate_jetson",
+      "part": "requirements",
+      "values": {
+        "companion_computer": true
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "approved_knob",
+      "part": "knobs",
+      "values": {
+        "aspect_ratio": 14.0
+      },
+      "rows": [],
+      "refused": null
+    },
+    {
+      "run": "approved_knob",
+      "part": "knobs",
+      "values": {
+        "aspect_ratio": 14.01
+      },
+      "rows": [
+        [
+          "Aspect ratio",
+          "14",
+          "14.01"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "approved_knob",
+      "part": "knobs",
+      "values": {
+        "aspect_ratio": 12.0
+      },
+      "rows": [
+        [
+          "Aspect ratio",
+          "14",
+          "12"
+        ]
+      ],
+      "refused": null
+    },
+    {
+      "run": "approved_knob",
+      "part": "knobs",
+      "values": {
+        "aspect_ratio": null
+      },
+      "rows": [],
+      "refused": [
+        "Aspect ratio: enter a number"
+      ]
+    }
+  ]
+}

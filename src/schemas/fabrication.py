@@ -5,7 +5,7 @@ birch ply sheet, and carbon tube / rod stock. Must not import from `src.tools`.
 """
 
 import math
-from typing import Final, Literal, get_args
+from typing import Any, Callable, Final, Iterator, Literal, Mapping, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -134,6 +134,8 @@ DEFAULT_OVERWRAP_CLOTH_G_M2: Final[float] = 200.0
 DEFAULT_OVERWRAP_ALLOW_PA: Final[float] = 250e6
 DEFAULT_OVERWRAP_DENSITY_KG_M3: Final[float] = 1500.0
 DEFAULT_OVERWRAP_MAX_LAYERS: Final[int] = 12
+# A sanity limit on input (the layer search is a loop over this count), not an engineering figure.
+OVERWRAP_MAX_LAYERS_LIMIT: Final[int] = 1000
 # Pascals per pound-force per square inch (defined here so the schema stays free of the tools package;
 # `load_case_basis` re-exports it).
 PSI_TO_PA: Final[float] = 6894.757
@@ -161,6 +163,47 @@ DEFAULT_EPP_PANEL_CRUSH_ALLOW_PA: Final[float] = 0.21e6
 DEFAULT_EPP_BLOCK_CRUSH_ALLOW_PA: Final[float] = 0.30e6
 DEFAULT_EPP_BOND_SHEAR_ALLOW_PA: Final[float] = 0.30e6
 MARGIN_SIDES: Final[float] = 2.0  # the margin is kept on both edges of each bed side
+
+
+def _uncovered_families(v: Mapping[str, Any]) -> list[str]:
+    """Every part family is cut from exactly one sheet."""
+    listed = [family for sheet in v["sheets"] for family in sheet.families]
+    return [f"part family '{family}' must be on exactly one sheet, found {listed.count(family)}"
+            for family in ALL_FAMILIES if listed.count(family) != 1]
+
+
+def _cloth_too_heavy(v: Mapping[str, Any]) -> list[str]:
+    """The dry cloth must weigh less than the cured layer it makes (fibre mass fraction below 1)."""
+    cured_g_m2 = v["overwrap_layer_thickness_m"] * v["overwrap_density_kg_m3"] * G_PER_KG
+    if v["overwrap_cloth_g_m2"] < cured_g_m2:
+        return []
+    return [f"overwrap_cloth_g_m2 ({v['overwrap_cloth_g_m2']:g}) must be below the cured layer's areal mass "
+            f"({cured_g_m2:g} g/m^2 from overwrap_layer_thickness_m x overwrap_density_kg_m3)"]
+
+
+def _no_usable_bed(v: Mapping[str, Any]) -> list[str]:
+    """D4: 2 x margin_m must stay below the bed's smaller side, or no part fits anywhere."""
+    smaller = min(v["bed_width_m"], v["bed_height_m"])
+    if MARGIN_SIDES * v["margin_m"] < smaller:
+        return []
+    return [f"margin_m ({v['margin_m']:g}) leaves no usable bed: twice it must be below the bed's smaller side "
+            f"({smaller:g})"]
+
+
+# (the settings a rule reads, the messages of what breaks it), in the order the model checks them.
+_SETTINGS_RULES: Final[tuple[tuple[tuple[str, ...], Callable[[Mapping[str, Any]], list[str]]], ...]] = (
+    (("sheets",), _uncovered_families),
+    (("overwrap_cloth_g_m2", "overwrap_layer_thickness_m", "overwrap_density_kg_m3"), _cloth_too_heavy),
+    (("margin_m", "bed_width_m", "bed_height_m"), _no_usable_bed),
+)
+
+
+def broken_settings_rules(values: Mapping[str, Any]) -> Iterator[str]:
+    """The message of every rule across settings that `values` break, in order. A rule waits for all the settings it
+    reads: leave out one that cannot be read."""
+    for reads, broken in _SETTINGS_RULES:
+        if all(name in values for name in reads):
+            yield from broken(values)
 
 
 class FabricationSettings(BaseModel):
@@ -214,18 +257,20 @@ class FabricationSettings(BaseModel):
         DEFAULT_CARBON_MODULUS_PA, gt=0.0,
         description="Carbon tube / rod bending (Young's) modulus (Pa), for boom stiffness."
     )
+    # The next three fields: ruling R43 (carbon shear modulus, for spar torsion) and ruling R45 (balsa shear modulus and
+    # sheet thicknesses, for the D-box). Their descriptions are shown as labels, so the rulings are named only here.
     carbon_shear_modulus_pa: float = Field(
         DEFAULT_CARBON_SHEAR_MODULUS_PA, gt=0.0,
-        description="Carbon tube / rod shear modulus (Pa), for spar torsional stiffness (R43).",
+        description="Carbon tube / rod shear modulus (Pa), for spar torsional stiffness.",
     )
     balsa_shear_modulus_pa: float = Field(
         DEFAULT_BALSA_SHEAR_MODULUS_PA, gt=0.0,
-        description="Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion (R45).",
+        description="Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion.",
     )
     dbox_sheet_thickness_m: tuple[float, ...] = Field(
         DEFAULT_DBOX_SHEET_THICKNESSES_M, min_length=1,
         description="Leading-edge D-box balsa sheet thicknesses (m) the stiffness check tries, thinnest first; the "
-                    "sheet's mass uses the stringer (balsa) density (R45).",
+                    "sheet's mass uses the stringer (balsa) density.",
     )
     sigma_allow_pa: float = Field(DEFAULT_SIGMA_ALLOW_PA, gt=0.0, description="Allowable carbon stress (Pa).")
     safety_factor: float = Field(DEFAULT_SAFETY_FACTOR, ge=1.0, description="Ultimate-load safety factor.")
@@ -267,7 +312,7 @@ class FabricationSettings(BaseModel):
         description="Cured overwrap density (kg/m^3).",
     )
     overwrap_max_layers: int = Field(
-        DEFAULT_OVERWRAP_MAX_LAYERS, ge=1,
+        DEFAULT_OVERWRAP_MAX_LAYERS, ge=1, le=OVERWRAP_MAX_LAYERS_LIMIT,
         description="Most cloth layers a centreline overwrap may have.",
     )
     epoxy_lap_shear_pa: float = Field(
@@ -298,31 +343,10 @@ class FabricationSettings(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _validate_family_coverage(self) -> "FabricationSettings":
-        listed = [family for sheet in self.sheets for family in sheet.families]
-        for family in ALL_FAMILIES:
-            count = listed.count(family)
-            if count != 1:
-                raise ValueError(f"part family '{family}' must be on exactly one sheet, found {count}")
-        return self
-
-    @model_validator(mode="after")
-    def _cloth_fits_its_layer(self) -> "FabricationSettings":
-        """The dry cloth must weigh less than the cured layer it makes (fibre mass fraction below 1)."""
-        cured_g_m2 = self.overwrap_layer_thickness_m * self.overwrap_density_kg_m3 * G_PER_KG
-        if self.overwrap_cloth_g_m2 >= cured_g_m2:
-            raise ValueError(f"overwrap_cloth_g_m2 ({self.overwrap_cloth_g_m2:g}) must be below the cured layer's "
-                             f"areal mass ({cured_g_m2:g} g/m^2 from overwrap_layer_thickness_m x "
-                             f"overwrap_density_kg_m3)")
-        return self
-
-    @model_validator(mode="after")
-    def _margin_leaves_a_bed(self) -> "FabricationSettings":
-        """D4: 2 x margin_m must stay below the bed's smaller side, or no part fits anywhere."""
-        smaller = min(self.bed_width_m, self.bed_height_m)
-        if MARGIN_SIDES * self.margin_m >= smaller:
-            raise ValueError(f"margin_m ({self.margin_m:g}) leaves no usable bed: twice it must be below the bed's "
-                             f"smaller side ({smaller:g})")
+    def _rules_across_settings(self) -> "FabricationSettings":
+        """Raises the first of the rules across settings that is broken."""
+        for message in broken_settings_rules(dict(self)):
+            raise ValueError(message)
         return self
 
     @field_validator("tubes", mode="after")

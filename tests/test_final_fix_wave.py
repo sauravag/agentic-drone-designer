@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from src.agent.report import inline
 from src.schemas.changes import FIELD_LABELS as REPORT_LABELS
 from src.schemas.changes import ChangeSet
-from src.ui import design_loop, edit_panel, plain_labels, presenters
+from src.ui import design_loop, edit_panel, option_text, plain_labels, presenters
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
 from src.ui.results_summary import verdict
@@ -52,7 +53,7 @@ def test_the_edit_panel_finds_the_old_value_under_the_plain_label(view: AgentRun
 
 
 def test_option_cards_word_what_was_tried_with_plain_labels(view: AgentRunView) -> None:
-    text = design_loop._tried_text(_change(combat_radius_km=50.0, propulsion_type="series_hybrid"), view)
+    text = option_text.tried_text(_change(combat_radius_km=50.0, propulsion_type="series_hybrid"), view, inline)
     assert "Range: radius from base (km): tried down to 50" in text and "series hybrid" in text
     assert "series_hybrid" not in text
 

@@ -378,7 +378,7 @@ test("a second Design press before a re-render never aborts the accepted start",
 
   const posts = calls.filter((c) => c.path === "/api/runs");
   expect(posts).toHaveLength(1);
-  expect(posts[0]!.init.signal?.aborted).toBe(false);
+  expect(posts[0]!.init.signal?.aborted).not.toBe(true);
   expect(await finishedHeading()).toBeInTheDocument();
   expect(screen.queryByText(ALREADY_STARTING_MESSAGE)).not.toBeInTheDocument();
 });

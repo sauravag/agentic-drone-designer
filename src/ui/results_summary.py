@@ -10,7 +10,6 @@ from typing import Callable, Final, Literal, Optional, Sequence, get_args
 from src.agent.critic import GROUP_UPPER_KG
 from src.agent.critic_text import GateName
 from src.agent.report import inline
-from src.schemas.changes import ChangeSet
 from src.schemas.payload_catalog import booked_mass_power, payload_spec
 from src.schemas.payload_mount import is_internal_mount, mount_has_window, mount_of, requirement_mount
 from src.schemas.requirements import LAYOUT_LABELS, OperationalRequirements
@@ -24,6 +23,7 @@ from src.ui.change_format import change_text
 from src.ui.cost_presenters import NOT_PRICED_TEXT, total_text
 from src.ui.gate_text import (SITL_ABORTED, SITL_FAILED_STATUS, failure_sentence, gate_sentence,
                               run_failure_kind, sitl_sentence)
+from src.ui.option_text import readable_change
 from src.ui.plain_labels import AIRFRAME_WORDS, LAUNCH_WORDS, PROPULSION_ASKED
 from src.ui.gust_presenters import flight_gust_suffix
 from src.ui.presenters import payload_display
@@ -87,8 +87,8 @@ def _works(view: AgentRunView) -> Verdict:
 
 def closing_fix_texts(view: AgentRunView) -> tuple[str, ...]:
     """The closing options' text, unescaped (the web API returns it verbatim; `Verdict.fixes` is the markdown form)."""
-    closing = [o for o in view.options if o.get("closes")][:TOP_FIXES]
-    return tuple(change_text(ChangeSet.model_validate(o["change"]), view, plain=True) for o in closing)
+    changes = [readable_change(o) for o in view.options if o.get("closes")]
+    return tuple(change_text(c, view, plain=True) for c in [c for c in changes if c is not None][:TOP_FIXES])
 
 
 def _closing_fixes(view: AgentRunView) -> tuple[str, ...]:

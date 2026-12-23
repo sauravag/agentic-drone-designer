@@ -1422,14 +1422,14 @@
         },
         "carbon_shear_modulus_pa": {
           "default": 5000000000.0,
-          "description": "Carbon tube / rod shear modulus (Pa), for spar torsional stiffness (R43).",
+          "description": "Carbon tube / rod shear modulus (Pa), for spar torsional stiffness.",
           "exclusiveMinimum": 0.0,
           "title": "Carbon Shear Modulus Pa",
           "type": "number"
         },
         "balsa_shear_modulus_pa": {
           "default": 130000000.0,
-          "description": "Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion (R45).",
+          "description": "Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion.",
           "exclusiveMinimum": 0.0,
           "title": "Balsa Shear Modulus Pa",
           "type": "number"
@@ -1441,7 +1441,7 @@
             0.0025,
             0.003
           ],
-          "description": "Leading-edge D-box balsa sheet thicknesses (m) the stiffness check tries, thinnest first; the sheet's mass uses the stringer (balsa) density (R45).",
+          "description": "Leading-edge D-box balsa sheet thicknesses (m) the stiffness check tries, thinnest first; the sheet's mass uses the stringer (balsa) density.",
           "items": {
             "type": "number"
           },
@@ -1536,6 +1536,7 @@
         "overwrap_max_layers": {
           "default": 12,
           "description": "Most cloth layers a centreline overwrap may have.",
+          "maximum": 1000,
           "minimum": 1,
           "title": "Overwrap Max Layers",
           "type": "integer"
@@ -1599,6 +1600,538 @@
       },
       "title": "FabricationSettings",
       "type": "object"
+    },
+    "form": {
+      "caption": "The laser bed, sheet and tube stock, and structural allowables for the cut kit of Group 1-2 designs. Defaults describe a 600 x 400 mm bed and birch ply.",
+      "advanced_title": "Structural allowables (advanced)",
+      "advanced_caption": "Stock sizes, material properties and structural allowables the kit sizing uses. Defaults are typical values; change them to match your material test data.",
+      "core": [
+        {
+          "key": "bed_width_m",
+          "label": "Bed width (mm)",
+          "help": "Laser bed width (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "bed_height_m",
+          "label": "Bed height (mm)",
+          "help": "Laser bed height (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "margin_m",
+          "label": "Margin (mm)",
+          "help": "Clear margin kept around the bed edge and between parts (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": false,
+          "whole": false
+        },
+        {
+          "key": "kerf_m",
+          "label": "Kerf (mm)",
+          "help": "Laser kerf width (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": false,
+          "whole": false
+        }
+      ],
+      "advanced": [
+        {
+          "key": "stringer_side_m",
+          "label": "Square balsa stringer side (mm)",
+          "help": "Square balsa stringer side (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "stringer_density_kg_m3",
+          "label": "Stringer wood density (kg/m^3)",
+          "help": "Stringer wood density (kg/m^3).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "le_side_m",
+          "label": "Leading-edge square stock side (mm)",
+          "help": "Leading-edge square stock side (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "te_height_m",
+          "label": "Trailing-edge stock height (mm)",
+          "help": "Trailing-edge stock height (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "te_chord_m",
+          "label": "Trailing-edge stock chordwise width (mm)",
+          "help": "Trailing-edge stock chordwise width (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "film_kg_m2",
+          "label": "Covering film areal density (kg/m^2)",
+          "help": "Covering film areal density (kg/m^2).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "fuselage_cover_kg_m2",
+          "label": "Fuselage skin areal density (kg/m^2)",
+          "help": "Fuselage skin areal density (kg/m^2).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "fuselage_cover_thickness_m",
+          "label": "Fuselage skin thickness (mm)",
+          "help": "Fuselage skin thickness (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "glue_fraction",
+          "label": "Adhesive mass as a fraction of structure mass",
+          "help": "Adhesive mass as a fraction of structure mass.",
+          "min": 0.0,
+          "max": 1.0,
+          "min_exclusive": false,
+          "whole": false
+        },
+        {
+          "key": "carbon_density_kg_m3",
+          "label": "Carbon tube / rod density (kg/m^3)",
+          "help": "Carbon tube / rod density (kg/m^3).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "carbon_modulus_pa",
+          "label": "Carbon tube / rod bending (Young's) modulus (MPa), for boom stiffness",
+          "help": "Carbon tube / rod bending (Young's) modulus (MPa), for boom stiffness.",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "carbon_shear_modulus_pa",
+          "label": "Carbon tube / rod shear modulus (MPa), for spar torsional stiffness",
+          "help": "Carbon tube / rod shear modulus (MPa), for spar torsional stiffness.",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "balsa_shear_modulus_pa",
+          "label": "Balsa sheet in-plane shear modulus (MPa), for the leading-edge D-box torsion",
+          "help": "Balsa sheet in-plane shear modulus (MPa), for the leading-edge D-box torsion.",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "sigma_allow_pa",
+          "label": "Allowable carbon stress (MPa)",
+          "help": "Allowable carbon stress (MPa).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "safety_factor",
+          "label": "Ultimate-load safety factor",
+          "help": "Ultimate-load safety factor.",
+          "min": 1.0,
+          "max": null,
+          "min_exclusive": false,
+          "whole": false
+        },
+        {
+          "key": "n_limit",
+          "label": "Limit load factor (g)",
+          "help": "Limit load factor (g).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "min_insertion_diameters",
+          "label": "Minimum spar insertion into the fuselage socket (skin to centreline), in root-tube diameters",
+          "help": "Minimum spar insertion into the fuselage socket (skin to centreline), in root-tube diameters.",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "fit_clearance_m",
+          "label": "Slot / hole clearance for press fits (mm)",
+          "help": "Slot / hole clearance for press fits (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": false,
+          "whole": false
+        },
+        {
+          "key": "carbon_shear_allow_pa",
+          "label": "Allowable in-plane shear of roll-wrapped carbon tube (MPa), for spar torsion",
+          "help": "Allowable in-plane shear of roll-wrapped carbon tube (MPa), for spar torsion.",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "ply_bearing_allow_pa",
+          "label": "Allowable birch-ply edge bearing stress (MPa)",
+          "help": "Allowable birch-ply edge bearing stress (MPa).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "ply_shear_allow_pa",
+          "label": "Allowable birch aviation-ply panel shear stress (MPa), for shear-out checks",
+          "help": "Allowable birch aviation-ply panel shear stress (MPa), for shear-out checks.",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "overwrap_layer_thickness_m",
+          "label": "Cured thickness of one wet-laid carbon cloth layer (mm)",
+          "help": "Cured thickness of one wet-laid carbon cloth layer (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "overwrap_cloth_g_m2",
+          "label": "Areal weight of the dry carbon cloth one overwrap layer is laid from (g/m^2)",
+          "help": "Areal weight of the dry carbon cloth one overwrap layer is laid from (g/m^2).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "overwrap_allow_pa",
+          "label": "Allowable stress of hand-laid 0/90 cloth (MPa)",
+          "help": "Allowable stress of hand-laid 0/90 cloth (MPa).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "overwrap_density_kg_m3",
+          "label": "Cured overwrap density (kg/m^3)",
+          "help": "Cured overwrap density (kg/m^3).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "overwrap_max_layers",
+          "label": "Most cloth layers a centreline overwrap may have",
+          "help": "Most cloth layers a centreline overwrap may have.",
+          "min": 1,
+          "max": 1000,
+          "min_exclusive": false,
+          "whole": true
+        },
+        {
+          "key": "epoxy_lap_shear_pa",
+          "label": "Epoxy lap-shear strength (MPa); sizes the overwrap lap (the insert and sleeve bonds keep the default)",
+          "help": "Epoxy lap-shear strength (MPa); sizes the overwrap lap (the insert and sleeve bonds keep the default).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "crutch_rail_min_m",
+          "label": "Minimum crutch side-rail width beside a component opening (mm)",
+          "help": "Minimum crutch side-rail width beside a component opening (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "epp_max_panel_length_m",
+          "label": "Longest EPP foam panel segment; each wing or tail half is split into equal segments (mm)",
+          "help": "Longest EPP foam panel segment; each wing or tail half is split into equal segments (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "epp_belly_pad_thickness_m",
+          "label": "EPP belly pad thickness under the pod (mm)",
+          "help": "EPP belly pad thickness under the pod (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "epp_nose_block_length_m",
+          "label": "EPP nose block length ahead of the gimbal bay (mm)",
+          "help": "EPP nose block length ahead of the gimbal bay (mm).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "epp_panel_crush_allow_pa",
+          "label": "Allowable crush stress of the EPP panel foam (MPa)",
+          "help": "Allowable crush stress of the EPP panel foam (MPa).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "epp_block_crush_allow_pa",
+          "label": "Allowable crush stress of the EPP block foam (MPa)",
+          "help": "Allowable crush stress of the EPP block foam (MPa).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        },
+        {
+          "key": "epp_bond_shear_allow_pa",
+          "label": "Allowable shear of the EPP foam-to-spar bond (MPa)",
+          "help": "Allowable shear of the EPP foam-to-spar bond (MPa).",
+          "min": 0.0,
+          "max": null,
+          "min_exclusive": true,
+          "whole": false
+        }
+      ],
+      "tables": [
+        {
+          "key": "sheets",
+          "title": "Sheet stock",
+          "help": "One row per sheet stock; Families lists the part families cut from it, comma separated (rib, former, crutch, plate, doubler, clamp, bulkhead). Each family goes on exactly one sheet.",
+          "columns": [
+            {
+              "name": "Name",
+              "kind": "text"
+            },
+            {
+              "name": "Thickness (mm)",
+              "kind": "number"
+            },
+            {
+              "name": "Density (kg/m3)",
+              "kind": "number"
+            },
+            {
+              "name": "Families",
+              "kind": "text"
+            }
+          ]
+        },
+        {
+          "key": "tubes",
+          "title": "Carbon tube stock",
+          "help": "Carbon tube stock the sizing picks from (outer and inner diameter).",
+          "columns": [
+            {
+              "name": "OD (mm)",
+              "kind": "number"
+            },
+            {
+              "name": "ID (mm)",
+              "kind": "number"
+            }
+          ]
+        }
+      ],
+      "lists": [
+        {
+          "key": "rods",
+          "label": "Carbon rod diameters (mm)",
+          "help": "Solid carbon rod diameters (mm), comma separated."
+        },
+        {
+          "key": "dbox",
+          "label": "D-box balsa sheet thicknesses (mm)",
+          "help": "Balsa sheet thicknesses (mm) for the leading-edge D-box, comma separated; the wing stiffness check fits the thinnest that passes."
+        }
+      ],
+      "limits": {
+        "cell_chars": 200,
+        "list_chars": 500,
+        "table_rows": 100
+      },
+      "defaults": {
+        "values": {
+          "bed_width_m": 600.0,
+          "bed_height_m": 400.0,
+          "margin_m": 5.0,
+          "kerf_m": 0.15,
+          "stringer_side_m": 3.0,
+          "stringer_density_kg_m3": 160.0,
+          "le_side_m": 6.0,
+          "te_height_m": 5.0,
+          "te_chord_m": 15.0,
+          "film_kg_m2": 0.09,
+          "fuselage_cover_kg_m2": 0.24,
+          "fuselage_cover_thickness_m": 1.5,
+          "glue_fraction": 0.1,
+          "carbon_density_kg_m3": 1600.0,
+          "carbon_modulus_pa": 70000.0,
+          "carbon_shear_modulus_pa": 5000.0,
+          "balsa_shear_modulus_pa": 130.0,
+          "sigma_allow_pa": 500.0,
+          "safety_factor": 1.5,
+          "n_limit": 4.0,
+          "min_insertion_diameters": 3.0,
+          "fit_clearance_m": 0.2,
+          "carbon_shear_allow_pa": 60.0,
+          "ply_bearing_allow_pa": 15.0,
+          "ply_shear_allow_pa": 7.0,
+          "overwrap_layer_thickness_m": 0.25,
+          "overwrap_cloth_g_m2": 200.0,
+          "overwrap_allow_pa": 250.0,
+          "overwrap_density_kg_m3": 1500.0,
+          "overwrap_max_layers": 12.0,
+          "epoxy_lap_shear_pa": 6.894757,
+          "crutch_rail_min_m": 8.0,
+          "epp_max_panel_length_m": 1000.0,
+          "epp_belly_pad_thickness_m": 15.0,
+          "epp_nose_block_length_m": 40.0,
+          "epp_panel_crush_allow_pa": 0.21,
+          "epp_block_crush_allow_pa": 0.3,
+          "epp_bond_shear_allow_pa": 0.3
+        },
+        "sheets": [
+          {
+            "Name": "Birch ply 3 mm",
+            "Thickness (mm)": 3.0,
+            "Density (kg/m3)": 680.0,
+            "Families": "former, crutch, plate, doubler, clamp, bulkhead"
+          },
+          {
+            "Name": "Birch ply 1.5 mm",
+            "Thickness (mm)": 1.5,
+            "Density (kg/m3)": 680.0,
+            "Families": "rib"
+          }
+        ],
+        "tubes": [
+          {
+            "OD (mm)": 6.0,
+            "ID (mm)": 4.0
+          },
+          {
+            "OD (mm)": 8.0,
+            "ID (mm)": 6.0
+          },
+          {
+            "OD (mm)": 10.0,
+            "ID (mm)": 8.0
+          },
+          {
+            "OD (mm)": 12.0,
+            "ID (mm)": 10.0
+          },
+          {
+            "OD (mm)": 14.0,
+            "ID (mm)": 12.0
+          },
+          {
+            "OD (mm)": 16.0,
+            "ID (mm)": 14.0
+          },
+          {
+            "OD (mm)": 18.0,
+            "ID (mm)": 16.0
+          },
+          {
+            "OD (mm)": 20.0,
+            "ID (mm)": 16.0
+          },
+          {
+            "OD (mm)": 20.0,
+            "ID (mm)": 18.0
+          },
+          {
+            "OD (mm)": 22.0,
+            "ID (mm)": 20.0
+          },
+          {
+            "OD (mm)": 24.0,
+            "ID (mm)": 20.0
+          },
+          {
+            "OD (mm)": 25.0,
+            "ID (mm)": 23.0
+          },
+          {
+            "OD (mm)": 28.0,
+            "ID (mm)": 24.0
+          },
+          {
+            "OD (mm)": 32.0,
+            "ID (mm)": 28.0
+          },
+          {
+            "OD (mm)": 36.0,
+            "ID (mm)": 32.0
+          },
+          {
+            "OD (mm)": 40.0,
+            "ID (mm)": 36.0
+          }
+        ],
+        "rods": "3, 4, 5, 6, 8",
+        "dbox": "1.5, 2, 2.5, 3"
+      }
     }
   },
   "limits": {

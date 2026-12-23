@@ -47,6 +47,14 @@ test("an edit note names the field, both values and offers Undo", async () => {
   expect(onUndo).toHaveBeenCalledWith(7);
 });
 
+test("an edit note says a typed number as typed and a long one short, but never two that look the same", () => {
+  const note = (id: number, from: number, to: number): ThreadEntry => ({ id, kind: "edit", undone: false, changes: [
+    { key: "cruise_speed_ms", from, to, fromOrigin: "chat", fromWriter: 1, fromChatParse: 1 }] });
+  renderThread([note(2, 27.77777777777778, 20.1234567), note(3, 27.77777777777778, 27.7778)]);
+  expect(screen.getByText("You set Cruise speed (m/s) to 20.1234567 (was 27.7778)")).toBeInTheDocument();
+  expect(screen.getByText("You set Cruise speed (m/s) to 27.7778 (was 27.77778)")).toBeInTheDocument();
+});
+
 test("a multi-field edit joins its changes and falls back to the key for an unknown field", () => {
   const entry: ThreadEntry = {
     id: 3,

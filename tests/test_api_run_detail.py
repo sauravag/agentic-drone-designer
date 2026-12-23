@@ -25,6 +25,7 @@ from src.ui.run_files import downloadable_files, open_run_file, resolve_download
 from src.schemas.changes import ChangeSet
 from src.ui.chat_store import write_chat
 from src.ui.chat_text import WHAT_IF_COLUMNS
+from src.ui.explore_store import write_explored
 from src.ui.run_folder import STATUS_LABELS, OriginRecord, load_run_view, write_origin
 from tests.api_helpers import api_client, api_settings, copy_run, edit_summary
 
@@ -277,8 +278,9 @@ def test_verdict_fixes_and_bullets_come_back_verbatim(quick_run):
     (copy / "sizing.json").unlink()  # a refusal: the verdict lists the closing options
     edit_summary(copy, status="not_converged")
     label = "Try <b>[x](http://e)</b> \\ *y*"
-    (copy / "options.json").write_text(json.dumps([{"closes": True, "change": {
-        "label": label, "requirements": {}, "assumptions": {}, "knobs": {}}}]))
+    change = {"label": label, "requirements": {}, "assumptions": {}, "knobs": {}}
+    (copy / "options.json").write_text(json.dumps([{"closes": True, "result": {"mtow_kg": 2.5, "dod_group": 1},
+                                                    "change": change}]))
     body = client.get("/api/runs/20261214T000004Z-fixes").json()
     assert body["summary"]["verdict"]["fixes"] == [label]
 
@@ -341,6 +343,7 @@ def test_the_active_run_before_its_requirements_reads_running(tmp_path, catalog)
     body = _running(tmp_path, catalog, "20261214T000021Z-early", write_requirements=False)
     assert (body["run_id"], body["status"], body["record"], body["files"]) == \
         ("20261214T000021Z-early", "running", None, [])
+    assert body["options"] is None
 
 
 def _invalid_record(_view):
@@ -435,6 +438,33 @@ def _real_chat_run(client, run_dir: Path) -> dict:
     return client.get(f"/api/runs/{copy.name}").json()
 
 
+def _real_explored_run(client, run_dir: Path) -> dict:
+    """The JSON of a quick-run copy with one closing and one failing alternative in its explore.json."""
+    copy = copy_run(run_dir, "20261214T000011Z-explored")
+    change = {"label": "x", "requirements": {"endurance_hours": 1.0}, "assumptions": {}, "knobs": {}}
+    write_explored(copy, copy.name, [
+        {"closes": True, "change": change, "result": {"mtow_kg": 2.5, "dod_group": 1}, "mtow_saved_kg": 0.6},
+        {"closes": False, "change": change, "result": {"reason": "too heavy"}}])
+    return client.get(f"/api/runs/{copy.name}").json()
+
+
+def test_the_web_fixture_has_the_servers_option_keys(quick_run):
+    client, _run_id, run_dir = quick_run
+    real_run = _real_explored_run(client, run_dir)
+    real = real_run["options"]
+    fixture = json.loads(WEB_FIXTURE.read_text(encoding="utf-8"))["options"]
+    assert set(fixture) == set(real) and fixture["closure"] is None and fixture["can_explore"] is True
+    panel, real_panel = fixture["alternatives"], real["alternatives"]
+    assert set(panel) == set(real_panel)
+    assert _key_sets(panel["cards"]) == {frozenset(_first(real_panel["cards"], "option cards"))}
+    assert set(panel["cards"][0]["change"]) == set(real_panel["cards"][0]["change"])
+    assert panel["others"] and {type(line) for line in panel["others"]} == {type(line) for line in real_panel["others"]}
+    fixture_chips = json.loads(WEB_FIXTURE.read_text(encoding="utf-8"))["suggestions"]
+    review = next(chip for chip in fixture_chips if chip["kind"] == "review")
+    real_review = _first([c for c in real_run["suggestions"] if c["kind"] == "review"], "review chips")
+    assert set(review) == set(real_review) and set(review["change"]) == set(real_review["change"])
+
+
 def test_the_web_fixture_has_the_servers_keys(quick_run):
     client, run_id, run_dir = quick_run
     real_chat = _real_chat_run(client, run_dir)
@@ -473,6 +503,12 @@ def test_the_web_fixture_has_the_servers_keys(quick_run):
     assert set(fixture_opening) == set(real_opening) == {"heading", "gates", "knobs"}
     assert _key_sets(fixture_opening["gates"]) == {frozenset(_first(real_opening["gates"], "opening gates"))}
     assert set(fixture["lineage"]) == set(_first([real_chat["lineage"]], "lineage"))
+    real_chips = {chip["kind"]: chip for chip in real_chat["suggestions"]}
+    assert set(real_chips) == {"chat", "explore"}, "the quick run did not give a gate chip and an explore chip"
+    for chip in fixture["suggestions"]:
+        if chip["kind"] != "review":
+            assert set(chip) == set(real_chips[chip["kind"]]), chip["kind"]
+    assert {chip["kind"] for chip in fixture["suggestions"]} == {"chat", "explore", "review"}
 
 
 def test_the_web_fixture_has_what_the_client_tests_need():
@@ -482,3 +518,40 @@ def test_the_web_fixture_has_what_the_client_tests_need():
     assert any("<img src=x onerror=alert(1)>" in cell for row in fixture["tables"]["bom"]["rows"] for cell in row)
     assert "&lt;img" in fixture["report_markdown"] and "|---" in fixture["report_markdown"]
     assert [c["tone"] for c in fixture["stages"] if c["stage"] == "check"] == ["fail", "ok"]
+
+
+def test_the_run_json_carries_chips_for_a_failed_gate_and_the_explore_offer(quick_run):
+    client, _run_id, run_dir = quick_run
+    copy = copy_run(run_dir, "20261214T000012Z-chips")
+    log = json.loads((copy / "critic_log.json").read_text()) if (copy / "critic_log.json").exists() else [{}]
+    log[-1] = {**log[-1], "gates": [{"name": "reserve", "detail": "20 % short", "passed": False}]}
+    (copy / "critic_log.json").write_text(json.dumps(log))
+    chips = client.get(f"/api/runs/{copy.name}").json()["suggestions"]
+    assert chips == [{"kind": "chat", "text": "What would close Energy reserve?",
+                      "message": "What would close Energy reserve?"},
+                     {"kind": "explore", "text": "Explore lighter alternatives"}]
+
+
+def test_the_active_run_has_no_chips(tmp_path, catalog, quick_run):
+    client, run_id, _run_dir = quick_run
+    assert client.get(f"/api/runs/{run_id}").json()["suggestions"]  # the same design, finished, has some
+    assert run_detail.running_placeholder("20261214T000030Z-live")["suggestions"] == []
+    body = _running(tmp_path, catalog, "20261214T000031Z-live", write_requirements=True)
+    assert body["suggestions"] == []
+
+
+def test_an_old_run_without_an_explorer_mode_shows_its_closing_options_and_review_chips(quick_run):
+    client, _run_id, run_dir = quick_run
+    copy = copy_run(run_dir, "20261214T000040Z-oldshape")
+    (copy / "sizing.json").unlink()
+    summary = json.loads((copy / "run_summary.json").read_text())
+    summary.pop("explorer_mode", None)
+    (copy / "run_summary.json").write_text(json.dumps({**summary, "status": "not_converged"}))
+    change = {"label": "Longer", "requirements": {"endurance_hours": 1.5}, "assumptions": {}, "knobs": {}}
+    (copy / "options.json").write_text(json.dumps([{"closes": True, "result": {"mtow_kg": 2.5, "dod_group": 1},
+                                                    "change": change, "group_drop": 0, "lever": "endurance",
+                                                    "mtow_saved_kg": 0.5, "relative_change": 0.2}]))
+    body = client.get(f"/api/runs/{copy.name}").json()
+    assert body["options"]["closure"] is not None and len(body["options"]["closure"]["cards"]) == 1
+    reviews = [chip for chip in body["suggestions"] if chip["kind"] == "review"]
+    assert len(reviews) == 1 and reviews[0]["text"].startswith("Review: Endurance (h) ")

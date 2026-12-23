@@ -10,7 +10,7 @@ export function ConnectionNotice({ state, onReconnect }: { state: ConnectionStat
     return (
       <div className="connection-notice">
         <p>{state.message}</p>
-        <button type="button" onClick={onReconnect}>
+        <button type="button" className="button" onClick={onReconnect}>
           Reconnect
         </button>
       </div>

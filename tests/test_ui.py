@@ -584,11 +584,11 @@ def test_cancel_clears_the_pending_change(tmp_path: Path, monkeypatch: pytest.Mo
     assert not any(b.key == "rerun" for b in at.button)
 
 
-def test_improvement_savings_read_with_a_true_minus_and_gains_with_a_plus() -> None:
+def test_improvement_savings_read_with_a_true_minus_and_gains_in_words() -> None:
     from src.ui.design_loop import saving_text
 
     assert saving_text(3.14) == "MTOW − 3.1 kg"
-    assert saving_text(-0.12) == "MTOW + 0.1 kg"
+    assert saving_text(-0.12) == "0.1 kg heavier"
 
 
 def test_every_improvement_option_shows_its_ranking_basis() -> None:  # Task 14 re-review minor 2

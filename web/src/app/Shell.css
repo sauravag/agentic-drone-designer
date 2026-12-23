@@ -18,6 +18,11 @@
   min-height: 0;
 }
 
+/* Holds a re-run's two columns, which take their places in the shell's grid. */
+.shell-rerun {
+  display: contents;
+}
+
 .shell-main {
   display: flex;
   flex: 1;
@@ -84,6 +89,14 @@
   padding: 0 22px;
   color: var(--muted);
   font-size: 13px;
+}
+
+/* A re-run's depth, which is its run's: in words where the picker would be. */
+.sheet-depth {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 .sheet-set-count {

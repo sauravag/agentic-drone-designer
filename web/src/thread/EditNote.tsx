@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 
-import { formatFieldValue } from "../format/number";
+import { formatFieldValue, formatNumberChange, lookOf } from "../format/number";
 import type { EditChange, ThreadEntry } from "../mission/missionState";
 import type { SheetModel } from "../sheet/sheetModel";
 
@@ -26,9 +26,12 @@ function undoLabel(model: SheetModel, changes: EditChange[]): string {
 
 function changeText(model: SheetModel, change: EditChange): string {
   const field = model.byKey.get(change.key);
-  const to = formatFieldValue(field, change.to);
-  const from = formatFieldValue(field, change.from);
-  return `${labelOf(model, change.key)} to ${to} (was ${from})`;
+  const { from, to } = change;
+  const wasTyped = change.fromOrigin === "user";
+  const { text, was } = typeof from === "number" && typeof to === "number" && !wasTyped
+    ? formatNumberChange(lookOf(field), to, true, from)
+    : { text: formatFieldValue(field, to, true), was: formatFieldValue(field, from, wasTyped) };
+  return `${labelOf(model, change.key)} to ${text} (was ${was})`;
 }
 
 /** The pill note for a hand edit: what changed, from what, and Undo until it is undone. */
