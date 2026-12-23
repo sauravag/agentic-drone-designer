@@ -24,6 +24,8 @@ const DESCRIBE = "Describe the mission";
 const BED = "Bed width (mm)";
 const coastRow = (): HTMLElement => screen.getByRole("button", { name: /Coast watch/ });
 const bayRow = (): HTMLElement => screen.getByRole("button", { name: /Bay patrol/ });
+// Tabbing through the whole sheet takes about 2 s alone, and over the default 5 s on a busy machine.
+const KEYBOARD_TEST_LIMIT_MS = 20_000;
 const cellTexts = (): string[] => [...main().getByRole("table").querySelectorAll("tbody tr")]
   .map((row) => [...row.children].map((cell) => cell.textContent).join(" | "));
 
@@ -64,7 +66,7 @@ describe("the whole way", () => {
 
     await pushEvents(sse, 0, 20);
     expect(await finishedHeading()).toHaveFocus();
-  });
+  }, KEYBOARD_TEST_LIMIT_MS);
 
   test("while the re-run is designed, the page says that the sheet holds the draft", async () => {
     const { user } = await openEdit(rerunRoutes(new ControlledSse()));
