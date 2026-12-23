@@ -16,12 +16,12 @@ from src.ui.plain_labels import CHANGE_LABELS
 
 OPTION: Final[str] = "option"
 MANUAL: Final[str] = "manual"
-KEPT_NOTE: Final[str] = " Kept from this run: {knobs}."
+KEPT_NOTE: Final[str] = " Kept from the original: {knobs}."
 RESET_NOTE: Final[str] = " Back to the default: {knobs}{reason}."
 RESET_REASON: Final[str] = ", because this proposal was checked without {them}"
-RESET_KNOB: Final[str] = "{label} {default} (approved as {approved} in this run)"
+RESET_KNOB: Final[str] = "{label} {default} (approved as {approved} in the original)"
 RESTART_NOTE: Final[str] = " Automatic adjustments start again: {knobs}."
-RESTART_KNOB: Final[str] = "{label} from {start} (this run ended at {ended})"
+RESTART_KNOB: Final[str] = "{label} from {start} (the original ended at {ended})"
 RESTART_KNOB_SAME: Final[str] = "{label} from {start}"  # the new run starts where this one ended
 MOVED_BASELINE: Final[str] = "{start} ({kind}; this run ended at {ended})"
 UNSTATED: Final[str] = ("this is not the reviewed change, because it leaves out this run's approved value ({value}). "

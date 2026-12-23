@@ -77,5 +77,6 @@ def test_a_fields_own_errors_are_not_taken_for_a_rule():
     own = [("design_wind_ms", 99), ("takeoff_altitude_m", 9999), ("launch_method", "x"), ("airframe_layout", "x"),
            ("wing_material", "x")]
     for name, value in own:
-        field, words = _errors({name: value})[0]  # a number out of its range may also break a rule, said after it
-        assert field == name and words.startswith("Input should be") and not any(field == rule_field and says in words for rule_field, says in _web_rules())
+        (field, words), = _errors({name: value})  # the rules that read it wait until it is valid
+        assert field == name and words.startswith("Input should be")
+        assert not any(field == rule_field and says in words for rule_field, says in _web_rules())

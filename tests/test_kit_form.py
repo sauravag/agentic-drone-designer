@@ -76,6 +76,26 @@ def test_a_rule_waits_only_for_the_settings_it_reads() -> None:
     assert broken == ["Laser kit: Sheet row 1: Thickness (mm) must be a number", MARGIN_WORDS]
 
 
+@pytest.mark.parametrize("edits, place", [
+    ({"bed_width_m": 0.0}, "Bed width (mm)"),
+    ({"margin_m": -1.0}, "Margin (mm)"),
+    ({"overwrap_density_kg_m3": 0.0}, kit.field_label("overwrap_density_kg_m3")),
+    ({"sheets": []}, "Sheet stock needs at least one entry"),
+])
+def test_a_rule_waits_for_a_setting_that_is_not_valid_on_its_own(edits: dict[str, Any], place: str) -> None:
+    (error,) = _errors(**edits)
+    assert error.startswith(f"Laser kit: {place}")
+
+
+def test_a_wrong_part_family_holds_back_the_family_rule_and_a_wrong_thickness_does_not() -> None:
+    first, *others = kit.sheet_rows(DEFAULT_FABRICATION)
+    (typo,) = _errors(sheets=[{**first, "Families": "ribz"}, *others])
+    assert typo.startswith("Laser kit: Sheet row 1: Families:")
+    thin, *missing = _errors(sheets=[{**first, "Thickness (mm)": 0, "Families": others[0]["Families"]}, *others])
+    assert thin.startswith("Laser kit: Sheet row 1: Thickness (mm):")
+    assert missing and all("must be on exactly one sheet" in error for error in missing)
+
+
 def test_every_part_family_without_a_sheet_is_named() -> None:
     rows = kit.sheet_rows(DEFAULT_FABRICATION)
     left_out = [family.strip() for family in rows[0]["Families"].split(",")]

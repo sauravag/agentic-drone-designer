@@ -105,7 +105,7 @@ def test_a_manual_edit_keeps_the_approved_knob(knob_client, monkeypatch):
     review = _review(client, run_id, draft, endurance_hours=1.5)
     assert _rows(review) == [["Endurance (h)", "2", "1.5"]]
     assert review["change"]["knobs"][AR] == 14.0 and review["change"]["label"] == "Endurance (h) 2 → 1.5"
-    assert review["caption"].endswith(" Kept from this run: Aspect ratio 14.")
+    assert review["caption"].endswith(" Kept from the original: Aspect ratio 14.")
     assert _engine_knobs(client, run_id, monkeypatch, draft, review) == {AR: 14.0}
 
 
@@ -160,8 +160,8 @@ def test_what_the_critic_moved_starts_again_and_the_review_says_so(knob_client, 
     assert draft["knobs"] == []
     review = _review(client, run_id, draft, endurance_hours=1.5)
     assert review["caption"].endswith(
-        " Automatic adjustments start again: Aspect ratio from 12 (this run ended at 10.43), Horizontal tail volume "
-        "from 0.5 (this run ended at 0.6), Fuselage length factor from 1 (this run ended at 0.8696).")
+        " Automatic adjustments start again: Aspect ratio from 12 (the original ended at 10.43), Horizontal tail "
+        "volume from 0.5 (the original ended at 0.6), Fuselage length factor from 1 (the original ended at 0.8696).")
     assert _rows(review) == [["Endurance (h)", "2", "1.5"]]
     assert _engine_knobs(client, run_id, monkeypatch, draft, review) == {}
 
@@ -173,10 +173,10 @@ def test_the_rule_only_adjustments_are_named_in_words(knob_client):
                                    "something_else": 3.0})
     caption = _review(client, run_id, _draft(client, run_id), endurance_hours=1.5)["caption"]
     assert caption.endswith(
-        " Automatic adjustments start again: Measured drag correction (m²) from none (this run ended at 0.012), "
-        "Wing root thickness scale from 1 (this run ended at 1.06), Minimum pod width (m) from none (this run ended at "
-        "0.15), Gust rating (m/s) from none (this run ended at 9.1), Energy reserve from the design assumptions (this "
-        "run ended at 0.25).")
+        " Automatic adjustments start again: Measured drag correction (m²) from none (the original ended at 0.012), "
+        "Wing root thickness scale from 1 (the original ended at 1.06), Minimum pod width (m) from none (the original "
+        "ended at 0.15), Gust rating (m/s) from none (the original ended at 9.1), Energy reserve from the design "
+        "assumptions (the original ended at 0.25).")
 
 
 def test_approved_and_automatic_knobs_together(knob_client, monkeypatch):
@@ -186,8 +186,8 @@ def test_approved_and_automatic_knobs_together(knob_client, monkeypatch):
     assert [(k["key"], k["run_value"]) for k in draft["knobs"]] == [(AR, 14.0), ("tail_volume_v", 0.05)]
     review = _review(client, run_id, draft, endurance_hours=1.5)
     assert review["caption"].endswith(
-        " Kept from this run: Aspect ratio 14, Vertical tail volume 0.05. Automatic adjustments start again: Aspect "
-        "ratio from 14 (this run ended at 16), Horizontal tail volume from 0.5 (this run ended at 0.6).")
+        " Kept from the original: Aspect ratio 14, Vertical tail volume 0.05. Automatic adjustments start again: "
+        "Aspect ratio from 14 (the original ended at 16), Horizontal tail volume from 0.5 (the original ended at 0.6).")
     assert _engine_knobs(client, run_id, monkeypatch, draft, review) == {AR: 14.0, "tail_volume_v": 0.05}
     moved = _review(client, run_id, draft, knobs={AR: 15})
     assert _rows(moved) == [["Aspect ratio", "14 (approved; this run ended at 16)", "15"]]
@@ -195,7 +195,7 @@ def test_approved_and_automatic_knobs_together(knob_client, monkeypatch):
 
 
 # --------------------------------------------------------------------------------------------------- proposals (1f) ---
-RESET = (" Back to the default: Aspect ratio 12 (approved as 14 in this run), because this proposal was checked "
+RESET = (" Back to the default: Aspect ratio 12 (approved as 14 in the original), because this proposal was checked "
          "without it.")
 
 
@@ -212,7 +212,8 @@ def test_a_proposal_checked_at_the_defaults_runs_at_the_defaults(knob_client, mo
     assert _review(client, run_id, draft) == review
     assert _engine_knobs(client, run_id, monkeypatch, draft, review) == {AR: 12.0}
     kept = _review(client, run_id, draft, knobs={AR: 14})  # the user keeps the approved value after all
-    assert _rows(kept) == [["Endurance (h)", "2", "1.5"]] and "Kept from this run: Aspect ratio 14." in kept["caption"]
+    assert _rows(kept) == [["Endurance (h)", "2", "1.5"]]
+    assert "Kept from the original: Aspect ratio 14." in kept["caption"]
     assert _engine_knobs(client, run_id, monkeypatch, draft, kept) == {AR: 14.0}
 
 
@@ -287,7 +288,7 @@ def test_exploring_again_does_not_label_an_unedited_alternative_edited(knob_clie
     assert review["change"] == draft["review"]["change"] and review["change"]["label"] == "Shorter"
     assert _rows(review) == _rows(draft["review"])
     # The caption gives the knob's state, with a reason only when the alternative closed by now was checked without it.
-    knob_note = (" Kept from this run: Aspect ratio 14." if closed_at_draft else BACK)
+    knob_note = (" Kept from the original: Aspect ratio 14." if closed_at_draft else BACK)
     assert review["caption"].endswith(knob_note)
     assert _engine_knobs(client, run_id, monkeypatch, draft, review) == {AR: shown}
     for edits in ({"knobs": {AR: 16}}, {"endurance_hours": 1.4}):  # what the user does change is still said
@@ -320,7 +321,7 @@ def test_keeping_the_approved_knob_of_a_chat_proposal_is_an_edit(knob_client):
     assert _review(client, run_id, draft, knobs={AR: 14})["change"]["label"] == "Shorter (edited)"
 
 
-BACK = " Back to the default: Aspect ratio 12 (approved as 14 in this run)."
+BACK = " Back to the default: Aspect ratio 12 (approved as 14 in the original)."
 
 
 def test_the_user_setting_a_kit_closed_alternative_to_the_default_is_given_no_reason(knob_client, monkeypatch):
@@ -350,8 +351,8 @@ def test_each_reset_knob_gets_the_reason_only_where_it_is_true(knob_client):
     _parent(client, run_id, {AR: 14.0, "tail_volume_v": 0.05})
     draft = _draft(client, run_id, "chat", _change("Back", {AR: 12.0}))
     assert draft["review"]["caption"].endswith(
-        " Back to the default: Aspect ratio 12 (approved as 14 in this run). Back to the default: Vertical tail volume "
-        "0.04 (approved as 0.05 in this run), because this proposal was checked without it.")
+        " Back to the default: Aspect ratio 12 (approved as 14 in the original). Back to the default: Vertical tail "
+        "volume 0.04 (approved as 0.05 in the original), because this proposal was checked without it.")
     assert _review(client, run_id, draft) == draft["review"]
 
 
@@ -360,7 +361,7 @@ def test_a_knob_set_to_where_the_run_ended_is_not_said_twice(knob_client):
     _parent(client, run_id, {AR: 14.0}, {AR: 16.0, "tail_volume_h": 0.6})
     caption = _review(client, run_id, _draft(client, run_id), knobs={AR: 16})["caption"]
     assert caption.endswith(" Automatic adjustments start again: Aspect ratio from 16, Horizontal tail volume from 0.5 "
-                            "(this run ended at 0.6).")
+                            "(the original ended at 0.6).")
 
 
 def test_the_chat_offers_the_review_of_a_default_on_an_approved_knob(knob_client):

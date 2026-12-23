@@ -164,7 +164,7 @@ function useSheetCollapse(showFirstProblem: () => boolean, model: SheetModel) {
 
 export function useRunMoment(input: RunMomentInput) {
   const { state, dispatch, depth, model, gate, scope, activeJobs, history, kitForm = null } = input;
-    const [moment, setMoment] = useState<Moment>(SETUP);
+  const [moment, setMoment] = useState<Moment>(SETUP);
   // For the callbacks that a request holds on to: the moment on screen when it answers.
   const momentNow = useRef(moment);
   momentNow.current = moment;

@@ -92,6 +92,24 @@ def test_a_rule_waits_only_for_the_values_it_reads():
                       "Endurance (h): Input should be less than or equal to 48", WIND_WORDS]
 
 
+@pytest.mark.parametrize("edits, field", [
+    ({"cruise_speed_ms": 0}, "Cruise speed (m/s)"),  # the reference's 5 m/s headwind is fine
+    ({"design_wind_ms": 99}, "Design headwind (m/s)"),
+    ({"service_ceiling_m": 0}, "Service ceiling (m)"),
+    ({"takeoff_altitude_m": 9999}, "Take-off altitude (m)"),
+])
+def test_a_rule_waits_for_a_number_outside_its_own_range(edits, field):
+    for errors in (_new_run(**edits), _rerun(**edits)):
+        assert [error.partition(": Input should be ")[0] for error in errors] == [field]
+
+
+def test_a_number_outside_its_range_holds_back_only_its_own_rules():
+    edits = {"cruise_speed_ms": 0, "takeoff_altitude_m": 600}
+    for errors in (_new_run(**edits), _rerun(**edits)):
+        assert len(errors) == 2 and errors[0].startswith("Cruise speed (m/s): Input should be ")
+        assert errors[1] == CEILING_WORDS.format(500)
+
+
 def test_a_launch_left_out_by_an_older_client_is_read_as_the_schema_reads_it():
     sheet = {name: value for name, value in SHEET.items() if name != "launch_method"}
     old = {**sheet, "airframe_topology": "fixed_wing", "runway_available": False, "design_wind_ms": 20}

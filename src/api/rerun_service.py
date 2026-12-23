@@ -50,8 +50,8 @@ ORIGINAL_KIT: Final[str] = " It uses the original's laser kit settings."
 EDITED_KIT: Final[str] = " It uses the laser kit settings you edited."
 DEFAULT_KIT: Final[str] = " It uses the default laser kit settings{edits}, as the original does not record its own."
 WITH_EDITS: Final[str] = " with your edits"
-PAYLOAD_NOTE: Final[str] = (" {name} is always sized at its datasheet {mass:g} kg and {power:g} W, not at the values on "
-                            "the sheet; choose Custom payload to use your own.")
+PAYLOAD_NOTE: Final[str] = (" {name} is always sized at its datasheet {mass:g} kg and {power:g} W, not at the values "
+                            "on the sheet; choose Custom payload to use your own.")
 KIT_MISSING: Final[str] = "The kit settings are missing: send the ones the review returned."
 ENTER_NUMBER: Final[str] = "enter a number"
 CHOOSE_VALUE: Final[str] = "choose a value"
@@ -182,7 +182,8 @@ def _parts(change: ChangeSet) -> list[ChangeSet]:
 def _change_errors(view: AgentRunView, change: ChangeSet,
                    unread: Collection[str] = ()) -> list[tuple[Optional[str], str]]:
     """(field, words) of everything `apply_changes` refuses, and every broken rule between fields (it stops at the
-    first). `unread`: the requirements the sheet holds in no readable form, which `change` therefore leaves out."""
+    first) whose values are valid on their own. `unread`: the requirements the sheet holds in no readable form, which
+    `change` therefore leaves out."""
     assert view.requirements is not None
     merged = merged_requirement_values(view.requirements, change.requirements)
     raised = set(broken_rules(merged))  # `apply_changes` raises one of these; they are all said below
@@ -196,7 +197,8 @@ def _change_errors(view: AgentRunView, change: ChangeSet,
             (name, value), = set_knobs(part).items()
             low, high = OVERRIDE_BOUNDS[name]
             errors.append((name, OUT_OF_RANGE.format(value=exact(value), low=exact(low), high=exact(high))))
-    return [*errors, *worded_rules({name: value for name, value in merged.items() if name not in unread})]
+    waiting = {*unread, *(field for field, _ in errors)}
+    return [*errors, *worded_rules({name: value for name, value in merged.items() if name not in waiting})]
 
 
 def _with_the_runs_limits(view: AgentRunView, proposal: ChangeSet) -> ChangeSet:

@@ -151,7 +151,7 @@ def build_settings(values: Mapping[str, Optional[float]], sheets: list[dict[str,
     try:  # what could not be read takes its default here, so that the rest is still checked
         settings = FabricationSettings.model_validate(readable | tables.data)
     except ValidationError as exc:
-        return None, [*unread, *_model_errors(exc, tables), *_rule_errors(readable, tables)]
+        return None, [*unread, *_model_errors(exc, tables), *_rule_errors(readable, tables, _refused_alone(exc))]
     return (None, [*unread, *_rule_errors(readable, tables)]) if unread else (settings, [])
 
 
@@ -168,10 +168,17 @@ def _model_errors(exc: ValidationError, tables: _Tables) -> list[str]:
             and not (error["type"] == "too_short" and error["loc"][0] in tables.unreadable)]
 
 
-def _rule_errors(scalars: Mapping[str, Any], tables: _Tables) -> list[str]:
-    """Every broken rule across settings, among those whose settings could all be read."""
-    known: dict[str, Any] = dict(scalars)
-    if "sheets" not in tables.unreadable:
+def _refused_alone(exc: ValidationError) -> frozenset[str]:
+    """The settings the model refuses on their own. The sheet list counts only when its families are wrong, which is
+    all that the rule on sheets reads: a sheet with a wrong thickness still says which families it holds."""
+    places = (error["loc"] for error in exc.errors() if error["loc"])
+    return frozenset(str(loc[0]) for loc in places if loc[0] != "sheets" or len(loc) < 3 or loc[2] == "families")
+
+
+def _rule_errors(scalars: Mapping[str, Any], tables: _Tables, refused: frozenset[str] = frozenset()) -> list[str]:
+    """Every broken rule across settings, among those whose settings could all be read and are valid on their own."""
+    known: dict[str, Any] = {name: value for name, value in scalars.items() if name not in refused}
+    if "sheets" not in tables.unreadable | refused:
         known["sheets"] = [SheetStock.model_construct(**sheet) for sheet in tables.data["sheets"]]
     return [describe_error({"type": "value_error", "loc": (), "msg": message, "input": known})
             for message in broken_settings_rules(known)]

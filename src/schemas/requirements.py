@@ -138,7 +138,7 @@ REQUIREMENT_RULES: Final[tuple[FieldRule, ...]] = (
 
 def broken_rules(values: Mapping[str, Any]) -> Iterator[str]:
     """The message of every rule that `values` break, in order. A rule waits for all the fields it reads: leave a
-    value out when it cannot be read."""
+    value out when it is not valid on its own."""
     for rule in REQUIREMENT_RULES:
         message = rule.broken(values) if all(name in values for name in rule.reads) else None
         if message is not None:

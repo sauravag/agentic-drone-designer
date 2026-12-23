@@ -3,7 +3,7 @@ choices. The schema's text (`OperationalRequirements`) names fields and values t
 model and Streamlit read that text, so it stays, and only the API translates it. No Streamlit here.
 """
 import re
-from typing import Any, Callable, Final, Mapping, Optional
+from typing import Annotated, Any, Callable, Final, Mapping, Optional
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -22,9 +22,9 @@ _TOPOLOGIES: Final[re.Pattern[str]] = re.compile("|".join(AIRFRAME_WORDS))
 
 def _checked(values: Mapping[str, Any], name: str) -> Any:
     """The value of `name` that the rule saw: the field's default when it was left out, and a number sent as text
-    ("18") as the number. Raises ValidationError when it cannot be read."""
+    ("18") as the number. Raises ValidationError when it is not valid on its own: no such value, or out of range."""
     field = OperationalRequirements.model_fields[name]
-    return TypeAdapter(field.annotation).validate_python(values.get(name, field.default))
+    return TypeAdapter(Annotated[(field.annotation, *field.metadata)]).validate_python(values.get(name, field.default))
 
 
 def _layouts(names: list[str]) -> str:
@@ -74,28 +74,28 @@ def worded_rule(message: str, values: Mapping[str, Any]) -> Optional[tuple[str, 
 
 def worded_rules(values: Mapping[str, Any]) -> list[tuple[Optional[str], str]]:
     """(field, words) of every rule between fields that `values` break, not only the first, which is all the schema
-    raises. `values` holds what can be read: a rule that reads anything else waits. No field for a rule not listed
-    here, which keeps the schema's words."""
+    raises. `values` holds what is valid on its own: a rule that reads anything else waits. No field for a rule not
+    listed here, which keeps the schema's words."""
     return [worded_rule(message, values) or (None, message) for message in broken_rules(values)]
 
 
-def _readable(sent: Mapping[str, Any]) -> dict[str, Any]:
-    """What the rules read of a raw sheet, as the schema would read it, without what it could not."""
+def _valid_alone(sent: Mapping[str, Any]) -> dict[str, Any]:
+    """What the rules read of a raw sheet, as the schema would read it, without what is not valid on its own."""
     values = with_legacy_launch(dict(sent))
-    readable: dict[str, Any] = {}
+    valid: dict[str, Any] = {}
     for name in sorted({name for rule in REQUIREMENT_RULES for name in rule.reads}):
         if name not in values and OperationalRequirements.model_fields[name].is_required():
             continue
         try:
-            readable[name] = _checked(values, name)
+            valid[name] = _checked(values, name)
         except ValidationError:
             continue
-    return readable
+    return valid
 
 
 def worded_form_errors(errors: list[str], values: Mapping[str, Any]) -> list[str]:
     """`parse_form`'s errors, with every broken rule between fields on its field in place of the one it reports."""
     fields = [error for error in errors if not error.startswith(RULE_PREFIX)]
     rules = [message if name is None else f"{FIELD_LABELS[name]}: {message}"
-             for name, message in worded_rules(_readable(values))]
+             for name, message in worded_rules(_valid_alone(values))]
     return [*fields, *rules]

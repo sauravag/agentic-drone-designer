@@ -323,6 +323,9 @@ def test_a_rule_between_fields_is_said_only_when_its_own_fields_are_whole(rerun_
     # the run's cruise speed is not on this sheet, so it must not be quoted
     _refused(_review(client, run_id, requirements={**windy, "cruise_speed_ms": None}),
              "Cruise speed (m/s): enter a number")
+    _refused(_review(client, run_id, requirements={"cruise_speed_ms": 0}, kit={"bed_width_m": 0}),
+             "Cruise speed (m/s): Input should be greater than 8",
+             "Laser kit: Bed width (mm): Input should be greater than 0")
 
 
 def test_every_broken_rule_is_said_beside_blanks_and_the_kits(rerun_client):
