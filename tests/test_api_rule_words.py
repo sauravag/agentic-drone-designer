@@ -35,6 +35,10 @@ def _rerun(**edits) -> list[str]:
     return change_problems(view, change)
 
 
+FLYING_WING_WORDS = ("Airframe layout: Flying wing is not available yet for fixed-wing; choose Pod-and-boom tractor or "
+                     "Single-boom V-tail pusher")
+
+
 @pytest.mark.parametrize("edits, words", [
     ({"design_wind_ms": 20}, "Design headwind (m/s): must be below the cruise speed (18 m/s), or the aircraft "
                              "could not make headway on the way out"),
@@ -48,9 +52,7 @@ def _rerun(**edits) -> list[str]:
      "Launch: a fixed-wing without a runway needs hand launch (or choose quadplane as the Airframe)"),
     ({"wing_material": "epp"}, "Wing material: EPP foam is for hand-launched fixed-wings, so choose hand launch as the "
                                "Launch"),
-    ({**LAUNCH, "wing_material": "epp", "airframe_layout": "flying_wing"},
-     "Airframe layout: Flying wing is not available yet for fixed-wing; choose Pod-and-boom tractor or Single-boom "
-     "V-tail pusher"),
+    ({**LAUNCH, "airframe_layout": "flying_wing"}, FLYING_WING_WORDS),
 ])
 def test_each_rule_names_a_field_and_its_choices(edits, words):
     assert _new_run(**edits) == [words] and _rerun(**edits) == [words]
@@ -59,6 +61,43 @@ def test_each_rule_names_a_field_and_its_choices(edits, words):
 CEILING_WORDS = "Take-off altitude (m): must be below the service ceiling ({} m); both are above mean sea level"
 WIND_WORDS = "Design headwind (m/s): must be below the cruise speed (18 m/s), or the aircraft could not make headway " \
              "on the way out"
+
+
+EPP_HAND_WORDS = "Wing material: EPP foam is for hand-launched fixed-wings, so choose hand launch as the Launch"
+EPP_LAYOUT_WORDS = ("Wing material: EPP foam is not available yet for this airframe layout; choose Pod-and-boom "
+                    "tractor or Single-boom V-tail pusher")
+RUNWAY_WORDS = ("Launch: a runway take-off needs Runway available ticked; without a runway a fixed-wing needs hand "
+                "launch")
+
+
+@pytest.mark.parametrize("edits, words", [
+    ({"design_wind_ms": 20, "takeoff_altitude_m": 600}, [WIND_WORDS, CEILING_WORDS.format(500)]),
+    ({**LAUNCH, "wing_material": "epp", "airframe_layout": "flying_wing"}, [FLYING_WING_WORDS, EPP_LAYOUT_WORDS]),
+    ({"design_wind_ms": 20, "launch_method": "runway", "runway_available": False, "wing_material": "epp"},
+     [WIND_WORDS, RUNWAY_WORDS, EPP_HAND_WORDS]),
+])
+def test_every_broken_rule_is_said_at_once(edits, words):
+    assert _new_run(**edits) == words and _rerun(**edits) == words
+
+
+def test_a_rule_waits_only_for_the_values_it_reads():
+    """A blank or unreadable value stops the rules that read it, and no other."""
+    edits = {"endurance_hours": None, "design_wind_ms": 20, "takeoff_altitude_m": 600, "service_ceiling_m": "high"}
+    errors = _new_run(**edits)
+    assert [e.partition(": ")[0] for e in errors] == ["Endurance (h)", "Service ceiling (m)", "Design headwind (m/s)"]
+    assert errors[-1] == WIND_WORDS
+    # a hand limit that is no number is refused before the form is read, and must not hide the rest
+    errors = _new_run(hand_launch_max_mtow_kg="heavy", endurance_hours=99, design_wind_ms=20)
+    assert errors == ["Max take-off mass for a hand launch (kg): Input should be a number",
+                      "Endurance (h): Input should be less than or equal to 48", WIND_WORDS]
+
+
+def test_a_launch_left_out_by_an_older_client_is_read_as_the_schema_reads_it():
+    sheet = {name: value for name, value in SHEET.items() if name != "launch_method"}
+    old = {**sheet, "airframe_topology": "fixed_wing", "runway_available": False, "design_wind_ms": 20}
+    with pytest.raises(ApiError) as refused:
+        build_spec(RunRequest(requirements=old, depth="quick"), False, False)
+    assert list(refused.value.field_errors) == [WIND_WORDS]  # it means a hand launch, so the launch is fine
 
 
 def test_a_value_left_out_is_worded_as_the_default_the_rule_used():

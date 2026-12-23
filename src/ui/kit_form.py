@@ -9,11 +9,13 @@ editing this file. `KitForm` is what a browser sends: the same values, tables an
 
 import math
 import re
+from dataclasses import dataclass
 from typing import Annotated, Any, Callable, Final, Iterable, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from src.schemas.fabrication import ALL_FAMILIES, DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.fabrication import (ALL_FAMILIES, DEFAULT_FABRICATION, FabricationSettings, SheetStock,
+                                     broken_settings_rules)
 from src.ui.kit_errors import describe_error, is_blank_row
 from src.ui.kit_labels import (ADVANCED_CAPTION, ADVANCED_TITLE, CORE_LABELS, DBOX_HELP, DBOX_LABEL, DENSITY_COLUMN,
                                ERROR_PREFIX, FAMILIES_COLUMN, FAMILY_SEPARATORS, ID_COLUMN, KIT_CAPTION, LIST_NAMES,
@@ -97,24 +99,37 @@ def _mm_list(text: str, what: str) -> list[float]:
     return values
 
 
-def _table_data(sheets: list[dict[str, Any]], tubes: list[dict[str, Any]],
-                rods: str, dbox: str) -> tuple[dict[str, Any], list[str]]:
+@dataclass(frozen=True)
+class _Tables:
+    """The stock tables and lists as far as they can be read. `data` holds the good rows and leaves out a list that
+    cannot be read; `rows` says which row of the form each good row is."""
+    data: dict[str, Any]
+    rows: dict[str, list[int]]
+    unreadable: frozenset[str]
+    errors: list[str]
+
+
+def _read_tables(sheets: list[dict[str, Any]], tubes: list[dict[str, Any]], rods: str, dbox: str) -> _Tables:
     data: dict[str, Any] = {}
+    good_rows: dict[str, list[int]] = {}
+    unreadable: set[str] = set()
     errors: list[str] = []
     for key, rows, parse, noun in (("sheets", sheets, _sheet, "Sheet"), ("tubes", tubes, _tube, "Tube")):
-        parsed: list[Any] = []
+        parsed: dict[int, Any] = {}
         for number, row in enumerate((r for r in rows if not is_blank_row(r)), start=1):
             try:
-                parsed.append(parse(row, f"{noun} row {number}"))
+                parsed[number] = parse(row, f"{noun} row {number}")
             except _CellError as exc:
+                unreadable.add(key)
                 errors.append(f"{ERROR_PREFIX}{exc}")
-        data[key] = parsed
+        data[key], good_rows[key] = list(parsed.values()), list(parsed)
     for key, text, what in (("rods_m", rods, LIST_NAMES["rods"]), ("dbox_sheet_thickness_m", dbox, LIST_NAMES["dbox"])):
         try:
             data[key] = _mm_list(text, what)
         except _CellError as exc:
+            unreadable.add(key)
             errors.append(f"{ERROR_PREFIX}{exc}")
-    return data, errors
+    return _Tables(data, good_rows, frozenset(unreadable), errors)
 
 
 def as_shown(settings: FabricationSettings) -> tuple[Any, ...]:
@@ -125,22 +140,41 @@ def as_shown(settings: FabricationSettings) -> tuple[Any, ...]:
 
 def build_settings(values: Mapping[str, Optional[float]], sheets: list[dict[str, Any]], tubes: list[dict[str, Any]],
                    rods: str, dbox: str) -> tuple[Optional[FabricationSettings], list[str]]:
-    """Validated settings from display-unit panel values, or (None, messages in user terms)."""
-    tables, errors = _table_data(sheets, tubes, rods, dbox)
-    errors = [*(f"{ERROR_PREFIX}{_label(n)}: enter a number" for n in SCALAR_FIELDS if values.get(n) is None),
-              *errors]
-    if errors:
-        return None, errors
-    scalars = {name: _to_model(name, values[name]) for name in SCALAR_FIELDS}
-    too_large = [f"{ERROR_PREFIX}{_label(n)}: number is too large" for n, v in scalars.items()
-                 if not math.isfinite(v)]  # a finite MPa figure can overflow in Pa
-    if too_large:
-        return None, too_large
-    data = scalars | tables
-    try:
-        return FabricationSettings.model_validate(data), []
+    """Validated settings from display-unit panel values, or (None, every problem at once in user terms)."""
+    tables = _read_tables(sheets, tubes, rods, dbox)
+    scalars = {name: _to_model(name, values[name]) for name in SCALAR_FIELDS if values.get(name) is not None}
+    readable = {name: value for name, value in scalars.items() if math.isfinite(value)}
+    unread = [*(f"{ERROR_PREFIX}{_label(n)}: enter a number" for n in SCALAR_FIELDS if n not in scalars),
+              *tables.errors,
+              # a finite MPa figure can overflow in Pa
+              *(f"{ERROR_PREFIX}{_label(n)}: number is too large" for n in scalars if n not in readable)]
+    try:  # what could not be read takes its default here, so that the rest is still checked
+        settings = FabricationSettings.model_validate(readable | tables.data)
     except ValidationError as exc:
-        return None, [describe_error(e) for e in exc.errors()]
+        return None, [*unread, *_model_errors(exc, tables), *_rule_errors(readable, tables)]
+    return (None, [*unread, *_rule_errors(readable, tables)]) if unread else (settings, [])
+
+
+def _model_errors(exc: ValidationError, tables: _Tables) -> list[str]:
+    """The model's errors about one setting, row or list, the rows numbered as in the form. Its rules across settings
+    (no place) are left to `_rule_errors`: the model raises only the first, and may have read a default."""
+    def on_the_form(error: Any) -> Any:
+        key, *inner = error["loc"]
+        if key not in tables.rows or not inner:
+            return error
+        return {**error, "loc": (key, tables.rows[key][inner[0]] - 1, *inner[1:])}
+
+    return [describe_error(on_the_form(error)) for error in exc.errors() if error["loc"]
+            and not (error["type"] == "too_short" and error["loc"][0] in tables.unreadable)]
+
+
+def _rule_errors(scalars: Mapping[str, Any], tables: _Tables) -> list[str]:
+    """Every broken rule across settings, among those whose settings could all be read."""
+    known: dict[str, Any] = dict(scalars)
+    if "sheets" not in tables.unreadable:
+        known["sheets"] = [SheetStock.model_construct(**sheet) for sheet in tables.data["sheets"]]
+    return [describe_error({"type": "value_error", "loc": (), "msg": message, "input": known})
+            for message in broken_settings_rules(known)]
 
 
 def step(name: str) -> float:

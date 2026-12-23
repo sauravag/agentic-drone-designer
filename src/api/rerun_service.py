@@ -5,14 +5,14 @@ The change a review returns is what the page sends back to run. Draft, review an
 `change_problems`, so a change that skipped the review is refused in the same words, before anything is queued. Kept
 free of Streamlit.
 """
-from typing import Annotated, Any, Final, Iterable, Mapping, Optional
+from typing import Annotated, Any, Collection, Final, Iterable, Mapping, Optional
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, ValidationError, field_validator, model_validator
 
 from src.api.errors import HTTP_UNPROCESSABLE, ApiError
 from src.api.rerun_knobs import (MANUAL, exact, knob_notes, moved_baselines, proposal_with_knobs, proposals_as_drafted,
                                  set_knobs, starting_knobs, unstated_knobs)
-from src.api.rule_words import PYDANTIC_PREFIX, worded_rule
+from src.api.rule_words import PYDANTIC_PREFIX, worded_rules
 from src.api.run_service import INVALID_SHEET_MESSAGE, RerunPlan, RunSpec, check_toolchain
 from src.api.tables import table
 from src.schemas.assumptions import DesignAssumptions
@@ -21,7 +21,7 @@ from src.schemas.changes import (AssumptionChanges, ChangeSet, KnobChanges, Requ
 from src.schemas.fabrication import FabricationSettings, changed_fields
 from src.schemas.knobs import OVERRIDE_BOUNDS
 from src.schemas.payload_catalog import payload_edited, payload_spec
-from src.schemas.requirements import HAND_LAUNCH_DEFAULTS
+from src.schemas.requirements import HAND_LAUNCH_DEFAULTS, broken_rules
 from src.ui.agent_service import NO_CHANGE, AgentRunView
 from src.ui.change_format import approved_knobs, change_rows
 from src.ui.depth_rules import (RESULT_DEPTH_LABELS, UNKNOWN_DEPTH_CAPTION, RunDepth, depth_flags, depth_options,
@@ -179,26 +179,24 @@ def _parts(change: ChangeSet) -> list[ChangeSet]:
             empty.model_copy(update={"assumptions": change.assumptions}), *knobs]
 
 
-def _rule_on_its_field(view: AgentRunView, change: ChangeSet, message: str) -> tuple[Optional[str], str]:
+def _change_errors(view: AgentRunView, change: ChangeSet,
+                   unread: Collection[str] = ()) -> list[tuple[Optional[str], str]]:
+    """(field, words) of everything `apply_changes` refuses, and every broken rule between fields (it stops at the
+    first). `unread`: the requirements the sheet holds in no readable form, which `change` therefore leaves out."""
     assert view.requirements is not None
-    return worded_rule(message, merged_requirement_values(view.requirements, change.requirements)) or (None, message)
-
-
-def _change_errors(view: AgentRunView, change: ChangeSet, with_rules: bool = True) -> list[tuple[Optional[str], str]]:
-    """(field, words) of everything `apply_changes` refuses, the rules between fields only `with_rules`."""
-    assert view.requirements is not None
+    merged = merged_requirement_values(view.requirements, change.requirements)
+    raised = set(broken_rules(merged))  # `apply_changes` raises one of these; they are all said below
     errors: list[tuple[Optional[str], str]] = []
     for part in _parts(change):
         try:
             apply_changes(view.requirements, view.design_assumptions, part)
         except ValidationError as exc:
-            errors.extend((field, words) if field is not None else _rule_on_its_field(view, change, words)
-                          for field, words in _named_errors(exc) if field is not None or with_rules)
+            errors.extend((field, words) for field, words in _named_errors(exc) if words not in raised)
         except ValueError:  # a knob outside its bounds
             (name, value), = set_knobs(part).items()
             low, high = OVERRIDE_BOUNDS[name]
             errors.append((name, OUT_OF_RANGE.format(value=exact(value), low=exact(low), high=exact(high))))
-    return errors
+    return [*errors, *worded_rules({name: value for name, value in merged.items() if name not in unread})]
 
 
 def _with_the_runs_limits(view: AgentRunView, proposal: ChangeSet) -> ChangeSet:
@@ -297,7 +295,7 @@ def _stated_requirements(view: AgentRunView, sheet: Mapping[str, Any]) -> dict[s
 def _sheet_change(view: AgentRunView, request: ReviewRequest,
                   original: Optional[ChangeSet]) -> tuple[ChangeSet, list[str]]:
     """The sheet as a change set, and every problem with it. A value of the wrong shape is reported and then read as
-    the run's own, so the rest of the sheet is still checked; the rules between fields wait until all are whole."""
+    the run's own, so the rest of the sheet is still checked; a rule between fields that reads it waits."""
     assert view.requirements is not None
     run_values = form_defaults(view.requirements)
     requirements = _filled(run_values, request.requirements)
@@ -311,7 +309,7 @@ def _sheet_change(view: AgentRunView, request: ReviewRequest,
     change = sheet_change(view, {n: v for n, v in requirements.items() if n not in bad_requirements},
                           {n: v for n, v in assumptions.items() if n not in bad_assumptions},
                           {n: v for n, v in knobs.items() if n not in bad_knobs})
-    refused = _change_errors(view, change, with_rules=not bad_requirements)
+    refused = _change_errors(view, change, unread=bad_requirements)
     return change, [*_unknown(request.requirements, run_values, NOT_ON_SHEET),
                     *_unknown(request.design_assumptions, DesignAssumptions.model_fields, NOT_ON_SHEET),
                     *_unknown(request.knobs, proposed, NOT_PROPOSED),

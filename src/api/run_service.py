@@ -77,11 +77,20 @@ class ClarificationNeeded(Exception):
         self.message: str = message
 
 
-def _hand_limit_errors(values: dict[str, Any]) -> list[str]:
-    """parse_form subtracts the hand-launch limits from their defaults, so a non-number there must stop first."""
-    return [f"{FIELD_LABELS.get(name, name)}: {NOT_A_NUMBER}" for name in HAND_LAUNCH_DEFAULTS
-            if values.get(name) is not None
+def _unreadable_hand_limits(values: dict[str, Any]) -> list[str]:
+    """parse_form subtracts the hand-launch limits from their defaults, so a non-number there must not reach it."""
+    return [name for name in HAND_LAUNCH_DEFAULTS if values.get(name) is not None
             and (isinstance(values[name], bool) or not isinstance(values[name], Real))]
+
+
+def _requirements(sheet: dict[str, Any]) -> tuple[Optional[OperationalRequirements], list[str]]:
+    """The sheet as requirements, or every problem with it at once, in the form's words."""
+    bad_limits = _unreadable_hand_limits(sheet)
+    requirements, errors = parse_form({**sheet, **dict.fromkeys(bad_limits)})
+    if requirements is not None and not bad_limits:
+        return requirements, []
+    return None, [*(f"{FIELD_LABELS.get(name, name)}: {NOT_A_NUMBER}" for name in bad_limits),
+                  *(worded_form_errors(errors, sheet) if requirements is None else [])]
 
 
 def check_toolchain(with_aero_cad: bool, with_sitl: bool, aero_available: bool, sitl_available: bool) -> None:
@@ -105,11 +114,7 @@ def build_spec(request: RunRequest, aero_available: bool, sitl_available: bool) 
         raise ClarificationNeeded(FPV_CLARIFICATION)
     if request.kit is not None and request.fabrication is not None:
         raise ApiError(HTTP_UNPROCESSABLE, "invalid", KIT_AND_FABRICATION, [])
-    errors = _hand_limit_errors(request.requirements)
-    requirements: Optional[OperationalRequirements] = None
-    if not errors:
-        requirements, errors = parse_form(request.requirements)
-        errors = worded_form_errors(errors, request.requirements)
+    requirements, errors = _requirements(request.requirements)
     fabrication, kit_errors = _kit_settings(request)
     if requirements is None or kit_errors:
         raise ApiError(HTTP_UNPROCESSABLE, "invalid", INVALID_SHEET_MESSAGE, [*errors, *kit_errors])

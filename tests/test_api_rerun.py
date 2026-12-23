@@ -314,7 +314,7 @@ def test_a_value_the_sheet_left_out_is_blank_not_unchanged(rerun_client, part):
     _refused(_post(client, run_id, "rerun/review", body), f"{label}: enter a number")
 
 
-def test_a_rule_between_fields_is_said_only_when_the_fields_are_whole(rerun_client):
+def test_a_rule_between_fields_is_said_only_when_its_own_fields_are_whole(rerun_client):
     client, run_id = rerun_client
     windy = {"design_wind_ms": 20}
     _refused(_review(client, run_id, requirements=windy),
@@ -323,6 +323,21 @@ def test_a_rule_between_fields_is_said_only_when_the_fields_are_whole(rerun_clie
     # the run's cruise speed is not on this sheet, so it must not be quoted
     _refused(_review(client, run_id, requirements={**windy, "cruise_speed_ms": None}),
              "Cruise speed (m/s): enter a number")
+
+
+def test_every_broken_rule_is_said_beside_blanks_and_the_kits(rerun_client):
+    client, run_id = rerun_client
+    body = _review_body(_draft(client, run_id), requirements={
+        "endurance_hours": None, "design_wind_ms": 20, "takeoff_altitude_m": 600}, kit={"margin_m": 500})
+    body["kit"]["tubes"][0] = {"OD (mm)": 5, "ID (mm)": 6}
+    _refused(_post(client, run_id, "rerun/review", body),
+             "Endurance (h): enter a number",
+             "Design headwind (m/s): must be below the cruise speed (18 m/s), or the aircraft could not make headway "
+             "on the way out",
+             "Take-off altitude (m): must be below the service ceiling (500 m); both are above mean sea level",
+             "Laser kit: Tube row 1: inner diameter must be below outer diameter",
+             "Laser kit: Margin (mm): 500 leaves no usable bed: twice the margin must be below the bed's smaller side, "
+             "Bed height (mm) 400")
 
 
 def test_only_the_proposals_own_knobs_can_be_set(rerun_client):  # L14

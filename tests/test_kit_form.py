@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.api.schema_payload import build_schema
-from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, changed_fields
+from src.schemas.fabrication import ALL_FAMILIES, DEFAULT_FABRICATION, FabricationSettings, changed_fields
 from src.ui import fabrication_panel, kit_form as kit
 from src.ui.kit_diff import kit_diff
 from src.ui.kit_form import (ADVANCED_CAPTION, KIT_CAPTION, SCALAR_FIELDS, KitForm, build_settings, kit_form,
@@ -36,6 +36,60 @@ def test_a_fraction_of_a_layer_is_refused_not_cut() -> None:
     assert settings is None and errors == [f"Laser kit: {label}: enter a whole number"]
     whole, none = settings_from_form(_edit(DEFAULT_FABRICATION, overwrap_max_layers=12.0), DEFAULT_FABRICATION)
     assert none == [] and whole is not None and whole.overwrap_max_layers == 12
+
+
+MARGIN_WORDS = ("Laser kit: Margin (mm): 500 leaves no usable bed: twice the margin must be below the bed's smaller "
+                "side, Bed height (mm) 400")
+TUBE_WORDS = "Laser kit: Tube row {}: inner diameter must be below outer diameter"
+CLOTH = {"overwrap_cloth_g_m2": 500.0}
+
+
+def _tubes(*rows: tuple[Any, Any]) -> list[dict[str, Any]]:
+    return [{"OD (mm)": od, "ID (mm)": inner} for od, inner in rows]
+
+
+def _starts(errors: list[str]) -> list[str]:
+    """Each message up to its second colon: where it is."""
+    return [": ".join(error.split(": ")[:2]) for error in errors]
+
+
+def test_a_bad_tube_does_not_hide_the_rules_across_settings() -> None:
+    cloth = f"Laser kit: {kit.field_label('overwrap_cloth_g_m2')}"
+    errors = _errors(tubes=_tubes((5, 6), (8, 6)), margin_m=500.0, **CLOTH)
+    assert errors[0] == TUBE_WORDS.format(1) and MARGIN_WORDS in errors
+    assert _starts(errors) == ["Laser kit: Tube row 1", cloth, "Laser kit: Margin (mm)"]
+
+
+def test_a_cell_that_is_no_number_does_not_hide_the_rest_and_rows_keep_their_numbers() -> None:
+    errors = _errors(tubes=_tubes((None, 6), (8, 6), (5, 6)), rods="x", margin_m=500.0, kerf_m=None)
+    assert errors == ["Laser kit: Kerf (mm): enter a number", "Laser kit: Tube row 1: OD (mm) must be a number",
+                      "Laser kit: Rod diameters: use numbers in mm separated by commas", TUBE_WORDS.format(3),
+                      MARGIN_WORDS]
+
+
+def test_a_rule_waits_only_for_the_settings_it_reads() -> None:
+    blank_bed = _errors(bed_width_m=None, margin_m=500.0, **CLOTH)
+    assert _starts(blank_bed) == ["Laser kit: Bed width (mm)", f"Laser kit: {kit.field_label('overwrap_cloth_g_m2')}"]
+    # with an unreadable sheet row nobody can say which families are left out
+    rows = kit.sheet_rows(DEFAULT_FABRICATION)
+    broken = _errors(sheets=[{**rows[0], "Thickness (mm)": None}, *rows[1:]], margin_m=500.0)
+    assert broken == ["Laser kit: Sheet row 1: Thickness (mm) must be a number", MARGIN_WORDS]
+
+
+def test_every_part_family_without_a_sheet_is_named() -> None:
+    rows = kit.sheet_rows(DEFAULT_FABRICATION)
+    left_out = [family.strip() for family in rows[0]["Families"].split(",")]
+    errors = _errors(sheets=rows[1:])
+    assert errors == [f"Laser kit: part family '{family}' must be on exactly one sheet, found 0"
+                      for family in ALL_FAMILIES if family in left_out] and errors
+
+
+def test_the_model_still_raises_its_rules_one_at_a_time_in_the_same_order() -> None:
+    values = DEFAULT_FABRICATION.model_dump()
+    with pytest.raises(ValidationError) as refused:
+        FabricationSettings.model_validate({**values, "margin_m": 0.5, "overwrap_cloth_g_m2": 500.0})
+    (error,) = refused.value.errors()
+    assert error["loc"] == () and "overwrap_cloth_g_m2 (500) must be below the cured layer's" in error["msg"]
 
 
 def test_blank_and_invalid_values_are_worded_like_the_panel() -> None:

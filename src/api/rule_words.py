@@ -5,10 +5,11 @@ model and Streamlit read that text, so it stays, and only the API translates it.
 import re
 from typing import Any, Callable, Final, Mapping, Optional
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from src.schemas.requirements import (ENABLED_LAYOUTS, EPP_LAYOUTS, EPP_NEEDS_HAND_LAUNCH, EPP_WING, LAYOUT_LABELS,
-                                      WING_MATERIAL_LABELS, OperationalRequirements)
+                                      REQUIREMENT_RULES, WING_MATERIAL_LABELS, OperationalRequirements, broken_rules,
+                                      with_legacy_launch)
 from src.ui.plain_labels import AIRFRAME_WORDS, FIELD_LABELS, LAUNCH_WORDS
 
 Words = Callable[[Mapping[str, Any], str], str]
@@ -21,7 +22,7 @@ _TOPOLOGIES: Final[re.Pattern[str]] = re.compile("|".join(AIRFRAME_WORDS))
 
 def _checked(values: Mapping[str, Any], name: str) -> Any:
     """The value of `name` that the rule saw: the field's default when it was left out, and a number sent as text
-    ("18") as the number. The rules run only once every field is valid, so this cannot fail."""
+    ("18") as the number. Raises ValidationError when it cannot be read."""
     field = OperationalRequirements.model_fields[name]
     return TypeAdapter(field.annotation).validate_python(values.get(name, field.default))
 
@@ -71,13 +72,30 @@ def worded_rule(message: str, values: Mapping[str, Any]) -> Optional[tuple[str, 
     return next(((field, words(values, message)) for piece, field, words in _RULES if piece in message), None)
 
 
-def worded_form_errors(errors: list[str], values: Mapping[str, Any]) -> list[str]:
-    """`parse_form`'s errors, with each rule between fields put on its field."""
-    def worded(error: str) -> str:
-        if not error.startswith(RULE_PREFIX):
-            return error
-        message = error.removeprefix(RULE_PREFIX).removeprefix(PYDANTIC_PREFIX)
-        rule = worded_rule(message, values)
-        return message if rule is None else f"{FIELD_LABELS[rule[0]]}: {rule[1]}"
+def worded_rules(values: Mapping[str, Any]) -> list[tuple[Optional[str], str]]:
+    """(field, words) of every rule between fields that `values` break, not only the first, which is all the schema
+    raises. `values` holds what can be read: a rule that reads anything else waits. No field for a rule not listed
+    here, which keeps the schema's words."""
+    return [worded_rule(message, values) or (None, message) for message in broken_rules(values)]
 
-    return [worded(error) for error in errors]
+
+def _readable(sent: Mapping[str, Any]) -> dict[str, Any]:
+    """What the rules read of a raw sheet, as the schema would read it, without what it could not."""
+    values = with_legacy_launch(dict(sent))
+    readable: dict[str, Any] = {}
+    for name in sorted({name for rule in REQUIREMENT_RULES for name in rule.reads}):
+        if name not in values and OperationalRequirements.model_fields[name].is_required():
+            continue
+        try:
+            readable[name] = _checked(values, name)
+        except ValidationError:
+            continue
+    return readable
+
+
+def worded_form_errors(errors: list[str], values: Mapping[str, Any]) -> list[str]:
+    """`parse_form`'s errors, with every broken rule between fields on its field in place of the one it reports."""
+    fields = [error for error in errors if not error.startswith(RULE_PREFIX)]
+    rules = [message if name is None else f"{FIELD_LABELS[name]}: {message}"
+             for name, message in worded_rules(_readable(values))]
+    return [*fields, *rules]
