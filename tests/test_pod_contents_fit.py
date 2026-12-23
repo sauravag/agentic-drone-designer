@@ -94,7 +94,7 @@ def _at_the_ends(part: PlacedComponent, pod: PodShape) -> list[PlacedComponent]:
     return [part.at_x(fore + CHECK_FORE_M + part.size_m[0] / 2), part.at_x(aft - CHECK_AFT_M - part.size_m[0] / 2)]
 
 
-def _under_the_deck(part: PlacedComponent, pod: PodShape) -> bool:
+def _under_the_top_margin(part: PlacedComponent, pod: PodShape) -> bool:
     return part.center_m[2] + part.size_m[2] / 2 + GAP_M / 2 <= pod.height_m / 2 - KIT_MARGINS.top_m + EPS_M
 
 
@@ -113,7 +113,7 @@ def _assert_builds(layout: AircraftLayout, parts: Sequence[PlacedComponent]) -> 
 def _assert_kit_takes(g1_layout: AircraftLayout, contents: PodContents, pod: PodShape) -> None:
     layout = _on(g1_layout, pod)
     for part in _placed(contents, pod, True):
-        assert _under_the_deck(part, pod), part
+        assert _under_the_top_margin(part, pod), part
         for place in _at_the_ends(part, pod):
             assert fits_kit(place, layout, S), place
             _assert_builds(layout, [place])
@@ -210,13 +210,13 @@ def test_any_boxes_pod_passes_the_fit_check_and_builds(g1_layout: AircraftLayout
 
 @pytest.mark.parametrize("seed", range(40))
 def test_no_pod_is_larger_than_its_contents_need(g1_layout: AircraftLayout, seed: int) -> None:
-    """Half a millimetre off the width or the height, and some part is refused, by the check or by the deck."""
+    """Half a millimetre off the width or the height, and some part is refused, by the check or by the top margin."""
     contents = _random_contents(random.Random(seed))
     for is_kit in (True, False):
         pod = pod_for(contents, is_kit)
         for less in (PodShape.flat(pod.width_m - 5e-4, pod.height_m, pod.length_m),
                      PodShape.flat(pod.width_m, pod.height_m - 5e-4, pod.length_m)):
             layout, parts = _on(g1_layout, less), _placed(contents, less, is_kit)
-            fits = (all(fits_kit(p, layout, S) and _under_the_deck(p, less) for p in parts) if is_kit
+            fits = (all(fits_kit(p, layout, S) and _under_the_top_margin(p, less) for p in parts) if is_kit
                     else all(components.fits_section(p, layout) for p in parts))
             assert not fits, (is_kit, pod, less)

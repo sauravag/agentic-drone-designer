@@ -130,8 +130,8 @@ def kit_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoil
                   settings: FabricationSettings, *, strict_pin: bool = True,
                   root: Optional[TubeStock] = None) -> SparPlan:
     """Spar plan with the joint where the spar leaves the pod (`wing_seat.wing_joint_y_m`: a round pod's skin at the
-    wing's height, a flat pod's side, which is the saddle's), sized against bending and
-    torsion, with its anti-rotation pin sized for the root torque at the pin's chordwise arm to the wing bolt
+    wing's height, a flat pod's side), sized against bending and torsion, with its anti-rotation pin sized for the
+    root torque at the pin's chordwise arm to the wing bolt
     (R31, K-41), at the first chord station the root doubler takes (K-40, `place_pin`). With `strict_pin` False
     (the pod search's wing-box floor) a pin no station takes sits at its best station instead of
     refusing: the kit build still refuses it, but every pod no longer looks infeasible for it. A forced `root`

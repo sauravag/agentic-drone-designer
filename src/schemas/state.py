@@ -12,7 +12,7 @@ from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
-from src.schemas.pod import PodRecord
+from src.schemas.pod import PodRecord, WingJointRecord
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import AirframeLayout, OperationalRequirements
 from src.schemas.structure import StructureChecks
@@ -242,6 +242,9 @@ class SizingOutput(_Frozen):
     # left out of the record, before it: the pack's 3 : 1.5 : 1 box, and the lanes `placement.avionics_bay` picks.
     battery_box_m: Optional[tuple[Positive, Positive, Positive]] = Field(None, exclude_if=lambda value: value is None)
     avionics_lanes: Optional[Literal[1, 2]] = Field(None, exclude_if=lambda value: value is None)
+    # The wing's joint, as the kit settled it (`tools/fabrication/wing_joint.py`): it sets the height of the wing's
+    # tubes in a flat pod and the pod's least width. None, and left out of the record, for a round pod or without a kit.
+    wing_joint: Optional[WingJointRecord] = Field(None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":

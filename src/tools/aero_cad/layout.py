@@ -37,9 +37,9 @@ from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     trapezoid_mac_m,
     trapezoid_root_chord_m,
 )
-from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_record import sized_pod, wing_joint_of
 from src.tools.sizing.pod_shape import POD_PROFILE, PodShape
-from src.tools.sizing.wing_seat import wing_z_root_m
+from src.tools.sizing.wing_seat import SOCKET_OD_STEP_MAX_M, wing_z_root_m
 
 WING_DIHEDRAL_DEG: Final[float] = 3.0
 WING_STATION_BOUNDS: Final[tuple[float, float]] = (0.10, 0.70)
@@ -208,12 +208,17 @@ def fuselage_radius_at(layout: AircraftLayout, x_m: float) -> float:
 
 def _wing_z_root_m(sizing: SizingOutput, pod: PodShape, root_chord_m: float) -> float:
     """The wing root's height on the pod (`wing_seat`). A round pod's does not depend on the airfoil, which is then not
-    looked up: an old record may name one this installation does not know."""
+    looked up: an old record may name one this installation does not know. In a flat pod the design's own joint sets it;
+    without one (no kit) the fattest sleeve the root can need does, since the spar's tube lies inside the root."""
     if pod.is_round:
-        return wing_z_root_m(pod, 0.0, 0.0)
+        return wing_z_root_m(pod, 0.0, 0.0, WING_DIHEDRAL_DEG)
     airfoil: AirfoilShape = load_airfoil(sizing.airfoil)
-    thickness_m: float = sizing.root_thickness_scale * airfoil.thickness_ratio * root_chord_m
-    return wing_z_root_m(pod, thickness_m, camber_at(airfoil, SPAR_CHORD_STATION) * root_chord_m)
+    camber_z_m: float = camber_at(airfoil, SPAR_CHORD_STATION) * root_chord_m
+    joint = wing_joint_of(sizing)
+    if joint is None:
+        thickness_m: float = sizing.root_thickness_scale * airfoil.thickness_ratio * root_chord_m
+        return wing_z_root_m(pod, thickness_m + SOCKET_OD_STEP_MAX_M, camber_z_m, WING_DIHEDRAL_DEG)
+    return wing_z_root_m(pod, joint.socket_od_m, camber_z_m, WING_DIHEDRAL_DEG, joint.wood_over_m, joint.boss_m)
 
 
 def _main_wing(sizing: SizingOutput, wing_station: float, pod: PodShape) -> SurfacePlanform:

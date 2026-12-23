@@ -25,17 +25,16 @@ from typing import Callable, Final, Iterator, Optional, Sequence
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import Cell, PowerModule
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
-from src.tools.clearances import (BOLT_THREAD_MARGIN_M, COMPONENT_GAP_M, MIN_WEB_M, SHELL_FIT_FRACTION, TAB_ROOM_M,
+from src.tools.clearances import (COMPONENT_GAP_M, MIN_WEB_M, SHELL_FIT_FRACTION, TAB_ROOM_M,
                                   TANK_SECTION_FRACTION, TANK_ULLAGE_FACTOR, former_reach_m)
 from src.tools.electrical.avionics_boxes import battery_group_size, bay_boxes, bay_layouts
-from src.tools.fabrication.bolt_stock import M5
 from src.tools.sizing.aero_model import fuselage_drag_area_m2
 from src.tools.sizing.pod_shape import POD_PROFILE, PodSection, PodShape
 
 Box = tuple[float, float, float]  # (length, width, height)
 CONSTANT_SECTION_SHARE: Final[float] = POD_PROFILE[2][0] - POD_PROFILE[1][0]  # of the pod's length
 PAYLOAD_SPARE_GAPS: Final[int] = 1  # beyond the one every part brings: the sliders' run keeps its own end gap beside it
-CORNER_PASSES: Final[int] = 40  # each pass shrinks the height's error at least fourfold: far below a nanometre
+CORNER_PASSES: Final[int] = 40  # each pass shrinks the height's error by at least a third: far below a micrometre
 ARRANGEMENT_BASIS: Final[str] = (
     "stand-in: a pack's cells stand in a plain grid scaled evenly to the volume the pack's energy density gives, so "
     "the wrap, busbars and holders take the same share in every direction; no measured pack is behind it. Not checked: "
@@ -103,15 +102,14 @@ class PodMargins:
 
 def kit_margins(settings: FabricationSettings) -> PodMargins:
     """What a kit cut with these settings needs, from the parts' own sizes. Side: the cover, then a former's tab or the
-    crutch rail, whichever is wider. Bottom: the cover, a web and a stringer. Top: the wing saddle's deck and what hangs
-    under it (ruling L4): the nut or the plate that holds it captive, whichever is deeper, and the bolt's end past the
-    nut. `pod_for` always uses the default settings' margins (KIT_MARGINS), whatever the run's: with other stock the kit
-    search has to make up the difference."""
+    crutch rail, whichever is wider. Bottom and top: the cover, a web and a stringer. The wing's tubes and side plates
+    need no more over a box: only the avionics bay stands under them, and it is low enough to pass. `pod_for` always
+    uses the default settings' margins (KIT_MARGINS), whatever the run's: with other stock the kit search has to make
+    up the difference."""
     cover: float = settings.fuselage_cover_thickness_m
-    nut: float = max(M5.nut_height_m, settings.sheet_for("doubler").thickness_m)
+    above_and_below: float = cover + MIN_WEB_M + settings.stringer_side_m
     return PodMargins(side_m=cover + max(TAB_ROOM_M, settings.crutch_rail_min_m),
-                      bottom_m=cover + MIN_WEB_M + settings.stringer_side_m,
-                      top_m=settings.sheet_for("plate").thickness_m + nut + BOLT_THREAD_MARGIN_M)
+                      bottom_m=above_and_below, top_m=above_and_below)
 
 
 KIT_MARGINS: Final[PodMargins] = kit_margins(DEFAULT_FABRICATION)  # the only margins `pod_for` uses
@@ -125,7 +123,8 @@ def _corner_drop_m(room: PodSection, half_width_m: float) -> float:
 
 def _settled_height_m(width_m: float, needed: Callable[[PodShape], float]) -> float:
     """The least height that is enough for the corners it brings. It starts from the largest corners this width can have
-    and comes down: a lower pod has smaller corners, which ask for less height, a quarter of the step at most."""
+    and comes down: a lower pod has smaller corners, which ask for less height, by a quarter of the step at most,
+    or two thirds of it for a fuel tank."""
     height: float = needed(PodShape.flat(width_m, width_m, width_m))
     for _ in range(CORNER_PASSES):
         height = needed(PodShape.flat(width_m, height, width_m))
@@ -147,7 +146,8 @@ def _kit_section_m(contents: PodContents, min_width_m: float) -> tuple[float, fl
             head: float = max(top, foot)
             return box[2] + COMPONENT_GAP_M + (foot + head if is_low else 2.0 * head)
         low = (height_for(box, True) for box in (contents.battery_group, contents.bay))
-        return max(*low, (COMPONENT_GAP_M + 2.0 * max(top, bottom)) / beside_tank,
+        tank_foot: float = bottom + _corner_drop_m(room, 0.5 * (TANK_SECTION_FRACTION * width + COMPONENT_GAP_M))
+        return max(*low, (COMPONENT_GAP_M + 2.0 * max(top, tank_foot)) / beside_tank,
                    *(height_for(box, False) for box in contents.on_the_axis))
     return width, _settled_height_m(width, needed)
 

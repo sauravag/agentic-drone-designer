@@ -8,6 +8,7 @@ from typing import Final, Mapping, Optional
 
 from src.schemas.propulsion import SetKey
 from src.tools.sizing.pod_shape import PodShape
+from src.tools.sizing.wing_seat import WingJoint
 
 # The empty-mass breakdown keys the as-built ledger can replace (`as_built.ledger.sizing_key`); "glue_hardware" is the
 # kit's adhesive (K9), a key sizing's model breakdown does not have.
@@ -31,6 +32,8 @@ class BuiltMass:
     # The propulsion set a routed `wiring` item was routed for (a CAD ledger's): sizing books it only for that set, as
     # the wiring is gauged on that set's currents (gust-flutter diagnosis 2026-12-21). None: not tied to a set.
     wiring_set: Optional[SetKey] = None
+    # The kit's wing joint, which sets the wing's height in a flat pod and that pod's least width. None: no flat kit.
+    wing_joint: Optional[WingJoint] = None
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.items) - set(BUILT_KEYS))
@@ -43,4 +46,5 @@ class BuiltMass:
         object.__setattr__(self, "items", MappingProxyType({k: float(v) for k, v in self.items.items()}))
 
     def __hash__(self) -> int:
-        return hash((tuple(sorted(self.items.items())), self.pod, self.pod_anchor_m, self.wiring_set))
+        return hash((tuple(sorted(self.items.items())), self.pod, self.pod_anchor_m, self.wiring_set,
+                     self.wing_joint))

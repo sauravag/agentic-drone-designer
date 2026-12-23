@@ -147,9 +147,13 @@ class TabRefusal(KitUnavailable):
 
 
 # ------------------------------------------------------------------------------------------------ the loads ---
+def _side_load_n(case: JointCase, plate_span_m: float) -> float:
+    return abs(case.lift_n) / WINGS + abs(case.roll_nm) / plate_span_m
+
+
 def side_load_n(case: JointCase, geometry: TabGeometry) -> float:
     """What the heavier side's wing puts on its plate at the sleeve."""
-    return abs(case.lift_n) / WINGS + abs(case.roll_nm) / geometry.plate_span_m
+    return _side_load_n(case, geometry.plate_span_m)
 
 
 def fore_tab_load_n(case: JointCase, geometry: TabGeometry) -> float:
@@ -167,11 +171,15 @@ def _torque_pair_n(case: JointCase, lever_m: float) -> float:
     return 0.0 if torque_nm == 0.0 else math.inf if lever_m == 0.0 else torque_nm / lever_m
 
 
+def _sleeve_load_n(case: JointCase, plate_span_m: float, pin_lever_m: float) -> float:
+    return _side_load_n(case, plate_span_m) + _torque_pair_n(case, pin_lever_m)
+
+
 def sleeve_load_n(case: JointCase, geometry: TabGeometry, plate: SidePlate) -> float:
     """What the sleeve puts on the heavier side's plate at most: its lift, and the torque's force when sleeve and pin
     hold the torque between them."""
     lever_m = abs(geometry.gap_m - geometry.socket_m - plate.pin_from_pin_tab_m)
-    return side_load_n(case, geometry) + _torque_pair_n(case, lever_m)
+    return _sleeve_load_n(case, geometry.plate_span_m, lever_m)
 
 
 def _aft_moment_nm(case: JointCase, geometry: TabGeometry, plate: SidePlate, at_m: float) -> float:
@@ -284,6 +292,19 @@ def _section_modulus_m3(hole: PlateHole, thickness_m: float) -> float:
     return inertia_m4 / max(centre_m, height_m - centre_m)
 
 
+def _over_the_sleeve_ratio(load_n: float, wood_m: float, settings: FabricationSettings) -> float:
+    """The sleeve pushing `wood_m` of wood, the plate's and the boss's added, out over its hole along two planes."""
+    return _ratio(load_n, 2.0 * wood_m * settings.sheet_for("plate").thickness_m, settings.ply_shear_allow_pa, settings)
+
+
+def least_wood_over_sleeve_m(cases: Sequence[JointCase], plate_span_m: float, pin_lever_m: float,
+                             settings: FabricationSettings) -> float:
+    """The wood over the sleeve's hole, the plate's and the boss's added, at which the check "plate over the sleeve"
+    (`plate_checks`) is just at its limit. `pin_lever_m`: from the spar's axis to the pin."""
+    load_n = max(_sleeve_load_n(case, plate_span_m, pin_lever_m) for case in cases)
+    return _over_the_sleeve_ratio(load_n, 1.0, settings)  # the stress goes with one over the wood
+
+
 def plate_checks(geometry: TabGeometry, cases: Sequence[JointCase],
                  settings: FabricationSettings) -> tuple[TabCheck, ...]:
     """The side plate at the sleeve and behind it (module docstring); none for a geometry without its plate. More tab
@@ -306,7 +327,7 @@ def plate_checks(geometry: TabGeometry, cases: Sequence[JointCase],
                lambda v: _ratio(v, plate.sleeve_od_m * (2.0 if has_boss else 1.0) * t, settings.ply_bearing_allow_pa,
                                 settings)),
         _worst("plate over the sleeve", cases, load,
-               lambda v: _ratio(v, 2.0 * over_m * t, settings.ply_shear_allow_pa, settings))]
+               lambda v: _over_the_sleeve_ratio(v, over_m, settings))]
     if has_boss:
         checks += [_worst("sleeve boss's glue", cases, load,
                           lambda v: _ratio(boss_share * v, plate.boss_glue_m2, _ply_glue_pa(settings), settings))]

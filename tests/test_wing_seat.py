@@ -1,11 +1,15 @@
-"""Where the wing meets the pod (pod and boom plan, Task 6): one rule for its height and for the spar's joint. A round
-pod keeps today's figures to the last bit; a flat-sided pod carries the wing on its top. No design is flat yet, so the
-flat pods here are explicit, and the expected heights are worked out from the pod, the stock and the wing's planform."""
+"""Where the wing meets the pod (pod and boom plan, Tasks 6 and 8a): one rule for its height, for the spar's joint and
+for the least width. A round pod keeps today's figures to the last bit; a flat-sided pod carries the wing's tubes
+inside, under its rounded corners. No design is flat yet, so the flat pods here are explicit, and the expected heights
+are worked out from the pod, the parts and the wing's planform."""
 
 import copy
+import dataclasses
 import math
 import pickle
 import random
+import subprocess
+import sys
 from pathlib import Path
 from typing import Final
 
@@ -17,22 +21,25 @@ from src.schemas.state import SizingOutput
 from src.tools import clearances
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import WING_STATION_SCAN, AircraftLayout, layout_from_sizing
-from src.tools.aero_cad.root_blend import scaled_section
+from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.epp_mass import wing_spar_inputs
 from src.tools.sizing.errors import NeitherPowertrainError, SparTubeError
-from src.tools.sizing.pod_record import record_of
+from src.tools.sizing.pod_record import joint_record_of, record_of, wing_joint_of
 from src.tools.sizing.pod_shape import PodShape
-from src.tools.sizing.wing_seat import SADDLE_BASE_M, SOCKET_OD_STEP_MAX_M, wing_joint_y_m, wing_z_root_m
+from src.tools.sizing.wing_seat import (HOLE_ALLOWANCE_M, SOCKET_OD_STEP_MAX_M, WingJoint, least_pod_width_m,
+                                        tube_depth_m, wing_joint_y_m, wing_z_root_m)
 from tests.reference_designs import CASES
 
 SEED: Final[int] = 6
 RANDOM_CASES: Final[int] = 300
-G1_POD: Final[PodShape] = PodShape.flat(0.111, 0.106, 0.687)
-# Task 5's pods from the contents, W x H x L; g3's is a shell pod
+G1_POD: Final[PodShape] = PodShape.flat(0.1113, 0.1032, 0.687)
+# The pods from the contents, W x H x L, g1_hand's as wide as its joint's wrap needs; g3's is a shell pod
 FLAT_PODS: Final[dict[str, PodShape]] = {
-    "g1": G1_POD, "g1_vtail": PodShape.flat(0.116, 0.110, 0.707), "g1_hand": PodShape.flat(0.122, 0.117, 0.687),
-    "g1_epp_hand": PodShape.flat(0.110, 0.105, 0.643), "g2": PodShape.flat(0.167, 0.215, 1.494),
-    "g2_vtail": PodShape.flat(0.167, 0.219, 1.581), "g3": PodShape.flat(0.422, 0.683, 4.751)}
+    "g1": G1_POD, "g1_vtail": PodShape.flat(0.1161, 0.1073, 0.707), "g1_hand": PodShape.flat(0.1228, 0.1145, 0.687),
+    "g1_epp_hand": PodShape.flat(0.1101, 0.1021, 0.643), "g2": PodShape.flat(0.167, 0.2125, 1.494),
+    "g2_vtail": PodShape.flat(0.167, 0.2165, 1.581), "g3": PodShape.flat(0.422, 0.683, 4.751)}
+COVER_M, WEB_M, PLATE_M = 0.0015, 0.002, 0.003  # the kit's cover, web of wood and plywood sheet
+LEAN: Final[float] = math.tan(math.radians(3.0))  # the wing's dihedral
 
 
 def _on(sizing: SizingOutput, pod: PodShape) -> SizingOutput:
@@ -47,7 +54,7 @@ def _root_chord_m(sizing: SizingOutput) -> float:
 # ------------------------------------------------------------------------------------------ round pods ---
 def test_a_round_pod_keeps_todays_wing_height_and_joint() -> None:
     pod = PodShape.round_pod(0.2, 1.0)
-    assert wing_z_root_m(pod, 0.018, 0.005) == 0.25 * 0.2
+    assert wing_z_root_m(pod, 0.018, 0.005, 3.0) == 0.25 * 0.2
     assert wing_joint_y_m(pod.section_at(0.5), pod) == math.sqrt(0.1**2 - 0.05**2)
 
 
@@ -60,7 +67,7 @@ def test_a_round_pods_height_and_joint_are_exactly_todays_on_random_pods() -> No
         pod = PodShape.round_pod(diameter, rnd.uniform(3.0, 9.0) * diameter)
         section = pod.section_at(fraction * pod.length_m)
         z = 0.25 * diameter
-        assert wing_z_root_m(pod, rnd.uniform(0.01, 0.1), rnd.uniform(0.0, 0.03)) == z
+        assert wing_z_root_m(pod, rnd.uniform(0.01, 0.1), rnd.uniform(0.0, 0.03), rnd.uniform(0.0, 6.0)) == z
         assert wing_joint_y_m(section, pod) == math.sqrt(max(section.half_width_m**2 - z**2, 0.0))
 
 
@@ -71,38 +78,86 @@ def test_a_round_layouts_wing_height_is_exactly_todays(designs: dict, case: str)
 
 
 # ------------------------------------------------------------------------------------------- flat pods ---
-def test_a_flat_pod_carries_the_socket_above_its_top() -> None:
-    pod = PodShape.flat(0.116, 0.097, 0.68)
-    # axis = top 48.5 + base 3 + web 2 + half of (18 + 4) = 64.5 mm; the chord line is 5 mm of camber below it
-    assert wing_z_root_m(pod, 0.018, 0.005) == pytest.approx(0.0595)
-    assert wing_joint_y_m(pod.section_at(0.3), pod) == pytest.approx(0.058)
+def test_a_flat_pod_carries_the_tubes_inside_under_its_corner() -> None:
+    pod = PodShape.flat(0.112, 0.103, 0.687)  # corner radius 12.875 mm
+    # 1.5 + 2 + (12.875 - 3.5) + 2 + (14 + 0.5) / 2 + tan 3 deg x 56 = 25.06 mm below the top
+    assert tube_depth_m(pod, 0.014, 3.0) == pytest.approx(0.02506, abs=1e-5)
+    assert wing_z_root_m(pod, 0.014, 0.005, 3.0) == pytest.approx(0.0515 - 0.02506 - 0.005, abs=1e-5)
+    assert wing_joint_y_m(pod.section_at(0.3), pod) == pytest.approx(0.056)
 
 
-def test_the_socket_stands_clear_of_the_base_on_random_flat_pods() -> None:
-    """The fattest socket's underside is the base and the web above the pod's top; the joint is the pod's side there."""
+def test_the_tubes_go_down_for_the_wood_the_sleeve_needs_over_it() -> None:
+    """g1_hand's pod, 24 mm sleeve, 15.8 mm of wood over its hole. By hand: the corner's radius inside cover and web is
+    14.3125 - 3.5 = 10.8125 mm. The plate's top is that far under the web, 14.3125 mm below the pod's top. The boss
+    stands 3 mm further in, where the corner has come down 10.8125 - sqrt(10.8125^2 - 7.8125^2) = 3.3376 mm only: its
+    top can be at 6.8376 mm. The hole's top is then at (15.8 + 14.3125 + 6.8376) / 2 = 18.475 mm."""
+    pod = PodShape.flat(0.1228, 0.1145, 0.687)
+    side = 0.01225 + LEAN * 0.0614
+    assert tube_depth_m(pod, 0.024, 3.0, 0.0158, 0.003) == pytest.approx(0.018475 + side, abs=2e-6)
+    assert tube_depth_m(pod, 0.024, 3.0) == pytest.approx(0.0163125 + side, abs=1e-9)  # the plate's web alone
+    assert tube_depth_m(pod, 0.024, 3.0, 0.0158) == pytest.approx(0.0143125 + 0.0158 + side, abs=1e-9)  # without a boss
+    assert tube_depth_m(pod, 0.024, 3.0, 0.008, 0.003) == tube_depth_m(pod, 0.024, 3.0)  # the web is the least
+
+
+def _corner_drop_m(radius_m: float, inward_m: float) -> float:
+    """How far a corner of `radius_m` comes down from the flat top, `inward_m` in from its side."""
+    into = max(radius_m - inward_m, 0.0)
+    return radius_m - math.sqrt(radius_m**2 - into**2)
+
+
+def test_the_plate_and_its_boss_find_their_wood_on_random_flat_pods() -> None:
+    """At the pod's side the plate, right at the web's edge, and the boss inside it have the wood asked for over the
+    hole, and exactly that unless the plate's own web asks for more."""
     rnd = random.Random(SEED)
     for _ in range(RANDOM_CASES):
         pod = PodShape.flat(rnd.uniform(0.08, 0.5), rnd.uniform(0.07, 0.7), rnd.uniform(0.4, 5.0))
-        thickness, camber, fraction = rnd.uniform(0.01, 0.14), rnd.uniform(-0.005, 0.03), rnd.uniform(0.25, 0.80)
-        axis = wing_z_root_m(pod, thickness, camber) + camber
-        assert axis - (thickness + 0.004) / 2 - pod.height_m / 2 == pytest.approx(0.005, abs=1e-12)
-        assert wing_joint_y_m(pod.section_at(fraction * pod.length_m), pod) == pytest.approx(pod.width_m / 2)
+        sleeve, camber, lean = rnd.uniform(0.008, 0.06), rnd.uniform(-0.005, 0.03), rnd.uniform(0.0, 6.0)
+        wood, boss = rnd.uniform(0.0, 0.04), rnd.choice((0.0, PLATE_M))
+        axis = wing_z_root_m(pod, sleeve, camber, lean, wood, boss) + camber
+        at_side = axis + math.tan(math.radians(lean)) * pod.width_m / 2
+        hole_top = pod.height_m / 2 - at_side - (sleeve + HOLE_ALLOWANCE_M) / 2  # below the pod's top
+        radius = max(pod.corner_radius_m - COVER_M - WEB_M, 0.0)
+        over_plate = hole_top - (COVER_M + WEB_M + _corner_drop_m(radius, 0.0))
+        over_boss = hole_top - (COVER_M + WEB_M + _corner_drop_m(radius, PLATE_M)) if boss else 0.0
+        assert over_plate >= WEB_M - 1e-9 and over_plate + over_boss >= wood - 1e-9
+        assert over_plate == pytest.approx(WEB_M, abs=1e-9) or over_plate + over_boss == pytest.approx(wood, abs=1e-9)
 
 
 def test_a_flat_pods_joint_follows_its_width_on_the_tapers() -> None:
-    assert wing_joint_y_m(G1_POD.section_at(0.15 * 0.687), G1_POD) == pytest.approx(0.9 * 0.0555)
+    assert wing_joint_y_m(G1_POD.section_at(0.15 * 0.687), G1_POD) == pytest.approx(0.9 * 0.05565)
 
 
-def test_the_base_is_the_kits_plywood_and_the_web_the_kits() -> None:
-    assert SADDLE_BASE_M == DEFAULT_FABRICATION.sheet_for("plate").thickness_m
-    flush = wing_z_root_m(G1_POD, 0.018, 0.0) - 0.5 * (0.018 + SOCKET_OD_STEP_MAX_M)
-    assert flush == pytest.approx(0.053 + SADDLE_BASE_M + clearances.MIN_WEB_M, abs=1e-12)
+@pytest.mark.parametrize(("wrap_mm", "width_mm"), [(92.2, 111.2), (91.3, 110.3), (90.7, 109.7), (103.8, 122.8)])
+def test_the_least_width_is_the_wrap_and_nineteen_millimetres(wrap_mm: float, width_mm: float) -> None:
+    """Each side: cover 1.5, web 2, plate 3 and boss 3 mm."""
+    joint = WingJoint(socket_od_m=0.014, wrap_length_m=wrap_mm / 1e3, boss_m=0.003, wood_over_m=0.009)
+    assert least_pod_width_m(joint) == pytest.approx(width_mm / 1e3, abs=1e-9)
+    assert least_pod_width_m(dataclasses.replace(joint, boss_m=0.0)) == pytest.approx(width_mm / 1e3 - 0.006, abs=1e-9)
 
 
-@pytest.mark.parametrize("bad", [(0.0, 0.005), (-0.018, 0.005), (math.nan, 0.005), (0.018, math.inf)])
-def test_a_non_physical_root_section_is_refused(bad: tuple[float, float]) -> None:
-    with pytest.raises(ValueError, match="wing root"):
+def test_the_joints_wood_is_the_kits() -> None:
+    assert COVER_M == DEFAULT_FABRICATION.fuselage_cover_thickness_m and WEB_M == clearances.MIN_WEB_M
+    assert PLATE_M == DEFAULT_FABRICATION.sheet_for("plate").thickness_m
+
+
+@pytest.mark.parametrize("bad", [(0.0, 0.005, 3.0), (-0.018, 0.005, 3.0), (math.nan, 0.005, 3.0),
+                                 (0.018, math.inf, 3.0), (0.018, 0.005, math.nan), (0.018, 0.005, 3.0, -0.001),
+                                 (0.018, 0.005, 3.0, 0.009, math.nan)])
+def test_a_non_physical_joint_is_refused(bad: tuple[float, ...]) -> None:
+    with pytest.raises(ValueError, match="wing's tubes"):
         wing_z_root_m(G1_POD, *bad)
+
+
+@pytest.mark.parametrize("bad", [(0.0, 0.09, 0.003, 0.009), (0.014, math.inf, 0.003, 0.009),
+                                 (0.014, 0.09, -0.003, 0.009), (0.014, 0.09, 0.003, math.nan)])
+def test_a_joint_needs_physical_sizes(bad: tuple[float, ...]) -> None:
+    with pytest.raises(ValueError, match="wing joint"):
+        WingJoint(*bad)
+
+
+def test_only_a_flat_pod_has_a_tube_depth() -> None:
+    with pytest.raises(ValueError, match="round pod"):
+        tube_depth_m(PodShape.round_pod(0.16, 0.8), 0.014, 3.0)
 
 
 def test_the_socket_step_covers_the_default_stock() -> None:
@@ -121,24 +176,54 @@ def test_the_socket_step_covers_the_default_stock() -> None:
     assert max(steps) == pytest.approx(SOCKET_OD_STEP_MAX_M, abs=1e-9)
 
 
-def lowest_root_point_m(layout: AircraftLayout) -> float:
-    """Height of the lowest point of the wing's root section, blended root included. The dihedral lifts the rest."""
-    section = scaled_section(load_airfoil(layout.airfoil), layout.root_thickness_scale)
-    return layout.wing.z_root_m + layout.wing.root_chord_m * min(z for _, z in section.coordinates)
+def _axis_z_m(layout: AircraftLayout) -> float:
+    """The spar's axis at the centreline: the camber line at a quarter of the root's chord."""
+    camber = float(load_airfoil(layout.airfoil).to_asb().local_camber(0.25))
+    return layout.wing.z_root_m + camber * layout.wing.root_chord_m
 
 
 @pytest.mark.parametrize("scale", [1.0, 1.15])
-@pytest.mark.parametrize("case", sorted(CASES))
-def test_a_references_wing_seats_on_its_flat_pod(designs: dict, case: str, scale: float) -> None:
-    """The spar's axis stands over the pod's top by the base, the web and half the thickest socket the root could take;
-    so a socket never meets the base, and the wing's lowest point is clear of the pod's cover."""
+@pytest.mark.parametrize("case", ["g1", "g2_vtail", "g3"])
+def test_a_design_without_a_joint_takes_its_height_from_the_root(designs: dict, case: str, scale: float) -> None:
+    """No kit, so no sleeve is known: the fattest one the root can need, its thickness and the stock's 4 mm step."""
     pod = FLAT_PODS[case]
-    layout = layout_from_sizing(_on(designs[case][0], pod).model_copy(update={"root_thickness_scale": scale}), 0.30)
-    base, chord = load_airfoil(layout.airfoil), _root_chord_m(designs[case][0])
-    top, thickness = pod.height_m / 2, scale * base.thickness_ratio * chord
-    axis = layout.wing.z_root_m + float(base.to_asb().local_camber(0.25)) * chord
-    assert axis - top == pytest.approx(0.003 + 0.002 + (thickness + 0.004) / 2, abs=1e-9)
-    assert lowest_root_point_m(layout) - top >= 0.005  # the base plate and the web fit under the wing's skin
+    sizing = _on(designs[case][0], pod).model_copy(update={"root_thickness_scale": scale})
+    assert sizing.wing_joint is None
+    layout = layout_from_sizing(sizing, 0.30)
+    sleeve = scale * load_airfoil(layout.airfoil).thickness_ratio * _root_chord_m(sizing) + 0.004
+    below_top = pod.height_m / 2 - _axis_z_m(layout)
+    by_hand = pod.corner_radius_m + WEB_M + (sleeve + 0.0005) / 2 + LEAN * pod.width_m / 2
+    assert below_top == pytest.approx(by_hand, abs=1e-9)
+    assert below_top < pod.height_m / 2  # above the pod's axis
+
+
+def test_a_designs_own_joint_sets_the_height(designs: dict) -> None:
+    joint = WingJoint(socket_od_m=0.014, wrap_length_m=0.0922, boss_m=0.003, wood_over_m=0.016)
+    sizing = _on(designs["g1"][0], G1_POD).model_copy(update={"wing_joint": joint_record_of(joint)})
+    layout = layout_from_sizing(sizing, 0.30)
+    depth = tube_depth_m(G1_POD, 0.014, 3.0, 0.016, 0.003)
+    assert G1_POD.height_m / 2 - _axis_z_m(layout) == pytest.approx(depth, abs=1e-9)
+
+
+def test_the_joint_is_saved_with_the_design_and_left_out_without_one(designs: dict) -> None:
+    sizing = designs["g1"][0]
+    assert "wing_joint" not in sizing.model_dump_json() and wing_joint_of(sizing) is None
+    joint = WingJoint(socket_od_m=0.014, wrap_length_m=0.0922, boss_m=0.0, wood_over_m=0.0068)
+    saved = sizing.model_copy(update={"wing_joint": joint_record_of(joint)}).model_dump_json()
+    assert wing_joint_of(SizingOutput.model_validate_json(saved)) == joint
+
+
+def test_a_built_mass_carries_the_joint() -> None:
+    joint = WingJoint(socket_od_m=0.014, wrap_length_m=0.0922, boss_m=0.003, wood_over_m=0.009)
+    plain, joined = BuiltMass({}, G1_POD, 0.111), BuiltMass({}, G1_POD, 0.111, wing_joint=joint)
+    assert plain.wing_joint is None and joined.wing_joint == joint
+    assert plain != joined and hash(joined) == hash(BuiltMass({}, G1_POD, 0.111, wing_joint=joint)) != hash(plain)
+
+
+def test_the_seat_needs_no_cad_kernel() -> None:
+    code = ("import sys, src.tools.sizing.wing_seat, src.tools.sizing.built_mass, src.tools.sizing.pod_record, "
+            "src.tools.sizing.mission_solver; sys.exit('build123d' in sys.modules)")
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
 
 
 @pytest.mark.parametrize("station", [WING_STATION_SCAN[0], WING_STATION_SCAN[-1]])
@@ -155,7 +240,7 @@ def test_lift_rotors_keep_their_clearance_from_the_flat_sides(designs: dict, cas
     assert len(layout.rotor_positions) == 4
     for _, y, z in layout.rotor_positions:
         assert abs(y) - layout.rotor_diameter_m / 2 - pod.width_m / 2 == pytest.approx(0.10 * layout.rotor_diameter_m)
-        assert z == pytest.approx(layout.wing.z_at(y)) and z > pod.height_m / 2
+        assert z == pytest.approx(layout.wing.z_at(y))
 
 
 # --------------------------------------------------------------------------- every reader of the joint ---
@@ -164,12 +249,12 @@ def test_sizing_and_both_kits_put_the_spar_joint_at_the_flat_side(designs: dict)
     from src.tools.fabrication import epp_kit, spar_choice  # noqa: PLC0415
 
     epp = _on(designs["g1_epp_hand"][0], FLAT_PODS["g1_epp_hand"])
-    assert epp_kit.kit_wing_spar_inputs(epp, DEFAULT_FABRICATION).joint_y_m == pytest.approx(0.055, abs=1e-12)
-    assert epp_kit.layout_joint_y_m(layout_from_sizing(epp, 0.30)) == pytest.approx(0.055, abs=1e-12)
+    assert epp_kit.kit_wing_spar_inputs(epp, DEFAULT_FABRICATION).joint_y_m == pytest.approx(0.05505, abs=1e-12)
+    assert epp_kit.layout_joint_y_m(layout_from_sizing(epp, 0.30)) == pytest.approx(0.05505, abs=1e-12)
     g1 = _on(designs["g1"][0], G1_POD)
     layout = layout_from_sizing(g1, 0.30)
     inputs = spar_choice._spar_inputs(g1, layout, load_airfoil(layout.airfoil), DEFAULT_FABRICATION)
-    assert inputs.joint_m == pytest.approx(0.0555, abs=1e-12)
+    assert inputs.joint_m == pytest.approx(0.05565, abs=1e-12)
 
 
 # ------------------------------------------------------------------------ the refusal carries the width ---

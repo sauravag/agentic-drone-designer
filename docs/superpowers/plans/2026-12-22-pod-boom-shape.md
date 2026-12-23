@@ -587,10 +587,15 @@ def test_a_round_kits_parts_and_mass_do_not_change(g1_kit): ...       # parts, t
 **Interfaces:**
 - Consumes: `kit_spar_plan`, `size_overwrap(fit=False)`, `socket_boss_depth_m`.
 - Produces, in `wing_seat.py` (no CAD kernel):
-  - `WingJoint(socket_od_m, wrap_length_m, boss_m)`, frozen, saved as `WingJointRecord` in `schemas/pod.py`
-  - `tube_depth_m(pod, socket_od_m, dihedral_deg) -> float`, ruling 2; `HOLE_ALLOWANCE_M = 0.0005` (basis: the 0.2 mm
+  - `WingJoint(socket_od_m, wrap_length_m, boss_m, wood_over_m)`, frozen, saved as `WingJointRecord` in `schemas/pod.py`.
+    `wood_over_m` (added 2026-12-23): the wood over the sleeve's hole, plate and boss together, at which Task 7b's check
+    is at its limit (`side_plate_tabs.least_wood_over_sleeve_m`). The boss must be cut up to the web under the cover
+    (Task 8b)
+  - `tube_depth_m(pod, socket_od_m, dihedral_deg, wood_over_m=MIN_WEB_M, boss_m=0.0) -> float`, ruling 2, and lower
+    where the wood over the sleeve asks for it (g1_hand: 34.0 mm instead of 31.8); `HOLE_ALLOWANCE_M = 0.0005` (basis: the 0.2 mm
     fit clearance and the tube's lean through 3 mm of plywood)
-  - `wing_z_root_m(pod, socket_od_m, camber_z_m, dihedral_deg) -> float`; a round pod ignores the last three
+  - `wing_z_root_m(pod, socket_od_m, camber_z_m, dihedral_deg, wood_over_m=..., boss_m=...) -> float`; a round pod
+    ignores all but the pod
   - `least_pod_width_m(joint) -> float`, ruling 10
 - Produces, in `wing_joint.py`: `settled_joint(sizing, layout, settings) -> WingJoint`
 - Produces: `SizingOutput.wing_joint: Optional[WingJointRecord]`, `BuiltMass.wing_joint: Optional[WingJoint] = None`

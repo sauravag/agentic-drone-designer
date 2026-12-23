@@ -271,8 +271,8 @@ def test_kit_epp_spar_runs_at_the_widened_pods_joint(epp_sizing: Any) -> None:
 
 
 def test_a_flat_pods_spar_joint_is_at_its_width_as_sizing_books_it(epp_sizing: Any) -> None:
-    """The saddle is as wide as the pod, so the spar leaves it at half the width (Task 6), for sizing's inputs and in
-    the kit's layout alike: a joint elsewhere, and the build sheet would say the pod was widened when it was not."""
+    """The spar leaves a flat pod through its side, at half the width (Task 6), for sizing's inputs and in the
+    kit's layout alike: a joint elsewhere, and the build sheet would say the pod was widened when it was not."""
     pod = PodShape.flat(0.150, 0.100, epp_sizing.fuselage_length_m)  # wide enough for the spar insertion
     flat = epp_sizing.model_copy(update={"pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m})
     booked = epp_kit.kit_wing_spar_inputs(flat, SETTINGS)

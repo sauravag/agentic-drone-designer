@@ -69,7 +69,7 @@ def _area(shapes: object) -> float:
 
 
 def _frame(layout: AircraftLayout, stations: Sequence[float], components: Sequence[PlacedComponent] = ()) -> Frame:
-    """A frame without a wing box in the way (it stands behind the tail; the saddle replaces it on a flat pod)."""
+    """A frame without a wing box in the way (it stands behind the tail)."""
     behind = layout.pod.length_m + 1.0
     hole = fuselage_parts.Hole(behind, 0.0, 0.01)
     mount = fuselage_parts.Mount(behind, behind + 0.1, (behind, behind + 0.1), (0.01, 0.02), (0.01, 0.02), 0.01, 0.013,

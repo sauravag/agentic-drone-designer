@@ -49,8 +49,8 @@ from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
 from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.wing_seat import wing_joint_y_m
 from src.tools.structures.gust_loads import wing_gust_basis
-from src.tools.structures.spar_tube import (WingSparInputs, epp_tail_search_text, epp_tail_spar, epp_wing_spar,
-                                            spar_insert_notes, wing_spar_mass_kg)
+from src.tools.structures.spar_tube import (WingSpar, WingSparInputs, epp_tail_search_text, epp_tail_spar,
+                                            epp_wing_spar, spar_insert_notes, wing_spar_mass_kg)
 from src.units import MM_PER_M
 
 TailSparMembers = dict[str, tuple[SparSegment, ...]]  # each tail surface's panel spar members, by surface name
@@ -80,6 +80,18 @@ def layout_joint_y_m(layout: AircraftLayout) -> float:
     return wing_joint_y_m(layout.pod.section_at(socket_axis_m(layout, 0.0)[0]), layout.pod)
 
 
+def layout_wing_spar(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings, *,
+                     require_flutter: bool = True) -> WingSpar:
+    """The EPP wing's spar at the layout's joint, before its pin has a station; it does not depend on the wing's
+    height in a flat pod."""
+    wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout),
+                               pod_width_m=layout.pod.width_m)
+    try:
+        return epp_wing_spar(wing, settings, insertion=True, require_flutter=require_flutter)
+    except SparTubeError as exc:
+        raise KitUnavailable(f"EPP wing: {exc}") from exc
+
+
 def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings, *,
                   require_flutter: bool = True) -> SparPlan:
     """The EPP wing spar plan at the layout's joint: the shared selection's members and socket with the tube-alone
@@ -87,13 +99,8 @@ def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: Fabric
     the first chord station the root rib takes (K-40), and the plywood root rib as the only rib station. Refused
     readably (`KitUnavailable`, naming the check) when no stock spar passes. `require_flutter`: as
     `structures.spar_tube.epp_wing_spar` (a gated flutter shortfall takes a stiffer root, else is reported)."""
-    wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout),
-                               pod_width_m=layout.pod.width_m)
-    try:
-        spar = epp_wing_spar(wing, settings, insertion=True, require_flutter=require_flutter)
-    except SparTubeError as exc:
-        raise KitUnavailable(f"EPP wing: {exc}") from exc
-    plan = dataclasses.replace(spar.plan, rib_stations_m=(wing.joint_y_m,))
+    spar = layout_wing_spar(sizing, layout, settings, require_flutter=require_flutter)
+    plan = dataclasses.replace(spar.plan, rib_stations_m=(layout_joint_y_m(layout),))
     return place_pin(plan, spar.root_torque_nm, layout, load_airfoil(layout.airfoil), settings)  # K-40 station
 
 

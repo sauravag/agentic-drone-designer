@@ -1,5 +1,5 @@
 """A flat-sided pod in the real OpenVSP (Docker only: skipped where openvsp is absent): the body it builds is the one
-`PodShape` describes, and a wing standing clear of it still trims to solids the packer can use."""
+`PodShape` describes, and with the wing through its sides it still trims to one solid the packer can use."""
 
 import dataclasses
 import math
@@ -9,6 +9,7 @@ from typing import Final
 import build123d as bd
 import pytest
 
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import cad_packer
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
@@ -17,20 +18,21 @@ from src.tools.aero_cad.layout import WING_STATION_SCAN, AircraftLayout, layout_
 from src.tools.aero_cad.oml import STEP_IMPORT_TO_M, load_aircraft_oml, load_oml
 from src.tools.aero_cad.placed import overlap_volume_m3
 from src.tools.fabrication.rib_outline import camber_point
+from src.tools.fabrication.wing_joint import seated_layout, settled_joint
 from src.tools.sizing.pod_record import record_of
 from src.tools.sizing.pod_shape import POD_PROFILE, PodShape
 from tests.cad_helpers import _synthetic_aero
 from tests.reference_designs import saved_kit_design
-from tests.test_wing_seat import FLAT_PODS, lowest_root_point_m
+from tests.test_wing_joint import STATIONS, closed_on
+from tests.test_wing_seat import FLAT_PODS
 
 pytest.importorskip("openvsp")
 from src.tools.aero_cad import openvsp_builder as ob  # noqa: E402  (imports openvsp: only after the skip check)
 from src.tools.aero_cad.oml_whole import check_oml_whole  # noqa: E402
-from tests.test_openvsp_booms_docker import LOOP_LAYOUTS, _loop_layout  # noqa: E402
 
 FLAT: Final[PodShape] = PodShape.flat(0.117, 0.097, 0.680)
 ROUND: Final[PodShape] = PodShape.round_pod(0.117, 0.680)
-WING_ABOVE_TOP_M: Final[float] = 0.011  # the chord line of a wing on its saddle, above the pod's top
+WING_ABOVE_TOP_M: Final[float] = 0.011  # the chord line of a wing clear of the pod, above its top
 CUTTER_M: Final[float] = 1.0  # larger than the pod's section
 SECTION_TOL_M: Final[float] = 2e-5  # OpenVSP writes its sections as splines
 END_CAP_NORMAL_X: Final[float] = 0.5  # a cut's end cap faces along x, the pod's skin does not
@@ -103,58 +105,6 @@ def test_openvsps_skin_is_the_pods(flat_pod: bd.Shape, tmp_path: Path) -> None:
     assert flat_pod.area / FLAT.wetted_area_m2 == pytest.approx(round_pod.area / ROUND.wetted_area_m2, rel=0.01)
 
 
-@pytest.mark.parametrize("station", [0.20, 0.30, 0.40, 0.55])
-def test_a_flat_pod_with_a_raised_wing_trims_to_valid_solids(station: float, tmp_path: Path) -> None:
-    """The wing stands clear of the pod, so OpenVSP writes two solids. The packer's OML must hold both undamaged:
-    fusing them left an invalid face and lost 0.7 % of the pod's volume."""
-    layout = _raised_wing_layout(station)
-    ob.build_model(layout, tmp_path)
-    step = ob.export_oml(tmp_path)[1]
-    written = bd.import_step(str(step)).solids()
-    oml = load_oml(step)
-    solids = oml.solids()
-    assert 1 <= len(solids) <= 2 and all(s.is_valid and s.volume > 0.0 for s in solids)
-    assert oml.volume == pytest.approx(sum(s.volume for s in written) * STEP_IMPORT_TO_M**3, rel=1e-6)
-    assert oml.area == pytest.approx(sum(s.area for s in written) * STEP_IMPORT_TO_M**2, rel=1e-6)
-    assert load_aircraft_oml(step, layout).volume == oml.volume  # every body is there: nothing to refuse
-    probe = bd.Box(0.004, 0.004, 0.004)
-    gap_z = 0.5 * FLAT.height_m + 0.0035  # between the pod's top and the wing's underside
-    x_mid = layout.wing.x_le_root_m + 0.5 * layout.wing.root_chord_m
-    assert overlap_volume_m3(bd.Pos(x_mid, 0.0, 0.0) * probe, oml) == pytest.approx(probe.volume, rel=1e-6)
-    assert overlap_volume_m3(_inside_wing(layout) * probe, oml) == pytest.approx(probe.volume, rel=1e-6)
-    assert overlap_volume_m3(bd.Pos(x_mid, 0.0, gap_z) * probe, oml) == pytest.approx(0.0, abs=1e-12)
-
-
-GAP_TOL_M: Final[float] = 2e-4  # OpenVSP's spline through the section's points, against the straight lines between them
-
-
-@pytest.mark.parametrize("station", [WING_STATION_SCAN[0], 0.40, WING_STATION_SCAN[-1]])  # front, middle, back
-@pytest.mark.parametrize("case", ["g1", "g1_epp_hand", "g2_vtail"])
-def test_a_references_wing_stands_on_its_flat_pod(designs: dict, case: str, station: float, tmp_path: Path) -> None:
-    """With the height `wing_seat` gives: two valid solids, the pod (with its boom and tail) and
-    the wing (with its lift booms), and the designed gap between the pod's top and the wing's lowest point over it."""
-    pod = FLAT_PODS[case]
-    layout = layout_from_sizing(_with_pod(designs[case][0], pod), station)
-    ob.build_model(layout, tmp_path)
-    step = ob.export_oml(tmp_path)[1]
-    check_oml_whole(step, ob.oml_skin_m2(), layout)  # every body, valid faces, OpenVSP's own skin within 1 %
-    oml = load_oml(step)
-    solids = oml.solids()
-    assert len(solids) == 2
-    probe = bd.Box(0.004, 0.004, 0.004)
-    in_pod, in_wing = bd.Pos(0.5 * pod.length_m, 0.0, 0.0) * probe, _inside_wing(layout) * probe
-    body = next(s for s in solids if overlap_volume_m3(in_pod, s) > 0.99 * probe.volume)
-    wing = next(s for s in solids if overlap_volume_m3(in_wing, s) > 0.99 * probe.volume)
-    assert body is not wing
-    assert wing.is_valid, "the wing's solid has an invalid face"
-    assert body.is_valid, "the solid of pod, boom and tail has an invalid face"
-    chord, x_mid = layout.wing.root_chord_m, layout.wing.x_le_root_m + 0.5 * layout.wing.root_chord_m
-    over_pod = wing.intersect(bd.Pos(x_mid, 0.0, 0.0) * bd.Box(1.2 * chord, pod.width_m, 4.0 * pod.height_m))
-    top = 0.5 * pod.height_m
-    gap = min(face.bounding_box().min.Z for face in over_pod.faces()) - top
-    assert gap == pytest.approx(lowest_root_point_m(layout) - top, abs=GAP_TOL_M) and gap > 0.005
-
-
 @pytest.mark.parametrize("station", [0.30, 0.40])
 def test_an_oml_that_lost_the_pod_and_the_wing_is_refused(station: float, tmp_path: Path) -> None:
     """Saved g2 with the wing's chord line exactly at the pod's top and its lift booms below it: OpenVSP's trim drops
@@ -209,33 +159,44 @@ def test_an_oml_that_lost_a_tail_surface_or_the_boom_is_refused(body: str, tmp_p
 
 
 # ---------------------------------------------------------- the wing through the pod's sides (option B, 2026-12-23) ---
-# Depth of the wing root's chord line below the pod's top: the plan's trial for the G1s; for g2_vtail, which has no kit
-# to set it, a stand-in in the upper half of the pod.
-CHORD_LINE_DEPTH_M: Final[dict[str, float]] = {"g1": 0.030, "g1_epp_hand": 0.037, "g2_vtail": 0.066}
-
-
-def _wing_through_pod(layout: AircraftLayout, depth_m: float) -> AircraftLayout:
-    """`layout` with its wing's chord line `depth_m` below the pod's top, the lift booms moved along with the wing."""
-    lowered = _wing_above_top(layout, -depth_m)
-    drop = lowered.wing.z_root_m - layout.wing.z_root_m
-    booms = tuple(dataclasses.replace(boom, z_m=boom.z_m + drop) for boom in layout.vtol_booms)
-    return dataclasses.replace(lowered, vtol_booms=booms)
+KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_epp_hand")  # as closed, with the joint their kit settles
 
 
 def _reference_through_pod(designs: dict, case: str, station: float) -> AircraftLayout:
-    layout = layout_from_sizing(_with_pod(designs[case][0], FLAT_PODS[case]), station)
-    return _wing_through_pod(layout, CHORD_LINE_DEPTH_M[case])
+    """A reference on its flat pod, the wing at the height `wing_seat` gives it. g2_vtail has no kit: its height comes
+    from its root's thickness."""
+    if case not in KIT_CASES:
+        return layout_from_sizing(_with_pod(designs[case][0], FLAT_PODS[case]), station)
+    flat = closed_on(case, FLAT_PODS[case], station)
+    middle = closed_on(case, FLAT_PODS[case], STATIONS[case])
+    return seated_layout(flat.sizing, flat.layout, settled_joint(middle.sizing, middle.layout, DEFAULT_FABRICATION))
+
+
+def _assert_one_whole_solid(layout: AircraftLayout, out_dir: Path, fused_on: str = "") -> None:
+    """One valid solid with every body in it (`ensure_whole_oml` refuses any other), the wing across the pod below its
+    top. OpenVSP trims it all by itself, or the booms `fused_on` are put on afterwards."""
+    model = ob.build_model(layout, out_dir)
+    step = ob.export_oml(out_dir)[1]
+    assert ob.ensure_whole_oml(model, layout, step) == fused_on
+    oml = load_oml(step)
+    assert len(oml.solids()) == 1 and oml.is_valid
+    probe = bd.Box(0.004, 0.004, 0.004)
+    beside_pod = bd.Pos(0.0, 0.5 * layout.pod.width_m + 0.010, 0.0)
+    assert layout.wing.z_root_m < 0.5 * layout.pod.height_m
+    assert overlap_volume_m3(beside_pod * _inside_wing(layout) * probe, oml) == pytest.approx(probe.volume, rel=1e-6)
+
+
+# Where OpenVSP cannot trim the tail boom and the kernel fuses it on (`ensure_whole_oml`). Tried 2026-12-23: at 0.15 the
+# wing 4 mm up or down, or a thicker boom, changes nothing; at 0.65 the wing half a millimetre up or down cures it.
+TAIL_BOOM_FUSED_ON: Final[tuple[tuple[str, float], ...]] = (("g1_epp_hand", 0.15), ("g1_epp_hand", 0.65))
 
 
 @pytest.mark.parametrize("station", [WING_STATION_SCAN[0], 0.40, WING_STATION_SCAN[-1]])  # front, middle, back
-@pytest.mark.parametrize("case", sorted(CHORD_LINE_DEPTH_M))
-def test_a_wing_through_a_flat_pod_gives_one_whole_solid(designs: dict, case: str, station: float,
-                                                         tmp_path: Path) -> None:
-    layout = _reference_through_pod(designs, case, station)
-    ob.build_model(layout, tmp_path)
-    step = ob.export_oml(tmp_path)[1]
-    check_oml_whole(step, ob.oml_skin_m2(), layout)
-    assert len(load_oml(step).solids()) == 1
+@pytest.mark.parametrize("case", [*KIT_CASES, "g2_vtail"])
+def test_a_references_wing_passes_through_its_flat_pod(designs: dict, case: str, station: float,
+                                                       tmp_path: Path) -> None:
+    _assert_one_whole_solid(_reference_through_pod(designs, case, station), tmp_path,
+                            "tail boom" if (case, station) in TAIL_BOOM_FUSED_ON else "")
 
 
 @pytest.mark.parametrize(("case", "body", "named"), [
@@ -257,18 +218,19 @@ def test_a_body_openvsp_lost_from_a_flat_pod_is_refused_by_name(designs: dict, c
 # The hand-launched G1 with the long boom this reshape gives it. Spindle booms left OpenVSP without a solid at every
 # station of both designs.
 HAND_POD: Final[PodShape] = PodShape.flat(0.123, 0.115, 0.770)
-HAND_CHORD_LINE_DEPTH_M: Final[float] = 0.041
 HAND_ARM_CHORDS: Final[float] = 4.5
 HAND_STATIONS: Final[tuple[float, ...]] = (0.15, 0.30, 0.38)
+HAND_CHORD_LINE_DEPTH_M: Final[float] = 0.041  # of the older design: no kit of today's settles its joint
 
 
 def _hand_final(station: float) -> AircraftLayout:
-    """The design the app reaches today (4.42 kg, `loop_layouts.json`)."""
-    entry = LOOP_LAYOUTS["g1_hand_final"]
-    arm = HAND_ARM_CHORDS * entry["sizing"]["wing_area_m2"] / entry["sizing"]["wingspan_m"]
-    tails = [{**tail, "arm_m": arm} for tail in entry["sizing"]["tail_surfaces"]]
-    long_boom = {**entry, "sizing": {**entry["sizing"], "tail_surfaces": tails}}
-    return _wing_through_pod(_loop_layout(long_boom, station, HAND_POD), HAND_CHORD_LINE_DEPTH_M)
+    """The design the app reaches today (4.42 kg), its wing at the height of its own joint."""
+    middle = closed_on("g1_hand", HAND_POD, STATIONS["g1_hand"])
+    joint = settled_joint(middle.sizing, middle.layout, DEFAULT_FABRICATION)
+    flat = closed_on("g1_hand", HAND_POD, station)
+    arm = HAND_ARM_CHORDS * flat.sizing.mean_chord_m
+    tails = tuple(tail.model_copy(update={"arm_m": arm}) for tail in flat.sizing.tail_surfaces)
+    return seated_layout(flat.sizing.model_copy(update={"tail_surfaces": tails}), flat.layout, joint)
 
 
 def _hand_saved(station: float) -> AircraftLayout:
@@ -278,17 +240,12 @@ def _hand_saved(station: float) -> AircraftLayout:
     tails = tuple(tail.model_copy(update={"arm_m": arm}) for tail in sizing.tail_surfaces)
     layout = layout_from_sizing(_with_pod(sizing, HAND_POD).model_copy(update={"tail_surfaces": tails}), station,
                                 propeller_diameter_m=bom.cruise_propeller.diameter_m)
-    return _wing_through_pod(layout, HAND_CHORD_LINE_DEPTH_M)
+    return _wing_above_top(layout, -HAND_CHORD_LINE_DEPTH_M)
 
 
 @pytest.mark.parametrize("station", HAND_STATIONS)
 def test_the_hand_launched_g1s_long_boom_trims(station: float, tmp_path: Path) -> None:
-    layout = _hand_final(station)
-    model = ob.build_model(layout, tmp_path)
-    step = ob.export_oml(tmp_path)[1]
-    assert ob.ensure_whole_oml(model, layout, step) == ""  # OpenVSP trims it by itself
-    oml = load_oml(step)
-    assert len(oml.solids()) == 1 and oml.is_valid
+    _assert_one_whole_solid(_hand_final(station), tmp_path)
 
 
 @pytest.mark.parametrize("station", HAND_STATIONS)

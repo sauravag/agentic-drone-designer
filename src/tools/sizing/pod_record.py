@@ -1,16 +1,30 @@
-"""The pod of a saved record as a `PodShape`, and back. A record from before `PodRecord` existed has a diameter and a
-length instead: it reads as the round pod it was."""
+"""The pod of a saved record as a `PodShape`, the wing's joint as a `WingJoint`, and back. A record from before
+`PodRecord` existed has a diameter and a length instead: it reads as the round pod it was."""
 
 from typing import Optional
 
-from src.schemas.pod import PodRecord
+from src.schemas.pod import PodRecord, WingJointRecord
 from src.schemas.state import CADArtifacts, SizingOutput
 from src.tools.sizing.pod_shape import PodShape
+from src.tools.sizing.wing_seat import WingJoint
 
 
 def record_of(shape: PodShape) -> PodRecord:
     return PodRecord(width_m=shape.width_m, height_m=shape.height_m, corner_radius_m=shape.corner_radius_m,
                      length_m=shape.length_m)
+
+
+def joint_record_of(joint: WingJoint) -> WingJointRecord:
+    return WingJointRecord(socket_od_m=joint.socket_od_m, wrap_length_m=joint.wrap_length_m, boss_m=joint.boss_m,
+                           wood_over_m=joint.wood_over_m)
+
+
+def wing_joint_of(sizing: SizingOutput) -> Optional[WingJoint]:
+    """The joint the design's pod was sized for; None without a kit, and for a round pod."""
+    record = sizing.wing_joint
+    if record is None:
+        return None
+    return WingJoint(record.socket_od_m, record.wrap_length_m, record.boss_m, record.wood_over_m)
 
 
 def _shape_of(record: PodRecord) -> PodShape:

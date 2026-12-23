@@ -44,17 +44,17 @@ def _cell(name: str) -> Cell:
 # ----------------------------------------------------------------------------------------- the pod ---
 def test_the_margins_are_the_parts_own() -> None:
     """Side: cover 1.5 and a former's tab beside the opening, 3 in + 6 wide + a 2 mm web. Bottom: cover, web, 3 mm
-    stringer. Top: the 3 mm deck, the M5 nut's 4 mm (deeper than the 3 mm plate that holds it) and 2 mm of bolt end."""
+    stringer. Top: the same three."""
     assert KIT_MARGINS.side_m == pytest.approx(0.0125, abs=1e-12)
     assert KIT_MARGINS.bottom_m == pytest.approx(0.0065, abs=1e-12)
-    assert KIT_MARGINS.top_m == pytest.approx(0.0090, abs=1e-12)
+    assert KIT_MARGINS.top_m == KIT_MARGINS.bottom_m
 
 
 def test_g1_pod_comes_from_its_contents() -> None:
     pod = pod_for(G1, kit_built=True)
     assert not pod.is_round
     assert pod.width_m == pytest.approx(0.0865 + 0.010 + 2 * 0.0125, abs=1e-9)  # 121.5 mm
-    assert pod.height_m == pytest.approx(0.0730 + 0.010 + 0.0065 + 0.0090, abs=1e-9)  # 98.5 mm
+    assert pod.height_m == pytest.approx(0.0730 + 0.010 + 2 * 0.0065, abs=1e-9)  # 96 mm
     assert pod.length_m == pytest.approx((0.173 + 0.172 + 3 * 0.010 + 0.002) / 0.55, abs=1e-9)  # 685.5 mm
 
 
@@ -92,10 +92,10 @@ def test_a_wide_internal_payload_widens_only_the_pod() -> None:
 
 
 def test_a_tall_internal_payload_makes_only_the_pod_taller() -> None:
-    """It rides on the pod's axis, so the deeper margin counts on both sides of it."""
+    """It rides on the pod's axis, with the same margin on both sides of it."""
     pod = pod_for(dataclasses.replace(G1, payload=(0.100, 0.060, 0.110)), True)
     assert pod.width_m == pod_for(G1, True).width_m
-    assert pod.height_m == pytest.approx(0.110 + 0.010 + 2 * 0.0090, abs=1e-9)
+    assert pod.height_m == pytest.approx(0.110 + 0.010 + 2 * 0.0065, abs=1e-9)
 
 
 def test_height_grows_until_the_corners_clear_the_boxes() -> None:
@@ -131,7 +131,10 @@ def test_a_kit_pod_leaves_the_tank_its_openings_too() -> None:
     """The tank fills 0.80 of the pod, so a small pod has no room for a tab beside it."""
     pod = pod_for(dataclasses.replace(G1, fuel_m3=0.001), kit_built=True)
     assert (pod.width_m - 0.80 * pod.width_m - 0.010) / 2 == pytest.approx(0.0125, abs=1e-9)
-    assert (pod.height_m - 0.80 * pod.height_m - 0.010) / 2 >= 0.0090 - 1e-9
+    # over the tank's opening: the margin, and what the corner comes down to where the opening ends, 6 mm in
+    radius = CORNER * pod.height_m - 0.0065
+    drop = radius - math.sqrt(radius**2 - (radius - 0.006) ** 2)
+    assert (pod.height_m - 0.80 * pod.height_m - 0.010) / 2 == pytest.approx(0.0065 + drop, abs=1e-9)
 
 
 def test_length_factor_and_minimum_width() -> None:
@@ -296,10 +299,10 @@ def test_the_lightest_arrangement_no_wider_than_the_default_packs_is_chosen(drag
 # The closed kit designs of the four G1s: cell, S, P, the pack's default box, drag's cost (kg/m2), today's preview (mm).
 G1_BAYS: Final[tuple[Box, Box]] = ((0.172, 0.051, 0.040), (0.095, 0.106, 0.040))  # in one lane, in two
 G1_KITS: Final[dict[str, tuple[str, int, int, Box, float, tuple[int, int, int]]]] = {
-    "g1": ("18650 high-drain", 3, 8, (0.1731, 0.0865, 0.0577), 83.5, (111, 106, 687)),
-    "g1_vtail": ("18650 power", 4, 6, (0.1839, 0.0920, 0.0613), 84.1, (116, 110, 707)),
-    "g1_hand": ("18650 high-drain", 4, 8, (0.1905, 0.0952, 0.0635), 38.9, (122, 117, 687)),
-    "g1_epp_hand": ("18650 high-drain", 4, 5, (0.1629, 0.0814, 0.0543), 29.1, (110, 105, 643)),
+    "g1": ("18650 high-drain", 3, 8, (0.1731, 0.0865, 0.0577), 83.5, (111, 103, 687)),
+    "g1_vtail": ("18650 power", 4, 6, (0.1839, 0.0920, 0.0613), 84.1, (116, 107, 707)),
+    "g1_hand": ("18650 high-drain", 4, 8, (0.1905, 0.0952, 0.0635), 38.9, (122, 115, 687)),
+    "g1_epp_hand": ("18650 high-drain", 4, 5, (0.1629, 0.0814, 0.0543), 29.1, (110, 102, 643)),
 }
 
 
