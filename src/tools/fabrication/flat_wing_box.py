@@ -23,20 +23,26 @@ from src.tools.fabrication.flat_box_checks import (DOWN, FORMER_OPTIONS, UP, Sle
 from src.tools.fabrication.flat_box_geometry import flat_geometry
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.fuselage_parts import fuselage_parts, wing_box_mount
+from src.tools.fabrication.joint_access import access_faults
+from src.tools.fabrication.joint_scene import Scene
 from src.tools.fabrication.kit import Kit, KitPart
 from src.tools.fabrication.side_plate_tabs import TabGeometry, TabReport
-from src.tools.fabrication.tubes import PlateLoads, SparPlan
-from src.tools.fabrication.wing_joint_loads import WINGS, JointCase, joint_cases
-from src.units import G0, MM_PER_M
+from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, PlateLoads, SparPlan
+from src.tools.fabrication.wing_joint_loads import JointCase, joint_cases
+from src.tools.fabrication.wing_load_test import load_test, load_test_note
+from src.units import MM_PER_M
 
 logger = logging.getLogger(__name__)
 EXTRA_SHEET: Final[re.Pattern[str]] = re.compile(r"^F-\d+U\d")  # `formers.half_formers`: F-nnU2, F-nnU3
+LOWER_FORMER: Final[re.Pattern[str]] = re.compile(r"^F-\d+L$")
 # Wood that is just enough puts its check at exactly 1, on one side or the other by the last digit.
 WOOD_MARGIN_M: Final[float] = 1e-5
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "a built-up wing's ribs where they bear on the spar",
     "the tubes' extra bending fore and aft, about 2 % on top of the lift's",
     "the glue of the sleeves in the side plates",
+    "a wing's own hold on its root rib, which its bolt pulls at",
+    "a wing pushed inwards: its spar's end on the other wing's, and its root rib on the pod's side",
     "the formers the plates only pass through, which get no load here but may crack first",
     "bending of the formers in their own plane, also of a strip beside an opening",
     "the glue between a former's own sheets",
@@ -110,33 +116,41 @@ def _sheets_note(geometry: TabGeometry, parts: Sequence[KitPart], settings: Fabr
 def _result_note(report: TabReport) -> str:
     result = report.fault
     if result is None and report.worst is not None:
-        result = (f"The wing box carries the wing: every check passes, the tightest at {report.worst.ratio:.2f} of its "
-                  f"limit ({report.worst.name}, {report.worst.case})")
+        result = (f"Wing box: every check made here passes, the tightest at {report.worst.ratio:.2f} of its limit "
+                  f"({report.worst.name}, {report.worst.case})")
     return f"{result}. Not checked where the wing joins the pod: {'; '.join(NOT_CHECKED)}"
 
 
-def _load_test_note(loads: PlateLoads) -> str:
-    limit_kg = WINGS * loads.shear_n / G0
-    return ("The makers of comparable aircraft use two tubes; this wing has one tube and a pin, and the pod's side of "
-            "it is unproven. Load the wings with sandbags to the limit load given here before the first flight: "
-            f"{limit_kg:.1f} kg on both wings together, spread along them, the aircraft held upside down by its pod")
+def _load_test_note(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geometry: TabGeometry, mount: Mount,
+                    loads: PlateLoads) -> str:
+    """Held at the nearest formers clear of the wing box, ahead of it and behind it."""
+    lowers = sorted((p for p in kit.parts if LOWER_FORMER.match(p.label)), key=lambda p: p.location.position.X)
+    ahead = [p.label[:-1] for p in lowers if p.location.position.X < mount.x_min_m - FIT_EPS_M]
+    behind = [p.label[:-1] for p in lowers if p.location.position.X > mount.x_max_m]
+    held_at = f"the former {ahead[-1] if ahead else 'FW-1'} and the former {behind[0] if behind else 'BM-1'}"
+    return load_test_note(load_test(loads, kit.spar, layout, geometry, chosen.cases), held_at)
 
 
 def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],
-             settings: FabricationSettings) -> tuple[TabReport, TabGeometry, str]:
-    """Every check once more, on the kit's own parts, and whether they can be put together: (report, measures, the note
-    with the order of assembly)."""
+             loads: PlateLoads, settings: FabricationSettings) -> tuple[TabReport, TabGeometry, tuple[str, str]]:
+    """Every check once more, on the kit's own parts, whether they can be put together, and whether the finished pod
+    lets the battery out and a hand in: (report, measures, the notes on the order of assembly and the load test)."""
     geometry = flat_geometry(layout, kit.spar, settings, kit.parts, chosen.box)
+    if geometry.flat is None or geometry.flat.nut is None:
+        raise KitUnavailable("the kit has no root rib and nut plate for the wing bolts")
     checks = flat_checks(geometry, chosen.cases, settings)
     failing = [check for check in checks if not tabs.passes((check,))]
     mount = wing_box_mount(layout, kit.spar, settings, chosen.box)
     moves = joint_assembly.steps(kit.parts, kit.tubes, mount, kit.wing_bolt, layout.pod.height_m)
-    stuck = joint_assembly.blocked(moves, kit.parts, kit.tubes, kit.overwrap_halves(), components, mount, kit.wing_bolt,
-                                   kit.spar.bolt.size.washer_diameter_m, settings)
+    scene = Scene(kit.parts, kit.tubes, kit.overwrap_halves(), kit.linear, settings)
+    stuck = (*joint_assembly.blocked(moves, scene, kit.tubes, components),
+             *access_faults(scene, components, (), kit.tubes, mount, kit.wing_bolt, kit.spar.bolt.size,
+                            layout.pod.height_m))
     faults = [*([_too_weak(failing, settings)] if failing else []),
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
     report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None)
-    return report, geometry, joint_assembly.order_note(moves)
+    return report, geometry, (joint_assembly.order_note(moves),
+                              _load_test_note(kit, layout, chosen, geometry, mount, loads))
 
 
 def with_box_report(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],
@@ -144,12 +158,12 @@ def with_box_report(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, compone
     """The flat `kit` with the report on its wing box, its measures and the build sheet's notes on it, ahead of the
     others. A check that cannot run leaves a kit that does not read as ready to build (as `check_side_plates`)."""
     try:
-        report, geometry, order = _checked(kit, layout, chosen, components, settings)
+        report, geometry, how_to = _checked(kit, layout, chosen, components, loads, settings)
     except Exception as exc:  # noqa: BLE001 - reported on the build sheet and logged with its traceback
         logger.exception("the wing box could not be checked")
         reason = " ".join(str(exc).split()) or type(exc).__name__
         report = TabReport(None, "Do not build this kit as drawn: the wing box, which carries the wing, could not be "
                                  f"checked. The check stopped with: {reason}")
         return dataclasses.replace(kit, side_plates=report, notes=(_result_note(report), *kit.notes))
-    notes = (_result_note(report), _sheets_note(geometry, kit.parts, settings), order, _load_test_note(loads))
+    notes = (_result_note(report), _sheets_note(geometry, kit.parts, settings), *how_to)
     return dataclasses.replace(kit, side_plates=report, tabs=geometry, notes=(*notes, *kit.notes))

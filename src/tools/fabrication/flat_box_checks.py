@@ -12,8 +12,8 @@ The load path and the loads of one plate are those of `side_plate_tabs`. A flat 
   share by thickness (LONG_SHARE_BASIS). Of a slot's glue only the outer upright side counts, 2 mm from the cover: the
   other side's load has to go round the slot. A pushed former bends between the tab's inner side and the cover, in
   strips above and below the slot (STRIP_BASIS). The cleats are not counted on, but their glue is checked.
-- **Loads across the pod.** One wing bolt alone holds what pulls a wing off its side, and bends the plate between the
-  two nearest formers.
+- **Loads across the pod.** One wing bolt alone holds what pulls a wing off its side, pulls its nut onto the root rib,
+  and bends the plate between the two nearest formers. What pushes a wing inwards is not checked.
 
 The formers a plate only passes through are left out: they get no load here (NOT_CHECKED). `flat_box_geometry` measures
 the parts as cut.
@@ -21,7 +21,7 @@ the parts as cut.
 
 import math
 from dataclasses import dataclass
-from typing import Callable, Final, Sequence
+from typing import Callable, Final, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.bolt_stock import BoltSize
@@ -29,6 +29,7 @@ from src.tools.fabrication.load_case_basis import NYLON_BOLT_SHEAR_ALLOW_PA, PA6
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.side_plate_tabs import FormerWood, SidePlate, TabCheck, TabGeometry
 from src.tools.fabrication.wing_joint_loads import WINGS, JointCase
+from src.tools.fabrication.wood_basis import BIRCH_FLAT_CRUSH_PA
 
 UP: Final[int] = 1
 DOWN: Final[int] = -1
@@ -70,8 +71,16 @@ class HeldTab:
     under_m: float  # the former's wood straight below the tab's two lower corners, added
     slot_glue_m2: float  # the outer upright side of the tab in its slot, through all of the former's sheets
     to_cover_m: float  # from the inner side of the slot to the pod's cover
-    shoulder_m: float  # the height of the plate's own edge against the former, above and below the tab
+    shoulder_m: float  # the height of the plate's edge that meets the former's wood, above and below the tab
     shoulder_m2: float
+
+
+@dataclass(frozen=True)
+class NutSeat:
+    """Where a wing bolt's captive nut is pulled onto the root rib."""
+
+    area_m2: float  # of the nut on the rib's wood
+    edge_m2: float  # what it would punch out: its outline times the rib's thickness
 
 
 @dataclass(frozen=True)
@@ -86,6 +95,7 @@ class FlatBox:
     bolt: BoltSize
     pin_load_n: float  # the pin's couple, which shears the bolt
     lift_lean: float  # the share of a wing's lift that acts along its bolt (its dihedral's sine)
+    nut: Optional[NutSeat] = None  # None: the wing's parts are left out
 
 
 @dataclass(frozen=True)
@@ -268,7 +278,11 @@ def _bolt_rows(geometry: TabGeometry, plate: SidePlate, box: FlatBox, cases: Seq
     hole = next(hole for hole in plate.holes if hole.name == tabs.BOLT_HOLE_NAME)
     wood_m = hole.over_m + hole.under_m if min(hole.over_m, hole.under_m) > 0.0 else 0.0
     t = settings.sheet_for("plate").thickness_m
-    return [bolt, _worst("plate bent sideways at the wing bolt", cases, pull,
+    nut = [] if box.nut is None else [
+        _worst("root rib crushed by the bolt's nut", cases, pull, 1.0, box.nut.area_m2, BIRCH_FLAT_CRUSH_PA, settings),
+        _worst("root rib punched by the bolt's nut", cases, pull, 1.0, box.nut.edge_m2, settings.ply_shear_allow_pa,
+               settings)]
+    return [bolt, *nut, _worst("plate bent sideways at the wing bolt", cases, pull,
                          tabs.BENDING_FACTOR * ahead * behind / (ahead + behind), wood_m * t**2, PLY_TENSILE_ALLOW_PA,
                          settings)]
 

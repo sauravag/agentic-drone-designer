@@ -341,9 +341,9 @@ def _centreline_joint(kit: Kit, settings: FabricationSettings) -> list[str]:
     values = [("Cloth", f"{settings.overwrap_cloth_g_m2:g} g/m² carbon"), ("Layers", f"{wrap.layers} layers"),
               ("Layer thickness", f"{_to_mm(wrap.layer_thickness_m):.2f} mm"), ("Lap", f"{lap_mm:.1f} mm per side"),
               ("Wrapped OD", f"{_to_mm(wrap.od_m):.1f} mm"), ("Mass", f"{_g(wrap.mass_kg):.1f} g")]
-    lay_up = LAY_UP_STEPS if kit.tabs is None else FLAT_LAY_UP_STEPS
-    steps = [f"{n}. {step.format(layers=wrap.layers, lap_mm=lap_mm)}" for n, step in enumerate(lay_up, 1)]
     labels = {p.label for p in kit.parts}
+    lay_up = FLAT_LAY_UP_STEPS if FORE_SHEET_LABELS[1] in labels else LAY_UP_STEPS  # `kit.tabs` needs the check to run
+    steps = [f"{n}. {step.format(layers=wrap.layers, lap_mm=lap_mm)}" for n, step in enumerate(lay_up, 1)]
     bosses = [(label, role) for label, role in BOSS_ROLES.items() if label in labels]
     doublers = (_table(("Label", "Doubler"), bosses) if bosses
                 else ["No bosses: the plates and root ribs bear the socket and pin loads alone."])

@@ -6,14 +6,14 @@ there, or is cut at another size, it measures nothing and the check fails."""
 
 import dataclasses
 import math
-from typing import Final, Iterable, Mapping, Sequence
+from typing import Final, Mapping, Optional, Sequence
 
 import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication.flat_box import CLEAT_PREFIXES, FORE_SHEET_LABELS, WingBox
-from src.tools.fabrication.flat_box_checks import Cleat, FlatBox, HeldTab
+from src.tools.fabrication.flat_box_checks import Cleat, FlatBox, HeldTab, NutSeat
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.fuselage_parts import wing_box_mount
 from src.tools.fabrication.kit import KitPart
@@ -22,9 +22,11 @@ from src.tools.fabrication.side_plate_geometry import (EDGE_STEP_M, PLATE_LABELS
                                                        side_plate_of, weaker_plate)
 from src.tools.fabrication.side_plate_tabs import FormerWood, SidePlate, TabGeometry
 from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, SparPlan
+from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS, hex_face
 
 UPWARD: Final[Point] = (0.0, 1.0)
 DOWNWARD: Final[Point] = (0.0, -1.0)
+ROOT_RIBS: Final[dict[int, str]] = {1: "WR-01", -1: "WL-01"}
 
 
 def _uppers_at(parts: Sequence[KitPart], station_m: float) -> list[bd.Face]:
@@ -88,13 +90,6 @@ def _crossed_m(faces: Sequence[bd.Face], y_m: float, z_m: tuple[float, float]) -
     return total
 
 
-def _depth_m(outlines: Iterable[bd.Face], x_m: float, mount: Mount) -> float:
-    """How deep the shallowest of these sheets is at `x_m`, through the middle of the tabs."""
-    middle = 0.5 * sum(mount.tab_z_m)
-    return min(run_m([outline], (x_m, middle), UPWARD) + run_m([outline], (x_m, middle), DOWNWARD)
-               for outline in outlines)
-
-
 @dataclasses.dataclass(frozen=True)
 class _Joint:
     """One of the two joints of plates and former, both sides: what its parts are and how thick."""
@@ -103,8 +98,11 @@ class _Joint:
     is_fore: bool
     faces: Sequence[bd.Face]  # of the former's sheet next to the plate
     former_t: float  # of all its sheets
-    lies_on: Sequence[KitPart]  # what the cleats are glued on, right and left
-    tab_sheets: int
+    plates: Sequence[Sequence[KitPart]]  # the sheets of the tab, right and left; the cleats lie on the last of each
+
+    @property
+    def tab_sheets(self) -> int:
+        return len(self.plates[0])
 
 
 def _cleats_of(by_label: Mapping[str, KitPart], joint: _Joint, mount: Mount) -> list[KitPart]:
@@ -119,19 +117,32 @@ def _cleats_of(by_label: Mapping[str, KitPart], joint: _Joint, mount: Mount) -> 
     return [cleat for cleat in found if cleat is not None] if None not in found else []
 
 
-def _held(joint: _Joint, tab_m: float, wood: _TabWood, plate_depth_m: float, by_label: Mapping[str, KitPart],
+def _shoulders(joint: _Joint, mount: Mount, sheet_m: float) -> tuple[float, float]:
+    """(height, area) of the plate's edge that meets wood of the former, above and below the tab: the former may be cut
+    away there by its rounded corner or an opening. The lowest sheet's height, the weaker side's area."""
+    x_m = mount.body_x_m[0] + EDGE_STEP_M if joint.is_fore else mount.body_x_m[1] - EDGE_STEP_M
+    middle = 0.5 * sum(mount.tab_z_m)
+    heights = [[_crossed_m(joint.faces, side * _middle_y_m(part, side, sheet_m),
+                           (middle - run_m([part.outline], (x_m, middle), DOWNWARD),
+                            middle + run_m([part.outline], (x_m, middle), UPWARD))) for part in sheets]
+               for side, sheets in zip(PLATE_LABELS, joint.plates)]
+    return min(min(side) for side in heights), min(sum(side) for side in heights) * sheet_m
+
+
+def _held(joint: _Joint, tab_m: float, wood: _TabWood, by_label: Mapping[str, KitPart],
           mount: Mount, sheet_m: float) -> tuple[HeldTab, tuple[Cleat, ...]]:
     """What one tab and its former carry along the pod, and the weaker cleat there."""
-    shoulder_m = plate_depth_m - tab_m
+    shoulder_m, shoulder_m2 = _shoulders(joint, mount, sheet_m)
     cleats = _cleats_of(by_label, joint, mount)
     found: list[Cleat] = []
-    for side, cleat, under in zip(PLATE_LABELS, cleats, joint.lies_on):
+    for side, cleat, sheets in zip(PLATE_LABELS, cleats, joint.plates):
         box = cleat.outline.bounding_box()
         depth = _crossed_m(joint.faces, side * _middle_y_m(cleat, side, sheet_m), (box.min.Y, box.max.Y))
-        found += [Cleat(joint.place, shape_area(common(cleat.outline, under.outline)), box.size.X, depth * sheet_m)]
+        glued = shape_area(common(cleat.outline, sheets[-1].outline))
+        found += [Cleat(joint.place, glued, box.size.X, depth * sheet_m)]
     tab = HeldTab(height_m=tab_m, under_m=wood.under_m, slot_glue_m2=tab_m * joint.former_t,
                   to_cover_m=wood.to_cover_m + joint.tab_sheets * sheet_m, shoulder_m=shoulder_m,
-                  shoulder_m2=shoulder_m * joint.tab_sheets * sheet_m)
+                  shoulder_m2=shoulder_m2)
     return tab, tuple(sorted(found, key=lambda cleat: cleat.glue_m2)[:1])
 
 
@@ -165,6 +176,21 @@ def _bolt_bay_m(parts: Sequence[KitPart], mount: Mount, former_t: float) -> tupl
     return x - max(f + former_t for f in fronts if f < x), min(f for f in fronts if f > x) - x
 
 
+def _nut_seat(by_label: Mapping[str, KitPart], spar: SparPlan, settings: FabricationSettings) -> Optional[NutSeat]:
+    """Where a wing bolt's nut, captive in `NP-R` or `NP-L`, is pulled onto the root rib. None without the wing's
+    parts."""
+    seats = []
+    for side, nut_label in NUT_PLATE_LABELS.items():
+        rib, plate = by_label.get(ROOT_RIBS[side]), by_label.get(nut_label)
+        if rib is None or plate is None:
+            return None
+        middle, flats = plate.outline.inner_wires()[0].bounding_box().center(), spar.bolt.size.nut_across_flats_m
+        nut = hex_face(middle.X, middle.Y, flats)
+        seats += [NutSeat(shape_area(common(nut, rib.outline)),
+                          2.0 * math.sqrt(3.0) * flats * settings.sheet_for(rib.family).thickness_m)]
+    return min(seats, key=lambda seat: seat.area_m2)
+
+
 def flat_geometry(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings, parts: Sequence[KitPart],
                   box: WingBox) -> TabGeometry:
     """The side plates, their two formers and what is glued on them, as cut. The weaker side's figures count."""
@@ -185,19 +211,17 @@ def flat_geometry(layout: AircraftLayout, spar: SparPlan, settings: FabricationS
         raise KitUnavailable("a side plate's tab does not go through its former")
     fore = _least([_tab_wood(faces, mount, True, side) for faces in sheets for side in PLATE_LABELS])
     pin = _least([_tab_wood(pin_faces, mount, False, side) for side in PLATE_LABELS])
-    plates, seconds = [plate for plate, _ in pairs], [sheet for _, sheet in pairs]
-    fore_joint = _Joint("fore", True, sheets[0], stack_t, seconds, 2)
-    pin_joint = _Joint("pin", False, pin_faces, former_t, plates, 1)
-    fore_depth = _depth_m([p.outline for pair in pairs for p in pair], mount.body_x_m[0] + EDGE_STEP_M, mount)
-    pin_depth = _depth_m([p.outline for p in plates], mount.body_x_m[1] - EDGE_STEP_M, mount)
-    held_fore, fore_cleat = _held(fore_joint, fore_tab, fore, fore_depth, by_label, mount, plate_t)
-    held_pin, pin_cleat = _held(pin_joint, pin_tab, pin, pin_depth, by_label, mount, plate_t)
+    fore_joint = _Joint("fore", True, sheets[0], stack_t, pairs)
+    pin_joint = _Joint("pin", False, pin_faces, former_t, [(plate,) for plate, _ in pairs])
+    held_fore, fore_cleat = _held(fore_joint, fore_tab, fore, by_label, mount, plate_t)
+    held_pin, pin_cleat = _held(pin_joint, pin_tab, pin, by_label, mount, plate_t)
     plate = weaker_plate(*(_plate(plate, sheet, mount, spar, pin_x) for plate, sheet in pairs))
     fore_labels = sorted({p.label for p in parts if p.family == "former" and p.outline in sheets[0]})
     flat = FlatBox(fore=held_fore, pin=held_pin, cleats=(*fore_cleat, *pin_cleat),
                    beside_sleeve_m=min(_beside_sleeve_m(plate, sheet, mount) for plate, sheet in pairs),
                    bolt_bay_m=_bolt_bay_m(parts, mount, former_t), bolt=spar.bolt.size, pin_load_n=spar.pin.load_n,
-                   lift_lean=math.sin(math.radians(abs(layout.wing.dihedral_deg))))
+                   lift_lean=math.sin(math.radians(abs(layout.wing.dihedral_deg))),
+                   nut=_nut_seat(by_label, spar, settings))
     return TabGeometry(
         tab_sheets=2, former_sheets=len(sheets), tab_height_m=fore_tab, wood_over_m=fore.over_m, posts_m=fore.posts_m,
         gap_m=pin_x - front_x, socket_m=mount.holes.socket.x_m - front_x,

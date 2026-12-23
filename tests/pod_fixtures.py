@@ -20,7 +20,7 @@ from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication.build_kit import build_kit
-from src.tools.fabrication.joint_assembly import trimmed_wrap
+from src.tools.fabrication.joint_scene import strip_solid, trimmed_wrap
 from src.tools.fabrication.kit import Kit, LinearStock, part_solid, tube_solid
 from src.tools.fabrication.kit_pod import seat_low
 from src.tools.fabrication.wing_joint import settled_joint
@@ -125,13 +125,6 @@ def flat_kit(case: str, station: Optional[float] = None, has_contents: bool = Fa
     return FlatKit(sizing, layout, placed, kit)
 
 
-def strip_solid(strip: LinearStock, side_m: float) -> bd.Shape:
-    """A square stringer along its line."""
-    start, end = bd.Vector(*strip.start_m), bd.Vector(*strip.end_m)
-    plane = bd.Plane(origin=start, x_dir=(0.0, 1.0, 0.0), z_dir=end - start)
-    return bd.extrude(plane * bd.Rectangle(side_m, side_m), amount=(end - start).length)
-
-
 def solids(built: FlatKit, prefixes: Sequence[str] = ()) -> dict[str, bd.Shape]:
     """Every solid of the kit inside or through the pod, by label: parts, tubes, the wrap's halves and the stringers;
     only those whose label starts with one of `prefixes`, when there are any."""
@@ -139,7 +132,7 @@ def solids(built: FlatKit, prefixes: Sequence[str] = ()) -> dict[str, bd.Shape]:
     found: dict[str, bd.Shape] = {p.label: part_solid(p, S) for p in kit.parts}
     found.update({t.label: tube_solid(t) for t in kit.tubes})
     found.update({f"{t.label}.{n}": trimmed_wrap(t) for n, t in enumerate(kit.overwrap_halves())})
-    found.update({s.label: strip_solid(s, S.stringer_side_m) for s in kit.linear if s.kind == "stringer"})
+    found.update({s.label: strip_solid(s) for s in kit.linear if s.kind == "stringer"})
     return {k: v for k, v in found.items() if not prefixes or k.startswith(tuple(prefixes))}
 
 

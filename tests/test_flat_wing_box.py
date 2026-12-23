@@ -24,7 +24,7 @@ from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.flat_box import WING_BOX_OFF_SECTION_CAUSE, WingBox, WingBoxOffSection
 from src.tools.fabrication.flat_wing_box import ChosenBox, choose_box, with_box_report
 from src.tools.fabrication.fuselage_parts import fuselage_parts, wing_box_floor_m, wing_box_mount
-from src.tools.fabrication.kit import KitPart, part_solid
+from src.tools.fabrication.kit import Kit, KitPart, part_solid
 from src.tools.fabrication.kit_export import NOT_READY_BANNER, export_kit
 from src.tools.fabrication.kit_mass import kit_mass_entries, kit_mass_items
 from src.tools.fabrication.nesting import nest
@@ -52,6 +52,13 @@ FORE_SHEETS: Final[dict[str, int]] = {"g1": 1, "g1_vtail": 1, "g1_epp_hand": 2, 
 EVERY_STATION: Final[list[tuple[str, float]]] = [(case, station) for case, flat in FLAT_CASES.items()
                                                  for station in flat.stations]
 BOX_PREFIXES: Final[tuple[str, ...]] = ("WM-", "F-", "C-1", "SK-", "SP-", "PN-", "OW-", "ST-", "FW-", "BM-", "P-")
+
+
+def box_faults(kit: Kit) -> str:
+    """What the kit says against itself, but for its closed top (`test_joint_access`)."""
+    assert kit.side_plates is not None
+    said = (kit.side_plates.fault or "").removeprefix("Do not build this kit as drawn: ")
+    return "; ".join(part for part in said.split("; ") if part and "the pod's top is closed" not in part)
 
 
 def _parts(built: FlatKit) -> dict[str, KitPart]:
@@ -93,10 +100,10 @@ def _span(outline: bd.Face, at: float, near: float, along_y: bool = True) -> tup
 @pytest.mark.parametrize(("case", "station"), EVERY_STATION)
 def test_a_flat_kit_builds_with_its_wing_box(case: str, station: float) -> None:
     """Real parts, nothing patched but the foam blocks: both plates, each with its second sheet, tabbed into two
-    formers, cleats at every joint, and a kit that reads ready to build."""
+    formers, cleats at every joint, and nothing wrong but its closed top."""
     built = flat_kit(case, station)
     parts = _parts(built)
-    assert built.kit.side_plates is not None and built.kit.side_plates.is_ready, built.kit.side_plates
+    assert box_faults(built.kit) == ""
     assert {"WM-R", "WM-L", "WM-RT", "WM-LT"} <= set(parts)
     assert not {"WM-RD", "WM-LD"} & set(parts)  # the boss is one piece with the second sheet
     x0, x1 = (part_solid(parts["WM-R"], S).bounding_box().min.X, part_solid(parts["WM-R"], S).bounding_box().max.X)
@@ -336,7 +343,7 @@ def test_every_link_of_the_load_path_has_a_check_or_a_line() -> None:
                  "bending of the formers", "between a former's own sheets", "glue to the pod's cover and to the crutch",
                  "tubes' extra bending fore and aft", "fatigue", "23.349(b)", "nose-first crash"):
         assert link in said
-    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 12
+    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 14
     note = flat_kit("g1").kit.notes[0]
     assert all(line in note for line in flat_wing_box.NOT_CHECKED)
 
@@ -545,9 +552,9 @@ def test_a_part_that_cannot_reach_its_place_is_reported() -> None:
     bolt = built.kit.wing_bolt
     bay = PlacedComponent("avionics_bay", "box", 0.2, (0.05, 0.070, 0.02), (bolt.plate_x_m, 0.0, bolt.plate_z_m))
     fault = _reported(built, components=(bay,)).side_plates.fault or ""
-    assert "the wing bolt of WM-R cannot be put in from inside: avionics_bay is in the way" in fault
-    battery = dataclasses.replace(bay, name="battery")
-    assert _reported(built, components=(battery,)).side_plates.is_ready  # it comes out first
+    assert "the wing bolt of WM-R cannot be reached from outside: avionics_bay in its way out" in fault
+    battery = dataclasses.replace(bay, name="battery")  # it comes out first
+    assert box_faults(_reported(built, components=(battery,))) == ""
     long = dataclasses.replace(built.kit.overwrap, lap_m=built.kit.overwrap.lap_m + 0.003)
     fault = _reported(built, overwrap=long).side_plates.fault or ""
     assert "WM-RT cannot get to its place: OW-1 is in the way" in fault
@@ -641,11 +648,11 @@ def test_the_build_sheet_says_how_to_make_it_and_what_is_unproven(case: str, tmp
     built = flat_kit(case)
     files = export_kit(built.kit, S, tmp_path)
     text = next(tmp_path.rglob("build_sheet.md")).read_text(encoding="utf-8")
-    assert files is not None and NOT_READY_BANNER not in text
+    assert files is not None and NOT_READY_BANNER in text  # its top is still closed
     limit_kg = {"g1": 20.2, "g1_hand": 38.0}[case]
-    for words in ("glue WM-RT on the inner face of WM-R", "every check passes, the tightest at", "Order of assembly",
+    for words in ("glue WM-RT on the inner face of WM-R", "Order of assembly",
                   "this wing has one tube and a pin, and the pod's side of it is unproven",
-                  f"{limit_kg} kg on both wings",
+                  f"{limit_kg} kg in all",
                   "second sheet of the fore tab with the socket boss, inner face of `WM-R`", "on a straight jig"):
         assert words in text, words
     assert ("F-03U2 and F-03U3 to the front face of F-03U" in text) == (case == "g1_hand")
