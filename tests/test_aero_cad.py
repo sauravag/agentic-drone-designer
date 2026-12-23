@@ -456,7 +456,7 @@ def test_e2e_artifacts_are_valid_step(built) -> None:
     assert len(oml.solids()) >= 1  # trimmed, watertight surface intersection
 
 
-# Matched G3 (273.6 kg, 2026-11-25): at default settings VSPAERO's L/D is +24 % over the sizing L/D (band +-15 %). The
+# Matched G3 (290.1 kg, 2026-12-23): at default settings VSPAERO's L/D is +22 % over the sizing L/D (band +-15 %). The
 # sizing CD0 keeps the parked-rotor drag scaled from G2's rotors (user, 2026-11-25: G3 models unchanged), which VSPAERO
 # does not see; the critic reports it as unfixable, as it did for G3 on master after the reserve change.
 LD_HIGH_SIDE_CASES: frozenset[str] = frozenset({"g3"})
