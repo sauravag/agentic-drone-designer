@@ -11,7 +11,8 @@ gives the load to the two side plates. The cases (`joint_cases`), all of them li
 - lateral gust: the tail's side load, larger of its gust and its full deflection (`tail_boom`), in level flight. The
   joint passes on the wing's share of the sideways and the yawing inertia (`yaw_inertia`);
 - wingtip touching, a stand-in (WINGTIP_BASIS);
-- belly landing, for EPP designs: the wing's inertia while the belly pad crushes (`foam_impact`), with friction;
+- belly landing, for EPP designs: the wing's inertia while the belly pad crushes (`foam_impact`), with friction. A flat
+  pod's at the peak times WING_RESPONSE; a round pod's at the mean over the booked stroke, as it always was;
 - hover, with lift rotors: a rotor out while the other three give full thrust, and full roll and full pitch command (two
   rotors at full thrust, two at none), from the rotors' own positions. No kit design carries a cruise motor on its wing;
   one that does needs its thrust here.
@@ -33,10 +34,15 @@ from src.tools.fabrication.tubes import SparPlan, plate_loads, root_torque_nm
 from src.tools.fabrication.wing_parts import socket_axis_m
 from src.tools.fabrication.yaw_inertia import wing_shares, yaw_gyration
 from src.tools.sizing.aero_model import helmbold_lift_slope
-from src.tools.structures.foam_impact import BELLY_SINK_MS, PAD_STROKE_FRACTION
+from src.tools.structures.foam_impact import BELLY_SINK_MS, PAD_STROKE_FRACTION, flat_peak_ms2
 from src.units import G0
 
 WINGS: Final[int] = 2
+WING_RESPONSE: Final[float] = 0.5
+WING_RESPONSE_BASIS: Final[str] = (
+    "our own estimate, 2026-12-24, from no source: how much of a belly landing's peak a bending wing passes on to its "
+    "joint. The review's beam model of g1_epp_hand's wing has its first bending at about 7 Hz; against a push of about 9 "
+    "ms it gave 0.3 to 0.5 of the load of a stiff wing. The upper figure is used")
 WINGTIP_BASIS: Final[str] = (
     "stand-in, 2026-12-23: the app has no wingtip landing case and no source for one was found. With two thirds of the "
     "weight still on the wing (LANDING_WING_LIFT_FRACTION, 14 CFR 23.473(e)), the other third rests on one wingtip, "
@@ -93,8 +99,11 @@ def _lateral_gust(sizing: SizingOutput, layout: AircraftLayout, settings: Fabric
     return side_n * mass_share, yaw_nm * inertia_share
 
 
-def _belly_deceleration_ms2(sizing: SizingOutput) -> float:
-    """The mean deceleration while the booked belly pad crushes by its stroke, gravity added."""
+def _belly_deceleration_ms2(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> float:
+    """A round pod: the mean deceleration while the booked belly pad crushes by its stroke, gravity added. A flat one:
+    the peak on its runners, as far as the wing passes it on."""
+    if not layout.pod.is_round:
+        return WING_RESPONSE * flat_peak_ms2(sizing.mtow_kg, settings.epp_block_crush_allow_pa) + G0
     stroke_m: float = PAD_STROKE_FRACTION * epp_kit.booked_block_sizes(sizing).pad_thickness_m
     return BELLY_SINK_MS**2 / (2.0 * stroke_m) + G0
 
@@ -125,7 +134,8 @@ def joint_cases(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
     def belly_landing() -> tuple[JointCase, ...]:
         if not epp_kit.is_epp(sizing):
             return ()
-        down_n: float = wing_shares(sizing, layout)[0] * sizing.mtow_kg * _belly_deceleration_ms2(sizing)
+        wings_kg: float = wing_shares(sizing, layout)[0] * sizing.mtow_kg
+        down_n: float = wings_kg * _belly_deceleration_ms2(sizing, layout, settings)
         return (JointCase("belly landing", -down_n, 0.0, 0.0, fore_aft_n=GROUND_FRICTION_COEFFICIENT * down_n),)
     return (flight("lift", WINGS * loads.shear_n), flight("download", -WINGS * loads.down_n),
             flight("unsymmetrical lift", (1.0 + UNSYMMETRICAL_WING_LOAD_FRACTION) * loads.shear_n,

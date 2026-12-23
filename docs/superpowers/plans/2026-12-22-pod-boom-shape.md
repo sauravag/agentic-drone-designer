@@ -833,18 +833,24 @@ def test_a_round_sizing_still_searches_a_round_pod(kit_designs): ...            
 
 ### Task 10: Belly pad and nose block for a flat pod
 
-> **As built (2026-12-24)**
-> - The pod is Task 9's, 110.7 x 102.1 x 643 mm. It builds with its blocks from station 0.17 to 0.38 with today's arm of
->   2.07 chords. **At 0.41 it is refused:** the boom's end touches the ground before the 40 mm pad has crushed.
-> - **For Tasks 13b and 14:** the longest arm the belly landing allows on this pod is 2.32 chords at station 0.30, 2.11 at
->   0.38, 2.04 at 0.41 and 1.96 at 0.44, each with the thickest pad. A 20 mm pad, which is what the landing itself needs,
->   allows 1.86, 1.65, 1.58 and 1.50. The refusal is `foam_checks.BellyTailStrike`; its `grows` is None, so the search
->   keeps the slim pod and hands the reason on.
-> - Sizing does not know the boom. It books the pad the landing needs (20 mm), so the two agree only where the boom does
->   not set the thickness; elsewhere the build sheet says how far they differ. `longest_belly_arm_m` (Task 14) can close it.
-> - `sizing_nose_length_m` and `sizing_pad_thickness_m` take the pod too. `PodShape.breaks` and `.stations` own the
->   profile's break stations. On the nose and tail tapers the pad is no wider than the flat there.
-> - Not checked, and said on the sheet: the balsa belly under the pad, the battery's tray and the camera's mount.
+> **As built (2026-12-24, after fix round 1)**
+> - The pod is Task 9's, 110.7 x 102.1 x 643 mm. **The pad is not a slab but two short foam runners**, 60 x 15 x 40 mm, at the
+>   back end of the full section (`structures/flat_landing.py`), and a 10 mm strip ahead of them that only keeps the ground
+>   off. Their area sets the peak: 23 g at the foam's upper crush stress, level to 7 degrees nose-up. A slab stopped in 8 to
+>   9 mm at 49 to 60 g, and with 180 g when it landed level.
+> - **Plywood behind them** (`belly_backing.py`): a panel of two 3 mm sheets, bent across the pod under the trays, corner
+>   blocks, and a 3 mm board on each side of the pod. `landing_checks.py` follows the load to the pod's sides and bends the pod
+>   along its length. A kit where this fails or has no room is not ready.
+> - Everything behind the pod counts for the belly clearance, from the parts as cut (`foam_checks.hanging_behind`). The
+>   motor's plate hangs 4 mm lower than the boom. Longest arms with the 40 mm pad, in chords, at 0.30 / 0.34 / 0.38 / 0.41 /
+>   0.44: 2.11 / 2.01 / 1.91 / 1.83 / 1.75; with the boom raised by 12 mm 2.67 / 2.56 / 2.46 / 2.38 / 2.30.
+> - **For Task 11a:** the battery's tray and strap, the avionics' and the camera's mount take the full peak, and nothing
+>   checks them; a sideways skid can fold the runners. **For Task 11b:** the boom's root and mounts: about 200 to 250 N and 43
+>   to 57 N m where the boom leaves the pod. The flat foam kit is not ready until then (`landing_checks._boom_fault`).
+> - The wing's joint takes half the peak on a flat pod (`wing_joint_loads.WING_RESPONSE`, our own estimate).
+> - A refusal for a strike (`foam_checks.BellyTailStrike`) names no side, so the search keeps the slim pod.
+> - `PodShape.breaks` and `.stations` own the profile's break stations. `pad_crushed_volume_m3` stays as it was, for round
+>   pods only: its `section` argument was dropped again.
 
 **Files:**
 - Modify: `src/tools/structures/foam_impact.py:81-135`, `src/tools/aero_cad/belly_landing.py:129-186`,

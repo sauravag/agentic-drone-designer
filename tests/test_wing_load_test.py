@@ -227,6 +227,10 @@ def test_a_kit_with_a_cut_former_where_the_block_would_end_gets_no_test() -> Non
     report = built.kit.side_plates
     assert report is not None and report.is_ready
     (note,) = [note for note in built.kit.notes if note.startswith("Load test")]
+    assert built.kit.notes[0] == note and note.startswith("Load test: none on this sheet")
+    ready = built.kit.notes[1]
+    assert ready.startswith("Wing box: every check made here passes")
+    assert "This sheet has no sandbag test of the wing's joint: do not fly before it has been tested another way" in ready
     assert ("the load test has no whole former to rest the pod on next to F-02: the one behind it is cut open or lies "
             "under a lid") in note
     assert "do not fly before the joint has been tested another way" in note
@@ -245,16 +249,40 @@ def test_the_stand_does_not_tip(case: str, station: Optional[float]) -> None:
     base = re.search(r"base at least (\d+) mm square", text)
     high = re.search(r"at least (\d+) mm above the base", text)
     assert base is not None and high is not None
-    for words in ("a post no wider than the pod", "Only the post is narrow", "clamp the base down", "brace the post"):
+    for words in ("a post no wider than the pod", "Only the post is narrow", "clamp the base down",
+                  "brace the post to it lengthways and, below the wings, sideways"):
         assert words in text
     read = _read(text)
     for step in _steps(read):
         weight = (sum(map(sum, step)) + 15.0) * G
-        tips = joint.of(step, read.marks_m)[2] + 40.0 * int(high[1]) / 1e3
+        up_m = int(high[1]) / 1e3 + built.layout.pod.height_m / 2  # the push is on the pod's side, above the block
+        tips = joint.of(step, read.marks_m)[2] + 40.0 * up_m
         assert weight * int(base[1]) / 2e3 >= 1.5 * tips
+    if (case, station) == ("g1_hand", None):
+        assert int(base[1]) == 650  # by hand 93 + 3 x 40 x 0.658 / 147.1 x 1000 = 630 mm, in steps of 50
     total = 15.0 + 6 * read.a_mark * read.bag_kg + built.sizing.mtow_kg
     said = re.search(r"about (\d+) kg in all", text)
     assert said is not None and int(said[1]) == pytest.approx(total, abs=0.6)
+
+
+@pytest.mark.parametrize(("case", "station"), [(case, at) for case in ("g1_epp_hand", "g1_hand") for at in
+                                               (None, *FLAT_CASES[case].stations)])
+def test_the_hidden_formers_can_be_found_from_outside(case: str, station: Optional[float]) -> None:
+    """Measured on the solids from the tip of the nose: the block's two ends, and the former that is packed up."""
+    built = flat_kit(case, station, station is None)
+    said = _said(built).split("loading 1")[0]
+    if "hardwood block" not in said:
+        return
+    block = _block(said)
+    marks = re.search(r"from the tip of the nose along the pod and mark both lines on the cover: (\d+) and (\d+) mm",
+                      said)
+    packed = re.search(r"Pack the (?:former (F-\d+)|bulkhead (BM-1)), (\d+) mm from the nose", said)
+    assert marks is not None and packed is not None
+    ends = (_solid_of(built, f"{block.fore}U").bounding_box().min.X,
+            _solid_of(built, f"{block.last}U").bounding_box().max.X)
+    assert [int(mark) for mark in marks.groups()] == [round(1e3 * end) for end in ends]
+    held = _solid_of(built, f"{packed[1]}U" if packed[1] else "BM-1").bounding_box().min.X
+    assert int(packed[3]) == round(1e3 * held)
 
 
 @pytest.mark.parametrize("case", ["g1_epp_hand", "g1_hand"])

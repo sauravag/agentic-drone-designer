@@ -29,7 +29,8 @@ start), sized by the impact rules (`structures.foam_impact`; the settings' sizes
   block is not cut open) (at least to the pod's nose tip) and reaching down to the belly pad's line, relieved
   for the pod: a pusher's is a cap over the pod nose, a disc or a flat-sided pod's own section grown by the
   pad's thickness; a tractor's a chin bumper under the motor mount, as wide as the pad, from the axis down. Its length
-  steps up from `epp_nose_block_length_m` by NOSE_LENGTH_STEP_M, the block rebuilt at each step, until the nose-in check the caller passes holds; the cap is NOSE_MAX_LENGTH_M, and
+  steps up from `epp_nose_block_length_m` by NOSE_LENGTH_STEP_M, the block rebuilt at each step, until the nose-in
+  check the caller passes holds; the cap is NOSE_MAX_LENGTH_M, and
   for a tractor also the room under the motor mount (its front no farther forward than the cruise motor's front
   face: the propeller is ahead of it). None passing is a readable no-kit naming the block and the cap.
 Both blocks are cut clear of the placed components (bar an external gimbal, which they are fitted to; an internal
@@ -83,7 +84,9 @@ from src.tools.fabrication.wing_parts import (
 )
 from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
 from src.tools.sizing.pod_shape import PodShape
-from src.tools.structures.foam_impact import NOSE_LENGTH_STEP_M, NOSE_MAX_LENGTH_M, pad_width_m, stepped_size
+from src.tools.structures.flat_landing import RUNNER_WIDTH_M, STRIP_THICKNESS_M
+from src.tools.structures.foam_impact import (NOSE_LENGTH_STEP_M, NOSE_MAX_LENGTH_M, nose_reach_m, pad_width_m,
+                                              stepped_size)
 from src.units import MM_PER_M
 
 __all__ = ["FoamPart", "channel_diameter_m", "check_servo_pocket", "foam_blocks", "foam_panels", "member_od_along",
@@ -626,10 +629,33 @@ def _round_slab(pod: PodShape, x0: float, x1: float, thickness_m: float) -> bd.S
     return _one_solid(ring.intersect(keep), BELLY_LABEL)
 
 
+RUNNER_LABELS: Final[dict[int, str]] = {1: "FB-RUN-R", -1: "FB-RUN-L"}
+
+
+def runner_y_m(pod: PodShape) -> tuple[float, float]:
+    """From where to where the right runner stands across the pod: on the outermost flat of the belly, clear of the
+    battery and the avionics above it."""
+    outer = pod.full_section.half_width_m - pod.corner_radius_m
+    return outer - RUNNER_WIDTH_M, outer
+
+
+def _flat_belly(layout: AircraftLayout, site: _BlockSite, pad_thickness_m: float, density_kg_m3: float,
+                runners_x_m: tuple[float, float]) -> tuple[FoamPart, ...]:
+    """A flat pod's foam: the thin strip `FB-BELLY` from the nose bay to the runners, and the two runners that take the
+    landing. A camera's view goes through the strip. A runner is never cut: `belly_backing` looks at what is there."""
+    pod, (x0, x1) = layout.pod, runners_x_m
+    z1, (y0, y1) = -pod.height_m / 2.0, runner_y_m(pod)
+    start, end = _trimmed_span(site.bay_m[1], x0, site.windows, pad_width_m(pod) / 2.0)
+    strip = _pad_pieces(_flat_slab(pod, start, end, STRIP_THICKNESS_M), [view for _, view in site.views])
+    runners = [_block(label, "belly_pad", _box((x0, min(side * y0, side * y1), z1 - pad_thickness_m),
+                                               (x1, max(side * y0, side * y1), z1)), density_kg_m3)
+               for side, label in RUNNER_LABELS.items()]
+    return _block(BELLY_LABEL, "belly_pad", strip, density_kg_m3), *runners
+
+
 def _belly_pad(layout: AircraftLayout, site: _BlockSite, pad_thickness_m: float, density_kg_m3: float) -> FoamPart:
     x0, x1 = belly_pad_span_m(layout, site.bay_m, site.windows)
-    slab = _round_slab if layout.pod.is_round else _flat_slab
-    pad = slab(layout.pod, x0, x1, pad_thickness_m)
+    pad = _round_slab(layout.pod, x0, x1, pad_thickness_m)
     cutters = [s for s in site.obstacles if _boxes_overlap(pad, s)]
     pad = _one_solid(pad.cut(*cutters), BELLY_LABEL) if cutters else pad
     return _block(BELLY_LABEL, "belly_pad", _pad_pieces(pad, [view for _, view in site.views]), density_kg_m3)
@@ -658,12 +684,16 @@ def _obstacles(components: Sequence[PlacedComponent], parts: Sequence[KitPart], 
 
 def foam_blocks(layout: AircraftLayout, components: Sequence[PlacedComponent], parts: Sequence[KitPart],
                 tubes: Sequence[TubePart], density_kg_m3: float, settings: FabricationSettings,
-                pad_thickness_m: float, nose_failure: NoseFailure) -> tuple[FoamPart, FoamPart]:
+                pad_thickness_m: float, nose_failure: NoseFailure,
+                runners_x_m: Optional[tuple[float, float]] = None) -> tuple[FoamPart, ...]:
     """The nose block and the belly pad (module docstring), fitted to the nose bay and cut clear of the components,
     the belly windows' view columns and the kit's parts and tubes: the pad at `pad_thickness_m`, the nose block the
-    shortest whose `nose_failure` check holds."""
+    shortest whose `nose_failure` check holds. `runners_x_m`: where a flat pod's runners stand; None on a round pod."""
     windows = belly_windows(components)
     site = _BlockSite(nose_bay_m(components, layout), windows, _obstacles(components, parts, tubes, settings),
                       _views(components, windows), pod_solid(layout.pod))
-    return (_sized_nose_block(layout, components, site, pad_thickness_m, density_kg_m3, nose_failure, settings),
-            _belly_pad(layout, site, pad_thickness_m, density_kg_m3))
+    reach = nose_reach_m(layout.pod, pad_thickness_m, settings.epp_belly_pad_thickness_m)
+    nose = _sized_nose_block(layout, components, site, reach, density_kg_m3, nose_failure, settings)
+    if runners_x_m is None:
+        return nose, _belly_pad(layout, site, pad_thickness_m, density_kg_m3)
+    return nose, *_flat_belly(layout, site, pad_thickness_m, density_kg_m3, runners_x_m)

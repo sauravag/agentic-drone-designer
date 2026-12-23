@@ -29,8 +29,9 @@ from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, W
                                       trapezoid_root_chord_m)
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import wing_joint_y_m
-from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, nose_frontal_area_m2, nose_speed_ms,
-                                              pad_width_m, sizing_nose_length_m, sizing_pad_thickness_m)
+from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, flat_pad_volume_m3, flat_runner_length_m,
+                                              nose_frontal_area_m2, nose_reach_m, nose_speed_ms, pad_width_m,
+                                              sizing_nose_length_m, sizing_pad_thickness_m)
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.gust_loads import (WingGustBasis, WingGustCase, panel_count, tail_surface_panel_gust_n,
                                              wing_gust_cases)
@@ -112,7 +113,8 @@ def epp_block_sizes(mtow_kg: float, pod: PodShape, pad_end_m: float, foam: EppFo
     rules, on the pod's own shape."""
     thickness = sizing_pad_thickness_m(mtow_kg, pod, pad_end_m, BELLY_PAD_MIN_THICKNESS_M, BLOCK_CRUSH_ALLOW_PA)
     speed = nose_speed_ms(foam.v_stall_takeoff_ms, foam.v_stall_ms)
-    nose = sizing_nose_length_m(mtow_kg, speed, pod, thickness, foam.is_pusher, NOSE_BLOCK_MIN_LENGTH_M,
+    reach = nose_reach_m(pod, thickness, BELLY_PAD_MIN_THICKNESS_M)
+    nose = sizing_nose_length_m(mtow_kg, speed, pod, reach, foam.is_pusher, NOSE_BLOCK_MIN_LENGTH_M,
                                 BLOCK_CRUSH_ALLOW_PA)
     return BlockSizes(thickness, nose)
 
@@ -120,8 +122,13 @@ def epp_block_sizes(mtow_kg: float, pod: PodShape, pad_end_m: float, foam: EppFo
 def epp_block_mass_kg(mtow_kg: float, pod: PodShape, pad_end_m: float, foam: EppFoam) -> float:
     """Belly pad plus nose block mass [kg] on a pod of this size, the blocks sized by `epp_block_sizes`."""
     sizes = epp_block_sizes(mtow_kg, pod, pad_end_m, foam)
-    pad: float = BELLY_PAD_LENGTH_FRACTION * pod.length_m * pad_width_m(pod) * sizes.pad_thickness_m
-    nose: float = nose_frontal_area_m2(pod, sizes.pad_thickness_m, foam.is_pusher) * sizes.nose_length_m
+    pad_length: float = BELLY_PAD_LENGTH_FRACTION * pod.length_m
+    pad: float = pad_length * pad_width_m(pod) * sizes.pad_thickness_m
+    if not pod.is_round:
+        pad = flat_pad_volume_m3(pod, pad_length, flat_runner_length_m(mtow_kg, BLOCK_CRUSH_ALLOW_PA),
+                                 sizes.pad_thickness_m)
+    reach = nose_reach_m(pod, sizes.pad_thickness_m, BELLY_PAD_MIN_THICKNESS_M)
+    nose: float = nose_frontal_area_m2(pod, reach, foam.is_pusher) * sizes.nose_length_m
     return (pad + nose) * foam.block_density_kg_m3
 
 

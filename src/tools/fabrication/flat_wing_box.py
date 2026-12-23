@@ -33,7 +33,8 @@ from src.tools.fabrication.motor_mount import mount_fault
 from src.tools.fabrication.side_plate_tabs import TabGeometry, TabReport
 from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, PlateLoads, SparPlan
 from src.tools.fabrication.wing_joint_loads import JointCase, joint_cases
-from src.tools.fabrication.wing_load_test import NoBlock, load_test, load_test_notes, no_load_test_note, stand
+from src.tools.fabrication.wing_load_test import (NO_TEST_TITLE, NO_TEST_WARNING, NoBlock, load_test, load_test_notes,
+                                                  no_load_test_note, stand)
 from src.units import G0, MM_PER_M
 
 logger = logging.getLogger(__name__)
@@ -140,11 +141,13 @@ def _sheets_note(geometry: TabGeometry, parts: Sequence[KitPart], settings: Fabr
             "cover to all of them. Lay the cover's grain along the pod and use balsa of at least 160 kg/m3")
 
 
-def _result_note(report: TabReport) -> str:
+def _result_note(report: TabReport, has_test: bool = True) -> str:
     result = report.fault
     if result is None and report.worst is not None:
         result = (f"Wing box: every check made here passes, the tightest at {report.worst.ratio:.2f} of its limit "
                   f"({report.worst.name}, {report.worst.case})")
+    if not has_test:
+        result = f"{result}. {NO_TEST_WARNING}"
     return f"{result}. Not checked where the wing joins the pod: {'; '.join(NOT_CHECKED)}"
 
 
@@ -177,7 +180,8 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
                             layout.pod.height_m, (LID_PREFIX,)))
     faults = [*([_too_weak(failing, settings)] if failing else []),
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
-    mount_reason = mount_fault(kit.parts, settings)
+    mounts = [mount_fault(kit.parts, settings), *(kit.landing.faults if kit.landing is not None else ())]
+    mount_reason = ". ".join(reason for reason in mounts if reason) or None
     faults += [mount_reason] if mount_reason else []
     report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None, mount_reason)
     return report, geometry, (joint_assembly.order_note(moves),
@@ -196,5 +200,9 @@ def with_box_report(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, compone
         report = TabReport(None, "Do not build this kit as drawn: the wing box, which carries the wing, could not be "
                                  f"checked. The check stopped with: {reason}")
         return dataclasses.replace(kit, side_plates=report, notes=(_result_note(report), *kit.notes))
-    notes = (_result_note(report), _sheets_note(geometry, kit.parts, settings), *how_to)
+    missing = tuple(note for note in how_to if note.startswith(NO_TEST_TITLE))
+    result = _result_note(report, not missing)
+    first = (*missing, result) if report.is_ready else (result, *missing)  # what forbids building it comes first
+    notes = (*first, _sheets_note(geometry, kit.parts, settings),
+             *(note for note in how_to if note not in missing))
     return dataclasses.replace(kit, side_plates=report, tabs=geometry, notes=(*notes, *kit.notes))

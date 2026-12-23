@@ -132,9 +132,11 @@ def stand_in_battery(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLay
         placed = battery.at_x(x_m)
         if fits_kit(placed, layout, settings) and clear_of_structure(placed, boxes):
             return placed
-    raise KitUnavailable(f"the battery, {battery.size_m[0] * MM_PER_M:.0f} mm long, has no place beside the wing's "
-                         f"tubes in a pod {layout.pod.length_m * MM_PER_M:.0f} mm long",
-                         grows=side_too_small(battery, layout, settings) or "length")
+    side = side_too_small(battery, layout, settings) or "length"
+    axis, word = {"length": (0, "long"), "width": (1, "wide"), "height": (2, "high")}[side]
+    pod_m = (layout.pod.length_m, layout.pod.width_m, layout.pod.height_m)[axis]
+    raise KitUnavailable(f"the battery, {battery.size_m[axis] * MM_PER_M:.0f} mm {word}, has no place beside the wing's "
+                         f"tubes in a pod {pod_m * MM_PER_M:.0f} mm {word}", grows=side)
 
 
 def default_station_kit(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,

@@ -38,6 +38,7 @@ from tests.reference_designs import CASES as REQUIREMENTS  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = tuple(FLAT_CASES)
 MOTOR_IN_THE_NOSE: Final[tuple[str, ...]] = ("g1", "g1_hand")
+NOT_READY: Final[tuple[str, ...]] = (*MOTOR_IN_THE_NOSE, "g1_epp_hand")  # and an unchecked boom
 SEED: Final[int] = 9
 RANDOM_CASES: Final[int] = 300
 JOINT: Final[WingJoint] = WingJoint(socket_od_m=0.014, wrap_length_m=0.080, boss_m=0.003, wood_over_m=0.011)
@@ -73,14 +74,15 @@ def _refused(grows: Optional[str], text: str = "a check") -> Any:
 
 # ------------------------------------------------------------------------------------------- the four designs ---
 @pytest.mark.parametrize("case", CASES)
-def test_every_kit_found_is_ready_but_for_a_motor_in_the_nose(found: dict[str, Found], case: str) -> None:
-    """Both pushers are ready. The two with the motor on a firewall ahead of the camera pass every other check, and say
-    why they are not; the search carries the reason with the pod and builds no more kits for it."""
+def test_every_kit_found_is_ready_but_for_what_no_pod_cures(found: dict[str, Found], case: str) -> None:
+    """g1_vtail is ready. The two with the motor on a firewall ahead of the camera, and the foam aircraft, whose boom
+    nothing checks in a belly landing, pass every other check and say why they are not ready; the search carries the
+    reason with the pod and builds no more kits for it."""
     f = found[case]
     report, refusal = f.kit.side_plates, f.kit_pod.refusal
     assert report is not None and report.worst is not None and report.worst.ratio <= 1.0
     assert f.builds == 1
-    if case in MOTOR_IN_THE_NOSE:
+    if case in NOT_READY:
         assert report.fault == report.mount_fault is not None
         assert (refusal.text, refusal.grows) == (report.fault, None)
     else:
@@ -298,6 +300,11 @@ def test_a_battery_without_a_place_names_the_side_that_fails(side: str, more_m: 
     with pytest.raises(KitUnavailable, match="no place beside the wing's tubes") as refused:
         kit_gate.stand_in_battery(sizing, bom.model_copy(update={"battery": larger}), layout, S)
     assert refused.value.grows == grows
+    box = kit_pod.seat_low(components.sliders(sizing, bom.model_copy(update={"battery": larger}))[0], layout.pod, S)
+    axis, word = {"width": (1, "wide"), "height": (2, "high"), "length": (0, "long")}[grows]
+    pod_mm = 1e3 * (layout.pod.length_m, layout.pod.width_m, layout.pod.height_m)[axis]
+    assert str(refused.value) == (f"the battery, {1e3 * box.size_m[axis]:.0f} mm {word}, has no place beside the wing's "
+                                  f"tubes in a pod {pod_mm:.0f} mm {word}")
 
 
 def test_two_flat_pods_of_one_width_are_two_states_of_the_closure() -> None:

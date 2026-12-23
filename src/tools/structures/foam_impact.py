@@ -6,7 +6,7 @@ V_crushed is the integral of the contact area over the stroke (for a prismatic n
 - Belly landing: E = 1/2 MTOW BELLY_SINK_MS^2 (BELLY_SINK_MS is the sourced 14 CFR 23.473(d) 7 ft/s floor,
   `fabrication.load_case_basis.LANDING_SINK_RATE_FLOOR_MS`, ruling K-26), stroke PAD_STROKE_FRACTION of the pad
   thickness, the pad's real contact patch (`belly_landing.pad_crushed_volume_m3`: a round pod's pad touches along a line
-  first, a flat-sided pod's over its whole width).
+  first). A flat-sided pod lands on two short runners instead (`flat_landing`), at any attitude up to 7 degrees nose-up.
 - Nose-in: E = 1/2 MTOW V^2 at the stall speed as a true airspeed at the take-off site (`nose_speed_ms`), stroke
   NOSE_STROKE_FRACTION of the block's length.
 
@@ -21,9 +21,10 @@ from functools import lru_cache
 from typing import Callable, Final, Optional, Sequence
 
 from src.tools.aero_cad.belly_landing import (BellyGeometry, Hole, Point, belly_landing_clearance,
-                                              pad_contact_span_m, pad_crushed_volume_m3)
+                                              pad_crushed_volume_m3)
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
-from src.tools.sizing.pod_shape import PodSection, PodShape
+from src.tools.sizing.pod_shape import PodShape
+from src.tools.structures import flat_landing
 
 BELLY_SINK_MS: Final[float] = LANDING_SINK_RATE_FLOOR_MS  # belly-landing sink speed at the MTOW (K-26)
 # Crush strokes, ruling K-28 (pre-existing on master, value unchanged), cited 2026-12-10: Xing et al. measured the
@@ -96,25 +97,22 @@ def nose_frontal_area_m2(pod: PodShape, pad_thickness_m: float, is_pusher: bool)
     return math.pi * reach**2 if pod.is_round else pod.full_section.inset(-pad_thickness_m).area_m2
 
 
+def nose_reach_m(pod: PodShape, pad_thickness_m: float, least_m: float) -> float:
+    """How far a nose block stands out from the pod: to the line of a round pod's pad. On a flat-sided pod only by the
+    least thickness of a pad, so that a level landing comes down on the runners and not on the nose."""
+    return pad_thickness_m if pod.is_round else least_m
+
+
 def nose_passes(mass_kg: float, speed_ms: float, frontal_area_m2: float, length_m: float, allow_pa: float) -> bool:
     """A prismatic nose block of this frontal area and length absorbs the nose-in."""
     volume = frontal_area_m2 * NOSE_STROKE_FRACTION * length_m
     return crush_stress_pa(impact_energy_j(mass_kg, speed_ms), volume) <= allow_pa
 
 
-def _touching_section(pod: Optional[PodShape], line: Sequence[Point], stroke_m: float) -> Optional[PodSection]:
-    """A flat-sided pod's smallest section over the stretch of the pad that touches; None for a round pad."""
-    if pod is None or pod.is_round:
-        return None
-    return pod.min_section(*pad_contact_span_m(line, stroke_m))
-
-
 def pad_crush_stress_pa(mass_kg: float, line: Sequence[Point], width_m: float, thickness_m: float,
-                        holes: Sequence[Hole] = (), pod: Optional[PodShape] = None) -> float:
-    """The belly landing's mean crush stress over the pad's crushed volume, net of `holes` (belly windows). `pod`: the
-    pod the pad is on (None: a round one)."""
-    stroke: float = PAD_STROKE_FRACTION * thickness_m
-    volume = pad_crushed_volume_m3(line, width_m, stroke, holes=holes, section=_touching_section(pod, line, stroke))
+                        holes: Sequence[Hole] = ()) -> float:
+    """The belly landing's mean crush stress over the pad's crushed volume, net of `holes` (belly windows)."""
+    volume = pad_crushed_volume_m3(line, width_m, PAD_STROKE_FRACTION * thickness_m, holes=holes)
     return crush_stress_pa(impact_energy_j(mass_kg, BELLY_SINK_MS), volume)
 
 
@@ -133,12 +131,48 @@ def pod_bottom(pod: PodShape) -> tuple[Point, ...]:
     return tuple((x, -scale * pod.height_m / 2.0) for x, scale in pod.breaks)
 
 
+def flat_runner_length_m(mass_kg: float, allow_pa: float) -> float:
+    """The runners under a flat-sided pod: the shortest that stop it within the stroke of the thickest pad; the longest
+    when none do (the thickness rule then fails, naming the pad)."""
+    energy_j = impact_energy_j(mass_kg, BELLY_SINK_MS)
+    length = flat_landing.runner_length_m(energy_j, allow_pa, PAD_STROKE_FRACTION * PAD_MAX_THICKNESS_M)
+    return flat_landing.RUNNER_LENGTHS_M[1] if length is None else length
+
+
+def runner_line(pod: PodShape, length_m: float, thickness_m: float) -> tuple[Point, Point]:
+    """The runners' bottom line, side view: at the back end of the pod's full section, the lowest place nose-up."""
+    end, depth = pod.constant_section_m[1], -(pod.height_m / 2.0 + thickness_m)
+    return (end - length_m, depth), (end, depth)
+
+
+def runner_crush_stress_pa(mass_kg: float, length_m: float, thickness_m: float) -> float:
+    """The mean crush stress of the runners at the attitude that crushes the least foam within the stroke."""
+    least_m3 = min(flat_landing.crushed_volume_m3(PAD_STROKE_FRACTION * thickness_m, length_m, a)
+                   for a in flat_landing.ATTITUDES_DEG)
+    return crush_stress_pa(impact_energy_j(mass_kg, BELLY_SINK_MS), least_m3)
+
+
+def flat_peak_ms2(mass_kg: float, allow_pa: float) -> float:
+    """The greatest deceleration of a flat-sided pod's belly landing, as if the aircraft were stiff."""
+    length_m = flat_runner_length_m(mass_kg, allow_pa)
+    return flat_landing.greatest_force_n(impact_energy_j(mass_kg, BELLY_SINK_MS), length_m) / mass_kg
+
+
+def flat_pad_volume_m3(pod: PodShape, strip_length_m: float, runner_length_m: float, thickness_m: float) -> float:
+    """The foam under a flat belly: the strip ahead and the two runners."""
+    runners: float = flat_landing.RUNNERS * flat_landing.RUNNER_WIDTH_M * runner_length_m * thickness_m
+    return strip_length_m * pad_width_m(pod) * flat_landing.STRIP_THICKNESS_M + runners
+
+
 def _sizing_pad_passes(mass_kg: float, pod: PodShape, pad_end_m: float, thickness_m: float, allow_pa: float) -> bool:
     """Sizing's pad: flat under the pod's full section, aft end at `pad_end_m`; the energy rule and the crushed
-    clearance of the pod skin aft of it."""
+    clearance of the pod skin aft of it. A flat-sided pod's runners only have to stop it: they stand where the pod is
+    lowest."""
+    if not pod.is_round:
+        return runner_crush_stress_pa(mass_kg, flat_runner_length_m(mass_kg, allow_pa), thickness_m) <= allow_pa
     depth = -(pod.height_m / 2.0 + thickness_m)
     line = ((pad_end_m - BELLY_PAD_LENGTH_FRACTION * pod.length_m, depth), (pad_end_m, depth))
-    if pad_crush_stress_pa(mass_kg, line, pad_width_m(pod), thickness_m, pod=pod) > allow_pa:
+    if pad_crush_stress_pa(mass_kg, line, pad_width_m(pod), thickness_m) > allow_pa:
         return False
     aft = tuple(p for p in pod_bottom(pod) if p[0] > pad_end_m)
     geometry = BellyGeometry(pad=line, turret=(), tail=(), tail_booms=(), pod=aft, prop_tip=None, prop_folds=True)

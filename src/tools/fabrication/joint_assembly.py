@@ -19,6 +19,7 @@ from typing import Final, Iterable, Mapping, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.fabrication.belly_backing import BOARD_PREFIX, CORNER_PREFIX, PANEL_PREFIX
 from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
 from src.tools.fabrication.flat_box import CLEAT_PREFIXES, FORE_SHEET_LABELS
 from src.tools.fabrication.formers import Mount
@@ -132,13 +133,28 @@ def _at_the_cover(parts: Sequence[KitPart]) -> list[Move]:
             for side, labels in found.items() if len(labels) > 1]
 
 
+def _belly_backing(parts: Sequence[KitPart]) -> list[Move]:
+    """The plywood behind a foam aircraft's belly pad, before the cover goes on: the boards from the sides, the rest from
+    below."""
+    moves = [Move(f"glue {label} into the notches of the lower formers and under the crutch, flush with the formers' "
+                  "edges", (label,), (0.0, side * 2.0 * CLEAR_M, 0.0))
+             for side, name in SIDE_NAMES.items() for label in (f"{BOARD_PREFIX}{name}",)
+             if any(p.label == label for p in parts)]
+    for prefix, what in ((CORNER_PREFIX, "against the boards' lower edges"), (PANEL_PREFIX, "between the formers")):
+        labels = tuple(p.label for p in parts if p.label.startswith(prefix))
+        if labels:
+            moves += [Move(f"from below glue {_and(labels)} {what}", labels, (0.0, 0.0, -2.0 * CLEAR_M))]
+    return moves
+
+
 def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bolt: WingBolt, pod_height_m: float,
           settings: FabricationSettings, lids: Sequence[str] = ()) -> tuple[Move, ...]:
     """The order of assembly. The stringers and the cover, which no move here has to pass, go on between the box and
     the wings. `lids`: the hatches'."""
     sleeve = {side: next(t for t in tubes if t.label == f"SK-{name}") for side, name in SIDE_NAMES.items()}
     bench = _on_the_bench(parts, mount, sleeve)
-    moves = [*bench, *_in_the_pod(parts, pod_height_m, bench, settings), *_at_the_cover(parts)]
+    moves = [*bench, *_in_the_pod(parts, pod_height_m, bench, settings), *_at_the_cover(parts),
+             *_belly_backing(parts)]
     for side, name in SIDE_NAMES.items():
         own = tuple(t.label for t in tubes if t.label.startswith((f"SP-{name}", f"PN-{name}")))
         reach = sleeve[side].length_m + CLEAR_M

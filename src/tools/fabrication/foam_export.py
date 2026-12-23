@@ -23,7 +23,7 @@ from ezdxf import colors
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.kit_files import FOAM_SUBDIR
 from src.tools.fabrication.foam_assumptions import epp_estimates
-from src.tools.fabrication.foam_parts import BELLY_LABEL, HINGE_BEVEL_DEG
+from src.tools.fabrication.foam_parts import BELLY_LABEL, HINGE_BEVEL_DEG, RUNNER_LABELS
 from src.tools.fabrication.belly_window import BellyWindow
 from src.tools.fabrication.kit import FoamPart, Kit, KitUnavailable
 from src.tools.fabrication.kit_dxf import LAYER_CUT_INNER, LAYER_CUT_OUTER, add_wire, new_cut_document
@@ -173,10 +173,12 @@ def _foam_table(foam: Sequence[FoamPart], windows: Sequence[BellyWindow]) -> lis
 def _pad_pieces_text(foam: Sequence[FoamPart], windows: Sequence[BellyWindow]) -> str:
     pad = next((p for p in foam if p.label == BELLY_LABEL), None)
     pieces = _pieces(pad) if pad is not None else []
+    runners = [f"`{p.label}`" for p in foam if p.label in RUNNER_LABELS.values()]
+    behind = f", behind it the runners {' and '.join(runners)}," if runners else ""
     if len(pieces) < 2:
-        return ""
+        return behind
     between = ", ".join(_windows_between(pieces, windows)) or "its cuts"
-    return f" ({len(pieces)} pieces, fore and aft of {between})"
+    return f" ({len(pieces)} pieces, fore and aft of {between}){behind}"
 
 
 def _assembly(kit: Kit) -> list[str]:

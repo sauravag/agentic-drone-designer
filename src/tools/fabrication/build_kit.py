@@ -70,7 +70,7 @@ from src.tools.aero_cad.layout import (
     SurfacePlanform,
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
-from src.tools.fabrication import epp_kit
+from src.tools.fabrication import belly_backing, epp_kit
 from src.tools.fabrication.belly_window import (
     belly_windows,
     cover_with_windows,
@@ -113,6 +113,7 @@ from src.tools.fabrication.kit import (
 from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, insert_label, insert_notes,
                                                 spar_member_label)
 from src.tools.fabrication.rib_outline import camber_point
+from src.tools.fabrication.landing_checks import with_landing
 from src.tools.fabrication.side_plate_geometry import check_side_plates
 from src.tools.fabrication.side_plate_tabs import report_note
 from src.tools.fabrication.skin import pod_skin
@@ -751,6 +752,11 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
              *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()),
              *hatch_notes(top, parts, layout.pod, settings, layout.propeller.is_pusher),
              *(window_note(w, crossing_stringers(stringers, w, settings.stringer_side_m)) for w in windows))
+    backed = None
+    if epp_kit.is_epp(sizing) and flat_box is not None:
+        backed = belly_backing.backed(layout, parts, linear, mount, kit_components,
+                                      epp_kit.runners_x_m(sizing, layout, settings), settings)
+        parts, linear = backed.parts, backed.linear
     if epp_kit.is_epp(sizing):  # the foam needs the final parts and tubes; a moved spar joint gets a note
         notes = (*notes, *epp_kit.spar_note(sizing, spar, settings))
         foam, foam_notes = epp_kit.epp_foam(sizing, layout, (airfoil, tail), spar, surfaces.tail_members, parts,
@@ -765,7 +771,11 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
               wing_bolt=_wing_bolt(layout, spar, fuselage, settings), notes=(*notes, *bonding), foam=foam,
               spar_insert_notes=bonding, windows=windows, hatches=top, side_plates=side_plates,
               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
-    return kit if flat_box is None else with_box_report(kit, layout, flat_box, kit_components, loads, settings)
+    if flat_box is None:
+        return kit
+    if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
+        kit = with_landing(kit, sizing, layout, components, backed, settings)
+    return with_box_report(kit, layout, flat_box, kit_components, loads, settings)
 
 
 def _structure(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,

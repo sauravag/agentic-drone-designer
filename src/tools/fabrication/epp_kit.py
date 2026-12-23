@@ -42,21 +42,18 @@ from src.tools.fabrication.pin_station import place_pin
 from src.tools.fabrication.structure_checks import flutter_altitude_m
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment
 from src.tools.fabrication.wing_parts import SERVO_PLATE_LABELS, socket_axis_m
-from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_sizes, sizing_pad_end_m,
-                                      tail_panel_inputs, wing_spar_inputs)
+from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_mass_kg, epp_block_sizes,
+                                      sizing_pad_end_m, tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
 from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.wing_seat import wing_joint_y_m
+from src.tools.structures.foam_impact import flat_runner_length_m, runner_line
 from src.tools.structures.gust_loads import wing_gust_basis
 from src.tools.structures.spar_tube import (WingSpar, WingSparInputs, epp_tail_search_text, epp_tail_spar,
                                             epp_wing_spar, spar_insert_notes, wing_spar_mass_kg)
 from src.units import MM_PER_M
 
-FLAT_BELLY_NOTE: Final[str] = (
-    "Belly landing, not checked: whether the balsa belly under FB-BELLY carries the push of the crushing pad, and "
-    "whether the battery's tray and the camera's mount hold. The wing's joint is checked at the mean deceleration over "
-    "the pad's stroke; the peak is two to two and a half times that. Look at all four after every landing")
 TailSparMembers = dict[str, tuple[SparSegment, ...]]  # each tail surface's panel spar members, by surface name
 RERUN_HINT: Final[str] = "re-run it to build a kit"
 JOINT_MATCH_TOL_M: Final[float] = 1e-6  # the kit's spar joint is sizing's within this
@@ -176,6 +173,12 @@ def _block_settings(settings: FabricationSettings) -> tuple[float, float, float]
     return settings.epp_belly_pad_thickness_m, settings.epp_nose_block_length_m, settings.epp_block_crush_allow_pa
 
 
+def booked_blocks_kg(sizing: SizingOutput) -> float:
+    """What sizing booked for the belly pad and the nose block."""
+    pad_end = sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m)
+    return epp_block_mass_kg(sizing.mtow_kg, sized_pod(sizing), pad_end, kit_epp_foam(sizing))
+
+
 def block_note(sizing: SizingOutput, pad_m: float, nose_m: float, settings: FabricationSettings) -> tuple[str, ...]:
     """A build-sheet note when the blocks as built (`pad_m` thick, `nose_m` long) are not the sizes sizing booked:
     by the kit's block settings (minimums, crush allowable) when they are not the defaults, else by the kit pod's
@@ -234,6 +237,13 @@ def root_rib_parts(wing_parts: Sequence[KitPart]) -> tuple[KitPart, ...]:
     return tuple(p for p in wing_parts if p.label not in SERVO_PLATE_LABELS)
 
 
+def runners_x_m(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> tuple[float, float]:
+    """Where a flat pod's runners stand along the pod."""
+    length = flat_runner_length_m(sizing.mtow_kg, settings.epp_block_crush_allow_pa)
+    (start, _), (end, _) = runner_line(layout.pod, length, settings.epp_belly_pad_thickness_m)
+    return start, end
+
+
 def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[AirfoilShape, AirfoilShape],
              spar: SparPlan, tail_members: Mapping[str, Sequence[SparSegment]], parts: Sequence[KitPart],
              tubes: Sequence[TubePart], components: Sequence[PlacedComponent],
@@ -244,14 +254,17 @@ def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[Airfo
     are the wing's and the tail's; `tail_members` the tail spars `epp_tail_spars` gave (the ones the kit placed). The
     foam checks (spec 6.6: channel crush, bonded length, belly pad and nose block energy, belly-landing clearance)
     run on them: the first failure is a readable no-kit. Returns the parts and the build-sheet notes (the tightest
-    belly-landing margin, `foam_checks.belly_margin_note`, what a flat belly leaves unchecked, and `block_note`)."""
+    belly-landing margin, `foam_checks.belly_margin_note`, and `block_note`)."""
     foam = kit_epp_foam(sizing)
     panels = foam_panels(layout, *airfoils, spar, tail_members, parts, tubes, foam.panel_density_kg_m3, settings)
-    thickness = foam_checks.pad_thickness_m(sizing, layout, components, settings)
+    hanging = foam_checks.hanging_behind(layout, parts, tubes, components, settings)
+    thickness = foam_checks.pad_thickness_m(sizing, layout, components, settings, hanging)
+    runners = None if layout.pod.is_round else runners_x_m(sizing, layout, settings)
     blocks = foam_blocks(layout, components, parts, tubes, foam.block_density_kg_m3, settings, thickness,
-                         foam_checks.nose_failure(sizing, settings))
+                         foam_checks.nose_failure(sizing, settings), runners)
     parts_out = (*panels, *blocks)
-    report = foam_checks.check_foam(sizing, layout, spar, tail_members, parts_out, components, thickness, settings)
-    notes = (foam_checks.belly_margin_note(report), *(() if layout.pod.is_round else (FLAT_BELLY_NOTE,)),
+    report = foam_checks.check_foam(sizing, layout, spar, tail_members, parts_out, components, thickness, settings,
+                                   hanging)
+    notes = (foam_checks.belly_margin_note(report),
              *block_note(sizing, report.pad_thickness_m, report.nose_length_m, settings))
     return parts_out, notes

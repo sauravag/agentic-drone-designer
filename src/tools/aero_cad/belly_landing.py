@@ -10,14 +10,13 @@ lowest point. A folded propeller counts as clear (spec 6.1, controller's call).
 The clearances are taken with the pad crushed by `crush_m` (its assumed stroke): the ground plane then sits that much
 above the pad's first contact, so a part that only clears the uncrushed pad strikes.
 
-A flat-sided pod's pad is a slab under its flat belly, so all of its width touches at once wherever the crush reaches.
-
 The contact patch: the length of the pad's bottom line (along body x) lying within the crush of its lowest point at
-that attitude (exact per segment: the line is piecewise linear), and its area. With a round pod's section the pad
+that attitude (exact per segment: the line is piecewise linear), and its area with the pad's round section: the pad
 is conformal to the pod, so at each station its bottom is a circle of radius R = -z (the line's depth below the
 axis), and a crush p there flattens a chord 2 sqrt(R^2 - (R - p')^2) wide (p' = p / cos(attitude), the crush
 normal to the section), capped at the pad's own width. The pad's bottom is its outer skin: the internal cuts for the
-components and kit parts do not reach it, so the line is the pod profile offset by the thickness.
+components and kit parts do not reach it, so the line is the pod profile offset by the thickness. A flat-sided pod lands
+on two short runners instead (`structures.flat_landing`); only the clearances are taken here.
 """
 
 import math
@@ -27,7 +26,6 @@ from typing import Final, Optional, Sequence
 import numpy as np
 
 from src.tools.aero_cad.clearance import BELLY_LANDING_PITCH_DEG, pitched_height_m
-from src.tools.sizing.pod_shape import PodSection
 from src.units import MM_PER_M
 
 Point = tuple[float, float]  # (x, z), body axes
@@ -52,6 +50,7 @@ class BellyGeometry:
     pod: tuple[Point, ...]
     prop_tip: Optional[Point]
     prop_folds: bool
+    hanging: tuple[tuple[str, tuple[Point, ...]], ...] = ()  # what else a kit has behind its pod, by name
 
 
 @dataclass(frozen=True)
@@ -85,7 +84,7 @@ def _heights(points: Sequence[Point], pitch_rad: float) -> list[float]:
 def _candidates(geometry: BellyGeometry) -> tuple[tuple[str, tuple[Point, ...]], ...]:
     prop = () if geometry.prop_folds or geometry.prop_tip is None else (geometry.prop_tip,)
     named = ((TURRET_NAME, geometry.turret), (PROPELLER_NAME, prop), (TAIL_NAME, geometry.tail),
-             (TAIL_BOOM_NAME, geometry.tail_booms), (POD_NAME, geometry.pod))
+             (TAIL_BOOM_NAME, geometry.tail_booms), (POD_NAME, geometry.pod), *geometry.hanging)
     return tuple((name, points) for name, points in named if points)
 
 
@@ -124,33 +123,19 @@ def pad_contact_length_m(pad: Sequence[Point], stroke_m: float, attitude_deg: fl
     return sum(_within(pad[k][0], heights[k], pad[k + 1][0], heights[k + 1], limit) for k in range(len(pad) - 1))
 
 
-def pad_contact_span_m(pad: Sequence[Point], stroke_m: float,
-                       attitude_deg: float = BELLY_ATTITUDE_DEG) -> tuple[float, float]:
-    """The first and the last station of the pad's bottom line within `stroke_m` of its lowest point."""
-    heights = _heights(pad, math.radians(attitude_deg))
-    limit = min(heights) + stroke_m
-    touched = [x for (x, _), h in zip(pad, heights) if h <= limit]
-    for (x0, _), h0, (x1, _), h1 in zip(pad, heights, pad[1:], heights[1:]):
-        if (h0 <= limit) != (h1 <= limit):
-            touched.append(x0 + (limit - h0) / (h1 - h0) * (x1 - x0))
-    return min(touched), max(touched)
-
-
 PATCH_SAMPLES_PER_SEGMENT: Final[int] = 40  # midpoint strips along each segment of the pad line
-FLAT_PATCH_SAMPLES: Final[int] = 400  # on a flat belly, where a window's ends fall between strips
 CRUSH_SAMPLES: Final[int] = 40  # midpoint steps of the crush integral
 HALF_STRIP: Final[float] = 0.5  # a midpoint sits half a strip in
 
 
-def _pad_strips(pad: Sequence[Point], pitch_rad: float,
-                samples: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """The patch integral's midpoint strips, `samples` over every segment of the pad line: each strip's section radius
-    (-z), its pitched height, its x-width and its station x."""
-    f = (np.arange(samples) + HALF_STRIP) / samples
+def _pad_strips(pad: Sequence[Point], pitch_rad: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The patch integral's midpoint strips over every segment of the pad line: each strip's section radius (-z),
+    its pitched height, its x-width and its station x."""
+    f = (np.arange(PATCH_SAMPLES_PER_SEGMENT) + HALF_STRIP) / PATCH_SAMPLES_PER_SEGMENT
     (x0, z0), (x1, z1) = (np.array(pad[:-1], dtype=float).T, np.array(pad[1:], dtype=float).T)
     x = x0[:, None] + f[None, :] * (x1 - x0)[:, None]
     z = z0[:, None] + f[None, :] * (z1 - z0)[:, None]
-    dx = np.broadcast_to(((x1 - x0) / samples)[:, None], x.shape)
+    dx = np.broadcast_to(((x1 - x0) / PATCH_SAMPLES_PER_SEGMENT)[:, None], x.shape)
     heights = z * math.cos(pitch_rad) - x * math.sin(pitch_rad)  # `pitched_height_m`, element by element
     return -z.ravel(), heights.ravel(), dx.ravel(), x.ravel()
 
@@ -172,22 +157,17 @@ def _hole_overlap_m(x: np.ndarray, half: np.ndarray, holes: Sequence[Hole]) -> n
 
 
 def _patch_areas_m2(pad: Sequence[Point], width_m: float, crushes_m: np.ndarray, attitude_deg: float,
-                    holes: Sequence[Hole] = (), section: Optional[PodSection] = None) -> np.ndarray:
+                    holes: Sequence[Hole] = ()) -> np.ndarray:
     """The pad's contact area at each crush in `crushes_m` (module docstring): each strip's flattened chord
     (a circle of the strip's radius flattened by the crush, capped at the pad's width, less any hole through the pad
-    at that station) times its width, summed. With a flat `section` a touched strip has the pad's whole width, as far as
-    the flat between the section's corners goes."""
+    at that station) times its width, summed."""
     pitch = math.radians(attitude_deg)
-    samples = PATCH_SAMPLES_PER_SEGMENT if section is None else FLAT_PATCH_SAMPLES
-    radius, heights, dx, x = _pad_strips(pad, pitch, samples)
+    radius, heights, dx, x = _pad_strips(pad, pitch)
     limits = min(_heights(pad, pitch)) + crushes_m
     normal = (limits[:, None] - heights[None, :]) / math.cos(pitch)
-    if section is None:
-        depth = np.minimum(normal, radius[None, :])
-        chord = np.sqrt(np.maximum(radius[None, :] ** 2 - (radius[None, :] - depth) ** 2, 0.0))
-        half = np.minimum(chord, width_m / 2.0)
-    else:
-        half = np.full_like(normal, min(width_m / 2.0, section.half_width_m - section.corner_radius_m))
+    depth = np.minimum(normal, radius[None, :])
+    chord = np.sqrt(np.maximum(radius[None, :] ** 2 - (radius[None, :] - depth) ** 2, 0.0))
+    half = np.minimum(chord, width_m / 2.0)
     widths = np.where(normal > 0.0, 2.0 * half - _hole_overlap_m(x, half, holes), 0.0)
     return np.sum(widths * dx[None, :], axis=1)
 
@@ -199,11 +179,10 @@ def pad_patch_area_m2(pad: Sequence[Point], width_m: float, crush_m: float,
 
 
 def pad_crushed_volume_m3(pad: Sequence[Point], width_m: float, stroke_m: float,
-                          attitude_deg: float = BELLY_ATTITUDE_DEG, holes: Sequence[Hole] = (),
-                          section: Optional[PodSection] = None) -> float:
+                          attitude_deg: float = BELLY_ATTITUDE_DEG, holes: Sequence[Hole] = ()) -> float:
     """Integral of the contact area over the crush from 0 to `stroke_m`: the foam volume crushed (the energy the pad
     absorbs at a crush stress sigma is sigma times this), net of `holes` through the pad. Midpoint steps of the crush,
-    every step's patch at once. `section`: a flat-sided pod's where the pad touches (None: a round pod's pad)."""
+    every step's patch at once."""
     step = stroke_m / CRUSH_SAMPLES
     crushes = (np.arange(CRUSH_SAMPLES) + HALF_STRIP) * step
-    return float(np.sum(_patch_areas_m2(pad, width_m, crushes, attitude_deg, holes, section)) * step)
+    return float(np.sum(_patch_areas_m2(pad, width_m, crushes, attitude_deg, holes)) * step)
