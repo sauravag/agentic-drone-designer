@@ -137,7 +137,7 @@ def flat_kit(case: str, station: Optional[float] = None, has_contents: bool = Fa
     sizing = flat_design(closed, bom, pod or flat.pod, at)
     layout = flat_layout(sizing, bom, at)
     placed = contents(case, sizing, bom, layout) if has_contents else ()
-    # The foam nose block and belly pad cannot be cut for a flat pod yet (the plan's Task 10); nothing else is left out.
+    # The foam blocks are fitted to the camera, which these kits do not have; `tests/test_flat_foam_blocks.py` has both.
     with mock.patch.object(epp_kit, "epp_foam", lambda *_: ((), ())):
         kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, S)
     return FlatKit(sizing, layout, placed, kit)

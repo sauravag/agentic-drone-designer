@@ -101,10 +101,10 @@ def test_g1_epp_hand_wing_spar_tubes_are_unchanged(epp_sized: SizingOutput) -> N
 def test_g1_epp_hand_block_sizes_are_unchanged(epp_sized: SizingOutput) -> None:
     s = epp_sized
     pad_end = epp_mass.sizing_pad_end_m(s.fuselage_length_m, s.wing_area_m2, s.wingspan_m)
-    pad = foam_impact.sizing_pad_thickness_m(s.mtow_kg, s.fuselage_length_m, s.fuselage_diameter_m, pad_end,
+    pad = foam_impact.sizing_pad_thickness_m(s.mtow_kg, sized_pod(s), pad_end,
                                              epp_mass.BELLY_PAD_MIN_THICKNESS_M, epp_mass.BLOCK_CRUSH_ALLOW_PA)
     assert pad == pytest.approx(BASELINE_PAD_M)
-    nose = foam_impact.sizing_nose_length_m(s.mtow_kg, s.v_stall_takeoff_ms or s.v_stall_ms, s.fuselage_diameter_m,
+    nose = foam_impact.sizing_nose_length_m(s.mtow_kg, s.v_stall_takeoff_ms or s.v_stall_ms, sized_pod(s),
                                             pad, True, epp_mass.NOSE_BLOCK_MIN_LENGTH_M,
                                             epp_mass.BLOCK_CRUSH_ALLOW_PA)
     assert nose == pytest.approx(BASELINE_NOSE_M)

@@ -755,7 +755,7 @@ def test_a_split_pad_is_listed_piece_by_piece_on_the_build_sheet(g1_epp: NoseBay
     layout = g1_epp.layout
     placed = _internal(g1_epp, layout.wing.x_le_root_m)
     nose, pad = _blocks(g1_epp, layout, placed)  # type: ignore[arg-type]
-    sections = dict(foam_sections(SimpleNamespace(foam=(nose, pad), windows=belly_windows(placed)), SETTINGS))
+    sections = dict(foam_sections(SimpleNamespace(foam=(nose, pad), windows=belly_windows(placed), notes=()), SETTINGS))
     table, steps = "\n".join(sections["Foam parts"]), "\n".join(sections["Foam assembly"])
     (row,) = [line for line in table.splitlines() if line.startswith("| FB-BELLY |")]
     assert f"| {_bbox(pad.solid).size.X * 1000:.1f} |" not in row  # no one span across the window
@@ -773,7 +773,7 @@ def test_a_one_piece_pad_keeps_its_single_span_row(g1_epp: NoseBayCase) -> None:
     from src.tools.fabrication.foam_export import foam_sections  # noqa: PLC0415
 
     nose, pad = _blocks(g1_epp)  # type: ignore[arg-type]
-    sections = dict(foam_sections(SimpleNamespace(foam=(nose, pad), windows=()), SETTINGS))
+    sections = dict(foam_sections(SimpleNamespace(foam=(nose, pad), windows=(), notes=()), SETTINGS))
     assert f"| {pad.span_m * 1000:.1f} |" in "\n".join(sections["Foam parts"])
     assert "pieces" not in "\n".join(sections["Foam assembly"])
 

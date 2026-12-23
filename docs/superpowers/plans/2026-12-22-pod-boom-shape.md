@@ -833,6 +833,19 @@ def test_a_round_sizing_still_searches_a_round_pod(kit_designs): ...            
 
 ### Task 10: Belly pad and nose block for a flat pod
 
+> **As built (2026-12-24)**
+> - The pod is Task 9's, 110.7 x 102.1 x 643 mm. It builds with its blocks from station 0.17 to 0.38 with today's arm of
+>   2.07 chords. **At 0.41 it is refused:** the boom's end touches the ground before the 40 mm pad has crushed.
+> - **For Tasks 13b and 14:** the longest arm the belly landing allows on this pod is 2.32 chords at station 0.30, 2.11 at
+>   0.38, 2.04 at 0.41 and 1.96 at 0.44, each with the thickest pad. A 20 mm pad, which is what the landing itself needs,
+>   allows 1.86, 1.65, 1.58 and 1.50. The refusal is `foam_checks.BellyTailStrike`; its `grows` is None, so the search
+>   keeps the slim pod and hands the reason on.
+> - Sizing does not know the boom. It books the pad the landing needs (20 mm), so the two agree only where the boom does
+>   not set the thickness; elsewhere the build sheet says how far they differ. `longest_belly_arm_m` (Task 14) can close it.
+> - `sizing_nose_length_m` and `sizing_pad_thickness_m` take the pod too. `PodShape.breaks` and `.stations` own the
+>   profile's break stations. On the nose and tail tapers the pad is no wider than the flat there.
+> - Not checked, and said on the sheet: the balsa belly under the pad, the battery's tray and the camera's mount.
+
 **Files:**
 - Modify: `src/tools/structures/foam_impact.py:81-135`, `src/tools/aero_cad/belly_landing.py:129-186`,
   `src/tools/fabrication/foam_parts.py:436-442,498-505,581-640`, `foam_checks.py:366-419`, `foam_export.py:50-56`,

@@ -58,23 +58,24 @@ def _wire_at(pod: PodShape, x_m: float) -> bd.Wire:
     return section_face(pod.section_at(x_m)).moved(bd.Location(across)).outer_wire()
 
 
-def _profile_stations(pod: PodShape) -> tuple[float, ...]:
-    """The nose, the profile's break stations and the tail: the skin is straight between them."""
-    return 0.0, *pod.corners_between(0.0, pod.length_m), pod.length_m
-
-
 def _radii(pod: PodShape) -> list[tuple[float, float]]:
     """(x, radius) of a round pod at its profile stations, 0 at the nose and tail points."""
-    return [(x, pod.section_at(x).half_width_m) for x in _profile_stations(pod)]
+    return [(x, pod.section_at(x).half_width_m) for x in pod.stations(0.0, pod.length_m)]
 
 
 def pod_solid(pod: PodShape) -> bd.Solid:
     """The pod: straight between the stations of its profile, closed to a point at the nose and at the tail."""
     if pod.is_round:
         return revolved(_radii(pod))
-    nose, *breaks, tail = _profile_stations(pod)
+    nose, *breaks, tail = pod.stations(0.0, pod.length_m)
     wires = [_wire_at(pod, x) for x in breaks]
     return ruled_loft([bd.Vertex(nose, 0.0, 0.0), *wires, bd.Vertex(tail, 0.0, 0.0)])
+
+
+def section_bar(section: PodSection, x0_m: float, x1_m: float) -> bd.Solid:
+    """A bar along the pod with this section all the way from x0 to x1."""
+    across = bd.Plane(origin=(x0_m, 0.0, 0.0), x_dir=(0.0, 1.0, 0.0), z_dir=(1.0, 0.0, 0.0))
+    return bd.Solid.extrude(section_face(section).moved(bd.Location(across)), bd.Vector(x1_m - x0_m, 0.0, 0.0))
 
 
 def pod_skin(pod: PodShape) -> bd.Shell:

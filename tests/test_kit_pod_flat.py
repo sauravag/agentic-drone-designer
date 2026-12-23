@@ -3,7 +3,7 @@ references with their contents arranged as sizing will hand them over. No design
 
 import dataclasses
 import random
-from typing import Any, Final, Iterator, Optional
+from typing import Any, Final, Optional
 from unittest import mock
 
 import build123d as bd
@@ -18,7 +18,7 @@ from src.tools.aero_cad.layout import AILERON_ETA, DEFAULT_WING_STATION, layout_
 from src.tools.aero_cad.structure import RIB_PITCH_M  # noqa: E402
 from src.tools.as_built import closure, pod_growth  # noqa: E402
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
-from src.tools.fabrication import (crutch, crutch_rails, epp_kit, fuselage_parts, hatch, kit_gate,  # noqa: E402
+from src.tools.fabrication import (crutch, crutch_rails, fuselage_parts, hatch, kit_gate,  # noqa: E402
                                    kit_pod, wing_parts)
 from src.tools.fabrication.flat_box import WingBoxOffSection  # noqa: E402
 from src.tools.fabrication.flat_wing_box import choose_box  # noqa: E402
@@ -51,13 +51,6 @@ class Found:
     kit_pod: Any
     builds: int  # of a whole kit
     kit: Kit
-
-
-@pytest.fixture(scope="module", autouse=True)
-def no_foam_blocks() -> Iterator[None]:
-    """The foam nose block and belly pad cannot be cut for a flat pod before Task 10; nothing else is left out."""
-    with mock.patch.object(epp_kit, "epp_foam", lambda *_: ((), ())):
-        yield
 
 
 @pytest.fixture(scope="module")

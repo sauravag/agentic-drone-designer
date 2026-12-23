@@ -154,7 +154,8 @@ def _load_test_notes(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geomet
         held = stand(kit.parts, kit.hatches, kit.spar, layout, mount, loads.shear_n, chosen.weight_n, settings)
     except NoBlock as exc:
         return (no_load_test_note(exc),)
-    return load_test_notes(load_test(loads, kit.spar, layout, geometry, chosen.cases, held, chosen.wings_kg))
+    blocks = sorted(part.label for part in kit.foam if part.kind in ("nose_block", "belly_pad"))
+    return load_test_notes(load_test(loads, kit.spar, layout, geometry, chosen.cases, held, chosen.wings_kg), blocks)
 
 
 def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],

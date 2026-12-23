@@ -192,7 +192,7 @@ def test_sizing_books_the_blocks_with_the_same_rules(tractor: Design) -> None:
     sizes = epp_block_sizes(sizing.mtow_kg, sized_pod(sizing),
                             sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m), foam)
     assert sizes.pad_thickness_m > SETTINGS.epp_belly_pad_thickness_m  # stepped up, as the kit's
-    area = foam_impact.nose_frontal_area_m2(sizing.fuselage_diameter_m, sizes.pad_thickness_m, is_pusher=False)
+    area = foam_impact.nose_frontal_area_m2(sized_pod(sizing), sizes.pad_thickness_m, is_pusher=False)
     speed = foam_impact.nose_speed_ms(sizing.v_stall_takeoff_ms, sizing.v_stall_ms)
     allow, shorter = SETTINGS.epp_block_crush_allow_pa, sizes.nose_length_m - foam_impact.NOSE_LENGTH_STEP_M
     if sizes.nose_length_m < foam_impact.NOSE_MAX_LENGTH_M:

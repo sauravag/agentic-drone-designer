@@ -7,9 +7,10 @@ PodSide = Literal["width", "height", "length"]
 
 class KitUnavailable(Exception):
     """The airframe cannot be built from stock; the message is user-facing. `grows` names the side of the pod that has
-    to grow for it to build, the width unless said otherwise (`kit_pod`; a round pod has one diameter)."""
+    to grow for it to build, the width unless said otherwise (`kit_pod`; a round pod has one diameter); a subclass may
+    set None: the pod is not what has to change."""
 
-    grows: PodSide = "width"
+    grows: Optional[PodSide] = "width"
 
     def __init__(self, *args: object, grows: Optional[PodSide] = None) -> None:
         super().__init__(*args)

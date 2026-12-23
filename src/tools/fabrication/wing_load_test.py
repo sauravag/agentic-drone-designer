@@ -38,6 +38,7 @@ from src.tools.fabrication.wing_joint_loads import WINGS, JointCase
 from src.tools.fabrication.wing_stiffness import TIP_DEFLECTION_FRACTION
 from src.units import G0, MM_PER_M, PERCENT
 
+STAND_TITLE: Final[str] = "Load test, the stand"
 LOAD_PLACES: Final[int] = 3
 BAGS_A_PLACE: Final[tuple[int, ...]] = (4, 8, 12, 16, 20, 24)
 MID_CHORD_ARM: Final[float] = 0.25  # of the chord, from the spar to the middle
@@ -45,7 +46,7 @@ WHOLE_UPPER: Final[re.Pattern[str]] = re.compile(r"^F-\d+U$")
 STAND_BASIS: Final[str] = (
     "stand-ins, 2026-12-23: the boards' and the base's sizes, the ballast, 5 mm between a board and the wing, and the "
     "factor of 1.5 against rolling, which is the kit's own safety factor. 2026-12-24: a post's base also takes a push "
-    "of 40 N on the side of the pod, as from an elbow, by the weight on it alone; no source was looked up for that push")
+    "of 40 N on the side of the pod, as from an elbow, by the weight on it alone; no source was looked up for it")
 STAND_FACTOR: Final[float] = 1.5
 BOARD_M: Final[float] = 0.018
 BASE_WIDTH_M: Final[float] = 0.6  # holds the first bag, on the inner mark, by that bag's own weight
@@ -319,25 +320,27 @@ def _block_text(held: Stand, block: Block, high: str, bags_kg: float) -> str:
             f"base at least {held.base_m * MM_PER_M:.0f} mm square and long enough for the packing too, brace the post "
             "to it lengthways, and clamp the base down. The base has to carry about "
             f"{bags_kg + held.ballast_kg + held.aircraft_kg:.0f} kg in all; this wide, it does not tip when the bags "
-            f"are uneven and somebody pushes the pod with {PUSH_N:.0f} N. Lay a board on the belly across {formers}, so "
-            "that it rests on them and not on the 1.5 mm balsa between them. "
+            f"are uneven and somebody pushes the pod with {PUSH_N:.0f} N. Lay a board on the belly across {formers}, "
+            "so that it rests on them and not on the 1.5 mm balsa between them. "
             f"Put {held.ballast_kg:.0f} kg of ballast on it and strap ballast, board and pod to the stand before the "
             "first bag. Leave them there until the last bag is off: their weight keeps the pod from rolling off the "
             "block, so do not count on the strap for that. Tie the nose and the tail boom loosely to the stand, so "
             "that it cannot fall")
 
 
-def _stand_note(test: LoadTest) -> str:
+def _stand_note(test: LoadTest, blocks: Sequence[str]) -> str:
     held = test.stand
     lids = "".join((f", take off {_and(held.lids_off)}" if held.lids_off else "",
                     f", bolt {_and(held.lids_on)} on" if held.lids_on else ""))
     high, tips = (f"{value * MM_PER_M:.0f}" for value in (held.clear_m, held.tips_bend_m))
     bags_kg = WINGS * LOAD_PLACES * test.a_place * test.bag_kg
     hold = _boards_text(held, high) if held.block is None else _block_text(held, held.block, high, bags_kg)
-    return ("Load test, the stand. The makers of comparable aircraft use two tubes; this wing has one tube and a pin, "
-            "and the pod's side of it is unproven. Test it with sandbags before the first flight. They give the limit "
-            "load, the most the wing should see in flight, without the safety factor: a pass shows no reserve. Take "
-            f"the battery out{lids}, and turn the aircraft upside down. {hold}. "
+    first = ("" if not blocks else f" Do this test before {_and(blocks)} are glued on: the straps and the ballast have "
+             "to bear on the pod itself.")
+    return (f"{STAND_TITLE}. The makers of comparable aircraft use two tubes; this wing has one tube and a pin, "
+            f"and the pod's side of it is unproven. Test it with sandbags before the first flight.{first} They give the "
+            "limit load, the most the wing should see in flight, without the safety factor: a pass shows no reserve. "
+            f"Take the battery out{lids}, and turn the aircraft upside down. {hold}. "
             f"That height is for the tail, and for the wing tips: they bend down by about {tips} mm under the full "
             "load")
 
@@ -374,11 +377,12 @@ def _one_sided_note(test: LoadTest) -> str:
 
 
 def no_load_test_note(reason: NoBlock) -> str:
-    return ("Load test. This wing has one tube and a pin where the makers of comparable aircraft use two tubes, and the "
-            f"pod's side of it is unproven. This sheet has no sandbag test for this kit, because {reason}. Do not rest "
-            "the pod on a former that a hatch cuts open, and do not fly before the joint has been tested in another way")
+    return ("Load test. This wing has one tube and a pin where the makers of comparable aircraft use two tubes, and "
+            f"the pod's side of it is unproven. This sheet has no sandbag test for this kit, because {reason}. Do not rest "
+            "the pod on a former that a hatch cuts open, and do not fly before the joint has been tested another way")
 
 
-def load_test_notes(test: LoadTest) -> tuple[str, str, str]:
-    """The stand, the loading of both wings, and the loading with one wing loaded more."""
-    return _stand_note(test), _both_note(test), _one_sided_note(test)
+def load_test_notes(test: LoadTest, blocks: Sequence[str] = ()) -> tuple[str, str, str]:
+    """The stand, the loading of both wings, and the loading with one wing loaded more. `blocks`: the foam blocks,
+    which go on the pod after the test."""
+    return _stand_note(test, blocks), _both_note(test), _one_sided_note(test)

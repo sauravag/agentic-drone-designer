@@ -4,8 +4,9 @@ The energy method: a block absorbs sigma x (the foam volume it crushes) when it 
 sigma, so the impact passes when E <= sigma x V_crushed, i.e. the mean crush stress E / V_crushed is at most sigma.
 V_crushed is the integral of the contact area over the stroke (for a prismatic nose block, frontal area x stroke).
 - Belly landing: E = 1/2 MTOW BELLY_SINK_MS^2 (BELLY_SINK_MS is the sourced 14 CFR 23.473(d) 7 ft/s floor,
-  `fabrication.load_case_basis.LANDING_SINK_RATE_FLOOR_MS`, ruling K-26), stroke PAD_STROKE_FRACTION of the pad thickness, the round pad's real
-  contact patch (`belly_landing.pad_crushed_volume_m3`).
+  `fabrication.load_case_basis.LANDING_SINK_RATE_FLOOR_MS`, ruling K-26), stroke PAD_STROKE_FRACTION of the pad
+  thickness, the pad's real contact patch (`belly_landing.pad_crushed_volume_m3`: a round pod's pad touches along a line
+  first, a flat-sided pod's over its whole width).
 - Nose-in: E = 1/2 MTOW V^2 at the stall speed as a true airspeed at the take-off site (`nose_speed_ms`), stroke
   NOSE_STROKE_FRACTION of the block's length.
 
@@ -20,9 +21,9 @@ from functools import lru_cache
 from typing import Callable, Final, Optional, Sequence
 
 from src.tools.aero_cad.belly_landing import (BellyGeometry, Hole, Point, belly_landing_clearance,
-                                              pad_crushed_volume_m3)
-from src.tools.aero_cad.layout import FUSELAGE_PROFILE
+                                              pad_contact_span_m, pad_crushed_volume_m3)
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
+from src.tools.sizing.pod_shape import PodSection, PodShape
 
 BELLY_SINK_MS: Final[float] = LANDING_SINK_RATE_FLOOR_MS  # belly-landing sink speed at the MTOW (K-26)
 # Crush strokes, ruling K-28 (pre-existing on master, value unchanged), cited 2026-12-10: Xing et al. measured the
@@ -40,7 +41,7 @@ PAD_MAX_THICKNESS_M: Final[float] = 0.040  # thickest belly pad the kit makes
 NOSE_LENGTH_STEP_M: Final[float] = 0.005  # nose block length search step
 NOSE_MAX_LENGTH_M: Final[float] = 0.150  # longest nose block (a pusher's nose cap; a tractor's bumper is also bounded
 #                                          by the room ahead of the turret, under the motor mount)
-BLOCK_WIDTH_FRACTION: Final[float] = 0.5  # belly pad and chin bumper width, of the pod diameter
+BLOCK_WIDTH_FRACTION: Final[float] = 0.5  # belly pad and chin bumper width, of the pod's
 STEP_EPS_M: Final[float] = 1e-9  # a cap that is a whole number of steps from the minimum is tried
 # Sizing's pod estimate (it has no placed gimbal): the pad ends at the wing root trailing edge and runs forward for
 # BELLY_PAD_LENGTH_FRACTION of the pod (the kit's runs from the gimbal bay, about the same).
@@ -78,11 +79,21 @@ def stepped_size(minimum_m: float, step_m: float, cap_m: float, passes: Callable
     return next((size for size in sizes if passes(size)), None)
 
 
-def nose_frontal_area_m2(diameter_m: float, pad_thickness_m: float, is_pusher: bool) -> float:
-    """Sizing's nose block section: a pusher's disc over the pod nose down to the pad line; a tractor's chin bumper,
-    BLOCK_WIDTH_FRACTION of the pod wide, from the axis down to the pad line (as the kit cuts them)."""
-    reach = diameter_m / 2.0 + pad_thickness_m
-    return math.pi * reach**2 if is_pusher else BLOCK_WIDTH_FRACTION * diameter_m * reach
+def pad_width_m(pod: PodShape) -> float:
+    """The belly pad's width, and a chin bumper's: BLOCK_WIDTH_FRACTION of the pod's. On a flat-sided pod never wider
+    than the flat between its corners."""
+    width: float = BLOCK_WIDTH_FRACTION * pod.width_m
+    return width if pod.is_round else min(width, pod.width_m - 2.0 * pod.corner_radius_m)
+
+
+def nose_frontal_area_m2(pod: PodShape, pad_thickness_m: float, is_pusher: bool) -> float:
+    """Sizing's nose block section: a pusher's covers the pod nose down to the pad line, a disc on a round pod and the
+    pod's own section grown by the pad's thickness on a flat-sided one; a tractor's chin bumper, as wide as the pad,
+    goes from the axis down to the pad line (as the kit cuts them)."""
+    reach = pod.height_m / 2.0 + pad_thickness_m
+    if not is_pusher:
+        return pad_width_m(pod) * reach
+    return math.pi * reach**2 if pod.is_round else pod.full_section.inset(-pad_thickness_m).area_m2
 
 
 def nose_passes(mass_kg: float, speed_ms: float, frontal_area_m2: float, length_m: float, allow_pa: float) -> bool:
@@ -91,45 +102,54 @@ def nose_passes(mass_kg: float, speed_ms: float, frontal_area_m2: float, length_
     return crush_stress_pa(impact_energy_j(mass_kg, speed_ms), volume) <= allow_pa
 
 
+def _touching_section(pod: Optional[PodShape], line: Sequence[Point], stroke_m: float) -> Optional[PodSection]:
+    """A flat-sided pod's smallest section over the stretch of the pad that touches; None for a round pad."""
+    if pod is None or pod.is_round:
+        return None
+    return pod.min_section(*pad_contact_span_m(line, stroke_m))
+
+
 def pad_crush_stress_pa(mass_kg: float, line: Sequence[Point], width_m: float, thickness_m: float,
-                        holes: Sequence[Hole] = ()) -> float:
-    """The belly landing's mean crush stress over the pad's crushed volume, net of `holes` (belly windows)."""
-    volume = pad_crushed_volume_m3(line, width_m, PAD_STROKE_FRACTION * thickness_m, holes=holes)
+                        holes: Sequence[Hole] = (), pod: Optional[PodShape] = None) -> float:
+    """The belly landing's mean crush stress over the pad's crushed volume, net of `holes` (belly windows). `pod`: the
+    pod the pad is on (None: a round one)."""
+    stroke: float = PAD_STROKE_FRACTION * thickness_m
+    volume = pad_crushed_volume_m3(line, width_m, stroke, holes=holes, section=_touching_section(pod, line, stroke))
     return crush_stress_pa(impact_energy_j(mass_kg, BELLY_SINK_MS), volume)
 
 
-def sizing_nose_length_m(mass_kg: float, speed_ms: float, diameter_m: float, pad_thickness_m: float, is_pusher: bool,
+def sizing_nose_length_m(mass_kg: float, speed_ms: float, pod: PodShape, pad_thickness_m: float, is_pusher: bool,
                          minimum_m: float, allow_pa: float) -> float:
     """Sizing's nose block length: the stepped rule on the analytic section; the cap when nothing passes (the kit
     then refuses, naming the block)."""
-    area = nose_frontal_area_m2(diameter_m, pad_thickness_m, is_pusher)
+    area = nose_frontal_area_m2(pod, pad_thickness_m, is_pusher)
     size = stepped_size(minimum_m, NOSE_LENGTH_STEP_M, NOSE_MAX_LENGTH_M,
                         lambda length: nose_passes(mass_kg, speed_ms, area, length, allow_pa))
     return NOSE_MAX_LENGTH_M if size is None else size
 
 
-def _pod_bottom(length_m: float, diameter_m: float) -> list[Point]:
-    return [(f * length_m, -d * diameter_m / 2.0) for f, d in FUSELAGE_PROFILE]
+def pod_bottom(pod: PodShape) -> tuple[Point, ...]:
+    """The belly's skin at the profile's breaks, the side view."""
+    return tuple((x, -scale * pod.height_m / 2.0) for x, scale in pod.breaks)
 
 
-def _sizing_pad_passes(mass_kg: float, length_m: float, diameter_m: float, pad_end_m: float, thickness_m: float,
-                       allow_pa: float) -> bool:
+def _sizing_pad_passes(mass_kg: float, pod: PodShape, pad_end_m: float, thickness_m: float, allow_pa: float) -> bool:
     """Sizing's pad: flat under the pod's full section, aft end at `pad_end_m`; the energy rule and the crushed
     clearance of the pod skin aft of it."""
-    depth = -(diameter_m / 2.0 + thickness_m)
-    line = ((pad_end_m - BELLY_PAD_LENGTH_FRACTION * length_m, depth), (pad_end_m, depth))
-    if pad_crush_stress_pa(mass_kg, line, BLOCK_WIDTH_FRACTION * diameter_m, thickness_m) > allow_pa:
+    depth = -(pod.height_m / 2.0 + thickness_m)
+    line = ((pad_end_m - BELLY_PAD_LENGTH_FRACTION * pod.length_m, depth), (pad_end_m, depth))
+    if pad_crush_stress_pa(mass_kg, line, pad_width_m(pod), thickness_m, pod=pod) > allow_pa:
         return False
-    aft = tuple(p for p in _pod_bottom(length_m, diameter_m) if p[0] > pad_end_m)
+    aft = tuple(p for p in pod_bottom(pod) if p[0] > pad_end_m)
     geometry = BellyGeometry(pad=line, turret=(), tail=(), tail_booms=(), pod=aft, prop_tip=None, prop_folds=True)
     return belly_landing_clearance(geometry, crush_m=PAD_STROKE_FRACTION * thickness_m).pad_touches_first
 
 
 @lru_cache(maxsize=PAD_SIZING_CACHE_SIZE)
-def sizing_pad_thickness_m(mass_kg: float, length_m: float, diameter_m: float, pad_end_m: float, minimum_m: float,
+def sizing_pad_thickness_m(mass_kg: float, pod: PodShape, pad_end_m: float, minimum_m: float,
                            allow_pa: float) -> float:
     """Sizing's belly pad thickness: the stepped rule on its estimated pad; the cap when nothing passes (memoised:
-    plain numbers in, a number out)."""
+    plain numbers and a frozen pod in, a number out)."""
     size = stepped_size(minimum_m, PAD_THICKNESS_STEP_M, PAD_MAX_THICKNESS_M,
-                        lambda t: _sizing_pad_passes(mass_kg, length_m, diameter_m, pad_end_m, t, allow_pa))
+                        lambda t: _sizing_pad_passes(mass_kg, pod, pad_end_m, t, allow_pa))
     return PAD_MAX_THICKNESS_M if size is None else size

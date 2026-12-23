@@ -159,9 +159,18 @@ class PodShape:
         scale: float = float(np.interp(fraction, _PROFILE_STATIONS, _PROFILE_SCALES))
         return self.full_section.scaled(scale)
 
+    @property
+    def breaks(self) -> tuple[tuple[float, float], ...]:
+        """(x, share of the full section) where the profile turns, from nose to tail."""
+        return tuple((f * self.length_m, scale) for f, scale in POD_PROFILE)
+
     def corners_between(self, x0_m: float, x1_m: float) -> list[float]:
         """The profile's break stations strictly inside (x0, x1): the section changes linearly between them."""
-        return [f * self.length_m for f, _ in POD_PROFILE if x0_m < f * self.length_m < x1_m]
+        return [x for x, _ in self.breaks if x0_m < x < x1_m]
+
+    def stations(self, x0_m: float, x1_m: float) -> tuple[float, ...]:
+        """x0, the break stations between and x1: the skin is straight from each to the next."""
+        return x0_m, *self.corners_between(x0_m, x1_m), x1_m
 
     def _sections(self, x0_m: float, x1_m: float) -> list[PodSection]:
         """The sections that bound every other one over [x0, x1]: at its ends and at the breaks between them."""

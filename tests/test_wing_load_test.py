@@ -229,7 +229,7 @@ def test_a_kit_with_a_cut_former_where_the_block_would_end_gets_no_test() -> Non
     (note,) = [note for note in built.kit.notes if note.startswith("Load test")]
     assert ("the load test has no whole former to rest the pod on next to F-02: the one behind it is cut open or lies "
             "under a lid") in note
-    assert "do not fly before the joint has been tested in another way" in note
+    assert "do not fly before the joint has been tested another way" in note
     assert "hardwood block" not in " ".join(built.kit.notes)
 
 
