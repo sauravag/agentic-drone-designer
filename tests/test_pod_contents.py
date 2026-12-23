@@ -214,6 +214,12 @@ def test_a_default_box_that_cannot_hold_its_cells_is_no_arrangement(series: int,
     assert box not in arranged and arranged
 
 
+def test_the_default_box_is_kept_where_its_cells_fit_it_only_when_turned() -> None:
+    """2S7P: lying along the pod 12 of the 14 cells fit the box; lying across it all 14 do."""
+    cell, box = _cell("18650 high-drain"), (0.1446, 0.0723, 0.0482)
+    assert pack_arrangements(cell, 2, 7, box)[0] == box
+
+
 def test_a_volume_too_small_for_the_cells_is_refused_in_words() -> None:
     """An energy density set above the cells' own leaves no box that could be built."""
     tight = tuple(0.8 * side for side in PACK_BOX)
@@ -321,7 +327,7 @@ def test_the_order_of_the_options_does_not_change_the_pod(case: str) -> None:
     """The cap comes from the default pack's own options, named as such, and two lanes there cannot raise it."""
     options, default = _options_of(case)
     expected, rnd = _pick(options, default, case), random.Random(6)
-    for _ in range(50):
+    for _ in range(75):  # 300 orders over the four cases
         assert _pick(rnd.sample(options, len(options)), rnd.sample(default, len(default)), case) == expected
 
 

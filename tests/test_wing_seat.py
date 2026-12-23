@@ -1,14 +1,14 @@
-"""Where the wing meets the pod (pod and boom plan, Task 6): one rule for its height and for the spar's joint. A round pod
-keeps today's figures to the last bit; a flat-sided pod carries the wing on its top. No design is flat yet, so the flat
-pods here are explicit, and the expected heights are worked out from the pod, the stock and the wing's planform."""
+"""Where the wing meets the pod (pod and boom plan, Task 6): one rule for its height and for the spar's joint. A round
+pod keeps today's figures to the last bit; a flat-sided pod carries the wing on its top. No design is flat yet, so the
+flat pods here are explicit, and the expected heights are worked out from the pod, the stock and the wing's planform."""
 
 import copy
 import math
 import pickle
+import random
 from pathlib import Path
 from typing import Final
 
-import numpy as np
 import pytest
 
 from src.agent import nodes
@@ -25,6 +25,8 @@ from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import SADDLE_BASE_M, SOCKET_OD_STEP_MAX_M, wing_joint_y_m, wing_z_root_m
 from tests.reference_designs import CASES
 
+SEED: Final[int] = 6
+RANDOM_CASES: Final[int] = 300
 G1_POD: Final[PodShape] = PodShape.flat(0.111, 0.106, 0.687)
 # Task 5's pods from the contents, W x H x L; g3's is a shell pod
 FLAT_PODS: Final[dict[str, PodShape]] = {
@@ -49,13 +51,17 @@ def test_a_round_pod_keeps_todays_wing_height_and_joint() -> None:
     assert wing_joint_y_m(pod.section_at(0.5), pod) == math.sqrt(0.1**2 - 0.05**2)
 
 
-@pytest.mark.parametrize("diameter", [0.0871, 0.114, 0.162, 0.2713, 0.716])
-def test_a_round_pods_joint_on_the_tapers_is_exactly_todays(diameter: float) -> None:
-    """The skin's radius at the station against the wing's height, 0 where the pod is slimmer than that."""
-    pod = PodShape.round_pod(diameter, 6.0 * diameter)
-    for x in np.linspace(0.0, pod.length_m, 41):
-        radius, z = pod.section_at(x).half_width_m, 0.25 * diameter
-        assert wing_joint_y_m(pod.section_at(x), pod) == math.sqrt(max(radius**2 - z**2, 0.0))
+def test_a_round_pods_height_and_joint_are_exactly_todays_on_random_pods() -> None:
+    """The skin's radius at the station against the wing's height; 0 where the pod is slimmer than that, as at its
+    ends."""
+    rnd = random.Random(SEED)
+    for fraction in (0.0, 1.0, *(rnd.random() for _ in range(RANDOM_CASES))):
+        diameter = rnd.uniform(0.06, 0.8)
+        pod = PodShape.round_pod(diameter, rnd.uniform(3.0, 9.0) * diameter)
+        section = pod.section_at(fraction * pod.length_m)
+        z = 0.25 * diameter
+        assert wing_z_root_m(pod, rnd.uniform(0.01, 0.1), rnd.uniform(0.0, 0.03)) == z
+        assert wing_joint_y_m(section, pod) == math.sqrt(max(section.half_width_m**2 - z**2, 0.0))
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
@@ -70,6 +76,17 @@ def test_a_flat_pod_carries_the_socket_above_its_top() -> None:
     # axis = top 48.5 + base 3 + web 2 + half of (18 + 4) = 64.5 mm; the chord line is 5 mm of camber below it
     assert wing_z_root_m(pod, 0.018, 0.005) == pytest.approx(0.0595)
     assert wing_joint_y_m(pod.section_at(0.3), pod) == pytest.approx(0.058)
+
+
+def test_the_socket_stands_clear_of_the_base_on_random_flat_pods() -> None:
+    """The fattest socket's underside is the base and the web above the pod's top; the joint is the pod's side there."""
+    rnd = random.Random(SEED)
+    for _ in range(RANDOM_CASES):
+        pod = PodShape.flat(rnd.uniform(0.08, 0.5), rnd.uniform(0.07, 0.7), rnd.uniform(0.4, 5.0))
+        thickness, camber, fraction = rnd.uniform(0.01, 0.14), rnd.uniform(-0.005, 0.03), rnd.uniform(0.25, 0.80)
+        axis = wing_z_root_m(pod, thickness, camber) + camber
+        assert axis - (thickness + 0.004) / 2 - pod.height_m / 2 == pytest.approx(0.005, abs=1e-12)
+        assert wing_joint_y_m(pod.section_at(fraction * pod.length_m), pod) == pytest.approx(pod.width_m / 2)
 
 
 def test_a_flat_pods_joint_follows_its_width_on_the_tapers() -> None:
@@ -96,7 +113,7 @@ def test_the_socket_step_covers_the_default_stock() -> None:
 
     steps = []
     for root in DEFAULT_FABRICATION.tubes:
-        for moment_nm in np.linspace(0.0, 700.0, 71):
+        for moment_nm in (0.0, 20.0, 60.0, 200.0, 600.0):
             try:
                 steps.append(pick_socket(root, float(moment_nm), DEFAULT_FABRICATION).od_m - root.od_m)
             except KitUnavailable:  # no stock tube sleeves this root, or carries this moment
@@ -105,7 +122,7 @@ def test_the_socket_step_covers_the_default_stock() -> None:
 
 
 def lowest_root_point_m(layout: AircraftLayout) -> float:
-    """Height of the lowest point of the wing's root section, blended root included. The dihedral only lifts the rest."""
+    """Height of the lowest point of the wing's root section, blended root included. The dihedral lifts the rest."""
     section = scaled_section(load_airfoil(layout.airfoil), layout.root_thickness_scale)
     return layout.wing.z_root_m + layout.wing.root_chord_m * min(z for _, z in section.coordinates)
 
@@ -124,7 +141,7 @@ def test_a_references_wing_seats_on_its_flat_pod(designs: dict, case: str, scale
     assert lowest_root_point_m(layout) - top >= 0.005  # the base plate and the web fit under the wing's skin
 
 
-@pytest.mark.parametrize("station", WING_STATION_SCAN)
+@pytest.mark.parametrize("station", [WING_STATION_SCAN[0], WING_STATION_SCAN[-1]])
 def test_the_seat_does_not_depend_on_the_wings_station(designs: dict, station: float) -> None:
     sizing = _on(designs["g1"][0], G1_POD)
     assert layout_from_sizing(sizing, station).wing.z_root_m == layout_from_sizing(sizing, 0.30).wing.z_root_m

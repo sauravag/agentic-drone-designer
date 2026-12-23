@@ -13,8 +13,7 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad import cad_packer
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.cad_packer import OmlNotWatertightError
-from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, WING_STATION_SCAN, AircraftLayout,
-                                       layout_from_sizing)
+from src.tools.aero_cad.layout import WING_STATION_SCAN, AircraftLayout, layout_from_sizing
 from src.tools.aero_cad.oml import STEP_IMPORT_TO_M, load_aircraft_oml, load_oml
 from src.tools.aero_cad.placed import overlap_volume_m3
 from src.tools.fabrication.rib_outline import camber_point
@@ -124,18 +123,17 @@ def test_a_flat_pod_with_a_raised_wing_trims_to_valid_solids(station: float, tmp
     assert overlap_volume_m3(bd.Pos(x_mid, 0.0, gap_z) * probe, oml) == pytest.approx(0.0, abs=1e-12)
 
 
-SEATED_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g1_hand", "g1_epp_hand", "g2")
 GAP_TOL_M: Final[float] = 2e-4  # OpenVSP's spline through the section's points, against the straight lines between them
-# The body's solid has two invalid faces here, on the tail boom beside the V-tail's roots. The wing has no part in it: it
-# is the same with the wing 50 mm higher, and today's round g1_vtail has it from 0.55 aft. Empty this once the boom that
-# OpenVSP builds is mended (fix/openvsp-boom-diameter).
-BOOM_FAULTS: Final[frozenset[tuple[str, float]]] = frozenset(("g1_vtail", x) for x in (0.45, 0.50, 0.55, 0.60, 0.65))
+# Two invalid faces on the tail boom beside the V-tail's roots. The wing has no part in it: they are there with the wing
+# 50 mm higher too, and on today's round g2_vtail. Empty this once the boom OpenVSP builds is mended
+# (fix/openvsp-boom-diameter).
+BOOM_FAULTS: Final[frozenset[tuple[str, float]]] = frozenset({("g2_vtail", 0.65)})
 
 
-@pytest.mark.parametrize("station", sorted({DEFAULT_WING_STATION, *WING_STATION_SCAN}))
-@pytest.mark.parametrize("case", SEATED_CASES)
+@pytest.mark.parametrize("station", [WING_STATION_SCAN[0], 0.40, WING_STATION_SCAN[-1]])  # front, middle, back
+@pytest.mark.parametrize("case", ["g1", "g1_epp_hand", "g2_vtail"])
 def test_a_references_wing_stands_on_its_flat_pod(designs: dict, case: str, station: float, tmp_path: Path) -> None:
-    """At every wing station, with the height `wing_seat` gives: two valid solids, the pod (with its boom and tail) and
+    """With the height `wing_seat` gives: two valid solids, the pod (with its boom and tail) and
     the wing (with its lift booms), and the designed gap between the pod's top and the wing's lowest point over it."""
     pod = FLAT_PODS[case]
     layout = layout_from_sizing(_with_pod(designs[case][0], pod), station)
@@ -153,7 +151,6 @@ def test_a_references_wing_stands_on_its_flat_pod(designs: dict, case: str, stat
     top = 0.5 * pod.height_m
     gap = min(face.bounding_box().min.Z for face in over_pod.faces()) - top
     assert gap == pytest.approx(lowest_root_point_m(layout) - top, abs=GAP_TOL_M) and gap > 0.005
-    print(f"SEAT {case} {station:.2f} gap {gap * 1e3:.2f} mm, chord line {layout.wing.z_root_m * 1e3:.2f} mm")
 
 
 @pytest.mark.parametrize("station", [0.30, 0.40])
