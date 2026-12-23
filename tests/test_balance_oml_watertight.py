@@ -18,9 +18,9 @@ import build123d as bd  # noqa: E402
 from src.tools.aero_cad import build  # noqa: E402
 from src.tools.aero_cad.cad_packer import CADPackingError, OmlNotWatertightError  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
-from src.tools.aero_cad.oml import load_aircraft_oml, load_oml  # noqa: E402
+from src.tools.aero_cad.oml import _tail_probe, load_aircraft_oml, load_oml  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
-from tests.cad_helpers import _synthetic_oml  # noqa: E402
+from tests.cad_helpers import _synthetic_oml, boom_rods, tail_slabs  # noqa: E402
 from tests.reference_designs import saved_kit_design  # noqa: E402
 from tests.test_balance_kit_search import BAND, FIRST_STATION, KIT_GROUP, _packing  # noqa: E402
 
@@ -91,17 +91,18 @@ def _g1_layout() -> AircraftLayout:
 
 
 def _halves(layout: AircraftLayout) -> dict[str, bd.Shape]:
-    """A pod, and each wing half as a slab outboard of it."""
+    """A pod, each wing half as a slab outboard of it, the tail panels and the tail boom."""
     wing, half_width = layout.wing, layout.pod.width_m / 2
     pod = bd.Pos(layout.pod.length_m / 2, 0.0, 0.0) * bd.Box(layout.pod.length_m, 2 * half_width, 2 * half_width)
     span = wing.semi_span_m - half_width
     slabs = {name: bd.Pos(wing.x_le_root_m + wing.root_chord_m / 2, side * (half_width + span / 2), wing.z_root_m)
              * bd.Box(wing.root_chord_m, span, 0.1 * wing.root_chord_m)
              for name, side in (("right wing", 1.0), ("left wing", -1.0))}
-    return {"pod": pod, **slabs}
+    return {"pod": pod, **slabs, **tail_slabs(layout), **boom_rods(layout)}
 
 
-@pytest.mark.parametrize("lost", [("pod",), ("right wing",), ("left wing",), ("right wing", "left wing")])
+@pytest.mark.parametrize("lost", [("pod",), ("right wing",), ("left wing",), ("right wing", "left wing"), ("vtail",),
+                                  ("right htail",), ("left htail",), ("right htail", "left htail"), ("tail boom",)])
 def test_an_oml_without_the_pod_or_the_wing_is_refused_by_name(tmp_path: Path, lost: tuple[str, ...]) -> None:
     layout = _g1_layout()
     step = _written(tmp_path / "oml.step", [s for name, s in _halves(layout).items() if name not in lost])
@@ -109,10 +110,41 @@ def test_an_oml_without_the_pod_or_the_wing_is_refused_by_name(tmp_path: Path, l
         load_aircraft_oml(step, layout)
 
 
-def test_an_oml_with_the_pod_and_the_whole_wing_is_accepted(tmp_path: Path) -> None:
-    layout = _g1_layout()
-    oml = load_aircraft_oml(_written(tmp_path / "oml.step", list(_halves(layout).values())), layout)
-    assert oml.volume == pytest.approx(sum(s.volume for s in _halves(layout).values()), rel=1e-9)
+@pytest.mark.parametrize("lost", ["right vtail pair", "left vtail pair", "tail boom"])
+def test_an_oml_without_a_v_tail_panel_or_its_boom_is_refused(tmp_path: Path, lost: str) -> None:
+    layout = layout_from_sizing(saved_kit_design("g2_vtail")[1], 0.30, propeller_diameter_m=0.5)
+    step = _written(tmp_path / "oml.step", [s for name, s in _halves(layout).items() if name != lost])
+    with pytest.raises(OmlNotWatertightError, match=f"lacks the {lost}: "):
+        load_aircraft_oml(step, layout)
+
+
+@pytest.mark.parametrize("station", [0.15, 0.30, 0.65])
+@pytest.mark.parametrize("case", ["g1", "g1_hand", "g2", "g2_vtail"])
+def test_an_oml_with_every_body_is_accepted(tmp_path: Path, case: str, station: float) -> None:
+    layout = layout_from_sizing(saved_kit_design(case)[1], station, propeller_diameter_m=0.5)
+    assert load_aircraft_oml(_synthetic_oml(layout, tmp_path / "oml.step"), layout).is_valid
+
+
+def test_a_tail_probe_stands_square_to_its_panel() -> None:
+    """Across a fin the bar lies along y; across a V-tail panel it leans in by the dihedral, the other way each side."""
+    fin = next(s for s in _g1_layout().tail_surfaces if s.is_vertical)
+    size = _tail_probe(fin, 1.0).bounding_box().size
+    assert size.Y == pytest.approx(0.2 * fin.planform.chord_at(fin.planform.semi_span_m / 2)) and size.Z < 0.003
+    pair, = layout_from_sizing(saved_kit_design("g2_vtail")[1], 0.30, propeller_diameter_m=0.5).tail_surfaces
+    for side in (1.0, -1.0):
+        probe = _tail_probe(pair, side)
+        lean = max(probe.edges(), key=lambda e: e.length)
+        along = (lean @ 1 - lean @ 0) * math.copysign(1.0, (lean @ 1 - lean @ 0).Z)
+        assert math.degrees(math.atan2(-side * along.Y, along.Z)) == pytest.approx(pair.dihedral_deg, abs=1e-6)
+
+
+def test_a_boom_that_hardly_leaves_the_pod_is_not_looked_for(tmp_path: Path) -> None:
+    """OpenVSP's boom ends in a point, too thin there to find."""
+    layout = layout_from_sizing(saved_kit_design("g1")[1], 0.40)
+    boom = dataclasses.replace(layout.tail_boom, length_m=1.05 * (layout.pod.length_m - layout.tail_boom.x_start_m))
+    layout = dataclasses.replace(layout, tail_booms=(boom,))
+    step = _written(tmp_path / "oml.step", [s for name, s in _halves(layout).items() if name != "tail boom"])
+    assert load_aircraft_oml(step, layout).is_valid
 
 
 def _box(x_m: float, side_m: float = 0.1) -> bd.Shape:

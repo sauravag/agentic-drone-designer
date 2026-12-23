@@ -167,8 +167,10 @@ class _Search:
         return None
 
     def _retry_off_breaks(self, station: float, exc: OmlNotWatertightError) -> BalancedDesign | None:
-        """`station`'s OML has no solid: book it unbuildable and evaluate, once, the nearest station whose wing root
-        clears the section breaks (cached under the station built). A retry that fails too is booked, not raised."""
+        """`station`'s OML has no solid or lacks a body: book it unbuildable and evaluate, once, the nearest station
+        whose wing root clears the section breaks (cached under the station built). A retry that fails too is booked,
+        not raised. `_build` books the loader's own refusal itself, so today only an analysis that raises
+        `OmlNotWatertightError` gets here."""
         retry = self._clear_station_near(station)
         if retry is None:
             return self._infeasible(len(self.evaluated) + 1, station, exc)
@@ -196,7 +198,8 @@ class _Search:
             return self.retried[station]
 
     def _build(self, station: float) -> BalancedDesign | None:
-        """Analyse and pack the layout at `station`; raises OmlNotWatertightError when its OML has no solid."""
+        """Analyse and pack the layout at `station`. An OML that has no solid or lacks a body is booked as infeasible
+        when the packer refuses it, without a retry; only an analysis that raises OmlNotWatertightError passes it on."""
         n: int = len(self.evaluated) + 1
         try:
             layout = self._layout(station)

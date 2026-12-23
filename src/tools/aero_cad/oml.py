@@ -4,23 +4,30 @@ Solids only: the STEP also carries wire-edge compounds, and a boolean against th
 itself (every part would look inside the OML: interference and containment checks break).
 """
 
+import math
 from itertools import combinations
 from pathlib import Path
-from typing import Final, Sequence
+from typing import Final, Iterator, Optional, Sequence
 
 import build123d as bd
 
 from src.tools.aero_cad.components import COLLISION_VOLUME_TOL_M3, overlap_volume_m3
-from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.aero_cad.packing_errors import OmlNotWatertightError
 
 STEP_IMPORT_TO_M: Final[float] = 1e-3  # OCC's STEP reader always returns millimetres
 PROBE_SIZE_M: Final[float] = 0.002  # smaller than any pod or wing chord
 # The wing's probe is a thin upright bar just outboard of the pod's side (inboard of any lift boom, whose rotor clears
 # the pod), at the chord station where every section is thick, and tall enough to cross the wing's camber and dihedral.
-WING_PROBE_CHORD_FRACTION: Final[float] = 0.30
+PROBE_CHORD_FRACTION: Final[float] = 0.30
 WING_PROBE_OUTBOARD_CHORDS: Final[float] = 0.10
-WING_PROBE_HALF_HEIGHT_CHORDS: Final[float] = 0.10
+PROBE_HALF_HEIGHT_CHORDS: Final[float] = 0.10
+TAIL_PROBE_SPAN_SHARE: Final[float] = 0.5  # a tail panel's bar stands at mid-span, clear of the pod and the boom
+# The tail boom's probe is a small box low in the boom, below a tail surface that crosses its axis, a little way behind
+# the pod. OpenVSP's boom tapers to a point, so there is none on a boom that is nearly all inside the pod.
+BOOM_PROBE_BEHIND_POD: Final[float] = 0.10  # share of the boom's length
+BOOM_PROBE_LAST: Final[float] = 0.82  # share of the boom's length from its root; the taper is too thin past it
+BOOM_PROBE_DEPTH_RADII: Final[float] = 0.85
 
 
 def _overlapping_groups(solids: Sequence[bd.Solid]) -> list[list[bd.Solid]]:
@@ -56,20 +63,59 @@ def _pod_probe(layout: AircraftLayout) -> bd.Shape:
 
 
 def _wing_probe(layout: AircraftLayout, side: float) -> bd.Shape:
-    """The bar through one wing half (see WING_PROBE_CHORD_FRACTION)."""
+    """The bar through one wing half (see PROBE_CHORD_FRACTION)."""
     wing, chord = layout.wing, layout.wing.root_chord_m
     y = layout.pod.width_m / 2 + WING_PROBE_OUTBOARD_CHORDS * chord
-    x = wing.x_le_root_m + WING_PROBE_CHORD_FRACTION * wing.chord_at(y)
-    height = 2.0 * WING_PROBE_HALF_HEIGHT_CHORDS * chord
+    x = wing.x_le_root_m + PROBE_CHORD_FRACTION * wing.chord_at(y)
+    height = 2.0 * PROBE_HALF_HEIGHT_CHORDS * chord
     return bd.Pos(x, side * y, wing.z_at(y)) * bd.Box(PROBE_SIZE_M, PROBE_SIZE_M, height)
 
 
+def _tail_probe(surface: PlacedTailSurface, side: float) -> bd.Shape:
+    """A bar through one tail panel at mid-span, square to it: turned with a V-tail's dihedral, flat for a fin."""
+    plan = surface.planform
+    span = TAIL_PROBE_SPAN_SHARE * plan.semi_span_m
+    chord, angle = plan.chord_at(span), math.radians(surface.dihedral_deg)
+    at = (plan.x_le_root_m + PROBE_CHORD_FRACTION * chord, side * span * math.cos(angle),
+          plan.z_root_m + span * math.sin(angle))
+    bar = bd.Box(PROBE_SIZE_M, PROBE_SIZE_M, 2.0 * PROBE_HALF_HEIGHT_CHORDS * chord)
+    return bd.Pos(*at) * bd.Rot(side * surface.dihedral_deg, 0.0, 0.0) * bar
+
+
+def _boom_probe(layout: AircraftLayout) -> Optional[bd.Shape]:
+    """A small box in the tail boom behind the pod; None without a boom, or with one that hardly leaves the pod."""
+    boom = layout.tail_boom
+    if boom is None:
+        return None
+    x = max(layout.pod.length_m, boom.x_start_m) + BOOM_PROBE_BEHIND_POD * boom.length_m
+    if x > boom.x_start_m + BOOM_PROBE_LAST * boom.length_m:
+        return None
+    low = boom.z_m - BOOM_PROBE_DEPTH_RADII * boom.diameter_m / 2
+    return bd.Pos(x, boom.y_m, low) * bd.Box(PROBE_SIZE_M, PROBE_SIZE_M, PROBE_SIZE_M)
+
+
+def _probes(layout: AircraftLayout) -> Iterator[tuple[str, bd.Shape]]:
+    """(name, probe) of each body the OML must hold."""
+    yield "pod", _pod_probe(layout)
+    yield "right wing", _wing_probe(layout, 1.0)
+    yield "left wing", _wing_probe(layout, -1.0)
+    for surface in layout.tail_surfaces:
+        name = surface.name.replace("_", " ")
+        if not surface.planform.is_symmetric:
+            yield name, _tail_probe(surface, 1.0)
+            continue
+        yield f"right {name}", _tail_probe(surface, 1.0)
+        yield f"left {name}", _tail_probe(surface, -1.0)
+    boom = _boom_probe(layout)
+    if boom is not None:
+        yield "tail boom", boom
+
+
 def load_aircraft_oml(oml_step: Path, layout: AircraftLayout) -> bd.Shape:
-    """`load_oml`, refused when the trim lost the pod or a wing half: OpenVSP then still writes the bodies that are
-    left (the lift booms), and every part would be checked against those alone."""
+    """`load_oml`, refused when the trim lost the pod, a wing half, a tail panel or the tail boom: OpenVSP then still
+    writes the bodies that are left, and every part would be checked against those alone."""
     oml = load_oml(oml_step)
-    probes = {"pod": _pod_probe(layout), "right wing": _wing_probe(layout, 1.0), "left wing": _wing_probe(layout, -1.0)}
-    lost = [name for name, probe in probes.items() if overlap_volume_m3(probe, oml) <= 0.0]
+    lost = [name for name, probe in _probes(layout) if overlap_volume_m3(probe, oml) <= 0.0]
     if lost:
         raise OmlNotWatertightError(f"OML STEP {oml_step} lacks the {', the '.join(lost)}: OpenVSP's trim lost it")
     return oml

@@ -14,7 +14,7 @@ from src.tools.aero_cad import cad_packer
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.cad_packer import OmlNotWatertightError
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
-from src.tools.aero_cad.oml import STEP_IMPORT_TO_M, load_oml
+from src.tools.aero_cad.oml import STEP_IMPORT_TO_M, load_aircraft_oml, load_oml
 from src.tools.aero_cad.placed import overlap_volume_m3
 from src.tools.fabrication.rib_outline import camber_point
 from src.tools.sizing.pod_record import record_of
@@ -113,6 +113,7 @@ def test_a_flat_pod_with_a_raised_wing_trims_to_valid_solids(station: float, tmp
     assert 1 <= len(solids) <= 2 and all(s.is_valid and s.volume > 0.0 for s in solids)
     assert oml.volume == pytest.approx(sum(s.volume for s in written) * STEP_IMPORT_TO_M**3, rel=1e-6)
     assert oml.area == pytest.approx(sum(s.area for s in written) * STEP_IMPORT_TO_M**2, rel=1e-6)
+    assert load_aircraft_oml(step, layout).volume == oml.volume  # every body is there: nothing to refuse
     probe = bd.Box(0.004, 0.004, 0.004)
     gap_z = 0.5 * FLAT.height_m + 0.0035  # between the pod's top and the wing's underside
     x_mid = layout.wing.x_le_root_m + 0.5 * layout.wing.root_chord_m
@@ -155,3 +156,15 @@ def test_a_solid_that_touches_only_the_wing_leaves_the_pod_as_written(tmp_path: 
     loaded_pod = max(solids, key=lambda s: s.bounding_box().size.X)
     assert loaded_pod.volume == pytest.approx(pod.volume * STEP_IMPORT_TO_M**3, rel=1e-6)
     assert loaded_pod.area == pytest.approx(pod.area * STEP_IMPORT_TO_M**2, rel=1e-6)
+
+
+@pytest.mark.parametrize("body", ["htail", "vtail", "tail_boom"])
+def test_an_oml_that_lost_a_tail_surface_or_the_boom_is_refused(body: str, tmp_path: Path) -> None:
+    """Saved g1 as OpenVSP builds it, one body left out of the trim: the rest is a valid solid all the same."""
+    layout = layout_from_sizing(saved_kit_design("g1")[1], 0.50)
+    ob.build_model(layout, tmp_path)
+    assert load_aircraft_oml(ob.export_oml(tmp_path)[1], layout).is_valid
+    geom = next(g for g in ob.vsp.FindGeoms() if ob.vsp.GetGeomName(g).lower().replace("_", "") == body.replace("_", ""))
+    ob.vsp.SetSetFlag(geom, ob.OML_SET, False)
+    with pytest.raises(OmlNotWatertightError, match=f"lacks the .*{body.replace('_', ' ')}"):
+        load_aircraft_oml(ob.export_oml(tmp_path)[1], layout)

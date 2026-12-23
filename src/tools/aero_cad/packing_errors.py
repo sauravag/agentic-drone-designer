@@ -12,5 +12,5 @@ class PackingSlotError(CADPackingError):
 
 class OmlNotWatertightError(CADPackingError):
     """OpenVSP's trimmed STEP does not hold the aircraft at this layout: no solid at all (its "STEP cutout lies in no
-    face" trim failure), or solids without the pod or the wing. The wing station decides it, so the balance search books
-    the station infeasible (Task 18)."""
+    face" trim failure), or solids without the pod, the wing, a tail panel or the tail boom. The
+    wing station decides it, so the balance search books the station infeasible (Task 18)."""

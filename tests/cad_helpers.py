@@ -89,8 +89,13 @@ def real_components(designs: dict, case: str, layout: AircraftLayout,
     return _placed_with_battery(sizing, bom, layout, DEFAULT_FABRICATION, keep_clear)
 
 
+SLIVER_M: float = 0.004
+
+
 def _synthetic_oml(layout: AircraftLayout, path: Path) -> Path:
-    """A straight pod of the full section + wing slab exported in metres, like OpenVSP's trimmed STEP."""
+    """A straight pod of the full section and a wing slab, exported in metres like OpenVSP's trimmed STEP. The tail
+    panels and the tail boom are only slivers, enough for the loader to find them: whole ones would move the shell
+    model's mass, which many tests rely on."""
     pod = layout.pod
     if pod.is_round:
         fus = bd.Pos(pod.length_m / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(pod.width_m / 2, pod.length_m)
@@ -100,8 +105,54 @@ def _synthetic_oml(layout: AircraftLayout, path: Path) -> Path:
     w = layout.wing
     wing = bd.Pos(w.x_le_root_m + w.root_chord_m / 2, 0, w.z_root_m) * bd.Box(
         w.root_chord_m, 2 * w.semi_span_m, 0.1 * w.root_chord_m)
-    bd.export_step(fus + wing, str(path), unit=bd.Unit.M)
+    oml = fus + wing
+    for body in (*_tail_slivers(layout), *_boom_slivers(layout)):
+        oml = oml + body
+    bd.export_step(oml, str(path), unit=bd.Unit.M)
     return path
+
+
+def _tail_slivers(layout: AircraftLayout) -> list[bd.Shape]:
+    """A narrow piece of each tail panel, round its mid-span and 30 % chord."""
+    pieces = []
+    for surface in layout.tail_surfaces:
+        plan, half = surface.planform, surface.planform.semi_span_m / 2
+        piece = bd.Pos(plan.x_le_root_m + 0.30 * plan.chord_at(half), half, 0.0) * bd.Box(
+            SLIVER_M, SLIVER_M, 0.1 * plan.chord_at(half))
+        right = bd.Pos(0.0, 0.0, plan.z_root_m) * bd.Rot(surface.dihedral_deg, 0.0, 0.0) * piece
+        pieces += [right, right.mirror(bd.Plane.XZ)] if plan.is_symmetric else [right]
+    return pieces
+
+
+def _boom_slivers(layout: AircraftLayout) -> list[bd.Shape]:
+    """A short piece of the boom's underside, a tenth of its length behind the pod."""
+    boom = layout.tail_boom
+    if boom is None:
+        return []
+    x = max(layout.pod.length_m, boom.x_start_m) + 0.10 * boom.length_m
+    return [bd.Pos(x, boom.y_m, boom.z_m - 0.85 * boom.diameter_m / 2) * bd.Box(SLIVER_M, SLIVER_M, SLIVER_M)]
+
+
+def tail_slabs(layout: AircraftLayout) -> dict[str, bd.Shape]:
+    """Each tail panel as a slab of its root chord, a tenth as thick, standing at its true dihedral."""
+    slabs = {}
+    for surface in layout.tail_surfaces:
+        plan, name = surface.planform, surface.name.replace("_", " ")
+        slab = bd.Pos(plan.x_le_root_m + plan.root_chord_m / 2, plan.semi_span_m / 2, 0.0) * bd.Box(
+            plan.root_chord_m, plan.semi_span_m, 0.1 * plan.root_chord_m)
+        right = bd.Pos(0.0, 0.0, plan.z_root_m) * bd.Rot(surface.dihedral_deg, 0.0, 0.0) * slab
+        slabs[f"right {name}" if plan.is_symmetric else name] = right
+        if plan.is_symmetric:
+            slabs[f"left {name}"] = right.mirror(bd.Plane.XZ)
+    return slabs
+
+
+def boom_rods(layout: AircraftLayout) -> dict[str, bd.Shape]:
+    boom = layout.tail_boom
+    if boom is None:
+        return {}
+    middle = bd.Pos((boom.x_start_m + boom.x_end_m) / 2, boom.y_m, boom.z_m)
+    return {"tail boom": middle * bd.Rot(0, 90, 0) * bd.Cylinder(boom.diameter_m / 2, boom.length_m)}
 
 
 def hole_centre(wire: bd.Wire) -> bd.Vector:
