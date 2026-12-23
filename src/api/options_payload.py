@@ -5,6 +5,7 @@ verbatim. Options read from a file are already checked (`run_folder.readable_opt
 Kept free of Streamlit.
 """
 import logging
+from operator import itemgetter
 from typing import Any, Final, Optional, Sequence
 
 from src.schemas.changes import ChangeSet
@@ -12,7 +13,7 @@ from src.ui.agent_service import STATUS_CONVERGED, AgentRunView
 from src.ui.change_format import change_text
 from src.ui.option_guard import DAMAGED, checked_change, skips_text
 from src.ui.option_text import (ALTERNATIVES_HEADING, CLOSURE_MODE, NO_ALTERNATIVES, OTHERS_HEADING, card_detail,
-                                card_title, options_heading, other_line, savings_first)
+                                card_title, options_heading, other_line, savings_order)
 
 logger: Final[logging.Logger] = logging.getLogger(__name__)
 OPTION_SOURCE: Final[str] = "option"
@@ -25,12 +26,14 @@ def _card(option: dict[str, Any], change: ChangeSet, view: AgentRunView, saving:
 
 def option_cards(options: Sequence[dict[str, Any]], view: AgentRunView, saving: bool) -> dict[str, Any]:
     """The closing options as cards and the rest as lines, in the explorer's order. `saving` is True for the
-    alternatives (with their savings, and the ones that save nothing last), False for the closure options."""
+    alternatives (with their savings, and the ones that save nothing last), False for the closure options. A skipped
+    option is logged by its place in `options`, not by where it would be shown."""
     cards: list[dict[str, Any]] = []
     others: list[str] = []
     kept: list[dict[str, Any]] = []
     skipped: list[tuple[int, Exception]] = []
-    for index, option in enumerate(savings_first(options) if saving else options):
+    for index in savings_order(options) if saving else range(len(options)):
+        option = options[index]
         try:
             change = checked_change(option)
             if option["closes"]:
@@ -43,7 +46,7 @@ def option_cards(options: Sequence[dict[str, Any]], view: AgentRunView, saving: 
             kept.append(option)
     if skipped:
         logger.warning("run %s: options from the explorer cannot be used; skipping %s", view.run_id,
-                       skips_text(skipped, len(options)))
+                       skips_text(sorted(skipped, key=itemgetter(0)), len(options)))
     return {"heading": ALTERNATIVES_HEADING if saving else options_heading(tuple(kept)), "cards": cards,
             "others_heading": OTHERS_HEADING if others else None, "others": others,
             "empty": NO_ALTERNATIVES if saving and not options else None}

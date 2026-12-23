@@ -66,6 +66,7 @@ export function OptionsPanel({ options, notices, explore, rerun, alternativesRef
   const { note, explanation, closure, alternatives, can_explore: canExplore } = options;
   const isEmpty = note === null && explanation === null && closure === null && alternatives === null && !canExplore;
   if (isEmpty && notices.length === 0) return null;
+  const noticeKeys = uniqueKeys(notices);
   return (
     <section className="overview-panel options-panel" aria-label={OPTIONS_REGION}>
       {note !== null && <p>{note}</p>}
@@ -76,7 +77,7 @@ export function OptionsPanel({ options, notices, explore, rerun, alternativesRef
           <ExploreButton control={explore} label={EXPLORE_LABEL} help={EXPLORE_HELP} />
         </div>
       )}
-      {notices.map((notice) => <p key={notice} className="options-notice">{notice}</p>)}
+      {notices.map((notice, i) => <p key={noticeKeys[i]} className="options-notice">{notice}</p>)}
       {alternatives !== null && <Cards panel={alternatives} rerun={rerun} headingRef={alternativesRef} />}
     </section>
   );

@@ -3,7 +3,7 @@ through the same functions. `escape` is the text escape of the surface that show
 Streamlit passes `inline`). Every number shown comes from the explorer / solver, never from an LLM."""
 
 import json
-from typing import Any, Callable, Final, Iterable, Mapping, Optional
+from typing import Any, Callable, Final, Mapping, Optional, Sequence
 
 from src.agent.evaluator import fact_text, floor_note
 from src.agent.explorer import TIME_BUDGET_REASON
@@ -118,10 +118,16 @@ def is_no_lighter(option: Any) -> bool:
     return saved is not None and saved <= 0
 
 
-def savings_first(options: Iterable[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
-    """The alternatives as they are shown: the cards of those that are no lighter after the others, the explorer's order
-    otherwise."""
-    return tuple(sorted(options, key=lambda option: is_no_lighter(option) and bool(option.get("closes"))))
+def savings_order(options: Sequence[dict[str, Any]]) -> list[int]:
+    """The places of `options` in the order they are shown: the cards of those that are no lighter after the others,
+    the explorer's order otherwise."""
+    return sorted(range(len(options)),
+                  key=lambda index: is_no_lighter(options[index]) and bool(options[index].get("closes")))
+
+
+def savings_first(options: Sequence[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
+    """The alternatives as they are shown (see `savings_order`)."""
+    return tuple(options[index] for index in savings_order(options))
 
 
 def unevaluated(option: dict[str, Any]) -> bool:

@@ -24,7 +24,7 @@ from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.explore_store import write_explored
 from src.ui.option_guard import is_usable
-from src.ui.option_text import EXPLORE_FAILURE, NO_ALTERNATIVES, unevaluated
+from src.ui.option_text import EXPLORE_FAILURE, NO_ALTERNATIVES, is_no_lighter, unevaluated
 
 logger: Final[logging.Logger] = logging.getLogger(__name__)
 router = APIRouter()
@@ -62,14 +62,18 @@ def explore_and_save(run_dir: Path, view: AgentRunView, db_path: Path) -> Explor
 
 def _spoken(explored: Explored, panel: Optional[dict[str, Any]]) -> str:
     """The result in one sentence, for the page's status region. An option the time budget cut was never checked, so
-    it is not counted as failing."""
+    it is not counted as failing. When none of those that close is lighter, it says so: that is what was asked."""
     if not explored.options:
         return NO_ALTERNATIVES
     if panel is None:
         return SPOKEN_DAMAGED
-    unchecked = sum(unevaluated(option) for option in explored.options if is_usable(option))
+    usable = [option for option in explored.options if is_usable(option)]
+    unchecked = sum(unevaluated(option) for option in usable)
     closing, failing = len(panel["cards"]), len(panel["others"]) - unchecked
-    counts = [f"{closing} that {'closes' if closing == 1 else 'close'}",
+    closes = "closes" if closing == 1 else "close"
+    if closing and all(is_no_lighter(option) for option in usable if option["closes"]):
+        closes = f"{closes} but {'is no lighter' if closing == 1 else 'none is lighter'}"
+    counts = [f"{closing} that {closes}",
               f"{failing} that {'does' if failing == 1 else 'do'} not"]
     return SPOKEN.format(counts=", ".join([*counts, f"{unchecked} not checked"] if unchecked else counts))
 

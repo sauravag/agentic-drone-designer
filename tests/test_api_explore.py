@@ -5,6 +5,7 @@ import json
 import math
 import threading
 import time
+from dataclasses import replace
 from functools import partial
 
 import pytest
@@ -391,6 +392,27 @@ def test_an_unchecked_option_is_not_spoken_as_failing(explore_client, monkeypatc
     client, copy = explore_client
     monkeypatch.setattr(agent_service, "explore", lambda *_args: found)
     assert _explore(client, copy).json()["spoken"] == f"Alternatives checked: {spoken}"
+
+
+@pytest.mark.parametrize("found, spoken", [
+    ((_closing(saved=0.04), _closing(1.0, -0.2), _failing()), "2 that close but none is lighter, 1 that does not."),
+    ((_closing(saved=0.0),), "1 that closes but is no lighter, 0 that do not."),
+    ((_closing(saved=0.5, kit_closed=True, kit_closed_saved_kg=-0.1),), "1 that closes but is no lighter, 0 that do not."),
+    ((_closing(saved=0.0), _closing(1.0, 0.9)), "2 that close, 0 that do not.")])
+def test_alternatives_that_are_no_lighter_are_not_spoken_as_a_success(explore_client, monkeypatch, found, spoken):
+    client, copy = explore_client
+    monkeypatch.setattr(agent_service, "explore", lambda *_args: found)
+    assert _explore(client, copy).json()["spoken"] == f"Alternatives checked: {spoken}"
+
+
+def test_a_skipped_live_option_is_logged_by_its_place_in_the_explorers_list(explore_client, monkeypatch, caplog):
+    client, copy = explore_client
+    no_lighter = _closing(saved=0.0)
+    damaged = replace(no_lighter, result=replace(no_lighter.result, mtow_kg=None))  # shown last, found first
+    monkeypatch.setattr(agent_service, "explore", lambda *_args: (damaged, _closing(), _closing(saved=math.nan)))
+    assert len(_explore(client, copy).json()["options"]["alternatives"]["cards"]) == 1
+    (skipped,) = _skip_warnings(caplog)
+    assert "2 of 3: 0 (TypeError), 2 (ValueError)" in skipped.getMessage()
 
 
 GOOD = _closing().to_json()

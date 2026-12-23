@@ -314,6 +314,17 @@ test("alternatives that could not be saved are shown with the warning", async ()
   expect(spokenText()).toBe(`${EXPLORED.spoken} ${warning}`);
 });
 
+test("two notices of the same text are both shown", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const text = "Details are in the server log.";
+  const { user } = await showResults({ raw: unexploredRun(), routes: { [`POST ${EXPLORE_PATH}`]: { status: 200,
+    json: { ...EXPLORED, options: { ...EXPLORED.options, alternatives: null }, spoken: text, warning: text } } } });
+  await user.click(exploreButton());
+  await waitFor(() => expect(within(optionsPanel()).getAllByText(text)).toHaveLength(2));
+  expect(error).not.toHaveBeenCalled(); // no duplicate keys
+  error.mockRestore();
+});
+
 test("leaving the results drops the explore's answer", async () => {
   const { unmount, user } = await showResults({ raw: unexploredRun() });
   let signal: AbortSignal | null | undefined;
