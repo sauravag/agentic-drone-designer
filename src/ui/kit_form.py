@@ -172,7 +172,7 @@ def _refused_alone(exc: ValidationError) -> frozenset[str]:
     """The settings the model refuses on their own. The sheet list counts only when its families are wrong, which is
     all that the rule on sheets reads: a sheet with a wrong thickness still says which families it holds."""
     places = (error["loc"] for error in exc.errors() if error["loc"])
-    return frozenset(str(loc[0]) for loc in places if loc[0] != "sheets" or len(loc) < 3 or loc[2] == "families")
+    return frozenset(str(loc[0]) for loc in places if loc[0] != "sheets" or "families" in loc)
 
 
 def _rule_errors(scalars: Mapping[str, Any], tables: _Tables, refused: frozenset[str] = frozenset()) -> list[str]:

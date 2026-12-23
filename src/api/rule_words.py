@@ -3,7 +3,7 @@ choices. The schema's text (`OperationalRequirements`) names fields and values t
 model and Streamlit read that text, so it stays, and only the API translates it. No Streamlit here.
 """
 import re
-from typing import Annotated, Any, Callable, Final, Mapping, Optional
+from typing import Any, Callable, Final, Mapping, Optional
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -24,7 +24,7 @@ def _checked(values: Mapping[str, Any], name: str) -> Any:
     """The value of `name` that the rule saw: the field's default when it was left out, and a number sent as text
     ("18") as the number. Raises ValidationError when it is not valid on its own: no such value, or out of range."""
     field = OperationalRequirements.model_fields[name]
-    return TypeAdapter(Annotated[(field.annotation, *field.metadata)]).validate_python(values.get(name, field.default))
+    return TypeAdapter(field.rebuild_annotation()).validate_python(values.get(name, field.default))
 
 
 def _layouts(names: list[str]) -> str:

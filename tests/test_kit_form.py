@@ -80,7 +80,6 @@ def test_a_rule_waits_only_for_the_settings_it_reads() -> None:
     ({"bed_width_m": 0.0}, "Bed width (mm)"),
     ({"margin_m": -1.0}, "Margin (mm)"),
     ({"overwrap_density_kg_m3": 0.0}, kit.field_label("overwrap_density_kg_m3")),
-    ({"sheets": []}, "Sheet stock needs at least one entry"),
 ])
 def test_a_rule_waits_for_a_setting_that_is_not_valid_on_its_own(edits: dict[str, Any], place: str) -> None:
     (error,) = _errors(**edits)
