@@ -698,7 +698,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
               fit_overwrap: bool = True) -> Kit:
     """The whole kit for a Group 1-2 design; raises `KitUnavailable` when any part cannot be made from stock.
     `fit_overwrap` False leaves the overwrap's fit between the wing-box plates unchecked: only the pod search's
-    overwrap-free counterfactual asks for that (`kit_pod.overwrap_free_pod_m`), never a kit that is exported."""
+    overwrap-free counterfactual asks for that (`kit_pod.overwrap_free_pod`), never a kit that is exported."""
     if not kit_eligible(sizing):
         raise KitUnavailable(KIT_GROUPS_REFUSAL)
     spec = layout_spec(sizing.airframe_layout)

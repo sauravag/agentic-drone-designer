@@ -24,6 +24,7 @@ from src.tools.fabrication.joint_scene import strip_solid, trimmed_wrap
 from src.tools.fabrication.kit import Kit, LinearStock, part_solid, tube_solid
 from src.tools.fabrication.kit_pod import seat_low
 from src.tools.fabrication.wing_joint import settled_joint
+from src.tools.sizing.pod_contents import PodContents, pod_for
 from src.tools.sizing.pod_record import joint_record_of, record_of, sized_pod
 from src.tools.sizing.pod_shape import PodShape
 
@@ -68,6 +69,23 @@ def on_pod(sizing: SizingOutput, pod: PodShape) -> SizingOutput:
     """`sizing` on a flat pod, without a joint of its own."""
     return sizing.model_copy(update={"pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m,
                                      "fuselage_length_m": pod.length_m, "wing_joint": None})
+
+
+def contents_design(case: str) -> tuple[SizingOutput, SelectedBOM]:
+    """The closed design as sizing will hand it to the kit from Task 13 on: its pack and avionics bay arranged as
+    `pod_contents.best_pod` picks them (`FlatCase.battery_m`, one lane), on the flat pod those contents need."""
+    sizing, bom = closed_design(case)
+    pack = bom.battery
+    own = pack.length_m, pack.width_m, pack.height_m
+    group = components.sliders(sizing, bom)[0].size_m  # the pack and what rides on it
+    box = tuple(want - (grouped - side) for want, grouped, side in zip(FLAT_CASES[case].battery_m, group, own))
+    arranged = pack.model_copy(update=dict(zip(("length_m", "width_m", "height_m"), box)))
+    held = sizing.model_copy(update={"battery_box_m": box, "avionics_lanes": 1, "built_pod_diameter_m": None,
+                                     "built_pod_length_m": None, "kit_pod_anchor_m": None,
+                                     "overwrap_pod_growth": None})  # those are the round kit's
+    parts = bom.model_copy(update={"battery": arranged})
+    battery, bay = (item.size_m for item in components.sliders(held, parts))
+    return on_pod(held, pod_for(PodContents(battery, bay, None, None, 0.0), kit_built=True)), parts
 
 
 def flat_design(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, station: float,

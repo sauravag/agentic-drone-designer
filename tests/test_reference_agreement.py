@@ -23,7 +23,7 @@ from src.tools.as_built.closure import (BUILT_LOOP_TOL, KIT_SOURCE, MODEL_KEYS, 
                                         size_as_built)
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
 from src.tools.fabrication.kit_gate import default_station_kit  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
 # The references whose kit built at the Step 2 re-baseline (notes, "Step 2", the seven references).
@@ -58,8 +58,8 @@ def _closed(case: str, db: Path) -> ClosedDesign:
 def _rebuilt_ledger(closed: ClosedDesign) -> dict[str, float]:
     """`kit_ledger` of the default-station kit built from the closed state, on the closure's frozen pod anchor."""
     sizing = closed.sizing
-    diameter = kit_fuselage_diameter_m(sizing, closed.bom, DEFAULT_FABRICATION, anchor_m=sizing.kit_pod_anchor_m)
-    kit = default_station_kit(sizing, closed.bom, diameter, DEFAULT_FABRICATION)
+    pod = kit_pod(sizing, closed.bom, DEFAULT_FABRICATION, anchor_m=sizing.kit_pod_anchor_m).pod
+    kit = default_station_kit(sizing, closed.bom, pod, DEFAULT_FABRICATION)
     ledger = kit_ledger(kit, sizing.empty_mass_breakdown["landing_gear"], sizing.estimated_wiring_kg,
                         DEFAULT_FABRICATION)
     return {key: mass for key, mass in ledger.items() if key not in MODEL_KEYS}

@@ -769,6 +769,22 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
 
 ### Task 9: The kit pod search in width and height
 
+> **As built (2026-12-24), where it differs from the text below:**
+> - `kit_pod` runs four checks, the cheap ones first: the sliders' openings, the joint and the width its wrap needs, the
+>   avionics under the wing box, the whole kit. While one refusal is being cured only its own check is asked again, in
+>   steps of 2, 4, 8, 16, 32 % and back by halves. All four designs need one whole kit.
+> - `least_pod_width_m` gives the wrap 1 mm to spare (`WRAP_SPARE_M`), so g1 is 112.2 mm wide, not 111.3.
+> - g1's rib WR-04 needed a hole for the servo's lead because the servo itself stood on that rib. On a flat pod the servo
+>   now sits beside the rib (`wing_parts.clear_servo_y`). The rib and the pod stay as they are.
+> - A camera in the nose leaves no 8 mm rail beside it in a pod under about 124 mm. A flat pod's crutch then starts behind
+>   the camera (`crutch_rails.plan_rails`, `may_start_behind`), as it already does ahead of that point.
+> - A kit that comes out "not ready" counts as refused on a flat pod. A refusal that asks for length ends the search.
+> - New modules: `refusals.py` (`KitUnavailable`, `PodSide`; `tubes.py` was over 800 lines) and `slider_fit.py`
+>   (`seat_low`, `fits_kit` and the rest, moved so that the gate can use them).
+> - The avionics' room under the box is looked at in one station. The tubes' height comes from the joint alone, and the
+>   floor was the same to 0.03 mm at every station that builds.
+> - For Task 13b: on its 687 mm pod g1_hand misses 0.1 mm of height at station 0.38. At 780 mm it builds there.
+
 **Files:**
 - Modify: `src/tools/fabrication/kit_pod.py:122-198,223-291`, `kit_gate.py:80-133`,
   `src/tools/as_built/pod_growth.py:37-117`, `src/tools/aero_cad/payload_fit.py`,

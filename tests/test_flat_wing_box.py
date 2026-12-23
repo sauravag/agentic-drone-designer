@@ -567,23 +567,23 @@ def test_a_part_that_cannot_reach_its_place_is_reported() -> None:
 # ------------------------------------------------------------------------------------------------ the pod's size ---
 @pytest.mark.parametrize("case", list(FLAT_CASES))
 def test_the_least_width_is_the_narrowest_that_builds(case: str) -> None:
-    """The wrap just fits between the second sheets at the width the joint asks for; half a millimetre less and it does
-    not. (Of the kit only the wing box: g1's ribs need a pod 3 mm wider than its wrap.)"""
+    """At the width the joint asks for the wrap fits between the second sheets with 1 mm to spare; at 1 mm less it just
+    fits, and half a millimetre narrower it does not."""
     flat, (sizing, bom) = FLAT_CASES[case], closed_design(case)
     joint = wing_joint_of(flat_design(sizing, bom, flat.pod, flat.balanced))
     assert joint is not None
-    for less_m, fits in ((0.0, True), (0.0005, False)):
+    for less_m, spare_m in ((0.0, 0.001), (0.001, 0.0), (0.0015, None)):
         pod = PodShape.flat(least_pod_width_m(joint) - less_m, flat.pod.height_m + 0.0005, flat.pod.length_m)
         design = flat_design(sizing, bom, pod, flat.balanced)
         layout = flat_layout(design, bom, flat.balanced)
         spar = wing_spar_choice(design, layout, load_airfoil(layout.airfoil), S, fit_overwrap=False)
         loads = plate_loads(design, S)
         chosen = choose_box(design, layout, spar, (), S, loads)
-        if fits:
+        if spare_m is not None:
             wrap = wing_box_overwrap(layout, spar, loads, S)
             parts = {p.label: p for p in fuselage_parts(layout, spar, (), S, loads=loads, box=chosen.box)}
             inner = [part_solid(parts[label], S).bounding_box() for label in ("WM-RT", "WM-LT")]
-            assert (inner[0].min.Y - inner[1].max.Y) - 2 * wrap.lap_m == pytest.approx(0.0, abs=1e-9)
+            assert (inner[0].min.Y - inner[1].max.Y) - 2 * wrap.lap_m == pytest.approx(spare_m, abs=1e-9)
         else:
             with pytest.raises(OverwrapGap):
                 wing_box_overwrap(layout, spar, loads, S)

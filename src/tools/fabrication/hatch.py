@@ -107,17 +107,24 @@ def _battery(components: Sequence[PlacedComponent]) -> Optional[PlacedComponent]
 
 
 # ------------------------------------------------------------------------------------------- the openings ---
+def battery_limits_m(mount: Mount, spar: SparPlan, former_t_m: float) -> Span:
+    """Ahead of the first station, or behind the second, the battery's opening cuts no sheet of the fore former and does
+    not lie under the wing's tubes."""
+    return mount.body_x_m[0] - MOST_SHEETS * former_t_m, mount.holes.socket.x_m + 0.5 * spar.socket.od_m
+
+
 def _over_the_battery(battery: PlacedComponent, mount: Mount, spar: SparPlan, fore_label: str,
                       former_t_m: float) -> _Opening:
     """The battery's opening; refused where it would cut the fore former, with as many sheets as that may have, or lie
     under the wing's tubes."""
     gap = 0.5 * COMPONENT_GAP_M  # as the formers' openings round a component
-    front, sleeve = mount.body_x_m[0] - MOST_SHEETS * former_t_m, mount.holes.socket.x_m + 0.5 * spar.socket.od_m
+    front, sleeve = battery_limits_m(mount, spar, former_t_m)
     if battery.x_min - gap < sleeve - FIT_EPS_M and battery.x_max + gap > front + FIT_EPS_M:
         what = (f"stands across {fore_label}, which holds the wing's fore tabs and must stay whole"
                 if battery.x_min - gap < mount.body_x_m[0] else "stands under the wing's tubes")
         forward, back = battery.x_max + gap - front, sleeve + gap - battery.x_min
-        raise KitUnavailable(f"hatch: the battery {what}: it has to go {_mm(forward)} forward or {_mm(back)} back")
+        raise KitUnavailable(f"hatch: the battery {what}: it has to go {_mm(forward)} forward or {_mm(back)} back",
+                             grows="length")
     return _Opening((battery.x_min - HATCH_CLEARANCE_M, battery.x_max + HATCH_CLEARANCE_M),
                     0.5 * battery.size_m[1] + abs(battery.center_m[1]) + HATCH_CLEARANCE_M,
                     battery.center_m[2] + 0.5 * battery.size_m[2], (BATTERY,))
@@ -208,7 +215,8 @@ def hatches(layout: AircraftLayout, spar: SparPlan, components: Sequence[PlacedC
                                  f"{_mm(2.0 * lid)}")
         found += [Hatch(f"{LID_PREFIX}{n}", *opening.x_m, opening.half_width_m, opening.over, strips, lid)]
     if any(a.lid_m[1] > b.lid_m[0] + FIT_EPS_M for a, b in zip(found, found[1:])):
-        raise KitUnavailable("hatch: two lids would overlap: the battery stands too close behind the wing bolts")
+        raise KitUnavailable("hatch: two lids would overlap: the battery stands too close behind the wing bolts",
+                             grows="length")
     return tuple(found)
 
 

@@ -34,6 +34,10 @@ SOCKET_OD_STEP_BASIS: Final[str] = (
     "the default tube stock: the largest step in outside diameter from a root tube to a tube that sleeves it (2 mm "
     "walls); tests/test_wing_seat.py reads it from the stock. For designs without a kit only: a kit's joint has its "
     "own sleeve")
+WRAP_SPARE_M: Final[float] = 0.001
+WRAP_SPARE_BASIS: Final[str] = (
+    "controller's ruling, 2026-12-23: a carbon wrap laid by hand does not end on the tenth of a millimetre, so the pod "
+    "leaves it 1 mm between the plates. No source; the kit itself is refused only when the wrap does not fit at all")
 COVER_M: Final[float] = DEFAULT_FABRICATION.fuselage_cover_thickness_m
 PLATE_M: Final[float] = DEFAULT_FABRICATION.sheet_for("plate").thickness_m
 
@@ -95,8 +99,9 @@ def wing_z_root_m(pod: PodShape, socket_od_m: float, camber_z_m: float, dihedral
 
 
 def least_pod_width_m(joint: WingJoint) -> float:
-    """The narrowest flat pod whose side plates, or their bosses, leave room for the joint's wrap between them."""
-    return joint.wrap_length_m + 2.0 * (PLATE_M + joint.boss_m + COVER_M + MIN_WEB_M)
+    """The narrowest flat pod whose side plates, or their bosses, leave room for the joint's wrap between them,
+    with WRAP_SPARE_M to spare."""
+    return joint.wrap_length_m + WRAP_SPARE_M + 2.0 * (PLATE_M + joint.boss_m + COVER_M + MIN_WEB_M)
 
 
 def wing_joint_y_m(section: PodSection, pod: PodShape) -> float:

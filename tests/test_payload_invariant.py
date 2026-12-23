@@ -22,7 +22,7 @@ from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_CONSTANT_S
 from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.fabrication.build_kit import kit_eligible  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m, pod_fits_kit  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod, pod_fits_kit, round_pod_for  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
@@ -136,7 +136,7 @@ def test_kit_pod_search_answers_for_every_internal_payload(invariant_designs: di
     an exception: a wing station where a longer pusher pod leaves the boom no room is skipped, as balancing books it
     infeasible (build.py)."""
     sizing, bom = _with_payload(invariant_designs[case], name)
-    assert kit_fuselage_diameter_m(sizing, bom) >= components.required_fuselage_diameter_m(sizing, bom)
+    assert kit_pod(sizing, bom).pod.width_m >= components.required_fuselage_diameter_m(sizing, bom)
 
 
 STRETCHED_SAR_LENGTH_M: Final[float] = 0.40  # a constructed payload: g1_vtail's pod then outruns its boom at 0.30
@@ -149,8 +149,8 @@ def test_pod_too_long_for_the_pusher_boom_does_not_fit_the_kit(invariant_designs
     stretched = _BY_NAME["Mini SAR"].model_copy(update={"length_m": STRETCHED_SAR_LENGTH_M})
     bom = base.model_copy(update={"payload": stretched, "payload_booked": None})
     diameter: float = components.required_fuselage_diameter_m(sizing, bom)
-    assert pod_fits_kit(sizing, bom, diameter, DEFAULT_FABRICATION) is False
-    assert kit_fuselage_diameter_m(sizing, bom) >= diameter
+    assert pod_fits_kit(sizing, bom, round_pod_for(sizing, bom, diameter), DEFAULT_FABRICATION) is False
+    assert kit_pod(sizing, bom).pod.width_m >= diameter
 
 
 def test_g3_is_crowded(invariant_designs: dict) -> None:

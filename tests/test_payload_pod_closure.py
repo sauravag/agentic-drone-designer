@@ -22,6 +22,7 @@ from src.tools.fabrication.kit_pod import POD_DIAMETER_TOLERANCE_M  # noqa: E402
 from src.tools.sizing.mass_model import pod_shell_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.pod_record import built_pod  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL  # noqa: E402
 
 A = DEFAULT_ASSUMPTIONS
@@ -45,8 +46,8 @@ def test_g3_flies_the_pod_its_payload_needs(g3_closed) -> None:
     assert g3_closed.built is None and sizing.structure_source == "model estimate"
     assert is_flown(sizing) and sizing.kit_pod_anchor_m is None
     assert sizing.built_pod_diameter_m > model.fuselage_diameter_m
-    assert sizing.built_pod_diameter_m == pytest.approx(needed_pod_m(sizing, bom)[0], abs=POD_DIAMETER_TOLERANCE_M)
-    assert sizing.built_pod_length_m == pytest.approx(needed_pod_m(sizing, bom)[1], abs=POD_DIAMETER_TOLERANCE_M)
+    assert sizing.built_pod_diameter_m == pytest.approx(needed_pod_m(sizing, bom).width_m, abs=POD_DIAMETER_TOLERANCE_M)
+    assert sizing.built_pod_length_m == pytest.approx(needed_pod_m(sizing, bom).length_m, abs=POD_DIAMETER_TOLERANCE_M)
 
 
 def test_g3_sizing_books_the_pod_drag_and_shell_mass(g3_closed) -> None:
@@ -61,8 +62,7 @@ def test_g3_sizing_books_the_pod_drag_and_shell_mass(g3_closed) -> None:
 
 def test_g3_growth_is_stated_for_the_flown_pod(g3_closed) -> None:
     growth = payload_pod_growth(g3_closed.sizing, g3_closed.bom, G3_HYBRID_VTOL)
-    assert growth is not None and growth.with_payload_m == (g3_closed.sizing.built_pod_diameter_m,
-                                                            g3_closed.sizing.built_pod_length_m)
+    assert growth is not None and growth.with_payload_m == built_pod(g3_closed.sizing)
 
 
 def test_closure_stays_inside_its_pass_budget(g3_closed) -> None:
@@ -79,8 +79,8 @@ def test_a_kit_design_is_untouched(db: Path) -> None:
 
 
 def _g2_parts_pod_text(sizing, bom) -> str:
-    diameter, length = parts_pod_m(sizing, bom)
-    return f"{diameter * 1e3:.0f} × {length * 1e3:.0f} mm"
+    pod = parts_pod_m(sizing, bom)
+    return f"{pod.width_m * 1e3:.0f} × {pod.length_m * 1e3:.0f} mm"
 
 
 def test_an_unflown_g2_never_claims_the_sized_pod(db: Path) -> None:
@@ -88,7 +88,7 @@ def test_an_unflown_g2_never_claims_the_sized_pod(db: Path) -> None:
     parts' pod by its size and says sizing flies only the smaller sized pod (final review I1)."""
     sizing = size_aircraft(G2_ELECTRIC_VTOL)
     bom = select_bom(db, component_needs(sizing, G2_ELECTRIC_VTOL))
-    assert parts_pod_m(sizing, bom)[0] > sizing.fuselage_diameter_m + POD_DIAMETER_TOLERANCE_M
+    assert parts_pod_m(sizing, bom).width_m > sizing.fuselage_diameter_m + POD_DIAMETER_TOLERANCE_M
     assert payload_pod_growth(sizing, bom, G2_ELECTRIC_VTOL) is None
     assert payload_fits_without_growth(sizing, bom, G2_ELECTRIC_VTOL)
     text = no_growth_text(sizing, bom, G2_ELECTRIC_VTOL)
@@ -122,8 +122,8 @@ def test_g2_flies_the_pod_its_parts_need(db: Path) -> None:
     assert closed.built is None and sizing.structure_source == "model estimate" and is_flown(sizing)
     assert sizing.kit_pod_anchor_m is None
     assert sizing.built_pod_diameter_m > sizing.fuselage_diameter_m + POD_DIAMETER_TOLERANCE_M
-    flown = (sizing.built_pod_diameter_m, sizing.built_pod_length_m)
-    assert flown == pytest.approx(parts_pod_m(sizing, bom), abs=POD_DIAMETER_TOLERANCE_M)
+    flown, parts = (sizing.built_pod_diameter_m, sizing.built_pod_length_m), parts_pod_m(sizing, bom)
+    assert flown == pytest.approx((parts.width_m, parts.length_m), abs=POD_DIAMETER_TOLERANCE_M)
 
 
 def test_g2_hyperspectral_report_line_states_true_sizes(g2h_closed, tmp_path: Path) -> None:
@@ -187,6 +187,10 @@ def test_a_kit_refused_lever_iteration_reports_no_kit_and_its_flown_pod(g1_close
     assert "(sizing closure)" not in lines and "payload pod:" not in lines  # an external payload grows no pod
 
 
+def _wider(pod: PodShape, times: float) -> PodShape:
+    return PodShape.round_pod(pod.width_m * times, pod.length_m)
+
+
 def _fake_needs(monkeypatch: pytest.MonkeyPatch, first, pods: list) -> list:
     """The closure sees `first` as the pod to fly, then `pods` call by call (the last repeats); returns the pods flown."""
     calls = iter(pods)
@@ -212,11 +216,11 @@ def test_a_larger_needed_pod_is_flown_and_checked_before_settling(g1_closed, db:
     """M1: a re-size that lifts the needed pod is flown on the new pod and checked again: the design settles only
     when the pod it was sized on is the pod it needs."""
     base = sized_pod_m(g1_closed.sizing)
-    small, large = (base[0] * 1.2, base[1]), (base[0] * 1.4, base[1])
+    small, large = _wider(base, 1.2), _wider(base, 1.4)
     flown = _fake_needs(monkeypatch, small, [large, large])
     closed = closure._fly_needed_pod(_inputs(db), g1_closed, "no kit")
     assert flown[0] == small and flown[-1] == large  # the lifted pod was flown, not just noted
-    assert (closed.sizing.built_pod_diameter_m, closed.sizing.built_pod_length_m) == large
+    assert built_pod(closed.sizing) == large
     assert closed.passes == g1_closed.passes + len(flown) and closed.built is None  # every re-size is a counted pass
     assert closed.sizing.structure_source == "model estimate"
 
@@ -224,7 +228,7 @@ def test_a_larger_needed_pod_is_flown_and_checked_before_settling(g1_closed, db:
 def test_the_pod_flight_runs_when_the_closure_used_its_whole_budget(g1_closed, db: Path, monkeypatch) -> None:
     """M1: the pod flight has its own budget, so a closure that took all MAX_BUILT_PASSES still flies its pod."""
     base = sized_pod_m(g1_closed.sizing)
-    pod = (base[0] * 1.2, base[1])
+    pod = _wider(base, 1.2)
     _fake_needs(monkeypatch, pod, [pod])
     spent = replace(g1_closed, passes=MAX_BUILT_PASSES)
     closed = closure._fly_needed_pod(_inputs(db), spent, "no kit")
@@ -233,8 +237,8 @@ def test_the_pod_flight_runs_when_the_closure_used_its_whole_budget(g1_closed, d
 
 def test_an_unsettled_pod_flight_raises_a_named_divergence(g1_closed, db: Path, monkeypatch) -> None:
     base = sized_pod_m(g1_closed.sizing)
-    flown = _fake_needs(monkeypatch, (base[0] * 1.2, base[1]),
-                        [(base[0] * (1.3 + 0.1 * n), base[1]) for n in range(POD_FLIGHT_PASSES + 2)])
+    flown = _fake_needs(monkeypatch, _wider(base, 1.2),
+                        [_wider(base, 1.3 + 0.1 * n) for n in range(POD_FLIGHT_PASSES + 2)])
     with pytest.raises(SizingDivergenceError, match=f"did not settle in {POD_FLIGHT_PASSES} pod-flight passes"):
         closure._fly_needed_pod(_inputs(db), g1_closed, "no kit")
     assert len(flown) == POD_FLIGHT_PASSES
@@ -245,12 +249,12 @@ def test_a_pack_driven_pod_cycle_settles_on_the_larger_pod(g1_closed, db: Path, 
     one. Once a smaller pod was flown and the need grew back (a cycle), the larger pod is held, so the cycle settles
     on it (with a note naming the smaller need), never a divergence (the Task 12b ruling: settle on the larger pod)."""
     base = sized_pod_m(g1_closed.sizing)
-    large, small = (base[0] * 1.3, base[1]), (base[0] * 1.1, base[1])
+    large, small = _wider(base, 1.3), _wider(base, 1.1)
     flown = _fake_needs(monkeypatch, large, [small, large] + [small] * POD_FLIGHT_PASSES)
     closed = closure._fly_needed_pod(_inputs(db), g1_closed, "no kit")
     assert flown[:3] == [large, small, large]  # shrank, the need grew back: a cycle
     assert all(pod == large for pod in flown[2:])  # held from then on
-    assert (closed.sizing.built_pod_diameter_m, closed.sizing.built_pod_length_m) == large
+    assert built_pod(closed.sizing) == large
     assert closed.passes <= g1_closed.passes + POD_FLIGHT_PASSES
     assert any(n.startswith("payload pod: sizing flies the larger pod") for n in closed.notes)
 
@@ -258,11 +262,11 @@ def test_a_pack_driven_pod_cycle_settles_on_the_larger_pod(g1_closed, db: Path, 
 def test_without_a_cycle_the_pod_shrinks_to_the_settled_need(g1_closed, db: Path, monkeypatch) -> None:
     """Re-review follow-up 3: the larger pod is held only after a cycle; a need that only falls is flown as it is."""
     base = sized_pod_m(g1_closed.sizing)
-    large, small = (base[0] * 1.3, base[1]), (base[0] * 1.1, base[1])
+    large, small = _wider(base, 1.3), _wider(base, 1.1)
     flown = _fake_needs(monkeypatch, large, [small] * (POD_FLIGHT_PASSES + 1))
     closed = closure._fly_needed_pod(_inputs(db), g1_closed, "no kit")
     assert flown[0] == large and flown[-1] == small
-    assert (closed.sizing.built_pod_diameter_m, closed.sizing.built_pod_length_m) == small
+    assert built_pod(closed.sizing) == small
     assert not any(n.startswith("payload pod: sizing flies the larger pod") for n in closed.notes)
 
 
@@ -297,7 +301,8 @@ def test_budget_note_states_the_pod_flight_passes() -> None:
 def _flown_larger(sizing, bom, scale: float = 1.1):
     """`sizing` flown (no kit) on a pod larger than the design needs, as the pack-driven settle can leave it."""
     needed = needed_pod_m(sizing, bom)
-    return sizing.model_copy(update={"built_pod_diameter_m": needed[0] * scale, "built_pod_length_m": needed[1],
+    return sizing.model_copy(update={"built_pod_diameter_m": needed.width_m * scale,
+                                     "built_pod_length_m": needed.length_m,
                                      "kit_pod_anchor_m": None})
 
 
@@ -307,10 +312,10 @@ def test_a_larger_flown_pod_is_not_called_the_payloads_need(g3_closed) -> None:
     sizing = _flown_larger(g3_closed.sizing, g3_closed.bom)
     growth = payload_pod_growth(sizing, g3_closed.bom, G3_HYBRID_VTOL)
     needed = needed_pod_m(sizing, g3_closed.bom)
-    assert growth.with_payload_m == pytest.approx(needed)
+    assert growth.with_payload_m == needed
     text = payload_fit.growth_text(growth, sizing)
     flown_mm = f"{sizing.built_pod_diameter_m * 1e3:.0f} × {sizing.built_pod_length_m * 1e3:.0f} mm"
-    assert f"needs {needed[0] * 1e3:.0f} × {needed[1] * 1e3:.0f} mm" in text
+    assert f"needs {needed.width_m * 1e3:.0f} × {needed.length_m * 1e3:.0f} mm" in text
     assert f"sizing flies and weighs the larger {flown_mm} pod" in text
 
 
@@ -345,8 +350,8 @@ def test_past_cap_growth_appears_once_in_the_report(g3_closed, tmp_path: Path) -
     """M3: the past-cap sentence is a run warning and an as-built line; the report prints it once."""
     sizing, bom = g3_closed.sizing, g3_closed.bom
     base = parts_pod_m(sizing, bom)
-    grown = sizing.model_copy(update={"built_pod_diameter_m": base[0] * 1.6, "built_pod_length_m": base[1],
-                                      "kit_pod_anchor_m": base[0]})  # a kit's built pod past the growth cap
+    grown = sizing.model_copy(update={"built_pod_diameter_m": base.width_m * 1.6, "built_pod_length_m": base.length_m,
+                                      "kit_pod_anchor_m": base.width_m})  # a kit's built pod past the growth cap
     from src.pipeline import payload_warnings
 
     warnings = payload_warnings(G3_HYBRID_VTOL, bom, sizing=grown)

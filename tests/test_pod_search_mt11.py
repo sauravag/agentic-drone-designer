@@ -28,9 +28,11 @@ from src.tools.fabrication.kit_pod import (  # noqa: E402
     MAX_POD_GROWTH,
     POD_GROWTH_STEP,
     _slider_fit_diameter_m,
-    kit_fuselage_diameter_m,
+    kit_pod as search_kit_pod,
+    round_pod_for,
 )
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from src.ui.examples import G1_EPP_HAND  # noqa: E402
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated  # noqa: E402
 
@@ -56,7 +58,7 @@ PASS_BANDS_M = ((0.1196, 0.1200), (0.1210, 0.1240), (0.1350, 1.0))
 
 def pod_grid(sizing: SizingOutput, bom: SelectedBOM) -> tuple[float, ...]:
     """The pods the kit gate steps through: from its anchor (the slider-fit pod, never below the sized/COTS pod) by
-    POD_GROWTH_STEP up to the MAX_POD_GROWTH cap over the sized/COTS pod (as `kit_fuselage_diameter_m` sets them)."""
+    POD_GROWTH_STEP up to the MAX_POD_GROWTH cap over the sized/COTS pod (as `kit_pod.kit_pod` sets them)."""
     base: float = components.required_fuselage_diameter_m(sizing, bom)
     start: float = max(base, sizing.fuselage_diameter_m)
     anchor: float = max(_slider_fit_diameter_m(sizing, bom, base, start, DEFAULT_FABRICATION), start)
@@ -97,10 +99,11 @@ def _synthetic_refusal(d: float) -> Optional[str]:
 def test_non_monotonic_gate_returns_the_smallest_passing_grid_pod(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[float] = []
 
-    def counted(_sizing: object, _bom: object, d: float, _settings: object, **_: object) -> Optional[str]:
-        calls.append(d)
-        return _synthetic_refusal(d)
+    def counted(_sizing: object, _bom: object, pod: PodShape, _settings: object, **_: object) -> Optional[str]:
+        calls.append(pod.width_m)
+        return _synthetic_refusal(pod.width_m)
 
+    monkeypatch.setattr(kit_pod, "round_pod_for", lambda _s, _b, d: PodShape.round_pod(d, 1.0))
     monkeypatch.setattr(kit_pod, "kit_refusal", counted)
     chosen = kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION)  # type: ignore[arg-type]
     grid = _grid(START_M, CAP_M)
@@ -115,18 +118,21 @@ def test_mt11_epp_pod_builds_just_under_the_cap(mt11_design) -> None:
     """K-49: no grid pod up to the cap builds the MT11 EPP kit. Task 8: K-52 -- the cap pod itself does, so the search
     returns the smallest building pod between the last grid pod and the cap (it used to refuse at 161.4 mm)."""
     sizing, bom = mt11_design
-    assert all(kit_refusal(sizing, bom, d, DEFAULT_FABRICATION) is not None for d in pod_grid(sizing, bom))
-    chosen = kit_fuselage_diameter_m(sizing, bom)
+
+    def refusal_at(diameter_m: float) -> Optional[str]:
+        return kit_refusal(sizing, bom, round_pod_for(sizing, bom, diameter_m), DEFAULT_FABRICATION)
+    assert all(refusal_at(d) is not None for d in pod_grid(sizing, bom))
+    chosen = search_kit_pod(sizing, bom).pod.width_m
     assert chosen == pytest.approx(MT11_POD_M, rel=1e-9)
-    assert kit_refusal(sizing, bom, chosen, DEFAULT_FABRICATION) is None
-    assert kit_refusal(sizing, bom, MT11_LAST_REFUSED_POD_M, DEFAULT_FABRICATION) is not None
+    assert refusal_at(chosen) is None and refusal_at(MT11_LAST_REFUSED_POD_M) is not None
 
 
 def test_cap_pod_is_tried_when_no_grid_pod_builds(monkeypatch: pytest.MonkeyPatch) -> None:
     """Task 8: K-52 -- a kit that builds only in the band between the last grid pod and the cap is found there."""
     band_start = CAP_M - 0.001
+    monkeypatch.setattr(kit_pod, "round_pod_for", lambda _s, _b, d: PodShape.round_pod(d, 1.0))
     monkeypatch.setattr(kit_pod, "kit_refusal",
-                        lambda _s, _b, d, _f, **_: None if d >= band_start else "C-1: rail too narrow")
+                        lambda _s, _b, pod, _f, **_: None if pod.width_m >= band_start else "C-1: rail too narrow")
     chosen = kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION)  # type: ignore[arg-type]
     assert band_start <= chosen <= band_start + kit_pod.POD_DIAMETER_TOLERANCE_M
 
@@ -142,6 +148,7 @@ def test_reported_payload_rail_grows_with_the_pod_until_the_kit_builds(mt11_desi
     the refusal is the widest the rail gets (it never reaches 8 mm), growing with the pod, and the kit builds once it
     does."""
     sizing, bom = mt11_design
-    rails = [_rail_mm(kit_refusal(sizing, bom, d, DEFAULT_FABRICATION)) for d in RAIL_DROP_PODS_M]
+    pods = [round_pod_for(sizing, bom, d) for d in RAIL_DROP_PODS_M]
+    rails = [_rail_mm(kit_refusal(sizing, bom, pod, DEFAULT_FABRICATION)) for pod in pods]
     assert rails == sorted(rails) == [6.9, 7.4, 7.9]  # Task 17 re-pin at the 9.0 m/s rating (was [7.0, 7.4, 7.9])
-    assert kit_refusal(sizing, bom, MT11_FIRST_BUILT_POD_M, DEFAULT_FABRICATION) is None
+    assert kit_refusal(sizing, bom, round_pod_for(sizing, bom, MT11_FIRST_BUILT_POD_M), DEFAULT_FABRICATION) is None

@@ -32,6 +32,7 @@ from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
 from src.tools.clearances import MIN_WEB_M  # noqa: F401  (re-exported: its old home)
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
+from src.tools.fabrication.refusals import KitUnavailable, PodSide, rollup_state  # noqa: F401  (re-exported)
 from src.tools.fabrication.spar_inserts import SparInsert, tube_size_label
 from src.tools.sizing.aero_model import air_properties
 from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
@@ -67,18 +68,6 @@ WRAP_SIDES: Final[int] = 2  # the wrap laps both socket tubes
 NOMINAL_PIN_ROD_M: Final[float] = 0.004  # geometry-only callers' pin (no torsion: NOMINAL_PIN); not the ladder's start
 PIN_CHORD_FRACTION: Final[float] = 0.70  # the pin's first (aftmost) chord station; `pin_station` may step it forward
 BOSS_THICKNESS_FACTOR: Final[float] = 2.0  # a boss doubler doubles the bearing thickness
-
-
-class KitUnavailable(Exception):
-    """The airframe cannot be built from stock; the message is user-facing."""
-
-
-def rollup_state(refusal: KitUnavailable) -> Optional[dict[str, tuple]]:
-    """The state `all_refused` adds to a refusal (each other root's cause, `root_causes`), for the custom
-    `__reduce__` of a refusal with keyword-only attributes: pickle and copy restore it (Task 6g ruling); None
-    without."""
-    causes = getattr(refusal, "root_causes", None)
-    return None if causes is None else {"root_causes": causes}
 
 
 class InsertionRefusal(KitUnavailable):
@@ -622,6 +611,7 @@ def all_refused(refusals: Sequence[tuple[TubeStock, KitUnavailable]]) -> KitUnav
     # each other root's cause (review M-4, 6f2): an overwrap gap behind a plain lead still reaches Task 6g's critic
     # (`spar_insert_plan.refusal_capacity`); read in process, right after the kit is refused
     combined.root_causes = tuple(getattr(exc, "cause", None) for _, exc in others)
+    combined.grows = first.grows
     return combined
 
 

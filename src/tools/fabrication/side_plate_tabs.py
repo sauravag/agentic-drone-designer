@@ -370,7 +370,7 @@ def choose_tabs(geometry_of: Callable[[int, int], TabGeometry], cases: Sequence[
     worst = worst_check(checks)
     raise TabRefusal(f"the side plates' tabs: {worst.name} is {worst.ratio:.2f} times its limit in {worst.case} "
                      f"({worst.load_n:.0f} N on one tab) even with a fore tab of {SHEET_WORDS[tab_sheets]} and a "
-                     f"former of {SHEET_WORDS[former_sheets]}")
+                     f"former of {SHEET_WORDS[former_sheets]}", grows="height")
 
 
 def with_sheets(geometry: TabGeometry, tab_sheets: int, former_sheets: int,

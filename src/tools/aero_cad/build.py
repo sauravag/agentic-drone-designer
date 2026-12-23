@@ -30,7 +30,7 @@ from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_PROFILE, W
 from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.build_kit import kit_eligible
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
+from src.tools.fabrication.kit_pod import kit_pod
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.pod_shape import PodShape
 
@@ -110,9 +110,9 @@ class _Search:
                  settings: FabricationSettings = DEFAULT_FABRICATION) -> None:
         self.sizing, self.bom, self.analyse, self.settings = sizing, bom, analyse, settings
         # R23: one pod for aero and kit; its growth cap anchored where the host kit/mass closure froze it (Task 15)
-        diameter: float = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
-        self.min_pod: PodShape = PodShape.round_pod(
-            diameter, required_fuselage_length_m(sizing, bom, max(diameter, sizing.fuselage_diameter_m)))
+        found: PodShape = kit_pod(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m).pod
+        self.min_pod: PodShape = PodShape.round_pod(found.width_m, required_fuselage_length_m(
+            sizing, bom, max(found.width_m, sizing.fuselage_diameter_m))) if found.is_round else found
         self.evaluated: dict[float, BalancedDesign | None] = {}
         self.retried: dict[float, BalancedDesign | None] = {}  # a section-break station's answer: its retry design
         self.best: BalancedDesign | None = None

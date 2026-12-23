@@ -34,7 +34,7 @@ from src.tools.as_built.closure import ClosedDesign, size_as_built  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.fabrication import epp_kit  # noqa: E402
 from src.tools.fabrication.kit_gate import default_station_layout  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.fabrication.spar_choice import kit_spar_torsion, wing_spar_choice  # noqa: E402
 from src.tools.fabrication.structure_checks import (  # noqa: E402
     WING_SURFACE, SparEndsInboard, tail_flutter, tail_gust_records, tail_members_from_tubes, tail_panel_geometry,
@@ -112,8 +112,8 @@ def kit_layout(closed: ClosedDesign, settings: FabricationSettings) -> AircraftL
     sizing, bom = closed.sizing, closed.bom
     if closed.built is None:
         return layout_from_sizing(sizing)
-    diameter = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=closed.built.pod_anchor_m)
-    return default_station_layout(sizing, bom, diameter)
+    pod = kit_pod(sizing, bom, settings, anchor_m=closed.built.pod_anchor_m).pod
+    return default_station_layout(sizing, bom, pod, settings)
 
 
 def reference_kit(closed: ClosedDesign, layout: AircraftLayout, airfoil: AirfoilShape,

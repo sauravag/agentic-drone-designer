@@ -15,7 +15,7 @@ from src.tools.aero_cad import cad_packer, components  # noqa: E402
 from src.tools.aero_cad.clearance import PropClearance  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.gear import GearGeometry, PropellerDisc  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
@@ -56,7 +56,7 @@ def short_legs(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _pusher_layout(sizing: SizingOutput, bom: SelectedBOM) -> AircraftLayout:
-    diameter: float = max(sizing.fuselage_diameter_m, kit_fuselage_diameter_m(sizing, bom))
+    diameter: float = max(sizing.fuselage_diameter_m, kit_pod(sizing, bom).pod.width_m)
     return layout_from_sizing(sizing, 0.30,
                               PodShape.round_pod(diameter,
                                                  components.required_fuselage_length_m(sizing, bom, diameter)),

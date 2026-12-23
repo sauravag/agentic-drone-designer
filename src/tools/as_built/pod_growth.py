@@ -1,12 +1,12 @@
 """The pod growth the centreline overwrap drives, with its cost (Task 6f2, ruling 2026-12-18).
 
-The kit pod search (`kit_pod.kit_fuselage_diameter_m`) widens the pod until the centreline overwrap fits between the
+The kit pod search (`kit_pod.kit_pod`) widens the pod until the centreline overwrap fits between the
 wing-box plates (R24), as it always has. This makes that growth visible: the growth is the built pod less the pod the
-same search gives with the overwrap's fit unchecked (`kit_pod.overwrap_free_pod_m`), never below sizing's own pod
+same search gives with the overwrap's fit unchecked (`kit_pod.overwrap_free_pod`), never below sizing's own pod
 (what sizing gave is not the overwrap's growth); both pods are the default-station kit's (`kit_gate`). Its cost is
 - pod mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.54 kg/m2, derived by
-  scripts/derive_kit_pod_density.py) over the wetted area the growth adds, pi POD_WETTED_FACTOR D(D L), each pod
-  at its own required length (review I-1);
+  scripts/derive_kit_pod_density.py) over the wetted area the growth adds (of round pods pi POD_WETTED_FACTOR D(D L)),
+  each pod at its own required length (review I-1);
 - drag: sizing's own fuselage term (`aero_model.fuselage_drag_ratio`, times MISC_DRAG_FACTOR) at the built pod less at
   the pod without the overwrap, at the cruise speed and the service ceiling sizing uses.
 The closure books it on `SizingOutput.overwrap_pod_growth`; the pod rows (report and results panel) and the run
@@ -34,34 +34,41 @@ G_PER_KG: Final[float] = 1e3
 PERCENT: Final[float] = 100.0
 
 
-def _fuselage_cd0(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequirements, diameter_m: float) -> float:
-    """Sizing's fuselage drag term (misc factor included) for a pod of `diameter_m` at its required length."""
-    pod = PodShape.round_pod(diameter_m, components.required_fuselage_length_m(sizing, bom, diameter_m))
+def _at_required_length(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape) -> PodShape:
+    """A round `pod` at the length its parts need; a flat one's length came from its contents already."""
+    if not pod.is_round:
+        return pod
+    return PodShape.round_pod(pod.width_m, components.required_fuselage_length_m(sizing, bom, pod.width_m))
+
+
+def _fuselage_cd0(sizing: SizingOutput, req: OperationalRequirements, pod: PodShape) -> float:
+    """Sizing's fuselage drag term (misc factor included) for `pod`."""
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
     reynolds = reynolds_number(rho, req.cruise_speed_ms, pod.length_m, mu)
     return MISC_DRAG_FACTOR * fuselage_drag_ratio(pod, reynolds, sizing.wing_area_m2)
 
 
-def _wetted_dl(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float) -> float:
-    return diameter_m * components.required_fuselage_length_m(sizing, bom, diameter_m)
+def _added_area_m2(pod: PodShape, without: PodShape) -> float:
+    """The wetted area `pod` has more than `without`."""
+    if not pod.is_round:
+        return pod.wetted_area_m2 - without.wetted_area_m2
+    # one product over the difference: subtracting two wetted areas instead would move the last bit of saved records
+    return math.pi * POD_WETTED_FACTOR * (pod.width_m * pod.length_m - without.width_m * without.length_m)
 
 
 def overwrap_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: OperationalRequirements,
                         settings: FabricationSettings, built: BuiltMass) -> Optional[OverwrapPodGrowth]:
     """The growth the overwrap drove in `built`'s pod, with its mass and CD0 cost (module docstring); None when the
     overwrap did not widen the pod."""
-    from src.tools.fabrication.kit_pod import overwrap_free_pod_m  # noqa: PLC0415 (lazy: the texts need no CAD stack)
+    from src.tools.fabrication.kit_pod import overwrap_free_pod  # noqa: PLC0415 (lazy: the texts need no CAD stack)
 
-    pod_m = built.pod.width_m
-    without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, built.pod_anchor_m),
-                    sized_pod(sizing).width_m)
-    if without_m >= pod_m:
+    free = overwrap_free_pod(sizing, bom, settings, built.pod, built.pod_anchor_m).grown_to(sized_pod(sizing))
+    if free.width_m >= built.pod.width_m:
         return None
-    # one product over the difference: subtracting two wetted areas instead would move the last bit of saved records
-    added_m2 = math.pi * POD_WETTED_FACTOR * (_wetted_dl(sizing, bom, pod_m) - _wetted_dl(sizing, bom, without_m))
-    cd0 = _fuselage_cd0(sizing, bom, req, pod_m) - _fuselage_cd0(sizing, bom, req, without_m)
-    return OverwrapPodGrowth(pod_without_m=without_m, pod_m=pod_m, mass_kg=KIT_POD_AREAL_DENSITY_KG_M2 * added_m2,
-                             cd0_delta=cd0)
+    pod, without = (_at_required_length(sizing, bom, shape) for shape in (built.pod, free))
+    cd0 = _fuselage_cd0(sizing, req, pod) - _fuselage_cd0(sizing, req, without)
+    return OverwrapPodGrowth(pod_without_m=without.width_m, pod_m=pod.width_m,
+                             mass_kg=KIT_POD_AREAL_DENSITY_KG_M2 * _added_area_m2(pod, without), cd0_delta=cd0)
 
 
 def forecast_overwrap_growth(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
@@ -77,7 +84,7 @@ def forecast_overwrap_growth(sizing: SizingOutput, bom: SelectedBOM, settings: F
 def forecast_overwrap_gap(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
                           root_scale: float) -> Optional[tuple[float, float]]:
     """(the overwrap gap now, the gap at `root_scale`), each on the pod the kit pod search gives from the closure's
-    anchor (`_search_pod_m`), read from the kit's own refusal (`overwrap.OverwrapGap`: needed - available). A kit that
+    anchor (`_search_pod`), read from the kit's own refusal (`overwrap.OverwrapGap`: needed - available). A kit that
     builds has no gap (0.0). None when either kit is refused for another cause: the forecast then decides nothing and
     the step is tried (ruling B1, Task 6 fix round 1: the gap is forecast like the growth)."""
     now = _kit_gap_m(sizing, bom, settings)
@@ -91,7 +98,7 @@ def _kit_gap_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSett
     from src.tools.fabrication.overwrap import OverwrapGap  # noqa: PLC0415
 
     try:
-        default_station_kit(sizing, bom, _search_pod_m(sizing, bom, settings), settings)
+        default_station_kit(sizing, bom, _search_pod(sizing, bom, settings), settings)
     except OverwrapGap as gap:
         return gap.shortfall
     except KitUnavailable:
@@ -99,11 +106,11 @@ def _kit_gap_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSett
     return 0.0
 
 
-def _search_pod_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> float:
+def _search_pod(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> PodShape:
     """The kit pod search's pod from the closure's anchor (`_search_growth_m`'s)."""
-    from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: PLC0415
+    from src.tools.fabrication.kit_pod import kit_pod  # noqa: PLC0415
 
-    return kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=_search_anchor_m(sizing, bom))
+    return kit_pod(sizing, bom, settings, anchor_m=_search_anchor_m(sizing, bom)).pod
 
 
 def _search_anchor_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
@@ -117,12 +124,11 @@ def _search_anchor_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
 
 
 def _search_growth_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> float:
-    from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m, overwrap_free_pod_m  # noqa: PLC0415
+    from src.tools.fabrication.kit_pod import overwrap_free_pod  # noqa: PLC0415
 
-    anchor_m = _search_anchor_m(sizing, bom)
-    pod_m = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=anchor_m)
-    without_m = max(overwrap_free_pod_m(sizing, bom, settings, pod_m, anchor_m), sized_pod(sizing).width_m)
-    return max(pod_m - without_m, 0.0)
+    pod = _search_pod(sizing, bom, settings)
+    free = overwrap_free_pod(sizing, bom, settings, pod, _search_anchor_m(sizing, bom))
+    return max(pod.width_m - max(free.width_m, sized_pod(sizing).width_m), 0.0)
 
 
 def overwrap_growth_text(growth: OverwrapPodGrowth, cd0: float) -> str:

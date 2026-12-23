@@ -23,7 +23,7 @@ from src.tools.electrical import placement  # noqa: E402
 from src.tools.electrical.placement import SYSTEMS_ITEM, WIRING_ITEM  # noqa: E402
 from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication.kit_mass import residual_gear_item  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.gear import GearGeometry  # noqa: E402
 from src.tools.sizing.layouts import TAILED_BAND  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
@@ -429,9 +429,9 @@ def test_pod_is_widened_to_house_the_cots_parts(lever_end_designs: dict) -> None
     sizing, bom = lever_end_designs["g1"]  # catalog battery is wider than the fineness-ratio fuselage
     required: float = components.required_fuselage_diameter_m(sizing, bom)
     assert required > sizing.fuselage_diameter_m
-    kit_pod: float = kit_fuselage_diameter_m(sizing, bom)  # R23: then widened so the battery passes under the wing box
-    assert kit_pod > required
-    assert _fitted_layout(sizing, bom).fuselage_diameter_m == pytest.approx(kit_pod)
+    built_m: float = kit_pod(sizing, bom).pod.width_m  # R23: then widened so the battery passes under the wing box
+    assert built_m > required
+    assert _fitted_layout(sizing, bom).fuselage_diameter_m == pytest.approx(built_m)
 
 
 def test_pod_is_lengthened_to_hold_the_hybrid_stack(designs: dict) -> None:

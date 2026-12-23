@@ -18,8 +18,9 @@ from src.tools.fabrication.kit import KitPart, KitUnavailable
 from src.tools.fabrication.kit_pod import (
     STRUCTURE_CLEARANCE_M,
     fits_kit_formers,
-    kit_fuselage_diameter_m,
+    kit_pod,
     pod_fits_kit,
+    round_pod_for,
     seat_low,
 )
 from src.tools.fabrication.rib_outline import rect_face
@@ -57,24 +58,25 @@ def _battery_top(kit_designs, case: str, diameter_m: float) -> float:
 # ------------------------------------------------------------------------------------ pod diameter ---
 def test_group_3_pod_is_unchanged(kit_designs):
     sizing, bom = kit_designs["g3"]
-    assert kit_fuselage_diameter_m(sizing, bom, SETTINGS) == components.required_fuselage_diameter_m(sizing, bom)
+    assert kit_pod(sizing, bom, SETTINGS).pod.width_m == components.required_fuselage_diameter_m(sizing, bom)
 
 
 @pytest.mark.parametrize("case", ["g1", "g2"])
 def test_kit_pod_seats_the_battery_under_the_wing_box(case, kit_designs):
     sizing, bom = kit_designs[case]
-    d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
+    d = kit_pod(sizing, bom, SETTINGS).pod.width_m
     assert d > max(sizing.fuselage_diameter_m, components.required_fuselage_diameter_m(sizing, bom))
     assert _battery_top(kit_designs, case, d) + STRUCTURE_CLEARANCE_M <= _floor(kit_designs, case, d) + 1e-9
-    assert pod_fits_kit(sizing, bom, d, SETTINGS)
-    assert not pod_fits_kit(sizing, bom, d - 0.001, SETTINGS)  # the smallest such pod (to 1 mm)
+    assert pod_fits_kit(sizing, bom, round_pod_for(sizing, bom, d), SETTINGS)
+    smaller = round_pod_for(sizing, bom, d - 0.001)
+    assert not pod_fits_kit(sizing, bom, smaller, SETTINGS)  # the smallest such pod (to 1 mm)
 
 
 @pytest.mark.parametrize("case", ["g1", "g2"])
 @pytest.mark.parametrize("station", WING_STATION_SCAN)
 def test_battery_clears_the_wing_box_at_every_station_the_balance_may_pick(case, station, kit_designs):
     sizing, bom = kit_designs[case]
-    d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
+    d = kit_pod(sizing, bom, SETTINGS).pod.width_m
     try:
         floor = _floor(kit_designs, case, d, station)
     except KitUnavailable:
@@ -108,7 +110,7 @@ def test_plate_gap_matches_the_built_plates(case, bossed, kit_designs):
     wing box only at its balanced station and pod (the fallback pin), not on this test's default-station pod, so its
     2026-11-25 record, g1_custom, keeps the g1 case."""
     kit_designs = {**kit_designs, "g1_custom": saved_kit_design("g1_custom")[1:]}
-    d = kit_fuselage_diameter_m(*kit_designs[case], SETTINGS)
+    d = kit_pod(*kit_designs[case], SETTINGS).pod.width_m
     layout, plan, design_loads = _plan_and_loads(kit_designs, case, d)
     loads = design_loads if bossed else NO_PLATE_LOADS
     built = fuselage_parts(layout, plan, (), SETTINGS, loads=loads)
@@ -125,8 +127,8 @@ def test_wing_box_floor_refuses_an_overwrap_longer_than_the_plate_gap(kit_design
 def test_kit_pod_widens_until_the_overwrap_fits_between_the_plates(kit_designs):
     designs = _old_hand(kit_designs)
     sizing, bom = designs["g1_hand"]
-    d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
-    assert d > HAND_POD_BEFORE_OVERWRAP_RULE_M and pod_fits_kit(sizing, bom, d, SETTINGS)
+    d = kit_pod(sizing, bom, SETTINGS).pod.width_m
+    assert d > HAND_POD_BEFORE_OVERWRAP_RULE_M and pod_fits_kit(sizing, bom, round_pod_for(sizing, bom, d), SETTINGS)
     layout, _, loads = _plan_and_loads(designs, "g1_hand", d)
     # Task 17 group (d): the overwrap is checked on the root the kit builds (`stiffened_spar_plan`, as build_kit).
     # Under the V_C gust (Task 6) that is no longer the strength-lightest root: saved g1_hand's 24x20 overwrap (135 mm)
@@ -145,7 +147,7 @@ def test_structure_clearance_is_half_the_component_gap():
 @pytest.mark.parametrize("case", ["g1", "g2"])
 def test_sliders_seat_as_low_as_the_former_openings_allow(case, kit_designs):
     sizing, bom = kit_designs[case]
-    d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
+    d = kit_pod(sizing, bom, SETTINGS).pod.width_m
     layout = _layout(kit_designs, case, d)
     for item in components.sliders(sizing, bom):
         low = seat_low(item, PodShape.round_pod(d, 1.0), SETTINGS)

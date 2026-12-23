@@ -7,7 +7,7 @@ the same MTOW. One pass, in a fixed order:
    plywood pod, R13 tail boom and glue) and its BOM re-selected, unless that sizing falls outside the kit's groups
    (later-queue A; EPP only, ruling L-13); a kit-model sizing that does not close raises (never hidden);
 2. a design the kit does not cover (`kit_eligible`) stops there: structure "model estimate";
-3. otherwise the pod (`kit_fuselage_diameter_m`, its growth cap anchored on the first pass's pod) and the kit at
+3. otherwise the pod (`kit_pod`, its growth cap anchored on the first pass's pod) and the kit at
    DEFAULT_WING_STATION (`default_station_kit`); its `kit_ledger` is the next built mass. A kit refusal means no kit,
    never an exception. The pod growth the centreline overwrap drove in the closed design's pod search, with its cost,
    is measured once and booked on the closed sizing (`pod_growth.overwrap_pod_growth`, Task 6f2; reporting only).
@@ -44,17 +44,16 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AS_BUILT_LEDGER_SOURCE, CADArtifacts, SizingOutput
 from src.tools.aero_cad import components
-from src.tools.aero_cad.payload_fit import flown_pod_needed_m, needed_pod_m
+from src.tools.aero_cad.payload_fit import exceeds, flown_pod_needed_m, needed_pod_m, pod_size_text
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, ensure_catalog
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
 from src.tools.fabrication.kit import KitUnavailable
-from src.tools.fabrication.kit_gate import (DIAMETER_KEY_DECIMALS, default_station_kit, default_station_layout,
+from src.tools.fabrication.kit_gate import (POD_KEY_DECIMALS, default_station_kit, default_station_layout,
                                             kit_eligible)
-from src.tools.fabrication.kit_pod import (MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M, kit_fuselage_diameter_m,
-                                          pod_search_start_m)
+from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M, kit_pod, pod_search_start_m
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.kit_structure import KitStructure
@@ -161,8 +160,8 @@ class ClosureState:
 
     @property
     def key(self) -> StateKey:
-        """(kit yes/no, pack, pod rounded to DIAMETER_KEY_DECIMALS)."""
-        pod = None if self.next_built is None else round(self.next_built.pod.width_m, DIAMETER_KEY_DECIMALS)
+        """(kit yes/no, pack, pod rounded to POD_KEY_DECIMALS)."""
+        pod = None if self.next_built is None else round(self.next_built.pod.width_m, POD_KEY_DECIMALS)
         return self.next_built is not None, self.sizing.battery_pack_name, pod
 
 
@@ -207,14 +206,14 @@ def _anchor_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
 def _kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float,
                settings: FabricationSettings) -> tuple[Optional[BuiltMass], Optional[str]]:
     """(the built mass of the kit at the default station, None) or (None, the kit's refusal)."""
-    diameter = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=anchor_m)
+    found = kit_pod(sizing, bom, settings, anchor_m=anchor_m)
     try:
-        kit = default_station_kit(sizing, bom, diameter, settings)
+        kit = default_station_kit(sizing, bom, found.pod, settings)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         return None, str(exc)
-    layout = default_station_layout(sizing, bom, diameter)
+    layout = default_station_layout(sizing, bom, found.pod, settings)
     ledger = kit_ledger(kit, sizing.empty_mass_breakdown["landing_gear"], sizing.estimated_wiring_kg, settings)
-    return BuiltMass(ledger, layout.pod, anchor_m), None
+    return BuiltMass(ledger, layout.pod, anchor_m, wing_joint=found.joint), None
 
 
 def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],
@@ -228,7 +227,7 @@ def _on_kit_model(inputs: _Inputs, sizing: SizingOutput, bom: SelectedBOM,
                   anchor_m: float) -> Optional[tuple[SizingOutput, SelectedBOM, float]]:
     """The first pass re-sized on the kit-structure model at the kit's pod floor (later-queue A), with its BOM and
     that floor; None when the re-sized design is past the kit's groups (the plain state then stands)."""
-    pod_m = kit_fuselage_diameter_m(sizing, bom, inputs.settings, anchor_m=anchor_m)
+    pod_m = kit_pod(sizing, bom, inputs.settings, anchor_m=anchor_m).pod.width_m
     kit_sizing, kit_bom = _sized(inputs, None, KitStructure(inputs.settings, pod_m))
     return (kit_sizing, kit_bom, pod_m) if kit_eligible(kit_sizing) else None
 
@@ -400,10 +399,9 @@ def _with_overwrap_growth(closed: ClosedDesign, inputs: _Inputs) -> ClosedDesign
     return replace(closed, sizing=closed.sizing.model_copy(update={"overwrap_pod_growth": growth}))
 
 
-def _pod_built(sizing: SizingOutput, pod_m: tuple[float, float]) -> BuiltMass:
+def _pod_built(sizing: SizingOutput, pod: PodShape) -> BuiltMass:
     """A no-kit design's needed pod as a built mass: the model's pod shell at that size (the one item a no-kit
-    design's built mass carries) and the pod's diameter and length, which set the fuselage drag."""
-    pod = PodShape.round_pod(*pod_m)
+    design's built mass carries) and the pod, which sets the fuselage drag."""
     return BuiltMass({"fuselage": pod_shell_kg(sizing.mtow_kg, pod, kit_built=False)}, pod, pod.width_m)
 
 
@@ -416,47 +414,38 @@ def _fly_needed_pod(inputs: _Inputs, closed: ClosedDesign, refusal: Optional[str
 
     The pack is chosen on the pod's drag, so a smaller pod can bring back a pack that needs the larger one (g2 V-tail:
     16S17P needs 260 mm on the 278 mm pod, 12S13P needs 280 mm on the 260 mm pod). Each pass flies the pod the design
-    needs; once a smaller pod was flown and the need grew back (a cycle), the larger pod is held (`_larger_pod`) so
+    needs; once a smaller pod was flown and the need grew back (a cycle), the larger pod is held so
     the cycle settles on it (the Task 12b ruling), and a note says so."""
     sizing, bom = closed.sizing, closed.bom
-    pod_m = flown_pod_needed_m(sizing, bom)
-    if pod_m is None:
+    pod = flown_pod_needed_m(sizing, bom)
+    if pod is None:
         return closed
     passes, shrank, cycled = closed.passes, False, False
     for _ in range(POD_FLIGHT_PASSES):
-        built = _pod_built(sizing, pod_m)
+        built = _pod_built(sizing, pod)
         new_sizing, new_bom = _sized(inputs, built)
         passes += 1
         needed = needed_pod_m(new_sizing, new_bom)
-        cycled = cycled or (shrank and _exceeds_pod(needed, pod_m))
-        target = _larger_pod(pod_m, needed) if cycled else needed
+        cycled = cycled or (shrank and exceeds(needed, pod))
+        target = pod.grown_to(needed) if cycled else needed
         moved = abs(new_sizing.mtow_kg - sizing.mtow_kg) / new_sizing.mtow_kg
-        pod_moved = any(abs(a - b) > POD_DIAMETER_TOLERANCE_M for a, b in zip(target, pod_m))
+        pod_moved = exceeds(target, pod) or exceeds(pod, target)
         sizing, bom = new_sizing, new_bom
         if moved < BUILT_LOOP_TOL and not pod_moved:
-            return _pod_closed(closed, sizing, bom, built, passes, refusal, _larger_pod_notes(pod_m, needed))
-        shrank = shrank or _exceeds_pod(pod_m, target)
-        pod_m = target
+            return _pod_closed(closed, sizing, bom, built, passes, refusal, _larger_pod_notes(pod, needed))
+        shrank = shrank or exceeds(pod, target)
+        pod = target
     raise SizingDivergenceError(f"the needed-pod closure did not settle in {POD_FLIGHT_PASSES} pod-flight passes "
                                 f"(MTOW within {BUILT_LOOP_TOL:g} and the same pod): last {sizing.mtow_kg:.3f} kg, pod "
-                                f"{pod_m[0] * MM_PER_M:.1f} x {pod_m[1] * MM_PER_M:.1f} mm")
+                                f"{pod_size_text(pod, ' x ', 1)}")
 
 
-def _exceeds_pod(pod: tuple[float, float], other: tuple[float, float]) -> bool:
-    """`pod` is larger than `other` in either dimension by more than the pod search's resolution."""
-    return any(a - b > POD_DIAMETER_TOLERANCE_M for a, b in zip(pod, other))
-
-
-def _larger_pod(pod_m: tuple[float, float], needed: tuple[float, float]) -> tuple[float, float]:
-    return max(pod_m[0], needed[0]), max(pod_m[1], needed[1])
-
-
-def _larger_pod_notes(flown: tuple[float, float], needed: tuple[float, float]) -> tuple[str, ...]:
+def _larger_pod_notes(flown: PodShape, needed: PodShape) -> tuple[str, ...]:
     """The note when the settled design's parts need a smaller pod than the one flown (none when they need it)."""
-    if not any(f - n > POD_DIAMETER_TOLERANCE_M for f, n in zip(flown, needed)):
+    if not exceeds(flown, needed):
         return ()
-    return (f"payload pod: sizing flies the larger pod, {flown[0] * MM_PER_M:.0f} x {flown[1] * MM_PER_M:.0f} mm, "
-            f"where the settled design needs {needed[0] * MM_PER_M:.0f} x {needed[1] * MM_PER_M:.0f} mm (the pack is "
+    return (f"payload pod: sizing flies the larger pod, {pod_size_text(flown, ' x ')}, "
+            f"where the settled design needs {pod_size_text(needed, ' x ')} (the pack is "
             "chosen on the pod's drag, and on the smaller pod it took a pack that needs the larger one: a cycle, "
             "settled on the larger pod)",)
 

@@ -37,6 +37,7 @@ from src.tools.clearances import (  # noqa: F401  (re-exported under their names
 )
 from src.tools.electrical.placement import avionics_bay, battery_group
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, lift_unit_mass_kg
+from src.tools.sizing.pod_contents import PodContents
 from src.tools.sizing.pod_shape import PodSection
 
 COLLISION_VOLUME_TOL_M3: Final[float] = 1e-12
@@ -156,6 +157,18 @@ def required_fuselage_diameter_m(sizing: SizingOutput, bom: SelectedBOM, include
     if payload_box is not None:
         internal.append(payload_box)
     return 2 * max(c.radial_extent_m for c in internal) / RADIAL_FIT_MARGIN
+
+
+def pod_contents(sizing: SizingOutput, bom: SelectedBOM, include_payload: bool = True) -> PodContents:
+    """What rides inside a flat pod, for `pod_contents.pod_for`: the boxes the round pod's rules above count, an
+    internal payload included unless `include_payload` is False."""
+    battery, bay = sliders(sizing, bom)
+    payload_box = internal_payload_box(bom) if include_payload else None
+    gen = bom.ice_generator
+    is_fuelled: bool = gen is not None and sizing.fuel_mass_kg > 0
+    return PodContents(battery.size_m, bay.size_m, None if payload_box is None else payload_box.size_m,
+                       None if gen is None else (gen.length_m, gen.width_m, gen.height_m),
+                       sizing.fuel_mass_kg / FUEL_DENSITY_KG_M3 if is_fuelled else 0.0)
 
 
 def _tank_width_height_m(section: PodSection) -> tuple[float, float]:

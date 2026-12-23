@@ -19,6 +19,7 @@ from src.tools.aero_cad.layout import (CONSTANT_SECTION_FRACTION, FUSELAGE_CONST
                                        AircraftLayout, layout_from_sizing)
 from src.tools.electrical import placement  # noqa: E402
 from src.tools.fabrication import kit_gate  # noqa: E402
+from src.tools.fabrication.kit_pod import round_pod_for  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 
@@ -232,7 +233,7 @@ def test_packer_refuses_when_no_payload_station_leaves_the_sliders_a_slot(kit_de
 
 def test_kit_gate_places_the_payload_clear_of_the_hybrid_stack(designs: dict) -> None:
     sizing, bom = designs["g3"]
-    layout = kit_gate.default_station_layout(sizing, bom, sizing.fuselage_diameter_m)
+    layout = kit_gate.default_station_layout(sizing, bom, round_pod_for(sizing, bom, sizing.fuselage_diameter_m))
     by_name = {c.name: c for c in kit_gate._fixed_parts(sizing, bom, layout)}
     item = by_name["payload"]
     assert item.is_internal

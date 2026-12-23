@@ -79,7 +79,7 @@ def _check_above_crutch(layout: AircraftLayout, joint: WingJoint, settings: Fabr
     if bottom_m <= 0.5 * settings.sheet_for("crutch").thickness_m:
         raise KitUnavailable(f"the wing-box {part} would reach down to the crutch: a pod "
                              f"{pod.height_m * MM_PER_M:.0f} mm high has no room for the "
-                             f"{joint.socket_od_m * MM_PER_M:.0f} mm sleeve of the wing's spar")
+                             f"{joint.socket_od_m * MM_PER_M:.0f} mm sleeve of the wing's spar", grows="height")
 
 
 def _next_joint(joint: WingJoint, found: WingJoint) -> WingJoint:

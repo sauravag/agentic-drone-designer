@@ -19,6 +19,7 @@ from src.tools.aero_cad import build, oml_whole  # noqa: E402
 from src.tools.aero_cad.cad_packer import CADPackingError, OmlNotWatertightError  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.aero_cad.oml import _tail_probe, load_aircraft_oml, load_oml  # noqa: E402
+from src.tools.fabrication.kit_pod import KitPod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_oml, boom_rods, tail_slabs  # noqa: E402
 from tests.reference_designs import saved_kit_design  # noqa: E402
@@ -33,7 +34,7 @@ def _balance(monkeypatch: pytest.MonkeyPatch, leaky: set[float] | None) -> build
             raise OmlNotWatertightError(f"OML STEP at station {layout.wing_station} has no solid")
         return _packing(BAND.target, has_kit=True)
 
-    monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)
+    monkeypatch.setattr(build, "kit_pod", lambda *_, **__: KitPod(PodShape.round_pod(0.1, 1.0)))
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
     monkeypatch.setattr(build, "layout_from_sizing", lambda _s, station, *_a, **_k: _layout(station))
     monkeypatch.setattr(build, "pack_layout", pack)

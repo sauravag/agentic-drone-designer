@@ -5,7 +5,7 @@ estimates run above the kit's and so offset its under-booked pod (its closure al
 the pod side would leave it about 11 % heavy on the first pass.
 
 Four items, all from the kit's own rules and stock:
-- the pod is booked at the kit's pod-width floor (`kit_pod.kit_fuselage_diameter_m`) when that is wider than the
+- the pod is booked at the kit's pod-width floor (`fabrication.kit_pod.kit_pod`) when that is wider than the
   sized pod (the drag sees it too; sizing's own pod, the cruise-propeller limit and the gear stay sized);
 - the pod's areal density is the kit's plywood crutch-and-former pod's (`KIT_POD_AREAL_DENSITY_KG_M2`, derived by
   `scripts/derive_kit_pod_density.py`), over sizing's wetted area at the kit pod;
@@ -44,7 +44,7 @@ TAIL_BOOM_KEY: Final[str] = "tail_boom"
 
 @dataclass(frozen=True)
 class KitStructure:
-    """The run's fabrication settings and the kit's pod-width floor (`kit_pod.kit_fuselage_diameter_m`)."""
+    """The run's fabrication settings and the kit's pod-width floor (`fabrication.kit_pod.kit_pod`)."""
 
     settings: FabricationSettings
     pod_floor_m: float

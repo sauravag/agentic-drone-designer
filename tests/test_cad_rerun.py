@@ -29,6 +29,7 @@ from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.electrical.placement import WIRING_ITEM  # noqa: E402
 from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication.kit_mass import GEAR_NAME  # noqa: E402
+from src.tools.fabrication.kit_pod import KitPod  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
@@ -131,11 +132,11 @@ def _search(closed: ClosedDesign) -> build._Search:
 def test_cad_uses_the_closure_pod_anchor(closed_g1: ClosedDesign, monkeypatch: pytest.MonkeyPatch) -> None:
     captured: list[Optional[float]] = []
 
-    def spy(sizing: Any, bom: Any, settings: Any = S, anchor_m: Optional[float] = None) -> float:
+    def spy(sizing: Any, bom: Any, settings: Any = S, anchor_m: Optional[float] = None) -> KitPod:
         captured.append(anchor_m)
-        return closed_g1.built.pod.width_m  # type: ignore[union-attr]
+        return KitPod(closed_g1.built.pod)  # type: ignore[union-attr]
 
-    monkeypatch.setattr(build, "kit_fuselage_diameter_m", spy)
+    monkeypatch.setattr(build, "kit_pod", spy)
     _search(closed_g1)
     assert captured == [closed_g1.sizing.kit_pod_anchor_m] and captured[0] is not None
 

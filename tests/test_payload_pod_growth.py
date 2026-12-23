@@ -66,11 +66,11 @@ def test_hyperspectral_g1_growth(designs: dict) -> None:
     req, (sizing, bom) = _hyperspectral(designs)
     growth = payload_pod_growth(sizing, bom, req)
     assert growth is not None
-    assert growth.with_payload_m[0] == pytest.approx(2 * math.hypot(0.15, 0.15) / 2 / RADIAL_FIT_MARGIN)
+    assert growth.with_payload_m.width_m == pytest.approx(2 * math.hypot(0.15, 0.15) / 2 / RADIAL_FIT_MARGIN)
     assert growth.diameter_ratio > MAX_POD_GROWTH
     assert growth.drag_area_ratio > 1 and growth.wetted_area_ratio > 1
-    assert growth.diameter_ratio == pytest.approx(growth.with_payload_m[0] / growth.base_m[0])
-    assert growth.length_ratio == pytest.approx(growth.with_payload_m[1] / growth.base_m[1])
+    assert growth.diameter_ratio == pytest.approx(growth.with_payload_m.width_m / growth.base_m.width_m)
+    assert growth.length_ratio == pytest.approx(growth.with_payload_m.length_m / growth.base_m.length_m)
 
 
 def test_pod_growth_is_reported_past_the_kit_cap(designs: dict) -> None:
@@ -105,8 +105,8 @@ def test_growth_carries_the_pod_shell_mass_cost(designs: dict) -> None:
     req, (sizing, bom) = _hyperspectral(designs)
     growth = payload_pod_growth(sizing, bom, req)
     assert growth is not None
-    base = pod_shell_kg(sizing.mtow_kg, PodShape.round_pod(*growth.base_m), kit_built=False)
-    grown = pod_shell_kg(sizing.mtow_kg, PodShape.round_pod(*growth.with_payload_m), kit_built=False)
+    base = pod_shell_kg(sizing.mtow_kg, growth.base_m, kit_built=False)
+    grown = pod_shell_kg(sizing.mtow_kg, growth.with_payload_m, kit_built=False)
     assert growth.mass_delta_kg == pytest.approx(grown - base) and growth.mass_delta_kg > 0
     assert f"pod shell mass +{growth.mass_delta_kg * 1000:.0f} g" in pod_growth_text(growth, False)
 
@@ -120,17 +120,18 @@ def test_pod_shell_mass_is_the_models_fuselage_item(designs: dict) -> None:
 def test_flown_pod_quotes_the_built_pod(designs: dict) -> None:
     req, (sizing, bom) = _hyperspectral(designs)
     free = payload_pod_growth(sizing, bom, req)
-    built = sizing.model_copy(update={"built_pod_diameter_m": 1.2 * free.base_m[0],
-                                      "built_pod_length_m": free.with_payload_m[1],
-                                      "kit_pod_anchor_m": free.base_m[0]})  # a kit's built pod carries its anchor
+    built = sizing.model_copy(update={"built_pod_diameter_m": 1.2 * free.base_m.width_m,
+                                      "built_pod_length_m": free.with_payload_m.length_m,
+                                      "kit_pod_anchor_m": free.base_m.width_m})  # a kit's built pod carries its anchor
     flown = payload_pod_growth(built, bom, req)
-    assert flown.with_payload_m == (1.2 * free.base_m[0], free.with_payload_m[1])
+    assert flown.with_payload_m == PodShape.round_pod(1.2 * free.base_m.width_m, free.with_payload_m.length_m)
     assert flown.drag_area_ratio < free.drag_area_ratio and flown.diameter_ratio == pytest.approx(1.2)
     assert "is built at" in pod_growth_text(flown, True) and CAP_PHRASE not in pod_growth_text(flown, True)
 
 
 def _growth(d_ratio: float, l_ratio: float) -> PodGrowth:
-    return PodGrowth("Custom payload", (0.1, 1.0), (0.1 * d_ratio, 1.0 * l_ratio), 1.1, 1.1, 0.5, 0.52)
+    return PodGrowth("Custom payload", PodShape.round_pod(0.1, 1.0),
+                     PodShape.round_pod(0.1 * d_ratio, 1.0 * l_ratio), 1.1, 1.1, 0.5, 0.52)
 
 
 def test_row_text_shows_only_the_dimension_that_grows() -> None:
@@ -161,9 +162,9 @@ def test_closure_flown_report_line_names_the_built_pod(designs: dict, tmp_path: 
     req, (sizing, bom) = _hyperspectral(designs)
     free = payload_pod_growth(sizing, bom, req)
     # a kit's flown pod always carries its growth-cap anchor (a no-kit design's, Task 12b, has none)
-    sizing = sizing.model_copy(update={"structure_source": "kit", "built_pod_diameter_m": 1.2 * free.base_m[0],
-                                       "built_pod_length_m": free.with_payload_m[1],
-                                       "kit_pod_anchor_m": free.base_m[0]})
+    sizing = sizing.model_copy(update={"structure_source": "kit", "built_pod_diameter_m": 1.2 * free.base_m.width_m,
+                                       "built_pod_length_m": free.with_payload_m.length_m,
+                                       "kit_pod_anchor_m": free.base_m.width_m})
     inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=req, sizing=sizing, bom=bom, aero=None,
                                  cad=None, fcs=None, converged=True, iterations=1)
     section = "\n".join(report.as_built_section(inputs))

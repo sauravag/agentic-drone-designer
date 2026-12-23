@@ -21,7 +21,7 @@ from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_CONSTANT_S
                                        layout_from_sizing)
 from src.tools.aero_cad.openvsp_builder import build_model, export_oml  # noqa: E402
 from src.tools.database.matcher import select_bom  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
@@ -44,9 +44,9 @@ def built_designs(catalog: Path) -> dict[str, Design]:
 
 
 def _kit_layout(sizing: SizingOutput, bom: SelectedBOM) -> AircraftLayout:
-    """The pod at the kit diameter (`kit_fuselage_diameter_m`) and the length its parts need, wing at the default
+    """The pod at the kit diameter (`kit_pod`) and the length its parts need, wing at the default
     station."""
-    diameter: float = kit_fuselage_diameter_m(sizing, bom)
+    diameter: float = kit_pod(sizing, bom).pod.width_m
     length: float = components.required_fuselage_length_m(sizing, bom, diameter)
     return layout_from_sizing(sizing, DEFAULT_WING_STATION, PodShape.round_pod(diameter, length),
                               propeller_diameter_m=bom.cruise_propeller.diameter_m)

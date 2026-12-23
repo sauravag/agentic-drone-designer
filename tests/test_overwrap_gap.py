@@ -12,7 +12,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m, wing_box_plate_gap_m
 from src.tools.fabrication.kit_gate import default_station_layout, kit_refusal, kit_refusal_cause
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
+from src.tools.fabrication.kit_pod import kit_pod, round_pod_for
 from src.tools.fabrication.overwrap import OVERWRAP_GAP_CAUSE, OverwrapGap, size_overwrap
 from src.tools.fabrication.spar_choice import kit_spar_plan
 from src.tools.fabrication.tubes import WRAP_SIDES, KitUnavailable, all_refused, plate_loads
@@ -48,7 +48,7 @@ def test_no_refusal_when_the_overwrap_fits() -> None:
 
 
 def test_an_unchecked_fit_sizes_the_same_overwrap() -> None:
-    """`fit=False` (the pod search's counterfactual, `kit_pod.overwrap_free_pod_m`) sizes the wrap and skips the fit."""
+    """`fit=False` (the pod search's counterfactual, `kit_pod.overwrap_free_pod`) sizes the wrap and skips the fit."""
     assert size_overwrap(MOMENT_NM, SOCKET_22, NARROW_GAP_M, S, fit=False) == size_overwrap(
         MOMENT_NM, SOCKET_22, WIDE_GAP_M, S)
 
@@ -72,7 +72,7 @@ def test_g1_at_n_6_3_on_its_default_pod_is_refused_at_the_overwrap_with_the_widt
     (165.9 mm), its 16 mm socket's overwrap is 106 mm long and the plates stand 92 mm apart. The pod search's wing-box
     floor (`kit_pod.pod_fits_kit`) is refused with the cause and both widths."""
     _, sizing, bom = saved_kit_design("g1_custom")
-    layout = default_station_layout(sizing, bom, G1_FITTED_POD_M)
+    layout = default_station_layout(sizing, bom, round_pod_for(sizing, bom, G1_FITTED_POD_M))
     spar = kit_spar_plan(sizing, layout, load_airfoil(layout.airfoil), OVER, strict_pin=False)
     with pytest.raises(OverwrapGap) as caught:
         wing_box_floor_m(layout, spar, OVER, plate_loads(sizing, OVER))
@@ -87,7 +87,8 @@ def test_the_kit_gate_reports_the_cause_of_its_refusal() -> None:
     The default loads built there until Task 6; under the V_C gust they are refused there on the socket too, and
     build on the kit pod the search widens to (180.9 mm; Task 17, task17-logs/d/saved-g1-kit-probe.log)."""
     _, sizing, bom = saved_kit_design("g1_custom")
-    assert kit_refusal_cause(sizing, bom, G1_FITTED_POD_M, OVER) == "socket"
-    assert kit_refusal(sizing, bom, G1_FITTED_POD_M, OVER).startswith("no stock tube can sleeve the 12 mm spar tube")
-    assert kit_refusal_cause(sizing, bom, G1_FITTED_POD_M, S) == "socket"
-    assert kit_refusal_cause(sizing, bom, kit_fuselage_diameter_m(sizing, bom, S), S) is None
+    fitted = round_pod_for(sizing, bom, G1_FITTED_POD_M)
+    assert kit_refusal_cause(sizing, bom, fitted, OVER) == "socket"
+    assert kit_refusal(sizing, bom, fitted, OVER).startswith("no stock tube can sleeve the 12 mm spar tube")
+    assert kit_refusal_cause(sizing, bom, fitted, S) == "socket"
+    assert kit_refusal_cause(sizing, bom, kit_pod(sizing, bom, S).pod, S) is None

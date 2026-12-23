@@ -11,6 +11,8 @@ import pytest
 pytest.importorskip("build123d")
 
 from src.tools.aero_cad import build  # noqa: E402
+from src.tools.fabrication.kit_pod import KitPod  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 
 BAND = SimpleNamespace(minimum=0.08, maximum=0.14, target=0.11)
 FIRST_STATION: float = 0.30
@@ -37,7 +39,8 @@ def _run(monkeypatch: pytest.MonkeyPatch, group: int, kit_stations: set[float],
     """Balance a fake design: every station balanced at the target margin (or `margins`), a kit only at
     `kit_stations`."""
     margins = margins or {}
-    monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)  # Task 15: the anchor is a keyword
+    # Task 15: the anchor is a keyword
+    monkeypatch.setattr(build, "kit_pod", lambda *_, **__: KitPod(PodShape.round_pod(0.1, 1.0)))
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
     monkeypatch.setattr(build, "layout_from_sizing", lambda _s, station, *_a, **_k: _layout(station))
     monkeypatch.setattr(build, "pack_layout", lambda _s, _b, _a, layout, *_r: _packing(
@@ -77,7 +80,7 @@ def _trim_search(monkeypatch: pytest.MonkeyPatch, fails: callable) -> tuple[buil
     """A search whose stub OpenVSP export leaves no solid OML at the stations `fails` names (as g1 at 0.15 did,
     Docker 2026-12-16); every other station packs at the band's target margin. Returns the search and the stations
     analysed, in order."""
-    monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)
+    monkeypatch.setattr(build, "kit_pod", lambda *_, **__: KitPod(PodShape.round_pod(0.1, 1.0)))
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
     monkeypatch.setattr(build, "layout_from_sizing", lambda _s, station, *_a, **_k: _layout(station))
     monkeypatch.setattr(build, "pack_layout", lambda *_a, **_k: _packing(BAND.target, False))

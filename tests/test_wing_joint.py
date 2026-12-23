@@ -58,11 +58,12 @@ def _kits_spar(flat: Flat, layout: AircraftLayout, settings: FabricationSettings
 
 
 # ---------------------------------------------------------------------------------------------- the loop ---
-@pytest.mark.parametrize(("case", "sleeve_mm", "width_mm"), [("g1", 14, 111.2), ("g1_vtail", 16, 110.35),
-                                                              ("g1_epp_hand", 20, 109.7), ("g1_hand", 24, 122.8)])
+@pytest.mark.parametrize(("case", "sleeve_mm", "width_mm"), [("g1", 14, 112.2), ("g1_vtail", 16, 111.35),
+                                                              ("g1_epp_hand", 20, 110.7), ("g1_hand", 24, 123.8)])
 def test_the_joint_settles_and_only_ever_grows(case: str, sleeve_mm: float, width_mm: float,
                                                monkeypatch: pytest.MonkeyPatch) -> None:
-    """Sleeves and widths as found by hand-set wing heights on 2026-12-23 (the plan's table for option B)."""
+    """Sleeves and widths as found by hand-set wing heights on 2026-12-23 (the plan's table for option B),
+    1 mm wider for a wrap laid by hand."""
     flat, asked, real = _flat(case), [], wing_joint.seated_layout
 
     def record(sizing: SizingOutput, layout: AircraftLayout, joint: WingJoint) -> AircraftLayout:
@@ -82,7 +83,7 @@ def test_the_joint_settles_and_only_ever_grows(case: str, sleeve_mm: float, widt
 def test_a_pod_too_narrow_for_the_wrap_still_learns_its_least_width() -> None:
     """g1_hand's contents alone give 121.9 mm, where the wrap does not fit: the joint has to say how wide it must be."""
     narrow = closed_on("g1_hand", PodShape.flat(0.1219, 0.1145, 0.687), STATIONS["g1_hand"])
-    assert least_pod_width_m(settled_joint(narrow.sizing, narrow.layout, S)) == pytest.approx(0.1228, abs=1e-4)
+    assert least_pod_width_m(settled_joint(narrow.sizing, narrow.layout, S)) == pytest.approx(0.1238, abs=1e-4)
 
 
 def test_a_joint_keeps_the_largest_sizes_seen_but_the_last_rounds_boss(monkeypatch: pytest.MonkeyPatch) -> None:

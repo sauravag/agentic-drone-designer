@@ -281,6 +281,25 @@ def _servo_bay_y(stations: Sequence[float], wing: SurfacePlanform) -> float:
     return 0.5 * sum(AILERON_ETA) * wing.semi_span_m
 
 
+def clear_servo_y(stations: Sequence[float], wing: SurfacePlanform, settings: FabricationSettings) -> float:
+    """`_servo_bay_y` moved off a rib that would stand in the servo's plate: to the rib's inner side, so that the
+    servo's lead needs no hole through that rib, or to its outer side where the aileron starts too close."""
+    y, half_plate = _servo_bay_y(stations, wing), SERVO_PLATE_SPAN_M / 2.0
+    reach = half_plate + settings.sheet_for("rib").thickness_m / 2.0
+    rib = next((station for station in stations if abs(station - y) < reach), None)
+    if rib is None:
+        return y
+    return rib - reach if rib - reach - half_plate >= AILERON_ETA[0] * wing.semi_span_m else rib + reach
+
+
+def _servo_y(stations: Sequence[float], layout: AircraftLayout, settings: FabricationSettings) -> float:
+    """Where the aileron servo sits. A round pod's kits keep it in the middle even with a rib through its plate, as they
+    were cut (they are retired with the round pod)."""
+    if layout.pod.is_round:
+        return _servo_bay_y(stations, layout.wing)
+    return clear_servo_y(stations, layout.wing, settings)
+
+
 def _wing_rib_profile(airfoil: AirfoilShape, chord: float, member: TubeStock, spar: SparPlan,
                       settings: FabricationSettings) -> bd.Face:
     """Rib outline; with the D-box its skin is inset by the sheet thickness ahead of the D-box web (R45)."""
@@ -413,7 +432,7 @@ def root_pin_check(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan
 def _root_rib(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings) -> KitPart:
     """The root doubler `WR-01` exactly as `wing_ribs` cuts it (its finished checks run as it is built)."""
     stations = wing_rib_stations(spar, layout.wing.semi_span_m)
-    return _wing_rib(0, stations[0], _servo_bay_y(stations, layout.wing), layout, airfoil, spar, settings)[0]
+    return _wing_rib(0, stations[0], _servo_y(stations, layout, settings), layout, airfoil, spar, settings)[0]
 
 
 def root_doubler(layout: AircraftLayout, spar: SparPlan, airfoil: AirfoilShape,
@@ -504,7 +523,7 @@ def wing_ribs(
     """Right-panel ribs `WR-01…` (+ aileron pieces `WR-kA`, servo plate `WR-SV`, pin boss `WR-PD` when needed),
     then the left panel `WL-…`, then the R36 captive-nut plates `NP-R`, `NP-L`."""
     stations = wing_rib_stations(spar, layout.wing.semi_span_m)
-    servo_y = _servo_bay_y(stations, layout.wing)
+    servo_y = _servo_y(stations, layout, settings)
     right = [p for i, y in enumerate(stations) for p in _wing_rib(i, y, servo_y, layout, airfoil, spar, settings)]
     right.append(_servo_plate(layout.wing, servo_y))
     right.extend(_root_pin_boss(layout, airfoil, spar, settings))

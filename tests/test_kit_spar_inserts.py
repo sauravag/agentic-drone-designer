@@ -41,7 +41,7 @@ from src.tools.fabrication.spar_inserts import SparInsert
 from src.tools.fabrication.tubes import NOMINAL_PIN, SparPlan, SparSegment
 from src.tools.fabrication.kit_export import build_sheet_text
 from src.tools.fabrication.kit_mass import _tube, kit_mass_kg
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
+from src.tools.fabrication.kit_pod import kit_pod
 from src.tools.fabrication.spar_inserts import UNVERIFIED_BOND_WARNING, insert_notes
 from src.tools.fabrication.tubes import KitUnavailable, load_cases, tube_ratio
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
@@ -90,7 +90,7 @@ def _g1_layout(n_limit: float) -> AircraftLayout:
     # calibrated on; saved g1 carries the Raptor, whose wing the V_C gust refuses at its own root
     _, sizing, bom = saved_kit_design("g1_custom")
     diameter = max(sizing.fuselage_diameter_m,
-                   kit_fuselage_diameter_m(sizing, bom, S.model_copy(update={"n_limit": n_limit})))
+                   kit_pod(sizing, bom, S.model_copy(update={"n_limit": n_limit})).pod.width_m)
     return layout_from_sizing(sizing, STATION_LAYOUT,
                               PodShape.round_pod(diameter,
                                                  components.required_fuselage_length_m(sizing, bom, diameter)))

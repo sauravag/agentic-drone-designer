@@ -71,6 +71,7 @@ from src.tools.fabrication.tubes import (
     MIN_WEB_M,
     KitUnavailable,
     PlateLoads,
+    PodSide,
     StationRefusal,
     SparPlan,
     boom_tube,
@@ -148,7 +149,7 @@ def firewall_station(layout: AircraftLayout, settings: FabricationSettings,
     if in_pod:
         station = min(station, min(in_pod) - COMPONENT_GAP_M - 2.0 * settings.sheet_for("bulkhead").thickness_m)
     if layout.pod.section_at(station).inset(settings.fuselage_cover_thickness_m) == EMPTY_SECTION:
-        raise KitUnavailable(f"no room for a firewall ahead of the components (x = {station:.3f} m)")
+        raise KitUnavailable(f"no room for a firewall ahead of the components (x = {station:.3f} m)", grows="height")
     return station
 
 
@@ -230,14 +231,15 @@ def _boom_mount_stations(layout: AircraftLayout, settings: FabricationSettings) 
         return min(inner.half_width_m, inner.half_height_m) - hole / 2.0 - abs(boom.z_m) - abs(boom.y_m) >= MIN_WEB_M
 
     first = boom.x_start_m + t
+    lower: PodSide = "height" if layout.pod.height_m <= layout.pod.width_m else "width"  # which side sets the rim
     if not has_rim(first):
-        raise KitUnavailable(f"BM-1: the tail cone is too thin for the {hole * 1e3:.0f} mm boom hole")
+        raise KitUnavailable(f"BM-1: the tail cone is too thin for the {hole * 1e3:.0f} mm boom hole", grows=lower)
     lo, hi = first, layout.fuselage_length_m - t
     for _ in range(BISECTION_ITERATIONS):
         lo, hi = ((lo + hi) / 2.0, hi) if has_rim((lo + hi) / 2.0) else (lo, (lo + hi) / 2.0)
     if lo - first < BOOM_MOUNT_MIN_SPACING_M:
         raise KitUnavailable(f"BM-1 and BM-2 would be only {(lo - first) * 1e3:.0f} mm apart "
-                             f"(need {BOOM_MOUNT_MIN_SPACING_M * 1e3:.0f} mm)")
+                             f"(need {BOOM_MOUNT_MIN_SPACING_M * 1e3:.0f} mm)", grows=lower)
     return first, lo
 
 
@@ -278,7 +280,7 @@ def _plate_outer_y(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
         return hi
     if not fits(lo):
         raise KitUnavailable("the wing-box plates do not fit under the skin at the socket "
-                             f"({rim.half_height_m * 1e3:.0f} mm rim)")
+                             f"({rim.half_height_m * 1e3:.0f} mm rim)", grows="height")
     for _ in range(BISECTION_ITERATIONS):
         lo, hi = ((lo + hi) / 2.0, hi) if fits((lo + hi) / 2.0) else (lo, (lo + hi) / 2.0)
     return lo
@@ -300,10 +302,11 @@ def wing_box_mount(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
     z_bottom = holes.socket.y_m - holes.socket.diameter_m / 2.0 - MIN_WEB_M
     z_top = rim.half_height_at(y_outer)
     if z_bottom <= settings.sheet_for("crutch").thickness_m / 2.0:
-        raise StationRefusal("the wing-box plates would reach down to the crutch")
+        raise StationRefusal("the wing-box plates would reach down to the crutch", grows="height")
     tab_z = (z_bottom + MOUNT_TAB_INSET_M, z_top - MOUNT_TAB_INSET_M)
     if tab_z[1] - tab_z[0] < MOUNT_TAB_MIN_HEIGHT_M:
-        raise StationRefusal(f"the wing-box plates are too shallow ({(z_top - z_bottom) * 1e3:.1f} mm) for their tabs")
+        raise StationRefusal(f"the wing-box plates are too shallow ({(z_top - z_bottom) * 1e3:.1f} mm) for their tabs",
+                             grows="height")
     mount = Mount(fore, x_max, (fore + t_former, pin_station), (z_bottom, z_top), tab_z,
                   y_outer - t_plate, y_outer, holes)
     if layout.pod.is_round:

@@ -16,7 +16,7 @@ from src.tools.aero_cad import build, cad_packer, components, stability  # noqa:
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.fabrication.kit import BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE, TAIL_CONE_SLOT_NOTE  # noqa: E402
 from src.tools.fabrication.kit_mass import GEAR_NAME  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.sizing.topology import surface_laminar_fraction  # noqa: E402
 from src.tools.sizing.pod_record import sized_pod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
@@ -37,7 +37,7 @@ from src.tools.sizing import layouts as sizing_layouts  # noqa: E402
 
 
 def _pusher_layout(sizing, bom, station: float = 0.30) -> AircraftLayout:
-    diameter: float = max(sizing.fuselage_diameter_m, kit_fuselage_diameter_m(sizing, bom))
+    diameter: float = max(sizing.fuselage_diameter_m, kit_pod(sizing, bom).pod.width_m)
     return layout_from_sizing(sizing, station,
                               PodShape.round_pod(diameter,
                                                  components.required_fuselage_length_m(sizing, bom, diameter)),

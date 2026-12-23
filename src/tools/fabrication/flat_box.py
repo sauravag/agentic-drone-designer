@@ -30,7 +30,7 @@ from src.tools.fabrication.kit import KitPart, LinearStock
 from src.tools.fabrication.pin_holes import hole_tab_bottom_m
 from src.tools.fabrication.rib_outline import Hole, drill, rect_face, single_face
 from src.tools.fabrication.spar_insert_plan import CAUSE_RANK
-from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, SparPlan, StationRefusal, rollup_state
+from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, PodSide, SparPlan, StationRefusal, rollup_state
 from src.tools.fabrication.wing_box_bosses import SOCKET_BOSS_WIDTH_M
 from src.tools.sizing.pod_shape import PodSection, PodShape
 from src.units import MM_PER_M
@@ -69,6 +69,7 @@ class WingBoxOffSection(StationRefusal):
     longer pod, so it leads the refusals of tubes that are too weak (`tubes.refusal_rank`)."""
 
     cause: Final[str] = WING_BOX_OFF_SECTION_CAUSE
+    grows: PodSide = "length"
     rank: Final[int] = max(CAUSE_RANK.values()) + 1
 
     def __init__(self, message: str, *, aft_m: float, section_end_m: float) -> None:
@@ -114,7 +115,7 @@ def _check_above_crutch(lowest_m: float, least_m: float, pod: PodShape, what: st
     if lowest_m < least_m - FIT_EPS_M:
         short_mm = math.ceil(2.0 * (least_m - lowest_m) * MM_PER_M / SHORT_STEP_MM) * SHORT_STEP_MM
         raise refusal(f"{what} would reach down to the crutch: the pod is {pod.height_m * MM_PER_M:.1f} mm high and "
-                      f"would have to be at least {short_mm:.1f} mm higher")
+                      f"would have to be at least {short_mm:.1f} mm higher", grows="height")
 
 
 def flat_mount(mount: Mount, boss_hole: Hole, box: WingBox, pod: PodShape, settings: FabricationSettings) -> Mount:

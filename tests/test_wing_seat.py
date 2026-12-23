@@ -127,9 +127,9 @@ def test_a_flat_pods_joint_follows_its_width_on_the_tapers() -> None:
     assert wing_joint_y_m(G1_POD.section_at(0.15 * 0.687), G1_POD) == pytest.approx(0.9 * 0.05565)
 
 
-@pytest.mark.parametrize(("wrap_mm", "width_mm"), [(92.2, 111.2), (91.3, 110.3), (90.7, 109.7), (103.8, 122.8)])
-def test_the_least_width_is_the_wrap_and_nineteen_millimetres(wrap_mm: float, width_mm: float) -> None:
-    """Each side: cover 1.5, web 2, plate 3 and boss 3 mm."""
+@pytest.mark.parametrize(("wrap_mm", "width_mm"), [(92.2, 112.2), (91.3, 111.3), (90.7, 110.7), (103.8, 123.8)])
+def test_the_least_width_is_the_wrap_and_twenty_millimetres(wrap_mm: float, width_mm: float) -> None:
+    """Each side: cover 1.5, web 2, plate 3 and boss 3 mm; and 1 mm to spare for a wrap laid by hand."""
     joint = WingJoint(socket_od_m=0.014, wrap_length_m=wrap_mm / 1e3, boss_m=0.003, wood_over_m=0.009)
     assert least_pod_width_m(joint) == pytest.approx(width_mm / 1e3, abs=1e-9)
     assert least_pod_width_m(dataclasses.replace(joint, boss_m=0.0)) == pytest.approx(width_mm / 1e3 - 0.006, abs=1e-9)

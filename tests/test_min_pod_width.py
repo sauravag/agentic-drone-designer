@@ -16,7 +16,7 @@ from src.schemas.knobs import (MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, OVERRIDE_D
                                ROOT_THICKNESS_SCALE_KEY)
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication.kit_gate import default_station_layout
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
+from src.tools.fabrication.kit_pod import kit_pod
 from src.tools.fabrication.tubes import load_cases, tube_ratio
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
@@ -58,7 +58,7 @@ def test_a_set_width_is_sizings_pod_and_the_kit_pod_is_at_least_it(catalog) -> N
     sizing = size_aircraft(G1_EPP_HAND, {MIN_POD_DIAMETER_KEY: WIDTH_M, "root_thickness_scale": ROOT_THICKNESS_CAP})
     assert sizing.fuselage_diameter_m == WIDTH_M
     bom = select_bom(catalog, component_needs(sizing, G1_EPP_HAND))
-    layout = default_station_layout(sizing, bom, kit_fuselage_diameter_m(sizing, bom, S))
+    layout = default_station_layout(sizing, bom, kit_pod(sizing, bom, S).pod)
     assert layout.fuselage_diameter_m >= WIDTH_M  # the kit pod is never narrower than sizing's
     # the EPP kit selects its spar from sizing's pod, the inputs sizing selected it from
     assert epp_kit.kit_wing_spar_inputs(sizing, S).joint_y_m > epp_kit.kit_wing_spar_inputs(plain, S).joint_y_m

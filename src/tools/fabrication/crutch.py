@@ -90,7 +90,9 @@ def crutch_part(frame: Frame) -> KitPart:
     """The crutch: component openings, each rail kept at least crutch_rail_min_m wide along its whole length (rail
     tips trimmed, inner ends shortened within the gap allowance, else refused: `crutch_rails`, ruling K-51)."""
     least, edge = frame.settings.crutch_rail_min_m, _crutch_edge(frame)
-    plans = [(name, plan_rails(name, box, edge, least, COMPONENT_GAP_M / 2.0)) for name, box in _crutch_openings(frame)]
+    is_flat = not frame.layout.pod.is_round
+    plans = [(name, plan_rails(name, box, edge, least, COMPONENT_GAP_M / 2.0, may_start_behind=is_flat))
+             for name, box in _crutch_openings(frame)]
     cuts = [(name, rect_face(*box)) for name, plan in plans for box in (plan.opening, *plan.trims)]
     body = _crutch_body(frame, _crutch_outline(frame), cuts)
     slots = _crutch_slots(frame)

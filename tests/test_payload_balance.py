@@ -23,6 +23,8 @@ from src.schemas.components import SelectedBOM  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import build, cad_packer  # noqa: E402
 from src.tools.aero_cad.layout import WING_STATION_BOUNDS  # noqa: E402
+from src.tools.fabrication.kit_pod import KitPod  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
@@ -44,7 +46,7 @@ def _stub_search(monkeypatch: pytest.MonkeyPatch, margin: Callable[[float], floa
         return SimpleNamespace(static_margin=sm, band=BAND, interference_count=0, kit=object(), components=(),
                                is_balanced=BAND.minimum <= sm <= BAND.maximum, clearance=SimpleNamespace(strikes=False))
 
-    monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)
+    monkeypatch.setattr(build, "kit_pod", lambda *_, **__: KitPod(PodShape.round_pod(0.1, 1.0)))
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
     monkeypatch.setattr(build, "layout_from_sizing", layout)
     monkeypatch.setattr(build, "pack_layout", packing)

@@ -47,7 +47,7 @@ def g1_kit() -> tuple[Any, Any, float]:
     sizing = size_aircraft(req, KIT_VARIANT_KNOBS["g1_kit"])
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
-    return sizing, bom, kit_pod.kit_fuselage_diameter_m(sizing, bom, S)
+    return sizing, bom, kit_pod.kit_pod(sizing, bom, S).pod.width_m
 
 
 def _root_od(spar: Any) -> float:
@@ -124,7 +124,7 @@ FIRST_ROOT_OD_M, NEXT_ROOT_OD_M = 0.024, 0.028
 def two_root_g1_hand() -> tuple[Any, Any, Any]:
     # master merge: the old saved g1_hand record (g1_hand_custom since payload placement Task 11c), the stand-in's
     sizing, bom = saved_kit_design("g1_hand_custom")[1:]
-    diameter = kit_pod.kit_fuselage_diameter_m(sizing, bom, S) + TWO_ROOT_POD_EXTRA_M
+    diameter = kit_pod.kit_pod(sizing, bom, S).pod.width_m + TWO_ROOT_POD_EXTRA_M
     layout = layout_from_sizing(sizing, 0.30,
                                 PodShape.round_pod(diameter,
                                                    components.required_fuselage_length_m(sizing, bom, diameter)))
@@ -173,8 +173,8 @@ def test_when_every_root_refuses_the_refusal_names_each(lever_end_g1: tuple, mon
 def test_a_design_without_a_cruise_speed_keeps_the_strength_plan_floor(kit_designs: dict) -> None:
     sizing, bom = kit_designs["g1"]
     legacy = sizing.model_copy(update={"v_cruise_ms": None})
-    diameter = kit_pod.kit_fuselage_diameter_m(sizing, bom, S)
-    assert kit_pod._wing_box_floor_m(legacy, bom, diameter, S) is not None
+    diameter = kit_pod.kit_pod(sizing, bom, S).pod.width_m
+    assert kit_pod._wing_box_floor_m(legacy, kit_pod.round_pod_for(legacy, bom, diameter), S) is not None
 
 
 # ------------------------------------------------------------------------------------------ M3 ---
