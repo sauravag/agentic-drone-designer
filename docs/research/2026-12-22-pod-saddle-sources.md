@@ -106,16 +106,31 @@ https://everyspec.com/DoD/DoD-PUBLICATIONS/ANC-18_JUN-1951_50480/ (a scan, read 
 deformation" at the limit load.
 
 The plan checked the deck's punch-through and tabs against the 7 MPa of panel shear. Their loads act across the plies, where
-7 MPa is almost twice what ANC-18 gives, so the code uses 3.72 MPa there. ANC-18 calls table 2-12 "a rough guide in
-preliminary design work".
+7 MPa is almost twice what ANC-18 gives, so the code uses 3.72 MPa there. Table 2-12's footnote: "These simplified strength
+calculations are to be used only as a rough guide in preliminary design work, and are not acceptable for final design when the
+results obtained differ considerably from those obtained by the more accurate methods given in this bulletin." The parts read
+here give no more accurate figure for shear in the plane of the plies, so the condition can be neither met nor ruled out.
+The code therefore sets the peak shear stress (1.5 times the average of a rectangle) against it, keeps 15 percent in hand,
+and the build sheet asks for a load test.
+
+**Crushing of the deck's face, 9.51 MPa.** Table 2-12, page 46, "Bearing at right angles to plane of plywood": "Compression
+perpendicular to grain"; table 2-6, page 21, birch (Betula spp.), column (13): 1,380 psi. Section 2.1000, page 20, says what it
+is: wood has no definite ultimate strength that way, so the stress at the proportional limit, lowered for variability, "was
+increased by 50 percent to get design values comparable to those for bending, compression parallel to grain, and shear".
+
+**A sheet bent in its own plane, 19.7 MPa** (the end frames, and the formers over the deck's tabs). The compressed edge gives
+way first: eq. 2:51 with table 2-13's 3,590, 3,200 and 1,800 psi is lowest at 49.3 degrees to the grain, 2,866 psi. In
+tension the kit's figure is 23.4 MPa. The grain of these parts may then run any way.
 
 ### Stand-ins
 
-- The frame's ledge is two bolt diameters deep.
-- The deck has two 30 mm tabs in each former.
-- Each end frame has two 20 mm shear tabs through the base and the deck.
-- The bolts start 80 mm apart across the pod.
-- The bolt stands half the frame's thickness and the 0.2 mm fit clearance from the former.
+- An end frame's two sheets stand 4.5 mm (M4) or 6 mm (M5) apart, on spacers of the kit's plywood.
+- They are at least two bolt diameters deep under the washer; bending usually asks for more.
+- One 30 mm shear tab in the foot of each sheet.
+- The former stands the fit clearance, 0.2 mm, outside the frame.
+- The washer's load spreads at 45 degrees through the deck on its way to the former.
+
+Rulings, not sources (coordinator, 2026-12-23): every ratio at most 0.85, M4 the smallest bolt, nylon bolts for Group 1 only.
 
 ### Why there are shear tabs
 

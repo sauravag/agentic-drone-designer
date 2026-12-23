@@ -12,44 +12,44 @@ from typing import Final
 import pytest
 
 pytest.importorskip("build123d")
-from src.schemas.fabrication import DEFAULT_FABRICATION, PSI_TO_PA, SheetStock
+from src.schemas.fabrication import DEFAULT_FABRICATION, PSI_TO_PA, FabricationSettings, SheetStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication import load_case_basis as basis
-from src.tools.fabrication.bolt_stock import (BOLT_SIZES, DEFAULT_BOLT, LARGE_WASHERS, LARGE_WASHERS_BASIS, M3, M4,
-                                              M5)
-from src.tools.fabrication.saddle_checks import (BOLT_SPAN_BASIS, BOLT_SPAN_M, DECK_TAB_BASIS, DECK_TAB_WIDTH_M,
-                                                 LEDGE_DEPTH_BASIS, SHEAR_TAB_BASIS,
-                                                 WINGTIP_BASIS, SaddleCase, SaddleGeometry, SaddleRefusal, _ladder,
-                                                 bolt_tension_n, bolt_to_former_m, bolts_without_shear_tabs,
-                                                 choose_saddle, design_saddle, max_bolt_span_m, saddle_cases,
-                                                 saddle_checks, saddle_frames_m)
+from src.tools.fabrication import saddle_checks as saddle_checks_module
+from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, LARGE_WASHERS, LARGE_WASHERS_BASIS, M4, M5
+from src.tools.fabrication.saddle_checks import (FRAME_DEPTH_BASIS, FRAME_SLITS_BASIS, NOT_CHECKED, RATIO_LIMIT,
+                                                 RATIO_LIMIT_BASIS, SADDLE_BOLTS_BASIS, SHEAR_TAB_BASIS, WINGTIP_BASIS,
+                                                 SaddleCase, SaddleGeometry, SaddleRefusal, SaddleSeat, _candidates,
+                                                 _plate_pull_n, bolt_tension_n, bolt_to_former_m,
+                                                 bolts_without_shear_tabs, choose_saddle, design_saddle, saddle_band_m,
+                                                 saddle_cases, saddle_checks, saddle_frames_m)
 from src.tools.fabrication.spar_choice import kit_spar_torsion
 from src.tools.fabrication.tubes import NOMINAL_PIN, KitUnavailable, SparPlan, plate_loads
 from src.tools.fabrication.wing_parts import socket_axis_m
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.yaw_inertia import mass_pieces, wing_shares, yaw_gyration
 from src.tools.sizing.pod_record import record_of
-from src.tools.sizing.pod_shape import PodSection, PodShape
+from src.tools.sizing.pod_shape import PodShape
 from tests.reference_designs import saved_kit_design
 
 SEED: Final[int] = 7
 RANDOM_CASES: Final[int] = 300
 S = DEFAULT_FABRICATION
-G: Final[SaddleGeometry] = SaddleGeometry(frame_gap_m=0.120, bolt_span_m=0.080, frame_layers=1, bolt=M4)
+# a 111 mm pod's saddle: plates 108 mm apart, a 6 mm deck, 15 mm of frame under the washers
+G: Final[SaddleGeometry] = SaddleGeometry(
+    frame_gap_m=0.120, bolt_span_m=0.080, bolt=M4, plate_span_m=0.108, frame_depth_m=0.015, deck_thickness_m=0.006,
+    deck_tab_width_m=0.024, former_head_m=0.009, former_post_m=0.003)
 CASE: Final[SaddleCase] = SaddleCase("lift", 200.0, 6.0, 5.0)
 CENTRE_MOMENT_NM: Final[float] = 36.0
+# g1's pod, 111 x 106 mm with 13.25 mm corners, and room for deep frames
+SEAT: Final[SaddleSeat] = SaddleSeat(PodShape.flat(0.111, 0.106, 0.687).full_section, 0.030)
 
 
 def _pull(tension_n: float) -> SaddleCase:
     """A case that pulls each bolt with `tension_n`: lift only, shared by four bolts."""
     return SaddleCase("lift", 4.0 * tension_n, 0.0, 0.0)
-
-
-def _chosen(tension_n: float, settings=S) -> tuple[str, int]:
-    saddle = choose_saddle(0.120, 0.080, (_pull(tension_n),), settings)
-    return saddle.bolt.name, saddle.frame_layers
 
 
 def _ratios(geometry: SaddleGeometry, *cases: SaddleCase) -> dict[str, float]:
@@ -85,7 +85,8 @@ def test_the_four_bolts_balance_any_load() -> None:
         assert sum(corners.values()) == pytest.approx(lift, abs=1e-6)
         assert sum(f * x for (x, _), f in corners.items()) == pytest.approx(pitch, abs=1e-6)
         assert sum(f * y for (_, y), f in corners.items()) == pytest.approx(roll, abs=1e-6)
-        tension = bolt_tension_n(SaddleCase("x", lift, pitch, roll), SaddleGeometry(gap, span, 1, M4))
+        saddle = dataclasses.replace(G, frame_gap_m=gap, bolt_span_m=span)
+        tension = bolt_tension_n(SaddleCase("x", lift, pitch, roll), saddle)
         assert tension == pytest.approx(max(corners.values()), rel=1e-9)
 
 
@@ -93,47 +94,75 @@ def test_the_four_bolts_balance_any_load() -> None:
 def test_m4_carries_that_load() -> None:
     ratios = _ratios(G, CASE)
     assert ratios["bolt tension"] == pytest.approx(106.25 / 273.8, rel=1e-3)   # 7.750 mm2 x 53 MPa / 1.5
-    # the smallest large M4 washer ISO 7093-1 allows: (11.57 - 4.5) x 3 mm x 15 MPa / 1.5 = 212.1 N
-    assert ratios["frame ledge bearing"] == pytest.approx(106.25 / 212.1, rel=1e-3)
-    assert max(ratios.values()) == ratios["frame ledge bearing"]
+    # the least large M4 washer, 11.57 mm, on two 3 mm sheets 4.5 mm apart: 50.92 mm2 x 15 MPa / 1.5
+    assert ratios["frame bearing under the washer"] == pytest.approx(106.25 / 509.2, rel=1e-3)
+    assert max(ratios.values()) < 0.85
 
 
-def test_the_other_checks_by_hand() -> None:
+def test_the_decks_checks_by_hand() -> None:
     ratios = _ratios(G, CASE)
-    # two planes 2 x 4 = 8 mm deep in 3 mm ply: 48 mm2 x 7 MPa / 1.5 = 224 N
-    assert ratios["frame ledge shear"] == pytest.approx(106.25 / 224.0, rel=1e-6)
-    # across the deck's plies: pi x 14 x 3 = 131.95 mm2 x 540 psi (3.7232 MPa) / 1.5 = 327.5 N
-    assert ratios["nut-plate punch-through"] == pytest.approx(106.25 / 327.5, rel=1e-3)
-    # 6 x 106.25 x 1.7 / (14 x 3^2) = 8.601 MPa; a = 3 / 2 + 0.2 mm. Face grain along the pod: it may not pass the
-    # proportional limit, 5,820 psi = 40.13 MPa, at the limit load, nor rupture at 11,570 psi = 79.77 MPa over 1.5
-    assert ratios["deck bending"] == pytest.approx(8.601 / 40.13, rel=1e-3)
-    # 212.5 N on two 30 x 3 mm tabs = 1.1806 MPa against 3.7232 / 1.5 = 2.4821 MPa
-    assert ratios["deck tabs in the formers"] == pytest.approx(1.1806 / 2.4821, rel=1e-3)
-    assert ratios["shear-tab bearing"] == ratios["shear-tab shear"] == 0.0 and len(ratios) == 8
+    # nut's washer on wood: pi / 4 x (11.57^2 - 4.5^2) = 89.23 mm2; 1.191 MPa of 9.515 / 1.5
+    assert ratios["deck crushing under the nut's washer"] == pytest.approx(1.1907 * 1.5 / 9.5148, rel=1e-3)
+    # peak shear on the washer's rim: 1.5 x 106.25 / (pi x 11.57 x 6) = 0.7308 MPa of 3.7232 / 1.5
+    assert ratios["nut-washer punch-through"] == pytest.approx(0.7308 * 1.5 / 3.7232, rel=1e-3)
+    # arm: 2.25 of slit, 3 of frame, 0.2 of fit, 1.5 to the former's middle = 6.95 mm. The 24 mm tab holds all over,
+    # less the 4.5 mm hole: 6 x 106.25 x 6.95 / (19.5 x 36) = 6.311 MPa of 40.13 at the limit load
+    assert ratios["deck bending"] == pytest.approx(6.311 / 40.127, rel=1e-3)
+    # 1.5 x 106.25 / (24 x 6) = 1.1068 MPa of 3.7232 / 1.5
+    assert ratios["deck tabs in the formers"] == pytest.approx(1.1068 * 1.5 / 3.7232, rel=1e-3)
+
+
+def test_the_formers_wood_round_the_decks_tabs_by_hand() -> None:
+    ratios = _ratios(G, CASE)
+    # a 24 mm beam, 9 mm deep and 3 thick, evenly loaded: 6 x (106.25 x 24 / 8) / (3 x 81) = 7.870 MPa of 19.719 / 1.5
+    assert ratios["former over the deck's tabs"] == pytest.approx(7.870 * 1.5 / 19.719, rel=1e-3)
+    # half of it in each 3 x 3 mm post: 5.903 MPa of 23.442 / 1.5
+    assert ratios["former beside the deck's tabs"] == pytest.approx(5.903 * 1.5 / 23.442, rel=1e-3)
+
+
+def test_the_end_frames_bending_by_hand() -> None:
+    ratios = _ratios(G, CASE)
+    # the plate, 54 mm out, against the bolt, 40 mm out: 75 + 31.25 x 40 / 54 = 98.15 N, 14 mm away: 1,374 N mm on two
+    # 3 mm sheets 15 mm deep: 6 x 1374 / (6 x 225) = 6.107 MPa of 19.719 / 1.5
+    assert ratios["frame bending"] == pytest.approx(6.107 * 1.5 / 19.719, rel=1e-3)
+    assert ratios["frame shear"] == pytest.approx(1.5 * 98.15 / 90.0 * 1.5 / 7.0, rel=1e-3)
+    assert ratios["shear-tab bearing"] == ratios["shear-tab shear"] == 0.0 and len(ratios) == 12
+
+
+def test_a_frame_and_its_bolts_balance_any_load() -> None:
+    """Statics: two plates pull up on a frame and two bolts hold it down; the forces and their moments cancel."""
+    rnd = random.Random(SEED)
+    for _ in range(RANDOM_CASES):
+        gap, span, plates = rnd.uniform(0.05, 0.4), rnd.uniform(0.04, 0.09), rnd.uniform(0.09, 0.12)
+        case = SaddleCase("x", rnd.uniform(0.0, 900.0), rnd.uniform(0.0, 40.0), rnd.uniform(0.0, 40.0))
+        even, roll = 0.5 * (case.lift_n / 2 + case.pitch_nm / gap), 0.5 * case.roll_nm
+        pull = _plate_pull_n(case, gap, span, plates)
+        bolts = (even + roll / span, even - roll / span)
+        ends = (pull, 2 * even - pull)
+        assert sum(bolts) == pytest.approx(sum(ends))
+        assert (bolts[0] - bolts[1]) * span / 2 == pytest.approx(roll)
+        assert (ends[0] - ends[1]) * plates / 2 == pytest.approx(roll)
 
 
 # ------------------------------------------------------------------------------ the loads along and across ---
-def test_one_frames_shear_tabs_carry_the_whole_fore_and_aft_load() -> None:
-    ratios = _ratios(G, SaddleCase("x", 0.0, 0.0, 0.0, fore_aft_n=120.0))
-    # broadside: 120 N on two 20 x 3 mm tabs = 1 MPa, of 15 / 1.5 = 10 MPa in bearing and 3.7232 / 1.5 = 2.4821 MPa
-    # across the plies
-    assert ratios["shear-tab bearing"] == pytest.approx(0.1)
-    assert ratios["shear-tab shear"] == pytest.approx(1.0 / 2.4821, rel=1e-4)
-    assert ratios["bolt tension"] == 0.0
+def test_one_shear_tab_carries_the_whole_fore_and_aft_load() -> None:
+    ratios = _ratios(G, SaddleCase("x", 0.0, 0.0, 0.0, fore_aft_n=90.0))
+    # broadside, 30 mm wide: in the 6 mm deck 0.5 MPa of 15 / 1.5; across its own 3 mm, 1.5 x 1 MPa of 3.7232 / 1.5
+    assert ratios["shear-tab bearing"] == pytest.approx(0.05)
+    assert ratios["shear-tab shear"] == pytest.approx(1.5 * 1.5 / 3.7232, rel=1e-4)
+    assert ratios["bolt tension"] == ratios["frame bending"] == 0.0
 
 
-def test_sideways_load_and_yaw_bear_on_the_shear_tabs_edges() -> None:
+def test_sideways_load_and_yaw_bear_on_the_edges_of_one_frames_tabs() -> None:
     ratios = _ratios(G, SaddleCase("x", 0.0, 0.0, 0.0, side_n=-15.0, yaw_nm=3.6))
-    # 15 + 3.6 / 0.120 = 45 N on two 3 x 3 mm edges = 2.5 MPa of 10; in the sheet's plane 45 / 120 mm2 of 7 / 1.5 MPa
-    assert ratios["shear-tab bearing"] == pytest.approx(0.25)
-    assert ratios["shear-tab shear"] == pytest.approx(0.375 / (7.0 / 1.5))
-    doubled = _ratios(dataclasses.replace(G, frame_layers=2), SaddleCase("x", 0.0, 0.0, 0.0, side_n=45.0))
-    assert doubled["shear-tab bearing"] == pytest.approx(0.125)
+    # 15 + 3.6 / 0.120 = 45 N on two 3 x 6 mm edges = 1.25 MPa of 10; in the plane of the sheets 1.5 x 45 / 180 MPa of 7
+    assert ratios["shear-tab bearing"] == pytest.approx(0.125)
+    assert ratios["shear-tab shear"] == pytest.approx(0.375 * 1.5 / 7.0)
 
 
 def test_a_wider_shear_tab_carries_more_fore_and_aft() -> None:
     case = SaddleCase("x", 0.0, 0.0, 0.0, fore_aft_n=90.0)
-    wide = _ratios(dataclasses.replace(G, shear_tab_width_m=0.040), case)
+    wide = _ratios(dataclasses.replace(G, shear_tab_width_m=0.060), case)
     assert wide["shear-tab shear"] == pytest.approx(0.5 * _ratios(G, case)["shear-tab shear"])
 
 
@@ -145,30 +174,22 @@ def test_the_bolts_alone_by_hand() -> None:
     lost = bolts_without_shear_tabs(G, (case,), S)
     assert lost.ratio == pytest.approx(1.5 * math.hypot(13.710 / 53.0, shear / 7.750 / 30.60), rel=1e-3)
     assert lost.name == "bolts without shear tabs" and lost.case == "x"
-    # with no tension the shank's bearing in the 3 mm deck governs: 22.5 N of 4 x 3 mm2 x 10 MPa = 120 N, against
+    # with no tension the shank's bearing governs in a 3 mm deck: 22.5 N of 4 x 3 mm2 x 10 MPa = 120 N, against
     # 22.5 N of the root's 7.750 mm2 x 30.60 / 1.5 MPa = 158 N
-    alone = bolts_without_shear_tabs(G, (SaddleCase("y", 0.0, 0.0, 0.0, fore_aft_n=90.0),), S)
+    thin = dataclasses.replace(G, deck_thickness_m=0.003)
+    alone = bolts_without_shear_tabs(thin, (SaddleCase("y", 0.0, 0.0, 0.0, fore_aft_n=90.0),), S)
     assert alone.ratio == pytest.approx(22.5 / 120.0, rel=1e-6)
 
 
 def test_losing_the_shear_tabs_refuses_nothing() -> None:
     """It is a reported margin: the choice looks at the intact saddle only."""
-    case = SaddleCase("x", 4.0 * 100.0, 0.0, 0.0, fore_aft_n=240.0, yaw_nm=8.0)
-    saddle = choose_saddle(0.120, 0.080, (case,), S)
-    assert saddle.bolt == M3 and bolts_without_shear_tabs(saddle, (case,), S).ratio > 1.0
-
-
-def test_a_shear_load_no_tab_carries_is_refused_by_name() -> None:
-    with pytest.raises(SaddleRefusal, match=r"shear-tab bearing \(sideways, 0 N a bolt\)"):
-        choose_saddle(0.120, 0.080, (SaddleCase("sideways", 0.0, 0.0, 0.0, side_n=900.0), _pull(10.0)), S)
-
-
-def test_a_second_frame_layer_halves_the_ledges_stress_and_moves_the_bolt_inboard() -> None:
-    one, two = _ratios(G, CASE), _ratios(dataclasses.replace(G, frame_layers=2), CASE)
-    for name in ("frame ledge bearing", "frame ledge shear"):
-        assert two[name] == pytest.approx(one[name] / 2)
-    assert two["deck bending"] == pytest.approx(one["deck bending"] * 3.2 / 1.7)  # 6 / 2 + 0.2 against 3 / 2 + 0.2 mm
-    assert two["bolt tension"] == one["bolt tension"]
+    case = SaddleCase("x", 4.0 * 200.0, 0.0, 0.0, fore_aft_n=120.0, yaw_nm=1.0)
+    saddle = choose_saddle(0.120, SEAT, (case,), S)
+    lost = bolts_without_shear_tabs(saddle, (case,), S)
+    assert lost.name not in _ratios(saddle, case) and lost.ratio > _ratios(saddle, case)["bolt tension"]
+    # the same saddle still stands when its bolts alone would be past the limit
+    slack = dataclasses.replace(case, fore_aft_n=120.0, side_n=600.0, yaw_nm=0.0)
+    assert bolts_without_shear_tabs(saddle, (slack,), S).ratio > RATIO_LIMIT
 
 
 def test_the_worst_case_governs_every_check() -> None:
@@ -176,166 +197,115 @@ def test_the_worst_case_governs_every_check() -> None:
     assert _ratios(G, light, heavy) == _ratios(G, heavy, light) == _ratios(G, heavy)
     shoved = SaddleCase("shoved", 0.0, 0.0, 0.0, fore_aft_n=50.0)  # each check has its own worst case
     named = {check.name: check.case for check in saddle_checks(G, (heavy, shoved), S)}
-    assert named["deck bending"] == "heavy" and named["shear-tab shear"] == "shoved"
+    assert named["deck bending"] == named["frame bending"] == "heavy" and named["shear-tab shear"] == "shoved"
 
 
 def test_loads_across_the_deck_never_take_more_than_the_plies_glue_lines() -> None:
     """The settings' 7 MPa is panel shear in the sheet's own plane. A weaker setting still counts."""
     strong, weak = (S.model_copy(update={"ply_shear_allow_pa": value}) for value in (20e6, 1e6))
     by_name = [{c.name: c.ratio for c in saddle_checks(G, (CASE,), s)} for s in (S, strong, weak)]
-    for name in ("nut-plate punch-through", "deck tabs in the formers"):
+    for name in ("nut-washer punch-through", "deck tabs in the formers"):
         assert by_name[1][name] == by_name[0][name] < by_name[2][name]
-    assert by_name[1]["frame ledge shear"] < by_name[0]["frame ledge shear"]
+    assert by_name[1]["frame shear"] < by_name[0]["frame shear"]
 
 
 def test_a_deck_with_its_grain_any_way_has_the_generic_strength() -> None:
     assert G.deck_grain == "along the pod"
     loose = _ratios(dataclasses.replace(G, deck_grain="any"), CASE)["deck bending"]
-    assert loose == pytest.approx(8.601 / 15.628, rel=1e-3)  # 23.442 / 1.5 MPa
+    assert loose == pytest.approx(6.311 / 15.628, rel=1e-3)  # 23.442 / 1.5 MPa
 
 
 def test_a_big_safety_factor_brings_the_decks_rupture_forward() -> None:
     careful = S.model_copy(update={"safety_factor": 3.0})
     ratio = {c.name: c.ratio for c in saddle_checks(G, (CASE,), careful)}["deck bending"]
-    assert ratio == pytest.approx(3.0 * 8.601 / 79.77, rel=1e-3)
+    assert ratio == pytest.approx(3.0 * 6.311 / 79.77, rel=1e-3)
 
 
 def test_a_thicker_deck_helps_every_check_of_the_deck_and_no_other() -> None:
-    thin, thick = _ratios(G, CASE), _ratios(dataclasses.replace(G, deck_thickness_m=0.006), CASE)
+    thin, thick = _ratios(G, CASE), _ratios(dataclasses.replace(G, deck_thickness_m=0.012), CASE)
     assert thick["deck bending"] == pytest.approx(thin["deck bending"] / 4.0)
-    for name in ("nut-plate punch-through", "deck tabs in the formers"):
+    for name in ("nut-washer punch-through", "deck tabs in the formers"):
         assert thick[name] == pytest.approx(thin[name] / 2.0)
-    for name in ("bolt tension", "frame ledge bearing", "frame ledge shear"):
+    for name in ("bolt tension", "frame bearing under the washer", "deck crushing under the nut's washer",
+                 "frame bending", "former over the deck's tabs"):
         assert thick[name] == thin[name]
-    shove = SaddleCase("x", 0.0, 0.0, 0.0, fore_aft_n=90.0)  # the base is still one 3 mm sheet
-    assert _ratios(dataclasses.replace(G, deck_thickness_m=0.006), shove)["shear-tab bearing"] == _ratios(
-        G, shove)["shear-tab bearing"]
+
+
+def test_a_load_spreads_no_further_than_45_degrees_on_its_way_to_the_former() -> None:
+    """Past 11.57 + 2 x 6.95 = 25.47 mm a wider tab holds no more, and bends the former over it more."""
+    at, beyond = (_ratios(dataclasses.replace(G, deck_tab_width_m=w), CASE) for w in (0.02547, 0.040))
+    for name in ("deck bending", "deck tabs in the formers"):
+        assert beyond[name] == pytest.approx(at[name], rel=1e-9)
+    assert beyond["former over the deck's tabs"] > at["former over the deck's tabs"]
 
 
 # ------------------------------------------------------------------------------------------- the choice ---
-def test_the_smallest_bolt_that_passes_is_chosen_then_a_second_frame_layer() -> None:
-    # M3: bearing (8.64 - 3.4) x 3 x 10 = 157.2 N, just under its 158.0 N of thread and 168 N of ledge shear
-    # M4: bearing 212.1 N, ledge shear 224 N, 223 N of deck tabs (2.4821 MPa x 180 mm2 / 2)
-    assert [_chosen(t) for t in (157.0, 157.5, 212.0, 213.0, 223.0)] == [
-        ("M3", 1), ("M4", 1), ("M4", 1), ("M5", 1), ("M5", 1)]
-    # a third of the bearing strength: 52.4, 70.7 and 90.7 N, twice that with a doubled frame, whose M3 deck takes
-    # 40.13 x 12.5 x 9 / (6 x 3.2) = 235 N
-    soft = S.model_copy(update={"ply_bearing_allow_pa": 5e6})
-    assert [_chosen(t, soft) for t in (52.0, 70.0, 90.0, 91.0, 141.0, 180.0)] == [
-        ("M3", 1), ("M4", 1), ("M5", 1), ("M3", 2), ("M4", 2), ("M5", 2)]
-
-
-def test_nothing_passing_is_a_readable_refusal() -> None:
-    cases = (_pull(50.0), SaddleCase("unsymmetrical lift", 4.0 * 600.0, 0.0, 0.0))
+def test_a_refusal_names_the_check_the_case_and_its_own_load() -> None:
+    cases = (_pull(50.0), SaddleCase("unsymmetrical lift", 4.0 * 900.0, 0.0, 0.0))
     with pytest.raises(SaddleRefusal) as caught:
-        choose_saddle(0.120, 0.080, cases, S)
+        choose_saddle(0.120, SEAT, cases, S)
     text = str(caught.value)
     assert isinstance(caught.value, KitUnavailable) and caught.value.cause == "saddle"
-    # on a doubled deck the deck's tabs take 446.8 N a bolt and an M5's thread root 448.1 N: 600 / 446.8 = 1.34
-    for words in ("wing saddle", "up to M5", "deck tabs in the formers", "1.34", "unsymmetrical lift", "600 N",
-                  "6 mm deck"):
+    for words in ("wing saddle", "111 mm wide pod", "M5 bolts", "0.85 allowed", "unsymmetrical lift", "900 N on a bolt",
+                  "nor does a pod up to 191 mm wide"):
         assert words in text, words
     for twin in (copy.copy(caught.value), pickle.loads(pickle.dumps(caught.value))):
         assert str(twin) == text and twin.cause == "saddle"
 
 
-def test_a_load_exactly_at_the_limit_passes() -> None:
-    assert _chosen(157.2) == ("M3", 1) and _chosen(157.21) == ("M4", 1)
+@pytest.mark.parametrize(("load", "words"), [
+    ({"side_n": 900.0}, r"shear-tab .* \(shoved, 900 N on one frame's shear tabs\)"),
+    ({"fore_aft_n": 400.0}, r"shear-tab shear.*\(shoved, 400 N on one shear tab\)")])
+def test_a_shear_refusal_names_the_shear_tabs_load_not_a_bolts(load: dict[str, float], words: str) -> None:
+    with pytest.raises(SaddleRefusal, match=words):
+        choose_saddle(0.120, SEAT, (SaddleCase("shoved", 0.0, 0.0, 0.0, **load), _pull(10.0)), S)
 
 
-# 111 x 106 mm with 13.25 mm corners, as g1's
-SECTION: Final[PodSection] = PodShape.flat(0.111, 0.106, 0.687).full_section
-
-
-def test_how_far_apart_the_bolts_may_stand() -> None:
-    # The nut plate's top is 3 mm under the pod's top, 1.5 mm under the cover's inside, whose corner is 11.75 mm round:
-    # 42.25 + sqrt(11.75^2 - 10.25^2) = 47.99 mm from the middle. Less its radius: 6.25, 7.0 and 7.5 mm
-    spans = [max_bolt_span_m(SECTION, bolt, 0.003, S) for bolt in (M3, M4, M5)]
-    assert spans == pytest.approx([0.08349, 0.08199, 0.08099], abs=1e-5)
-    # square corners: the washer keeps 2 mm of frame outside it, 55.5 - 2 - 6 = 47.5 mm
-    square = PodSection(0.0555, 0.053, 0.0)
-    assert max_bolt_span_m(square, M4, 0.003, S) == pytest.approx(2 * 0.047)  # the cover's inside at 54, less 7
-    assert max_bolt_span_m(square, M5, 0.003, S) == pytest.approx(2 * 0.046)  # its washer: 55.5 - 2 - 7.5
-    # between the nut plates stand two 20 mm shear tabs and three 2 mm webs: 14 + 46 = 60 mm at least for an M4
-    fits, tight = (PodSection(half, 0.053, 0.0) for half in (0.0386, 0.0384))  # less 1.5 of cover and 7 of nut plate
-    assert max_bolt_span_m(fits, M4, 0.003, S) == pytest.approx(0.0602) and max_bolt_span_m(tight, M4, 0.003, S) == 0.0
-
-
-def test_the_bolts_move_apart_before_the_saddle_is_refused() -> None:
-    """36.1 N m of roll pulls 225.6 N a bolt at 80 mm, over the deck tabs' 223.4 N; at the M5's widest, 80.99 mm,
-    222.9 N."""
-    case = SaddleCase("roll", 0.0, 0.0, 36.1)
-    fixed = choose_saddle(0.120, 0.080, (case,), S)  # no pod given to widen them in: a thicker deck instead
-    assert (fixed.bolt_span_m, fixed.deck_thickness_m) == (0.080, 0.006)
-    wide = choose_saddle(0.120, 0.080, (case,), S, SECTION)
-    assert wide.bolt == M5 and wide.bolt_span_m == pytest.approx(0.08099, abs=1e-5) and wide.deck_thickness_m == 0.003
-    spans = {bolt: max(g.bolt_span_m for g in _ladder(0.120, 0.080, S, SECTION)
-                       if g.bolt == bolt and g.deck_thickness_m == 0.003) for bolt in BOLT_SIZES}
-    assert spans == {bolt: max_bolt_span_m(SECTION, bolt, 0.003, S) for bolt in BOLT_SIZES}  # up to the very last
-    lighter = choose_saddle(0.120, 0.080, (SaddleCase("roll", 0.0, 0.0, 35.0),), S, SECTION)
-    assert lighter.bolt_span_m == 0.080  # nothing is widened that need not be
-
-
-def test_a_bolt_that_does_not_fit_the_pod_is_never_chosen() -> None:
-    slim = PodShape.flat(0.090, 0.090, 0.5).full_section
-    widest = max_bolt_span_m(slim, M4, 0.003, S)
-    assert widest < 0.080
-    saddle = choose_saddle(0.120, 0.080, (_pull(20.0),), S, slim)
-    assert saddle.bolt_span_m <= max_bolt_span_m(slim, saddle.bolt, 0.003, S) + 1e-9
-    # every size is tried at its own widest: 220 N takes an M5, though an M3 could stand wider
-    heavy = next(g for g in _ladder(0.120, 0.080, S, slim) if g.bolt == M5)
-    assert heavy.bolt_span_m == pytest.approx(max_bolt_span_m(slim, M5, 0.003, S))
-    assert choose_saddle(0.120, 0.080, (_pull(220.0),), S, slim).bolt == M5
-    assert all(g.bolt_span_m <= max_bolt_span_m(slim, g.bolt, g.deck_thickness_m, S) + 1e-9
-               for g in _ladder(0.120, 0.080, S, slim))
-    with pytest.raises(SaddleRefusal, match="no room"):
-        choose_saddle(0.120, 0.080, (_pull(20.0),), S, PodShape.flat(0.070, 0.070, 0.5).full_section)
-
-
-def test_a_thicker_deck_from_stock_comes_last() -> None:
-    six = SheetStock(name="Birch ply 6 mm", thickness_m=0.006, density_kg_m3=680.0, families=("rib",))
-    thin = next(sheet for sheet in S.sheets if "rib" in sheet.families)
-    stock = S.model_copy(update={"sheets": (*(x for x in S.sheets if x is not thin), six)})
-    # 230 N is over the 3 mm deck tabs' 223.4 N and under the M5's 272.1 N of bearing
-    assert choose_saddle(0.120, 0.080, (_pull(200.0),), stock).deck_thickness_m == 0.003
-    chosen = choose_saddle(0.120, 0.080, (_pull(230.0),), stock)
-    assert (chosen.bolt, chosen.deck_thickness_m) == (M5, 0.006)
-    # the default stock has no thicker sheet, so two 3 mm sheets are glued together, as for the firewall
-    assert choose_saddle(0.120, 0.080, (_pull(230.0),), S) == chosen
-    # an 8 mm sheet is tried after them, and a 1.5 mm one never
-    tried = {geometry.deck_thickness_m for geometry in _ladder(0.120, 0.080, S.model_copy(update={"sheets": (
-        *S.sheets[:-1], six.model_copy(update={"thickness_m": 0.008}))}), None)}
-    assert tried == {0.003, 0.006, 0.008}
-    assert {geometry.deck_thickness_m for geometry in _ladder(0.120, 0.080, S, None)} == {0.003, 0.006}
-
-
-def test_the_choice_is_the_first_that_passes_on_random_loads() -> None:
+def test_the_choice_is_the_first_group_with_a_layout_that_passes_on_random_loads() -> None:
+    """Thinnest deck, then smallest bolt; in the group no other spacing has more to spare."""
     rnd = random.Random(SEED)
-    ladder = [(layers, bolt, deck) for deck in (0.003, 0.006) for layers in (1, 2) for bolt in BOLT_SIZES]
     refused = 0
-    for _ in range(RANDOM_CASES):
-        gap, span = rnd.uniform(0.07, 0.2), rnd.uniform(0.06, 0.12)
-        cases = tuple(SaddleCase(str(k), rnd.uniform(-200.0, 900.0), rnd.uniform(0.0, 40.0), rnd.uniform(0.0, 40.0),
+    for _ in range(60):  # each looks at some 300 layouts
+        gap = rnd.uniform(0.07, 0.2)
+        cases = tuple(SaddleCase(str(k), rnd.uniform(-200.0, 600.0), rnd.uniform(0.0, 30.0), rnd.uniform(0.0, 30.0),
                                  rnd.uniform(0.0, 120.0), rnd.uniform(0.0, 40.0), rnd.uniform(0.0, 4.0))
                       for k in range(3))
-        saddles = [SaddleGeometry(gap, span, layers, bolt, deck_thickness_m=deck) for layers, bolt, deck in ladder]
-        passing = [saddle for saddle in saddles if max(c.ratio for c in saddle_checks(saddle, cases, S)) <= 1.0]
+
+        def worst(saddle: SaddleGeometry) -> float:
+            return max(check.ratio for check in saddle_checks(saddle, cases, S))
+        groups = [[g for g in group if max(g.frame_depth_m, g.former_head_m) <= SEAT.headroom_m]
+                  for group in _candidates(gap, SEAT.section, cases, S)]
+        best = [min(group, key=worst) for group in groups if group]
+        passing = [g for g in best if worst(g) <= RATIO_LIMIT]
         if passing:
-            assert choose_saddle(gap, span, cases, S) == passing[0]
+            assert choose_saddle(gap, SEAT, cases, S) == passing[0]
         else:
             refused += 1
             with pytest.raises(SaddleRefusal):
-                choose_saddle(gap, span, cases, S)
-    assert 60 < refused < 240  # the sample holds both outcomes
+                choose_saddle(gap, SEAT, cases, S)
+    assert 10 < refused < 50  # the sample holds both outcomes
+
+
+def test_a_thicker_sheet_from_stock_is_tried_among_the_glued_decks() -> None:
+    def decks(settings: FabricationSettings) -> list[float]:
+        groups = _candidates(0.120, SEAT.section, (_pull(20.0),), settings)
+        return sorted({round(g.deck_thickness_m, 6) for group in groups for g in group})
+    eight = SheetStock(name="Birch ply 8 mm", thickness_m=0.008, density_kg_m3=680.0, families=("rib",))
+    assert decks(S) == [0.003, 0.006, 0.009]
+    assert decks(S.model_copy(update={"sheets": (*S.sheets[:-1], eight)})) == [0.003, 0.006, 0.008, 0.009]
 
 
 @pytest.mark.parametrize("bad", [0.0, -1.0, math.nan, math.inf])
-def test_non_physical_spans_are_refused(bad: float) -> None:
-    for gap, span in ((bad, 0.080), (0.120, bad)):
+def test_non_physical_distances_are_refused(bad: float) -> None:
+    for field in ("frame_gap_m", "bolt_span_m", "plate_span_m", "frame_depth_m", "deck_thickness_m", "deck_tab_width_m",
+                  "former_head_m", "former_post_m", "shear_tab_width_m"):
         with pytest.raises(ValueError, match="saddle"):
-            SaddleGeometry(gap, span, 1, M4)
+            dataclasses.replace(G, **{field: bad})
+    for gap, seat in ((bad, SEAT), (0.120, dataclasses.replace(SEAT, headroom_m=bad))):
         with pytest.raises(ValueError, match="saddle"):
-            choose_saddle(gap, span, (CASE,), S)
+            choose_saddle(gap, seat, (CASE,), S)
+    with pytest.raises(ValueError, match="holes"):
+        dataclasses.replace(G, deck_tab_width_m=0.0045)  # all hole
 
 
 def test_a_case_that_is_no_number_and_a_saddle_without_cases_or_layers_are_refused() -> None:
@@ -346,9 +316,8 @@ def test_a_case_that_is_no_number_and_a_saddle_without_cases_or_layers_are_refus
     for check in (saddle_checks, bolts_without_shear_tabs):
         with pytest.raises(ValueError, match="no load case"):
             check(G, (), S)
-    for geometry in ((0.1, 0.1, 0, M4), (0.1, 0.1, 1, M4, 0.0), (0.1, 0.1, 1, M4, math.nan)):
-        with pytest.raises(ValueError, match="saddle"):
-            SaddleGeometry(*geometry)
+    with pytest.raises(ValueError, match="no load case"):
+        choose_saddle(0.120, SEAT, (), S)
 
 
 # -------------------------------------------------------------------------------------- a design's loads ---
@@ -399,12 +368,15 @@ def test_the_cases_are_lift_download_unsymmetrical_and_hover(g1: tuple, g2: tupl
 def test_the_frames_stand_either_side_of_the_socket_and_the_pin(g1: tuple) -> None:
     _, layout, spar = g1
     fore, aft = saddle_frames_m(layout, spar, S)
-    # fore: 7 mm of socket and 10 mm clear of its axis, where the wing's sweep brings that foremost; aft: 10 mm behind
-    # the pin; both to the middle of the 3 mm ply
+    # half a pair is 3 mm of the widest slit and a 3 mm sheet. The fore pair's aft face stands 7 mm of the socket's
+    # radius and 10 - 3 mm clear ahead of the socket's axis, where the wing's sweep brings that foremost; the aft pair
+    # starts 10 mm behind the pin
     chord = layout.wing.root_chord_m
     foremost = min(socket_axis_m(layout, y)[0] for y in (0.0, spar.joint_y_m))
-    assert fore == pytest.approx(foremost - 0.017 + 0.0015, abs=1e-9)
-    assert aft == pytest.approx(layout.wing.x_le_root_m + 0.70 * chord + 0.010 + 0.0015, abs=1e-6)
+    assert fore == pytest.approx(foremost - 0.007 - 0.007 - 0.006, abs=1e-9)
+    assert aft == pytest.approx(layout.wing.x_le_root_m + 0.70 * chord + 0.010 + 0.006, abs=1e-6)
+    # with the formers, 0.2 mm clear of them and 3 mm thick
+    assert saddle_band_m((fore, aft), S) == pytest.approx((fore - 0.0092, aft + 0.0092))
 
 
 def test_lift_and_download_are_both_wings_at_their_load_factors(g1: tuple) -> None:
@@ -539,16 +511,33 @@ def test_a_group_1_design_gets_its_saddle(g1: tuple) -> None:
     assert sizing.dod_group == 1
     saddle, frames = design_saddle(*g1, S), saddle_frames_m(layout, spar, S)
     assert saddle.frame_gap_m == pytest.approx(frames[1] - frames[0])
-    section = layout.pod.min_section(*frames)
-    assert saddle == choose_saddle(frames[1] - frames[0], BOLT_SPAN_M, saddle_cases(*g1, S), S, section)
-    assert all(check.ratio <= 1.0 for check in saddle_checks(saddle, saddle_cases(*g1, S), S))
+    seat = SaddleSeat(layout.pod.full_section, _height_m(layout))
+    assert saddle == choose_saddle(frames[1] - frames[0], seat, saddle_cases(*g1, S), S)
+    assert all(check.ratio <= RATIO_LIMIT for check in saddle_checks(saddle, saddle_cases(*g1, S), S))
+    assert saddle.frame_depth_m <= _height_m(layout) and saddle.bolt == M4
 
 
-def test_a_designs_bolts_stay_inside_its_own_pod() -> None:
-    sizing, layout = _on_flat_pod("g1", PodShape.flat(0.100, 0.106, 0.687))
-    saddle = design_saddle(sizing, layout, _spar(layout), S)
-    widest = max_bolt_span_m(layout.pod.full_section, saddle.bolt, saddle.deck_thickness_m, S)
-    assert saddle.bolt_span_m <= widest + 1e-9 and widest < BOLT_SPAN_M
+def test_a_saddle_off_the_full_section_is_refused_by_its_place(g1: tuple) -> None:
+    sizing, layout, _ = g1
+    for station in (0.10, 0.70):
+        moved = layout_from_sizing(sizing, station)
+        words = r"\d+-\d+ mm from the nose it does not stand on the pod's full section, which runs from 172 to 550 mm"
+        with pytest.raises(SaddleRefusal, match=words):
+            design_saddle(sizing, moved, _spar(moved), S)
+
+
+def test_the_frames_get_only_the_height_up_to_the_spars_axis(g1: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
+    seats: list[SaddleSeat] = []
+    monkeypatch.setattr(saddle_checks_module, "choose_saddle", lambda gap, seat, cases, settings: seats.append(seat))
+    design_saddle(*g1, S)
+    # the seat's own height: 3 mm of base, 2 of web, half of the root's thickness and the 4 mm socket step
+    assert seats[0].section == g1[1].pod.full_section and seats[0].headroom_m == pytest.approx(_height_m(g1[1]))
+    assert 0.014 < seats[0].headroom_m < 0.017
+
+
+def test_what_hangs_under_the_deck() -> None:
+    # a 6 mm deck, a 1 mm washer, a 3.2 mm nut and 2 mm of thread
+    assert G.depth_below_top_m == pytest.approx(0.0122)
 
 
 def test_nylon_bolts_are_for_group_1_only(g2: tuple) -> None:
@@ -570,7 +559,6 @@ def test_the_large_washers_are_iso_7093_1s() -> None:
                      "M5": (0.015, 0.01457, 0.0053, 0.001)}
     for words in ("ISO 7093-1:2000", "Table 1", "12,00 11,57", "read 2026-12-23", "steel"):
         assert words in LARGE_WASHERS_BASIS, words
-    assert "stand-in" in BOLT_SPAN_BASIS
 
 
 def test_the_decks_bending_strength_is_anc_18s_along_the_grain() -> None:
@@ -604,15 +592,39 @@ def test_every_saddle_figure_has_its_source_or_says_stand_in() -> None:
         assert words in text, words
     assert figures["GROUND_FRICTION_COEFFICIENT"][0] == 0.5
     assert "23.561(c)(3)(ii)" in figures["GROUND_FRICTION_COEFFICIENT"][1]
-    assert all("stand-in" in text for text in (DECK_TAB_BASIS, LEDGE_DEPTH_BASIS, SHEAR_TAB_BASIS, WINGTIP_BASIS))
-    assert (DECK_TAB_WIDTH_M, G.shear_tab_width_m) == (0.030, 0.020)
+    assert all("stand-in" in text for text in (FRAME_SLITS_BASIS, FRAME_DEPTH_BASIS, SHEAR_TAB_BASIS, WINGTIP_BASIS))
+    assert "ruling" in RATIO_LIMIT_BASIS and "ruling" in SADDLE_BOLTS_BASIS
 
 
-def test_the_bolt_stands_half_the_frame_and_the_fit_clearance_off_the_former() -> None:
-    assert bolt_to_former_m(1, S) == pytest.approx(0.0017) and bolt_to_former_m(2, S) == pytest.approx(0.0032)
+def test_the_woods_new_strengths_are_anc_18s() -> None:
+    figures = {name: (value, text) for name, value, text in basis.figures()}
+    value, text = figures["PLY_FACE_CRUSH_ALLOW_PA"]
+    assert value == 1380.0 * PSI_TO_PA and "column (13)" in text and "increased by 50 percent" in text
+    value, text = figures["PLY_COMPRESSION_ALLOW_PA"]
+    angles = [math.radians(0.1 * k) for k in range(901)]
+    lowest = min(1.0 / math.sqrt((math.cos(a)**2 / 3590.0)**2 + (math.sin(a)**2 / 3200.0)**2
+                                 + (math.sin(a) * math.cos(a) / 1800.0)**2) for a in angles)
+    assert value == 2860.0 * PSI_TO_PA and 0.0 <= lowest - 2860.0 < 10.0 and "2:51" in text
+
+
+def test_the_rolling_shears_basis_quotes_its_own_warning() -> None:
+    for words in ("not acceptable for final design when the results obtained differ considerably", "load test", "peak"):
+        assert words in basis.PLY_ROLLING_SHEAR_ALLOW_PA_BASIS, words
+
+
+def test_what_is_not_checked_is_listed_for_the_build_sheet() -> None:
+    text = "; ".join(NOT_CHECKED)
+    for words in ("nylon hotter than", "glue lines", "laminated deck", "side plates' tabs", "formers' joint", "preload",
+                  "fatigue", "nose-first"):
+        assert words in text, words
+
+
+def test_the_former_stands_clear_of_the_bolts_hole() -> None:
+    # half the slit, a 3 mm sheet and 0.2 mm: 5.45 and 6.2 mm, against holes of 2.25 and 2.75 mm radius
+    assert bolt_to_former_m(M4, S) == pytest.approx(0.00545) and bolt_to_former_m(M5, S) == pytest.approx(0.0062)
 
 
 def test_the_bolts_thread_roots_are_the_ones_the_checks_assume() -> None:
-    # d3 = d - 1.226869 P: 2.3866, 3.1412 and 4.0185 mm
-    areas = [bolt.thread_root_area_m2 * 1e6 for bolt in (M3, M4, M5)]
-    assert areas == pytest.approx([4.473, 7.750, 12.683], rel=1e-3)
+    # d3 = d - 1.226869 P: 3.1412 and 4.0185 mm
+    areas = [bolt.thread_root_area_m2 * 1e6 for bolt in (M4, M5)]
+    assert areas == pytest.approx([7.750, 12.683], rel=1e-3)

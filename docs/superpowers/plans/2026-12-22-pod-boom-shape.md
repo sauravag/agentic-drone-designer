@@ -407,7 +407,7 @@ def test_lift_rotors_keep_their_clearance_from_the_flat_sides(): ...
 - Create: `src/tools/fabrication/saddle_checks.py`
 - Modify: `src/tools/fabrication/load_case_basis.py` (three sources, `figures()`), `yaw_inertia.py` (`wing_shares`), the
   sources note (section "Saddle")
-- Test: `tests/test_saddle_checks.py`
+- Test: `tests/test_saddle_checks.py`, `tests/test_saddle_layout.py`
 
 **Interfaces:**
 - Consumes: `PlateLoads`, `SparPlan.centre_moment_nm`, `root_torque_nm` (`tubes.py`), `BoltSize` (`bolt_stock.py`),
@@ -419,40 +419,45 @@ def test_lift_rotors_keep_their_clearance_from_the_flat_sides(): ...
     could not be retrieved.
   - `PLY_ROLLING_SHEAR_ALLOW_PA` = 540 psi (ANC-18 tables 2-12 and 2-6) and `GROUND_FRICTION_COEFFICIENT = 0.5`
     (14 CFR 23.561(c)(3)(ii)), also in `load_case_basis.py`
+  - `PLY_COMPRESSION_ALLOW_PA`, `PLY_FACE_CRUSH_ALLOW_PA` (1,380 psi) and the deck's bending figures along the grain, all ANC-18
   - `SaddleCase(name, lift_n, pitch_nm, roll_nm, fore_aft_n=0, side_n=0, yaw_nm=0)`;
-    `SaddleGeometry(frame_gap_m, bolt_span_m, frame_layers, bolt: BoltSize, shear_tab_width_m=0.020)`, with `SHEAR_TABS` = 2
-    in each frame; `saddle_frames_m(layout, spar, settings)` (mid-planes of the end frames, whose distance is the gap);
-    `bolt_to_former_m(frame_layers, settings)`; `DECK_TABS`, `DECK_TAB_WIDTH_M`, `LEDGE_DEPTH_DIAMETERS`
-  - `saddle_cases(sizing, layout, spar, settings) -> tuple[SaddleCase, ...]`; `bolt_tension_n(case, geometry) -> float`
-  - `SaddleCheck(name, ratio, case)`; `saddle_checks(geometry, cases, settings) -> tuple[SaddleCheck, ...]`;
+    `saddle_cases(sizing, layout, spar, settings) -> tuple[SaddleCase, ...]`; `bolt_tension_n(case, geometry) -> float`
+  - `SaddleGeometry`: everything Task 8 draws. Frame gap, bolt spacing and size, side plates' spacing, frame depth, deck
+    thickness and grain, deck tab width, the former's head and post, shear tab width; `depth_below_top_m`
+  - `RATIO_LIMIT = 0.85` and `SADDLE_BOLTS = (M4, M5)` (rulings, 2026-12-23: the joint has no known example; nylon weakens when
+    hot); `NOT_CHECKED`, the list for the build sheet and the report
+  - `SaddleCheck(name, ratio, case, load_n, load_on)`; `saddle_checks(geometry, cases, settings) -> tuple[SaddleCheck, ...]`;
     `bolts_without_shear_tabs(geometry, cases, settings) -> SaddleCheck`, reported and never gated
-  - `SaddleGeometry` also carries `deck_thickness_m` (3 mm, or 6 mm: two sheets glued) and `deck_grain` ("along the pod");
-    `LARGE_WASHERS` (ISO 7093-1, steel) in `bolt_stock.py`; `max_bolt_span_m(section, bolt, deck_thickness_m, settings)`
-  - `design_saddle(sizing, layout, spar, settings) -> SaddleGeometry`: the one call Task 8 needs. Group 1 only (ruling,
-    2026-12-23): nylon bolts can't hold a heavier wing, so a Group 2 design is refused in words
-  - `choose_saddle(frame_gap_m, bolt_span_m, cases, settings, section=None) -> SaddleGeometry`: bolt size, then doubled
-    frames, then bolts further apart within the pod's section, then a thicker deck; else
-    `SaddleRefusal(KitUnavailable, cause="saddle")` naming the governing check and case
+  - `SaddleSeat(section, headroom_m)`; `choose_saddle(frame_gap_m, seat, cases, settings) -> SaddleGeometry`: the thinnest
+    deck, then the smallest bolt, with the bolt spacing that leaves most to spare, and all parts side by side across the pod;
+    else `SaddleRefusal(KitUnavailable, cause="saddle")` naming the check, the case, its load and the pod width that would do
+  - `design_saddle(sizing, layout, spar, settings) -> SaddleGeometry`: the one call Task 8 needs. Refuses Group 2 (ruling,
+    2026-12-23) and a saddle that leaves the pod's full section, by its place
+  - For drawing: `saddle_frames_m`, `saddle_band_m(frames_m, settings)`, `pair_half_thickness_m`, `bolt_to_former_m(bolt,
+    settings)`, `nut_ring_diameter_m(bolt)`, `FRAME_SLITS_M`; `LARGE_WASHERS` (ISO 7093-1, steel) in `bolt_stock.py`
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
 def test_bolt_tension_by_hand():
-    g = SaddleGeometry(frame_gap_m=0.120, bolt_span_m=0.080, frame_layers=1, bolt=M4)
+    g = SaddleGeometry(frame_gap_m=0.120, bolt_span_m=0.080, bolt=M4, ...)
     # fore frame 200/2 + 6/0.120 = 150 N, two bolts: 75 N; roll 5/(2 x 0.080) = 31.25 N
     assert bolt_tension_n(SaddleCase("x", 200.0, 6.0, 5.0), g) == pytest.approx(106.25)
 
 def test_m4_carries_that_load():
     ratios = {c.name: c.ratio for c in saddle_checks(g, (case,), DEFAULT_FABRICATION)}
     assert ratios["bolt tension"] == pytest.approx(106.25 / 273.8, rel=1e-3)   # 7.750 mm2 x 53 MPa / 1.5
-    assert ratios["frame ledge bearing"] == pytest.approx(106.25 / 212.1, rel=1e-3)  # (11.57 - 4.5) x 3 mm x 10 MPa
+    assert ratios["frame bearing under the washer"] == pytest.approx(106.25 / 509.2, rel=1e-3)  # 50.92 mm2 x 10 MPa
 
 def test_the_cases_are_lift_download_unsymmetrical_and_hover(): ...  # and the shear cases
-def test_one_frames_shear_tabs_carry_the_whole_fore_and_aft_load(): ...
+def test_one_shear_tab_carries_the_whole_fore_and_aft_load(): ...
+def test_the_end_frames_bending_by_hand(): ...
+def test_everything_across_the_pod_fits_together(): ...  # g1, g1_vtail, g1_epp_hand, g1_hand
+def test_every_ratio_keeps_the_margin_an_unproven_joint_needs(): ...
 def test_the_bolts_alone_by_hand(): ...
 def test_unsymmetrical_lift_rolls_the_saddle_by_a_quarter_of_the_centre_moment(): ...
-def test_the_smallest_bolt_that_passes_is_chosen_then_a_second_frame_layer(): ...  # M3, M4, M5, then layers = 2
-def test_nothing_passing_is_a_readable_refusal(): ...
+def test_a_refusal_names_the_check_the_case_and_its_own_load(): ...
+def test_a_pod_too_narrow_says_what_width_would_do(): ...
 @pytest.mark.parametrize("bad", [0.0, -1.0, math.nan])
 def test_non_physical_spans_are_refused(bad): ...
 ```
@@ -466,27 +471,36 @@ def test_non_physical_spans_are_refused(bad): ...
   - Along the pod: the lift's forward lean at the stall (drag points the other way and is smaller); for EPP designs, the
     wing's inertia in the belly landing the foam checks already use, with friction. Across: the tail's side load shared by
     inertia, with its yaw. A wingtip touching first is a labelled stand-in. No kit design has a cruise motor on its wing.
-  - One frame's shear tabs take all of the fore-and-aft load; sideways load and yaw go on one frame's tabs too.
-  - Fore frame = lift/2 + pitch/gap. Download is carried by contact of base on deck, so its bolts see pitch and roll only.
+  - One shear tab takes all of the fore-and-aft load; sideways load and yaw go on one frame's two tabs.
+  - Fore frame = lift/2 + pitch/gap. Download is carried by contact of frames on deck, so its bolts see pitch and roll only.
 
-  Checks, each at its allowable / `safety_factor`:
+  **Layout** (fix round 1). Each end frame is two 3 mm sheets with the bolts between them, 4.5 mm (M4) or 6 mm (M5) apart on
+  plywood spacers: one 3 mm sheet would be cut in two by its own bolt. Washers bear on both sheets' edges. The deck is one to
+  three 3 mm sheets glued. A large steel washer lies between nut and deck; a plywood ring holds both. One 30 mm shear tab in
+  the foot of each sheet. A deck tab centred on each bolt in each former, whose near face stands 5.45 mm (M4) or 6.2 mm
+  (M5) from the bolt.
+
+  Checks, each at its allowable / `safety_factor`, and at most 0.85. T: the bolt's tension; P: a side plate's pull; a: bolt to
+  the former's middle; b: the deck tab's width, no more than the washer's + 2a; t: a sheet; D: the deck. Shear is the peak,
+  1.5 times the average.
 
   | Check | Stress | Allowable |
   |---|---|---|
   | bolt tension | T / thread root area | `PA66_COND_YIELD_PA`, 53 MPa |
-  | frame ledge bearing | T / ((large washer, least OD − hole) × t × layers) | `ply_bearing_allow_pa` |
-  | frame ledge shear | T / (2 × 2 d × t × layers) | `ply_shear_allow_pa` |
-  | nut-plate punch-through | T / (π × nut plate d × deck t) | `PLY_ROLLING_SHEAR_ALLOW_PA`, 3.72 MPa |
-  | deck bending | 6 T a / (b t²), a = bolt to former, b = nut plate d | face grain along the pod: 40.1 MPa at the limit load (proportional limit), 79.8 MPa / `safety_factor` at rupture |
-  | deck tabs in the formers | 2 T / tab shear area | `PLY_ROLLING_SHEAR_ALLOW_PA` |
-  | shear-tab bearing | the larger of X / (tabs × width × t) and Y / (tabs × frame t × t) | `ply_bearing_allow_pa` |
-  | shear-tab shear | X and Y over the tabs' section, added | rolling shear for X, panel shear for Y |
+  | frame bearing under the washer | T / washer's area on the two sheets | `ply_bearing_allow_pa` |
+  | frame bending | 6 P (half the plates' less half the bolts' spacing) / (2t × depth²) | the lower of `PLY_TENSILE_ALLOW_PA` and `PLY_COMPRESSION_ALLOW_PA` |
+  | frame shear | 1.5 P / (2t × depth) | `ply_shear_allow_pa` |
+  | deck crushing under the nut's washer | T / (washer less hole) | `PLY_FACE_CRUSH_ALLOW_PA`, 9.51 MPa |
+  | nut-washer punch-through | 1.5 T / (π × washer × D) | `PLY_ROLLING_SHEAR_ALLOW_PA`, 3.72 MPa |
+  | deck bending | 6 T a / ((b − hole) D²) | along the grain: 40.1 MPa at the limit load, 79.8 MPa at rupture |
+  | deck tabs in the formers | 1.5 T / (b D) | `PLY_ROLLING_SHEAR_ALLOW_PA` |
+  | former over the deck's tabs | 6 (T × tab / 8) / (t × head²) | as frame bending |
+  | former beside the deck's tabs | (T / 2) / (t × post) | `PLY_TENSILE_ALLOW_PA` |
+  | shear-tab bearing | the larger of X / (width × D) and Y / (2t × D) | `ply_bearing_allow_pa` |
+  | shear-tab shear | 1.5 X / (width × t), and 1.5 Y / (2 width × t), added | rolling shear for X, panel shear for Y |
 
-  a = half the frame's thickness plus the fit clearance. The two rolling-shear rows replace `ply_shear_allow_pa`, which is
-  panel shear in the sheet's plane: these loads act across the plies.
-
-  Nylon creep and bolt preload are not checked; the build sheet says so (Task 8).
-- [ ] **Step 4: Run** `HOST tests/test_saddle_checks.py tests/test_fabrication_retention.py` — PASS.
+  `NOT_CHECKED` lists the rest; the build sheet and the report print it (Tasks 8 and 15).
+- [ ] **Step 4: Run** `HOST tests/test_saddle_checks.py tests/test_saddle_layout.py tests/test_fabrication_retention.py` — PASS.
 - [ ] **Step 5: Commit** `feat: wing saddle loads and strength checks`
 
 ### Task 8: Saddle parts and the kit on a flat pod
@@ -501,8 +515,7 @@ def test_non_physical_spans_are_refused(bad): ...
 **Interfaces:**
 - Consumes: Tasks 4, 6, 7.
 - Produces: `saddle_parts(layout, spar, settings, loads, cases) -> tuple[KitPart, ...]` with labels `WM-L`, `WM-R`,
-  `SF-1`, `SF-2` (`SF-1D`, `SF-2D` when doubled), `SB-1`, `DK-1`, `NP-S1`..`NP-S4`;
-  `saddle_band_m(layout, spar) -> tuple[float, float]` (x of its end frames);
+  `SF-1a/b`, `SF-2a/b` (two sheets each) with their spacers, `SB-1`, `DK-1a/b/c` (its sheets), `NP-S1`..`NP-S4` (the rings);
   `pod_ceiling_m(layout, settings) -> float` (the deck's nuts' lowest z); `Kit.saddle: Optional[SaddleGeometry]`.
 - Produces for tests: `flat_design(sizing, bom, pod=None) -> SizingOutput` (the sizing with its contents' flat pod) and
   `flat_layout(sizing, bom, station=0.30) -> AircraftLayout`.
@@ -516,7 +529,12 @@ def test_a_flat_kit_builds_with_its_saddle(): ...            # every label above
 def test_the_wing_box_no_longer_crosses_the_pod(): ...       # no saddle solid's z_min below height/2 except DK-1, NP-S*
 def test_saddle_parts_do_not_overlap_each_other_or_the_pod(): ...   # pairwise common volume <= 1e-10 m3 outside slots
 def test_plates_reach_the_frames_through_closed_slots(): ...
-def test_the_shear_tabs_fill_their_slots_in_base_and_deck(): ...     # width, count and full depth as `SaddleGeometry` says
+def test_the_shear_tabs_fill_their_slots_in_the_deck(): ...           # width, count and full depth as `SaddleGeometry` says
+@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g1_hand", "g1_epp_hand"])   # 111, 116, 122 and 110 mm wide
+def test_real_plates_build_at_the_pods_width(case): ...
+    # Proves the widths the user was shown: Task 7 found them with the old wing box patched out. Real solids: pin and bolt
+    # holes with their edge distances, washer seats, no collision with a former or the overwrap, frames no deeper than the
+    # wing leaves, the wrap between the plates, and every web at least MIN_WEB_M
 def test_bolt_heads_are_reached_from_above_with_the_wings_off(): ...  # a washer-wide column above each head is clear
 def test_a_saddle_off_the_full_section_is_refused_readably(): ...     # wing station 0.10
 def test_a_socket_fatter_than_the_seat_is_refused_readably(): ...     # Review Focus 5: custom stock with an 8 mm OD step
@@ -528,23 +546,34 @@ def test_the_build_sheet_says_how_to_bolt_the_saddle_down(): ...
 - [ ] **Step 3: Implement.**
   - Plates keep today's socket, pin and wing-bolt holes, bosses and doublers (`fuselage_parts.py:389-565`), on the seat's
     axis. Their end tabs sit in closed slots of `SF-1/2`. The outer face is at the joint, since no cover is outside it.
-  - `SB-1` locates the frames and is open under the overwrap. `DK-1` replaces the top cover between two pod formers placed
-    just outside the saddle, tabbed into both in closed slots.
-  - The saddle is `design_saddle`'s. `DK-1` is `deck_thickness_m` thick (6 mm: two 3 mm sheets glued, both with their face
-    grain along the pod); its DXF carries a grain arrow and the build sheet states the grain and the steel ISO 7093-1 washers.
-    A 6 mm deck lowers `pod_ceiling_m` by 3 mm. The spar chain must stop building the round pod's wing box on a flat pod:
-    `wing_box_plate_gap_m`, and `fuselage_parts(plates_only=True)` in `spar_choice` and `pin_station`, use the saddle's
-    plates at the pod's sides instead (today they refuse every flat pod).
-  - Bolts stand in open-topped windows of `SF-1/2`; `NP-S*` hold the nuts under the deck. The ledge under each washer is at
-    least `LEDGE_DEPTH_DIAMETERS` deep.
-  - Each end frame has `SHEAR_TABS` tabs of `SaddleGeometry.shear_tab_width_m` in its foot, between the bolts, through closed
-    slots in `SB-1` and the full thickness of `DK-1`. A slot in the deck may be open towards the former.
-  - The pod formers stand `bolt_to_former_m` from the bolts, notched below the deck for the nut plates; `DK-1` has
-    `DECK_TABS` tabs of `DECK_TAB_WIDTH_M` in each, one beside each bolt. Check the former's wood above those slots.
+  - `SB-1` joins the side plates between the end frames and is open under the overwrap; the frames stand on the deck itself.
+    `DK-1` replaces the top cover between two pod formers placed just outside the saddle, tabbed into both in closed slots.
+  - The saddle is `design_saddle`'s: draw `SaddleGeometry`, nothing else. `DK-1` is `deck_thickness_m` thick, of 3 mm sheets
+    glued with their face grain along the pod. Its DXF carries a grain arrow; the build sheet states the grain, the glue and
+    the eight steel ISO 7093-1 washers.
+  - `SF-1` and `SF-2` are two sheets each, held `FRAME_SLITS_M` apart by plywood spacers that also hold the bolts sideways. A
+    notch open at the top leaves `frame_depth_m` of wood under each washer. Needed at station 0.30: 15.0 (g1), 15.5
+    (g1_vtail), 19.5 (g1_epp_hand) and 24.5 mm (g1_hand), in any grain. The wing leaves 16.2, 16.7, 22.3 and 25.6 mm.
+  - Each sheet has one shear tab in the middle of its foot, through the full thickness of the deck in a closed slot.
+  - The formers' near faces stand `bolt_to_former_m` from the bolts. They rise `former_head_m` above the deck (9.5 to 16 mm),
+    beside the end frames, with `former_post_m` of wood outside the slots, and are notched below the deck for the nut rings.
+  - Under the deck: washer, then nut, in a ring `nut_ring_diameter_m` across (a 1.5 mm layer round the washer, a 3 mm one with
+    the nut's hexagon). `depth_below_top_m` is 12.2 (M4), 13.0 (M5) and 16.0 mm (M5 on a 9 mm deck), against the 9.0 mm that
+    `KIT_MARGINS.top_m` allows for: `pod_ceiling_m` uses it, and the pod's height grows by the difference where the battery
+    lies under the nuts.
+  - The spar chain must stop building the round pod's wing box on a flat pod: `wing_box_plate_gap_m`, and
+    `fuselage_parts(plates_only=True)` in `spar_choice` and `pin_station`, use the saddle's plates at the pod's sides
+    instead (today they refuse every flat pod).
+  - **Where the wing may stand.** The saddle has to stand on the full section, which leaves these stations: g1 0.25-0.55,
+    g1_vtail 0.25-0.60, g1_epp_hand 0.20-0.40, g1_hand 0.15-0.30. The hand-launched pair's aft limit comes from the frame gap
+    (173 and 236 mm), which `mount_stations` sets as for the old wing box: 10 mm behind the pin at 65 to 70 % of a long root
+    chord. The saddle does not need that. Give it its own frame stations: try the pin and the wing bolt further forward
+    (`pin_station` takes the aftmost pin that works), or let the side plates run past the aft frame. A shorter gap raises
+    the bolts' load, so `design_saddle` decides. Report the stations each design is left with; Task 13's balance needs them.
   - `STRUCTURE_PART_PREFIXES` gains `SB-`, `SF-`, `DK-`, `NP-S`.
   - `build_kit` uses the saddle for a flat pod and today's wing box for a round one until Task 16.
   - Build-sheet notes: bolt the saddle down before fitting the wings; undo four bolts for transport and battery access;
-    nylon creep and preload are not checked; the saddle is unproven, so load-test it before flight; what the bolts alone
+    everything in `saddle_checks.NOT_CHECKED`; the saddle is unproven, so load-test it before flight; what the bolts alone
     hold if the shear tabs fail (`bolts_without_shear_tabs`).
 - [ ] **Step 4: Run** the new tests, `HOST tests/test_fabrication_kit.py tests/test_fabrication_fuselage.py tests/test_pin_station.py tests/test_kit_quantities.py`, `GOLDENS` — PASS.
 - [ ] **Step 5: Commit** `feat: a bolted wing saddle on a flat-sided kit pod`
@@ -803,7 +832,7 @@ def test_the_longer_pod_is_what_sizing_flies_after_the_cad_rerun(): ...
 def test_pod_text_names_width_height_and_length(): ...
 def test_the_report_states_arm_tube_deflection_saddle_and_reasons(): ...
     # arm in chords and mm; the tube; "tip deflection ... reported, not gated"; saddle bolts and governing check; both notes
-def test_the_report_states_what_is_not_modelled(): ...  # saddle box drag; wing-position dihedral effect; nylon creep
+def test_the_report_states_what_is_not_modelled(): ...  # saddle box drag; wing-position dihedral effect; `NOT_CHECKED`
 def test_the_pod_growth_line_names_the_dimension_that_grew(): ...   # Review Focus 3
 
 # Review Focus 1: a run folder built in tmp_path from tests/data/flight_control/{g1,g1_vtail,g2,legacy_g1,legacy_g2}

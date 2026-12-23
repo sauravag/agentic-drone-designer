@@ -1,26 +1,35 @@
-"""The loads on the saddle that bolts the wing to a flat pod's top, and the strength checks that size it (SI).
+"""The loads on the saddle that bolts the wing to a flat pod's top, the layout that fits across the pod, and the
+strength checks that size it (SI). A bolted saddle has no known example on a comparable aircraft, so every ratio must stay
+within RATIO_LIMIT, and the build sheet asks for a load test.
 
-The saddle stands on the pod's deck on two end frames, across the pod, `frame_gap_m` apart. Four vertical nylon bolts,
-two in each frame and `bolt_span_m` apart across the pod, pull the frames' ledges down on the deck through large steel
-washers; their nuts are held under it. The deck, its face grain along the pod, hangs on tabs in two pod formers that
-stand just outside the frames. Two shear tabs in each frame's foot go down through the base and the deck, so the bolts
-carry tension only.
+The layout, from the wing down:
+- The wing's side plates stand at the pod's sides, 3 mm sheets, each with its end tabs in an end frame fore and aft.
+- An end frame is two 3 mm sheets across the whole pod, held apart by plywood spacers (FRAME_SLITS_M). The two bolts of
+  the frame stand between the sheets, so no hole cuts them. A large steel washer under each head bears on the edges of
+  both sheets, in a notch open at the top. The frame bends between side plate and bolt over the depth left under the
+  washer.
+- The frames stand on the deck: one to three 3 mm sheets glued, face grain along the pod. Each sheet of a frame has one
+  shear tab in its middle, down through the deck, so the bolts carry tension only.
+- Under the deck a second large steel washer spreads the nut's push; a plywood ring (`nut_ring_diameter_m`) holds washer
+  and nut. The nut never bears on wood.
+- Just outside each frame stands a pod former. A deck tab centred on each bolt goes through a closed slot in it. The
+  wood above the slot (`former_head_m`) and beside it (`former_post_m`) holds the deck down.
 
 One bolt's tension, for lift L, pitching moment M and rolling moment R about the middle of the saddle:
 
     T = (max(L, 0) / 2 + |M| / gap) / 2 + |R| / (2 span)
 
-A download bears on the deck through the base, so it pulls the bolts by its moments only. It loads the deck's tabs no
+A download bears on the deck through the frames, so it pulls the bolts by its moments only. It loads the deck's tabs no
 more than the lift does: a down gust's load factor is always smaller than the up gust's.
 
-Fore-and-aft load goes through one frame's shear tabs alone: only the frame it pushes inboard has deck in front of it.
-Sideways load is put on one frame too, as the slots' clearance may leave the other idle, and yaw is a pair of sideways
-forces a frame gap apart.
+Fore-and-aft load goes through one shear tab alone, as the slots' clearance may leave the others idle, and only the
+frame it pushes inboard has deck in front of it. Sideways load is put on one frame too, on both its sheets, which are
+glued together; yaw is a pair of sideways forces a frame gap apart.
 
 Load cases (`saddle_cases`), all of them limit loads:
 - lift and download: both wings at the loads the wing-box plates take (`tubes.plate_loads`: manoeuvre, gust, hover),
-  with both wings' root torque and the lift's offset from the middle of the saddle, added as magnitudes. At the angle
-  of attack of the stall the lift leans forward along the pod; the wing's drag points the other way and is smaller;
+  with both wings' root torque and the lift's offset from the middle of the saddle, added as magnitudes. At the angle of
+  attack of the stall the lift leans forward along the pod; the wing's drag points the other way and is smaller;
 - unsymmetrical lift: 100 % of one wing's lift and UNSYMMETRICAL_WING_LOAD_FRACTION of the other's, so a quarter of the
   wing's centre moment rolls the saddle, and its forward lean yaws it. The rule asks for this in the manoeuvre
   (condition A) alone; taking it on the gust's moment as well is deliberately conservative;
@@ -29,81 +38,93 @@ Load cases (`saddle_cases`), all of them limit loads:
 - wingtip touching, a stand-in (WINGTIP_BASIS);
 - belly landing, for EPP designs: the wing's inertia while the belly pad crushes (`foam_impact`), with friction;
 - hover, with lift rotors: a rotor out while the other three give full thrust, and full roll and full pitch command (two
-  rotors at full thrust, two at none), from the rotors' own positions.
-No kit design carries a cruise motor on its wing; one that does needs its thrust here.
+  rotors at full thrust, two at none), from the rotors' own positions. No kit design carries a cruise motor on its wing;
+  one that does needs its thrust here.
 
-Checks (`saddle_checks`), each at its allowable over the safety factor: the bolt's thread root in tension; bearing and
-shear in the frame's ledge under the washer; in the deck the nut plate's punch-through, bending from the bolt to the
-former, and the tabs; the shear tabs' bearing in the base and the deck, and their own shear. Loads across a sheet's
-plies use the plies' rolling shear, not the panel shear of the settings. `bolts_without_shear_tabs` says what is left
-when every shear tab is lost; it is reported and refuses nothing.
+`choose_saddle` finds the layout: the thinnest deck, then the smallest bolt, whose best bolt spacing passes every check
+(`saddle_checks`) in every case. `design_saddle` does it for a design, of Group 1 only: heavier ones need metal
+fasteners. `bolts_without_shear_tabs` says what is left when every shear tab is lost; it is reported and refuses
+nothing.
 
-`design_saddle` picks the saddle for a design, of Group 1 only: heavier ones need metal fasteners.
+Shear across a sheet's plies and in a beam is taken at its peak, 1.5 times the average of a rectangle, because the
+allowables are material strengths. Loads across the plies use their rolling shear, not the panel shear of the settings.
 
-Not checked: creep of the nylon, the bolts' preload, fatigue, the former's wood above the deck's slots (Task 8 cuts it),
-and a nose-first crash: the EPP nose block stops the pod in about 20 mm, and the wing is expected to break away.
+NOT_CHECKED lists what no check covers.
 """
 
 import math
 from dataclasses import dataclass
-from itertools import product
-from typing import Final, Iterator, Literal, Optional, Sequence
+from types import MappingProxyType
+from typing import Final, Iterator, Literal, Mapping, Optional, Sequence
 
-from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.clearances import BOLT_THREAD_MARGIN_M
 from src.tools.fabrication import epp_kit
-from src.tools.fabrication.bolt_stock import BOLT_SIZES, LARGE_WASHERS, BoltSize
+from src.tools.fabrication.bolt_stock import LARGE_WASHERS, M4, M5, NUT_PLATE_RIM_M, BoltSize
 from src.tools.fabrication.fuselage_parts import mount_stations
 from src.tools.fabrication.load_case_basis import (GROUND_FRICTION_COEFFICIENT, LANDING_WING_LIFT_FRACTION,
                                                    NYLON_BOLT_SHEAR_ALLOW_PA, PA66_COND_YIELD_PA,
                                                    PLY_BENDING_PROPORTIONAL_ALONG_GRAIN_PA,
-                                                   PLY_BENDING_RUPTURE_ALONG_GRAIN_PA, PLY_ROLLING_SHEAR_ALLOW_PA,
+                                                   PLY_BENDING_RUPTURE_ALONG_GRAIN_PA, PLY_COMPRESSION_ALLOW_PA,
+                                                   PLY_FACE_CRUSH_ALLOW_PA, PLY_ROLLING_SHEAR_ALLOW_PA,
                                                    PLY_TENSILE_ALLOW_PA, UNSYMMETRICAL_WING_LOAD_FRACTION)
 from src.tools.fabrication.spar_choice import kit_spar_torsion
 from src.tools.fabrication.tail_boom import tail_panel_count, tail_panel_load_n
-from src.tools.fabrication.tubes import (MIN_WEB_M, RATIO_EPS, KitUnavailable, SparPlan, plate_loads,
-                                         root_torque_nm)
+from src.tools.fabrication.tubes import (FIT_EPS_M, MIN_WEB_M, RATIO_EPS, KitUnavailable, SparPlan,
+                                         plate_loads, root_torque_nm)
 from src.tools.fabrication.wing_parts import socket_axis_m
 from src.tools.fabrication.yaw_inertia import wing_shares, yaw_gyration
 from src.tools.sizing.aero_model import helmbold_lift_slope
-from src.tools.sizing.pod_shape import PodSection
+from src.tools.sizing.pod_shape import PodSection, PodShape
 from src.tools.structures.foam_impact import BELLY_SINK_MS, PAD_STROKE_FRACTION
 from src.units import G0, MM_PER_M
 
 NYLON_BOLT_GROUP: Final[int] = 1  # coordinator's ruling, 2026-12-23: nylon bolts hold the wings of Group 1 only
-BOLT_SPAN_M: Final[float] = 0.080
-BOLT_SPAN_BASIS: Final[str] = (
-    "stand-in, 2026-12-23: the bolts start 80 mm apart across the pod, near the widest a G1's pod takes "
-    "(`max_bolt_span_m`), and move apart in 1 mm steps when that is not enough")
-BOLT_SPAN_STEP_M: Final[float] = 0.001
+RATIO_LIMIT: Final[float] = 0.85
+RATIO_LIMIT_BASIS: Final[str] = (
+    "coordinator's ruling, 2026-12-23: every ratio stays at or under 0.85, the safety factor already in it, because "
+    "the joint has no known example")
+SADDLE_BOLTS: Final[tuple[BoltSize, ...]] = (M4, M5)
+SADDLE_BOLTS_BASIS: Final[str] = (
+    "coordinator's ruling, 2026-12-23: M4 is the smallest, since nylon weakens when hot and no figure for that is "
+    "sourced")
 DeckGrain = Literal["along the pod", "any"]
 BOLTS_PER_FRAME: Final[int] = 2
 FRAMES: Final[int] = 2
 WINGS: Final[int] = 2
-SHEAR_PLANES: Final[int] = 2  # a ledge shears out on both sides of its bolt
-FRAME_LAYERS: Final[tuple[int, ...]] = (1, 2)  # one sheet, then a doubled frame
-LEDGE_DEPTH_DIAMETERS: Final[float] = 2.0
-LEDGE_DEPTH_BASIS: Final[str] = (
-    "stand-in (plan, Task 7): the frame's ledge under the washer is two bolt diameters deep. The saddle's parts must "
-    "cut it at least that deep")
-DECK_LAYERS_MAX: Final[int] = 2  # sheets glued into one deck, all with their face grain along the pod
-DECK_TABS: Final[int] = 2  # in each former
-DECK_TAB_WIDTH_M: Final[float] = 0.030
-DECK_TAB_BASIS: Final[str] = (
-    "stand-in, 2026-12-23: two 30 mm tabs hold each end of the deck, about half the width of a G1's pod. The saddle's "
-    "parts must cut them at least that wide")
-SHEAR_TABS: Final[int] = 2  # in each frame's foot
-SHEAR_TAB_WIDTH_M: Final[float] = 0.020
+FRAME_SHEETS: Final[int] = 2  # in each end frame, the bolts between them
+FRAME_SLITS_M: Final[Mapping[str, float]] = MappingProxyType({"M4": 0.0045, "M5": 0.006})
+FRAME_SLITS_BASIS: Final[str] = (
+    "stand-in, 2026-12-23: the two sheets of an end frame are held apart by spacers from the kit's own plywood, just "
+    "wide enough for the bolt's clearance hole: 3 + 1.5 mm for the M4's 4.5, 3 + 3 mm for the M5's 5.5")
+FRAME_DEPTH_MIN_DIAMETERS: Final[float] = 2.0
+FRAME_DEPTH_BASIS: Final[str] = (
+    "stand-in (plan, Task 7): the frame is at least two bolt diameters deep under the washer; its bending usually "
+    "asks for more")
+CUT_STEP_M: Final[float] = 0.0005  # depths are rounded up and widths down to half a millimetre
+BOLT_SPAN_STEP_M: Final[float] = 0.001
+DECK_LAYERS_MAX: Final[int] = 3  # sheets glued into one deck, all with their face grain along the pod
+SHEAR_TAB_WIDTH_M: Final[float] = 0.030
 SHEAR_TAB_BASIS: Final[str] = (
-    "stand-in, 2026-12-23: two 20 mm tabs side by side in each end frame's foot, between its bolts, as thick as the "
-    "frame. They go through closed slots in the base and through the full thickness of the deck; a slot in the deck "
-    "may be open towards the former, since the other frame's tabs carry the load in that direction")
+    "stand-in, 2026-12-23: one 30 mm tab in the middle of each sheet's foot, between the two nut rings, as thick as "
+    "the sheet. It goes through the full thickness of the deck in a closed slot")
+WIDER_POD_MAX_M: Final[float] = 0.080  # how much wider a refusal looks for a pod that would do
+PEAK_SHEAR: Final[float] = 1.5  # a rectangle's greatest shear stress over its average, V Q / (I b)
+NOT_CHECKED: Final[tuple[str, ...]] = (
+    "nylon hotter than 23 °C, its creep and the bolts' preload", "fatigue",
+    "glue lines, those of a laminated deck and of the frames' spacers included",
+    "the side plates' tabs in the end frames", "the formers' joint to the pod's shell",
+    "the steel washers' own bending across the frames' slit",
+    "the aileron case of 14 CFR 23.349(b)",
+    "a nose-first crash: the EPP nose block stops the pod in about 20 mm, and the wing is expected to break away")
 WINGTIP_BASIS: Final[str] = (
     "stand-in, 2026-12-23: the app has no wingtip landing case and no source for one was found. With two thirds of the "
     "weight still on the wing (LANDING_WING_LIFT_FRACTION, 14 CFR 23.473(e)), the other third rests on one wingtip, "
     "which drags at GROUND_FRICTION_COEFFICIENT. Both figures are sourced; putting them together at the tip is ours")
 BENDING_FACTOR: Final[float] = 6.0  # a rectangle's outer fibre: sigma = 6 M / (b t^2)
+UNIFORM_LOAD_FACTOR: Final[float] = 8.0  # the middle of a beam under an even load W: M = W L / 8
 
 
 @dataclass(frozen=True)
@@ -126,32 +147,53 @@ class SaddleCase:
 
 
 @dataclass(frozen=True)
-class SaddleGeometry:
-    """The end frames' distance (centre to centre), the bolts' distance across the pod, the sheets in each frame, the
-    bolt with its large washer (`bolt_stock.LARGE_WASHERS`), the width of each of a frame's SHEAR_TABS shear tabs
-    (SHEAR_TAB_BASIS), and the deck's sheet and face grain, which the build sheet has to state."""
+class SaddleSeat:
+    """Where a saddle stands: the pod's section under both its frames, and the height from the deck to the spar's axis,
+    which is all the depth the end frames and the formers' heads may take."""
 
-    frame_gap_m: float
-    bolt_span_m: float
-    frame_layers: int
+    section: PodSection
+    headroom_m: float
+
+
+@dataclass(frozen=True)
+class SaddleGeometry:
+    """All that the kit needs to draw the saddle (module docstring). Distances are between centre lines."""
+
+    frame_gap_m: float  # between the end frames, along the pod
+    bolt_span_m: float  # between a frame's two bolts, across the pod
     bolt: BoltSize
+    plate_span_m: float  # between the side plates' middles
+    frame_depth_m: float  # of both sheets, from the deck to the washer
+    deck_thickness_m: float
+    deck_tab_width_m: float  # one tab centred on each bolt, in each former
+    former_head_m: float  # wood over a former's slots
+    former_post_m: float  # wood beside them, outside each and on both sides of the middle
     shear_tab_width_m: float = SHEAR_TAB_WIDTH_M
-    deck_thickness_m: float = DEFAULT_FABRICATION.sheet_for("plate").thickness_m
     deck_grain: DeckGrain = "along the pod"
 
     def __post_init__(self) -> None:
-        distances = (self.frame_gap_m, self.bolt_span_m, self.shear_tab_width_m, self.deck_thickness_m)
-        if not all(math.isfinite(d) and d > 0.0 for d in distances) or self.frame_layers < 1:
-            raise ValueError(f"a saddle needs positive, finite distances and at least one frame layer: {self}")
+        distances = (self.frame_gap_m, self.bolt_span_m, self.plate_span_m, self.frame_depth_m, self.deck_thickness_m,
+                     self.deck_tab_width_m, self.former_head_m, self.former_post_m, self.shear_tab_width_m)
+        is_cut: bool = self.deck_tab_width_m <= self.bolt.clearance_hole_m  # the deck's tab, by its bolt's hole
+        if is_cut or not all(math.isfinite(d) and d > 0.0 for d in distances):
+            raise ValueError(f"a saddle needs positive, finite distances, and deck tabs wider than its holes: {self}")
+
+    @property
+    def depth_below_top_m(self) -> float:
+        """From the pod's top to the end of a bolt: the deck, the washer, the nut and the thread past it."""
+        return (self.deck_thickness_m + LARGE_WASHERS[self.bolt.name].thickness_m + self.bolt.nut_height_m
+                + BOLT_THREAD_MARGIN_M)
 
 
 @dataclass(frozen=True)
 class SaddleCheck:
-    """A check's stress over its allowable, the safety factor included (at most 1 passes), and the case it is in."""
+    """A check's stress over its allowable, the safety factor included, the case it is in and the load behind it."""
 
     name: str
     ratio: float
     case: str
+    load_n: float
+    load_on: str = "a bolt"
 
 
 class SaddleRefusal(KitUnavailable):
@@ -161,12 +203,29 @@ class SaddleRefusal(KitUnavailable):
 
 
 # ---------------------------------------------------------------------------------------------- the loads ---
+def pair_half_thickness_m(settings: FabricationSettings) -> float:
+    """Half an end frame along the pod, with the widest slit: the bolts' lines do not move with the bolt's size."""
+    return 0.5 * max(FRAME_SLITS_M.values()) + settings.sheet_for("former").thickness_m
+
+
 def saddle_frames_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> tuple[float, float]:
-    """x of the middle of the fore and the aft end frame: where the wing box's own end formers stand
-    (`mount_stations`), clear of the socket ahead and of the pin or the wing bolt behind."""
+    """x of the bolts' line in the fore and the aft end frame. Their inner faces stay where the round pod's wing box has
+    them (`mount_stations`): clear of the socket, and behind the pin or the wing bolt."""
     fore, _, aft = mount_stations(layout, spar)
-    half_sheet = 0.5 * settings.sheet_for("former").thickness_m
-    return fore + half_sheet, aft + half_sheet
+    half_pair = pair_half_thickness_m(settings)
+    return fore + settings.sheet_for("former").thickness_m - half_pair, aft + half_pair
+
+
+def saddle_band_m(frames_m: tuple[float, float], settings: FabricationSettings) -> tuple[float, float]:
+    """What the saddle needs of the pod's length: both end frames and the formers outside them."""
+    reach: float = pair_half_thickness_m(settings) + settings.fit_clearance_m + settings.sheet_for("former").thickness_m
+    return frames_m[0] - reach, frames_m[1] + reach
+
+
+def stands_on_full_section(pod: PodShape, frames_m: tuple[float, float], settings: FabricationSettings) -> bool:
+    """Whether the saddle and its two formers stand where the pod has its full width and height."""
+    (first, last), (start, end) = saddle_band_m(frames_m, settings), pod.constant_section_m
+    return start - FIT_EPS_M <= first and last <= end + FIT_EPS_M
 
 
 def _hover_cases(layout: AircraftLayout, thrust_n: float, middle_x_m: float) -> tuple[SaddleCase, ...]:
@@ -249,18 +308,54 @@ def saddle_cases(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
             *_hover_cases(layout, sizing.vtol_thrust_per_motor_n, middle_x_m))
 
 
+def _bolt_shares_n(case: SaddleCase, frame_gap_m: float, bolt_span_m: float) -> tuple[float, float]:
+    """(from lift and pitch, from roll) of the tension in the case's most loaded bolt."""
+    frame_n: float = max(case.lift_n, 0.0) / FRAMES + abs(case.pitch_nm) / frame_gap_m
+    return frame_n / BOLTS_PER_FRAME, abs(case.roll_nm) / (FRAMES * bolt_span_m)
+
+
 def bolt_tension_n(case: SaddleCase, geometry: SaddleGeometry) -> float:
     """The tension in the case's most loaded bolt (module docstring)."""
-    frame_n: float = max(case.lift_n, 0.0) / FRAMES + abs(case.pitch_nm) / geometry.frame_gap_m
-    return frame_n / BOLTS_PER_FRAME + abs(case.roll_nm) / (FRAMES * geometry.bolt_span_m)
+    return sum(_bolt_shares_n(case, geometry.frame_gap_m, geometry.bolt_span_m))
+
+
+def _plate_pull_n(case: SaddleCase, frame_gap_m: float, bolt_span_m: float, plate_span_m: float) -> float:
+    """What the more loaded side plate pulls up on its end of a frame; it stands further out than the bolts."""
+    even, roll = _bolt_shares_n(case, frame_gap_m, bolt_span_m)
+    return even + roll * bolt_span_m / plate_span_m
 
 
 # --------------------------------------------------------------------------------------------- the checks ---
-def bolt_to_former_m(frame_layers: int, settings: FabricationSettings) -> float:
-    """From the bolt's axis, in the middle of its frame, to the pod former that stands against the frame's outer face:
-    the deck's bending arm. The saddle's parts must put the former there: a nut plate that has to clear it needs a notch
-    in the former's lower half, below the deck."""
-    return 0.5 * frame_layers * settings.sheet_for("former").thickness_m + settings.fit_clearance_m
+def nut_ring_diameter_m(bolt: BoltSize) -> float:
+    """The plywood ring under the deck that holds the large washer and, in a hexagon, the nut."""
+    return LARGE_WASHERS[bolt.name].diameter_m + 2.0 * NUT_PLATE_RIM_M
+
+
+def bolt_to_former_m(bolt: BoltSize, settings: FabricationSettings) -> float:
+    """From the bolt's axis to the near face of the pod former outside its frame. The parts must put it there."""
+    return 0.5 * FRAME_SLITS_M[bolt.name] + settings.sheet_for("former").thickness_m + settings.fit_clearance_m
+
+
+def _deck_arm_m(bolt: BoltSize, settings: FabricationSettings) -> float:
+    """The deck's bending arm: from the bolt to the middle of the former that holds its tab."""
+    return bolt_to_former_m(bolt, settings) + 0.5 * settings.sheet_for("former").thickness_m
+
+
+def _washer_on_frame_m2(bolt: BoltSize, settings: FabricationSettings) -> float:
+    """Where a large washer of the least size, over the slit, covers the edges of the frame's two sheets."""
+    radius: float = 0.5 * LARGE_WASHERS[bolt.name].least_diameter_m
+
+    def half_segment(x: float) -> float:  # the area of the half disc between its middle and x
+        x = min(x, radius)
+        return x * math.sqrt(radius**2 - x**2) + radius**2 * math.asin(x / radius)
+    inner: float = 0.5 * FRAME_SLITS_M[bolt.name]
+    outer: float = inner + settings.sheet_for("former").thickness_m
+    return FRAME_SHEETS * (half_segment(outer) - half_segment(inner))
+
+
+def _edgewise_bending_limit_pa(settings: FabricationSettings) -> float:
+    """A sheet bent in its own plane, its grain at any angle: the lower of its tension and its compression strength."""
+    return min(PLY_TENSILE_ALLOW_PA, PLY_COMPRESSION_ALLOW_PA) / settings.safety_factor
 
 
 def _deck_bending_limit_pa(grain: DeckGrain, settings: FabricationSettings) -> float:
@@ -273,41 +368,60 @@ def _deck_bending_limit_pa(grain: DeckGrain, settings: FabricationSettings) -> f
 
 def _tension_checks(geometry: SaddleGeometry, case: SaddleCase, settings: FabricationSettings,
                     across_plies_pa: float) -> tuple[SaddleCheck, ...]:
-    """What the most loaded bolt's tension does to the bolt, the frame's ledge and the deck."""
-    tension, bolt = bolt_tension_n(case, geometry), geometry.bolt
-    frame_t: float = geometry.frame_layers * settings.sheet_for("former").thickness_m
-    deck_t: float = geometry.deck_thickness_m
-    plate_d: float = bolt.nut_plate_diameter_m
-    washer_m: float = LARGE_WASHERS[bolt.name].least_diameter_m - bolt.clearance_hole_m
-    ledge_m2: float = SHEAR_PLANES * LEDGE_DEPTH_DIAMETERS * bolt.diameter_m * frame_t
-    bending_nm: float = tension * bolt_to_former_m(geometry.frame_layers, settings)
+    """What the most loaded bolt does to itself, to the deck and to the former over the deck's tab."""
+    tension, bolt, factor = bolt_tension_n(case, geometry), geometry.bolt, settings.safety_factor
+    washer_m, deck_t = LARGE_WASHERS[bolt.name].least_diameter_m, geometry.deck_thickness_m
+    former_t, tab_m = settings.sheet_for("former").thickness_m, geometry.deck_tab_width_m
+    # the tab holds over its own width, or over what the washer's load spreads to on the way, at 45 degrees
+    holding_m: float = min(tab_m, washer_m + 2.0 * _deck_arm_m(bolt, settings))
+    bending_pa: float = (BENDING_FACTOR * tension * _deck_arm_m(bolt, settings)
+                         / ((holding_m - bolt.clearance_hole_m) * deck_t**2))
+    head_pa: float = (BENDING_FACTOR * tension * tab_m / UNIFORM_LOAD_FACTOR / (former_t * geometry.former_head_m**2))
+    washer_m2: float = 0.25 * math.pi * (washer_m**2 - bolt.clearance_hole_m**2)
 
-    def check(name: str, stress_pa: float, allowable_pa: float) -> SaddleCheck:
-        return SaddleCheck(name, stress_pa * settings.safety_factor / allowable_pa, case.name)
+    def check(name: str, ratio: float) -> SaddleCheck:
+        return SaddleCheck(name, ratio, case.name, tension)
     return (
-        check("bolt tension", tension / bolt.thread_root_area_m2, PA66_COND_YIELD_PA),
-        check("frame ledge bearing", tension / (washer_m * frame_t), settings.ply_bearing_allow_pa),
-        check("frame ledge shear", tension / ledge_m2, settings.ply_shear_allow_pa),
-        check("nut-plate punch-through", tension / (math.pi * plate_d * deck_t), across_plies_pa),
-        SaddleCheck("deck bending", BENDING_FACTOR * bending_nm / (plate_d * deck_t**2)
-                    / _deck_bending_limit_pa(geometry.deck_grain, settings), case.name),
-        check("deck tabs in the formers", BOLTS_PER_FRAME * tension / (DECK_TABS * DECK_TAB_WIDTH_M * deck_t),
-              across_plies_pa))
+        check("bolt tension", tension / bolt.thread_root_area_m2 * factor / PA66_COND_YIELD_PA),
+        check("frame bearing under the washer",
+              tension / _washer_on_frame_m2(bolt, settings) * factor / settings.ply_bearing_allow_pa),
+        check("deck crushing under the nut's washer", tension / washer_m2 * factor / PLY_FACE_CRUSH_ALLOW_PA),
+        check("nut-washer punch-through",
+              PEAK_SHEAR * tension / (math.pi * washer_m * deck_t) * factor / across_plies_pa),
+        check("deck bending", bending_pa / _deck_bending_limit_pa(geometry.deck_grain, settings)),
+        check("deck tabs in the formers", PEAK_SHEAR * tension / (holding_m * deck_t) * factor / across_plies_pa),
+        check("former over the deck's tabs", head_pa / _edgewise_bending_limit_pa(settings)),
+        check("former beside the deck's tabs",
+              0.5 * tension / (former_t * geometry.former_post_m) * factor / PLY_TENSILE_ALLOW_PA))
+
+
+def _frame_checks(geometry: SaddleGeometry, case: SaddleCase, settings: FabricationSettings) -> tuple[SaddleCheck, ...]:
+    """An end frame as a beam: the side plate pulls its end up, the bolt further in holds it down."""
+    pull_n: float = _plate_pull_n(case, geometry.frame_gap_m, geometry.bolt_span_m, geometry.plate_span_m)
+    sheets_t: float = FRAME_SHEETS * settings.sheet_for("former").thickness_m
+    bending_nm: float = pull_n * 0.5 * abs(geometry.plate_span_m - geometry.bolt_span_m)
+    bending_pa: float = BENDING_FACTOR * bending_nm / (sheets_t * geometry.frame_depth_m**2)
+    shear_pa: float = PEAK_SHEAR * pull_n / (sheets_t * geometry.frame_depth_m)
+    return (SaddleCheck("frame bending", bending_pa / _edgewise_bending_limit_pa(settings), case.name, pull_n,
+                        "a side plate's end"),
+            SaddleCheck("frame shear", shear_pa * settings.safety_factor / settings.ply_shear_allow_pa, case.name,
+                        pull_n, "a side plate's end"))
 
 
 def _shear_tab_checks(geometry: SaddleGeometry, case: SaddleCase, settings: FabricationSettings,
                       across_plies_pa: float) -> tuple[SaddleCheck, ...]:
-    """One frame's shear tabs with the whole fore-and-aft load, broadside to their sheet, and the whole sideways load
-    with the yaw's, on their edges. The base is one sheet, so it bears no better than the deck."""
-    tab_t: float = geometry.frame_layers * settings.sheet_for("former").thickness_m
-    ply_t: float = min(settings.sheet_for("plate").thickness_m, geometry.deck_thickness_m)
-    width: float = SHEAR_TABS * geometry.shear_tab_width_m
+    """One shear tab with the whole fore-and-aft load, broadside to its sheet, and one frame's two tabs with the whole
+    sideways load and the yaw's, on their edges."""
+    tab_t: float = settings.sheet_for("former").thickness_m
+    width: float = geometry.shear_tab_width_m
     along_n, across_n = abs(case.fore_aft_n), abs(case.side_n) + abs(case.yaw_nm) / geometry.frame_gap_m
-    bearing_pa: float = max(along_n / width, across_n / (SHEAR_TABS * tab_t)) / ply_t
-    shear: float = (along_n / across_plies_pa + across_n / settings.ply_shear_allow_pa) / (width * tab_t)
-    return (SaddleCheck("shear-tab bearing", bearing_pa * settings.safety_factor / settings.ply_bearing_allow_pa,
-                        case.name),
-            SaddleCheck("shear-tab shear", shear * settings.safety_factor, case.name))
+    broadside, edgewise = along_n / width, across_n / (FRAME_SHEETS * tab_t)
+    load_n, load_on = (along_n, "one shear tab") if broadside > edgewise else (across_n, "one frame's shear tabs")
+    bearing: float = max(broadside, edgewise) / geometry.deck_thickness_m / settings.ply_bearing_allow_pa
+    shear: float = PEAK_SHEAR * (along_n / across_plies_pa + across_n / (FRAME_SHEETS * settings.ply_shear_allow_pa)
+                                 ) / (width * tab_t)
+    return tuple(SaddleCheck(name, ratio * settings.safety_factor, case.name, load_n, load_on)
+                 for name, ratio in (("shear-tab bearing", bearing), ("shear-tab shear", shear)))
 
 
 def saddle_checks(geometry: SaddleGeometry, cases: Sequence[SaddleCase],
@@ -316,7 +430,7 @@ def saddle_checks(geometry: SaddleGeometry, cases: Sequence[SaddleCase],
     if not cases:
         raise ValueError("no load case to check the saddle for")
     across_plies_pa: float = min(settings.ply_shear_allow_pa, PLY_ROLLING_SHEAR_ALLOW_PA)
-    by_case = [(*_tension_checks(geometry, case, settings, across_plies_pa),
+    by_case = [(*_tension_checks(geometry, case, settings, across_plies_pa), *_frame_checks(geometry, case, settings),
                 *_shear_tab_checks(geometry, case, settings, across_plies_pa)) for case in cases]
     return tuple(max(same_check, key=lambda check: check.ratio) for same_check in zip(*by_case))
 
@@ -339,79 +453,144 @@ def bolts_without_shear_tabs(geometry: SaddleGeometry, cases: Sequence[SaddleCas
         bearing = shear_n / (bolt.diameter_m * deck_t * settings.ply_bearing_allow_pa)
         return settings.safety_factor * max(root, bearing)
     worst = max(cases, key=ratio)
-    return SaddleCheck("bolts without shear tabs", ratio(worst), worst.name)
+    return SaddleCheck("bolts without shear tabs", ratio(worst), worst.name, bolt_tension_n(worst, geometry))
 
 
 def _worst(geometry: SaddleGeometry, cases: Sequence[SaddleCase], settings: FabricationSettings) -> SaddleCheck:
     return max(saddle_checks(geometry, cases, settings), key=lambda check: check.ratio)
 
 
-def max_bolt_span_m(section: PodSection, bolt: BoltSize, deck_thickness_m: float,
-                    settings: FabricationSettings) -> float:
-    """How far apart a pair of bolts may stand across a pod of this section (0: they do not fit). Under the deck the nut
-    plates stay inside the cover, with the shear tabs between them; on top the large washer keeps a web of the frame,
-    which is as wide as the pod."""
-    inner = section.inset(settings.fuselage_cover_thickness_m)
-    plate_top_m: float = section.half_height_m - deck_thickness_m
-    plate_foot_m: float = plate_top_m - settings.sheet_for("doubler").thickness_m
-    under: float = min(inner.half_width_at(z) for z in (plate_top_m, plate_foot_m)) - 0.5 * bolt.nut_plate_diameter_m
-    above: float = section.half_width_m - MIN_WEB_M - 0.5 * LARGE_WASHERS[bolt.name].diameter_m
-    widest: float = 2.0 * min(under, above)
-    least: float = bolt.nut_plate_diameter_m + SHEAR_TABS * SHEAR_TAB_WIDTH_M + (SHEAR_TABS + 1) * MIN_WEB_M
-    return widest if widest >= least else 0.0
+# --------------------------------------------------------------------------------------------- the layout ---
+def _up(length_m: float) -> float:
+    """Rounded up to CUT_STEP_M."""
+    return math.ceil(length_m / CUT_STEP_M - FIT_EPS_M) * CUT_STEP_M
 
 
-def _ladder(frame_gap_m: float, bolt_span_m: float, settings: FabricationSettings,
-            section: Optional[PodSection]) -> Iterator[SaddleGeometry]:
-    """The saddles to try, in order: bolt sizes, then doubled frames, then the bolts further apart, then a thicker deck:
-    a thicker sheet from stock, or two of the deck's own glued together, as the firewall's are. Each bolt size stands no
-    further apart than its own nut plates have room for."""
-    deck_m: float = settings.sheet_for("plate").thickness_m
-    thicker = {sheet.thickness_m for sheet in settings.sheets if sheet.thickness_m > deck_m}
-    for deck in sorted({deck_m, DECK_LAYERS_MAX * deck_m, *thicker}):
-        widest = {bolt.name: bolt_span_m if section is None else max_bolt_span_m(section, bolt, deck, settings)
-                  for bolt in BOLT_SIZES}
-        steps = math.ceil(max(0.0, max(widest.values()) - bolt_span_m) / BOLT_SPAN_STEP_M)
-        for step, layers, bolt in product(range(steps + 1), FRAME_LAYERS, BOLT_SIZES):
-            span, room = bolt_span_m + step * BOLT_SPAN_STEP_M, widest[bolt.name]
-            if room > 0.0 and (step == 0 or span - BOLT_SPAN_STEP_M < room):  # else tried at its widest already
-                yield SaddleGeometry(frame_gap_m, min(span, room), layers, bolt, deck_thickness_m=deck)
+def _laid_out(frame_gap_m: float, bolt_span_m: float, bolt: BoltSize, deck_m: float, section: PodSection,
+              cases: Sequence[SaddleCase], settings: FabricationSettings) -> Optional[SaddleGeometry]:
+    """The saddle with its bolts here, its depths and widths cut for RATIO_LIMIT; None where the parts do not fit side
+    by side across the pod with MIN_WEB_M of wood between them."""
+    former_t, plate_t = settings.sheet_for("former").thickness_m, settings.sheet_for("plate").thickness_m
+    plate_span: float = 2.0 * section.half_width_m - plate_t
+    tension: float = max(sum(_bolt_shares_n(case, frame_gap_m, bolt_span_m)) for case in cases)
+    pull: float = max(_plate_pull_n(case, frame_gap_m, bolt_span_m, plate_span) for case in cases)
+    bent_pa: float = RATIO_LIMIT * _edgewise_bending_limit_pa(settings)
+    post: float = max(MIN_WEB_M, _up(0.5 * tension * settings.safety_factor
+                                     / (former_t * RATIO_LIMIT * PLY_TENSILE_ALLOW_PA)))
+    inside: float = section.inset(settings.fuselage_cover_thickness_m).half_width_at(section.half_height_m - deck_m)
+    at, washer_m, ring = 0.5 * bolt_span_m, LARGE_WASHERS[bolt.name].diameter_m, 0.5 * nut_ring_diameter_m(bolt)
+    if (at + ring > inside - post + FIT_EPS_M or at - ring < 0.5 * SHEAR_TAB_WIDTH_M + MIN_WEB_M - FIT_EPS_M
+            or at + 0.5 * washer_m + MIN_WEB_M > section.half_width_m - 2.0 * plate_t + FIT_EPS_M):
+        return None  # the nut's ring in the cover or on a shear tab, or the head's washer on the side plate's boss
+    spread: float = LARGE_WASHERS[bolt.name].least_diameter_m + 2.0 * _deck_arm_m(bolt, settings)
+    tab: float = math.floor(min(_up(spread), 2.0 * (inside - post - at), 2.0 * (at - post)) / CUT_STEP_M) * CUT_STEP_M
+    if tab < bolt.clearance_hole_m + 2.0 * MIN_WEB_M:
+        return None
+    sheets_t: float = FRAME_SHEETS * former_t
+    depth: float = max(
+        FRAME_DEPTH_MIN_DIAMETERS * bolt.diameter_m,
+        math.sqrt(BENDING_FACTOR * pull * 0.5 * abs(plate_span - bolt_span_m) / (sheets_t * bent_pa)),
+        PEAK_SHEAR * pull * settings.safety_factor / (sheets_t * RATIO_LIMIT * settings.ply_shear_allow_pa))
+    head: float = max(2.0 * MIN_WEB_M, math.sqrt(BENDING_FACTOR * tension * tab / UNIFORM_LOAD_FACTOR
+                                                 / (former_t * bent_pa)))
+    return SaddleGeometry(frame_gap_m, bolt_span_m, bolt, plate_span, _up(depth), deck_m, tab, _up(head), post)
 
 
-def choose_saddle(frame_gap_m: float, bolt_span_m: float, cases: Sequence[SaddleCase], settings: FabricationSettings,
-                  section: Optional[PodSection] = None) -> SaddleGeometry:
-    """The first saddle of `_ladder` that passes every check in every case: the smallest bolt that does, with single
-    frames, else doubled ones; then, within the pod's `section` when it is given, with the bolts further apart; then on
-    a thicker deck. `SaddleRefusal` when none does: it names the check and the case that stop the nearest."""
-    SaddleGeometry(frame_gap_m, bolt_span_m, 1, BOLT_SIZES[0])  # refuses distances that are no distances
-    ladder = tuple(_ladder(frame_gap_m, bolt_span_m, settings, section))
-    if not ladder:
-        raise SaddleRefusal("wing saddle: no room for its bolts and their nut plates across the pod's top")
-    for geometry in ladder:
-        if _worst(geometry, cases, settings).ratio <= 1.0 + RATIO_EPS:
-            return geometry
-    nearest = min(ladder, key=lambda geometry: _worst(geometry, cases, settings).ratio)
+def _candidates(frame_gap_m: float, section: PodSection, cases: Sequence[SaddleCase],
+                settings: FabricationSettings) -> Iterator[tuple[SaddleGeometry, ...]]:
+    """The layouts that fit, in groups to try in turn: the thinnest deck first (one to DECK_LAYERS_MAX of its own sheet
+    glued, or a thicker sheet from stock), then the smallest bolt; in a group every bolt spacing."""
+    sheet_m: float = settings.sheet_for("plate").thickness_m
+    thicker = {stock.thickness_m for stock in settings.sheets if stock.thickness_m > sheet_m}
+    steps: int = math.floor(2.0 * section.half_width_m / BOLT_SPAN_STEP_M)
+    for deck in sorted({*(layers * sheet_m for layers in range(1, DECK_LAYERS_MAX + 1)), *thicker}):
+        for bolt in SADDLE_BOLTS:
+            laid = (_laid_out(frame_gap_m, step * BOLT_SPAN_STEP_M, bolt, deck, section, cases, settings)
+                    for step in range(steps, 0, -1))
+            yield tuple(geometry for geometry in laid if geometry is not None)
+
+
+def _first_that_passes(frame_gap_m: float, seat: SaddleSeat, cases: Sequence[SaddleCase],
+                       settings: FabricationSettings) -> tuple[Optional[SaddleGeometry], tuple[SaddleGeometry, ...]]:
+    """(the first group's best layout that passes, or None; every layout that fits across the pod)."""
+    seen: list[SaddleGeometry] = []
+    for group in _candidates(frame_gap_m, seat.section, cases, settings):
+        seen.extend(group)
+        low = [g for g in group if max(g.frame_depth_m, g.former_head_m) <= seat.headroom_m + FIT_EPS_M]
+        if low:
+            best = min(low, key=lambda g: _worst(g, cases, settings).ratio)
+            if _worst(best, cases, settings).ratio <= RATIO_LIMIT + RATIO_EPS:
+                return best, tuple(seen)
+    return None, tuple(seen)
+
+
+def _wider_pod_text(frame_gap_m: float, seat: SaddleSeat, cases: Sequence[SaddleCase],
+                    settings: FabricationSettings) -> str:
+    """The narrowest wider pod, to the millimetre, that takes a saddle for the same loads."""
+    width_m, height_m = 2.0 * seat.section.half_width_m, 2.0 * seat.section.half_height_m
+    first: int = math.floor(width_m * MM_PER_M + FIT_EPS_M) + 1
+    for width_mm in range(first, first + round(WIDER_POD_MAX_M * MM_PER_M)):
+        section = PodShape.flat(width_mm / MM_PER_M, height_m, height_m).full_section
+        if _first_that_passes(frame_gap_m, SaddleSeat(section, seat.headroom_m), cases, settings)[0] is not None:
+            return f"a pod {width_mm} mm wide takes one"
+    return f"nor does a pod up to {first - 1 + WIDER_POD_MAX_M * MM_PER_M:.0f} mm wide take one"
+
+
+def choose_saddle(frame_gap_m: float, seat: SaddleSeat, cases: Sequence[SaddleCase],
+                  settings: FabricationSettings) -> SaddleGeometry:
+    """The saddle for these loads on this pod: of the first group of `_candidates` that has one within RATIO_LIMIT, the
+    layout with the most to spare. `SaddleRefusal` when there is none: it names the check, the case and its load, or the
+    depth the frames lack under the wing, and the width of pod that would do."""
+    distances = (frame_gap_m, seat.section.half_width_m, seat.headroom_m)
+    if not all(math.isfinite(d) and d > 0.0 for d in distances):
+        raise ValueError(f"a saddle needs a positive, finite frame gap, pod and headroom, got {distances}")
+    if not cases:
+        raise ValueError("no load case to size the saddle for")
+    found, seen = _first_that_passes(frame_gap_m, seat, cases, settings)
+    if found is not None:
+        return found
+    head = f"wing saddle: no bolted layout fits a {2.0 * seat.section.half_width_m * MM_PER_M:.0f} mm wide pod"
+    wider = _wider_pod_text(frame_gap_m, seat, cases, settings)
+    if not seen:
+        raise SaddleRefusal(f"{head}: two bolts, their nuts and the shear tabs do not go side by side; {wider}")
+    strong = [g for g in seen if _worst(g, cases, settings).ratio <= RATIO_LIMIT + RATIO_EPS]
+    if strong:
+        needed_m: float = min(max(g.frame_depth_m, g.former_head_m) for g in strong)
+        raise SaddleRefusal(f"{head} under this wing: its end frames would be {needed_m * MM_PER_M:.1f} mm deep, and "
+                            f"the spar's axis is only {seat.headroom_m * MM_PER_M:.1f} mm above the deck; {wider}")
+    nearest = min(seen, key=lambda g: _worst(g, cases, settings).ratio)
     check = _worst(nearest, cases, settings)
-    tension_n: float = bolt_tension_n(next(case for case in cases if case.name == check.case), nearest)
     raise SaddleRefusal(
-        f"wing saddle: no nylon bolt up to {BOLT_SIZES[-1].name}, with single or doubled frames and the bolts up to "
-        f"{max(g.bolt_span_m for g in ladder) * MM_PER_M:.0f} mm apart, carries the wing; the nearest, "
-        f"{nearest.bolt.name} with {'single' if nearest.frame_layers == 1 else 'doubled'} frames on a "
-        f"{nearest.deck_thickness_m * MM_PER_M:.0f} mm deck, reaches "
-        f"{check.ratio:.2f} times its limit in {check.name} ({check.case}, {tension_n:.0f} N a bolt)")
+        f"{head}: the nearest, four {nearest.bolt.name} bolts on a {nearest.deck_thickness_m * MM_PER_M:.0f} mm deck, "
+        f"reaches {check.ratio:.2f} of its strength in {check.name}, over the {RATIO_LIMIT:.2f} allowed ({check.case}, "
+        f"{check.load_n:.0f} N on {check.load_on}); {wider}")
+
+
+def _group_refusal(sizing: SizingOutput, frame_gap_m: float, plate_span_m: float, cases: Sequence[SaddleCase],
+                   settings: FabricationSettings) -> SaddleRefusal:
+    largest = SADDLE_BOLTS[-1]
+    worst_n: float = max(sum(_bolt_shares_n(case, frame_gap_m, plate_span_m)) for case in cases)  # as wide as can be
+    holds_n: float = largest.thread_root_area_m2 * PA66_COND_YIELD_PA / settings.safety_factor
+    return SaddleRefusal(
+        f"wing saddle: its nylon bolts are for Group {NYLON_BOLT_GROUP} aircraft only, and this one is Group "
+        f"{sizing.dod_group} ({sizing.mtow_kg:.1f} kg): a bolt would take at least {worst_n:.0f} N and the largest, "
+        f"{largest.name}, holds {holds_n:.0f} N. It needs metal fasteners, which the kit does not have")
 
 
 def design_saddle(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
                   settings: FabricationSettings) -> SaddleGeometry:
-    """The saddle of a design (`choose_saddle` on its own loads, frames and pod). Refused above Group 1."""
-    fore, aft = saddle_frames_m(layout, spar, settings)
+    """The saddle of a design: `choose_saddle` on its own loads, frames, pod and wing height. Refused above Group 1, and
+    where the frames leave the pod's full section; so one section serves both frames."""
+    frames = saddle_frames_m(layout, spar, settings)
+    gap_m: float = frames[1] - frames[0]
     cases = saddle_cases(sizing, layout, spar, settings)
     if sizing.dod_group > NYLON_BOLT_GROUP:
-        largest = BOLT_SIZES[-1]
-        worst_n = max(bolt_tension_n(case, SaddleGeometry(aft - fore, BOLT_SPAN_M, 1, largest)) for case in cases)
-        holds_n = largest.thread_root_area_m2 * PA66_COND_YIELD_PA / settings.safety_factor
+        raise _group_refusal(sizing, gap_m, layout.pod.width_m, cases, settings)
+    if not stands_on_full_section(layout.pod, frames, settings):
+        (first, last), (start, end) = saddle_band_m(frames, settings), layout.pod.constant_section_m
         raise SaddleRefusal(
-            f"wing saddle: its nylon bolts are for Group {NYLON_BOLT_GROUP} aircraft only, and this one is Group "
-            f"{sizing.dod_group} ({sizing.mtow_kg:.1f} kg): a bolt would take about {worst_n:.0f} N and the largest, "
-            f"{largest.name}, holds {holds_n:.0f} N. It needs metal fasteners, which the kit does not have")
-    return choose_saddle(aft - fore, BOLT_SPAN_M, cases, settings, layout.pod.min_section(fore, aft))
+            f"wing saddle: at {first * MM_PER_M:.0f}-{last * MM_PER_M:.0f} mm from the nose it does not stand on the "
+            f"pod's full section, which runs from {start * MM_PER_M:.0f} to {end * MM_PER_M:.0f} mm; move the wing or "
+            f"lengthen the pod")
+    headroom_m: float = socket_axis_m(layout, 0.0)[1] - 0.5 * layout.pod.height_m
+    return choose_saddle(gap_m, SaddleSeat(layout.pod.full_section, headroom_m), cases, settings)
