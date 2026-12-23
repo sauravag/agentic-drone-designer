@@ -108,8 +108,9 @@ def _cda_m2(pod: PodShape, reynolds_per_m: float) -> float:
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_the_pick_is_the_lightest_for_each_reference(sized: dict[str, Sized], case: str) -> None:
-    """Every arrangement flown through the mission with its own drag, plus its shell: none is lighter than the pick."""
+def test_the_pick_is_the_lightest_within_the_cap_for_each_reference(sized: dict[str, Sized], case: str) -> None:
+    """Every arrangement flown through the mission with its own drag, plus its shell: of the pods no wider than
+    the default pack's narrower one, none is lighter than the pick."""
     ev, sizing, bom = sized[case]
     req, is_kit = ev.design.req, kit_eligible(sizing)
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
@@ -122,7 +123,10 @@ def test_the_pick_is_the_lightest_for_each_reference(sized: dict[str, Sized], ca
     flown = _cda_m2(ev.aero.geom.pod, reynolds_per_m)
     weights = [areal * p.wetted_area_m2 + _store_kg(ev, sizing, MISC * (_cda_m2(p, reynolds_per_m) - flown))
                for p in pods]
-    assert weights[index] == pytest.approx(min(weights), abs=1e-6)
+    cap = min(pods[0].width_m, pods[1].width_m)  # the default pack with the bay in one lane and in two
+    allowed = [w for w, p in zip(weights, pods) if p.width_m <= cap + 1e-9]
+    assert pods[index].width_m <= cap + 1e-9
+    assert weights[index] == pytest.approx(min(allowed), abs=1e-6)
     assert len(options) == 1 or weights[index] < max(weights) - 1e-3
 
 

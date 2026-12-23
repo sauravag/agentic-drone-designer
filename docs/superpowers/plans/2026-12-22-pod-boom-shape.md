@@ -337,7 +337,7 @@ def test_the_pod_does_not_depend_on_the_aircrafts_weight(): ...     # no mtow ar
 def test_a_wide_internal_payload_widens_only_the_pod(): ...         # Review Focus 3: payload 120 wide, 40 tall: height unchanged
 def test_arrangements_keep_every_cell_and_the_packs_volume(): ...   # 3S8P 18650: each box holds >= 24 cells; volume +-1 %
 def test_no_arrangement_is_thinner_than_its_cells(): ...            # smallest side >= the cell's smallest dimension
-def test_a_flatter_pack_is_chosen_when_it_is_lighter(): ...
+def test_a_flatter_pack_is_chosen_when_it_is_lighter_and_no_wider(): ...
 def test_placement_boxes_are_unchanged(designs): ...                # battery_group / avionics_bay equal to the pinned sizes
 ```
 
@@ -347,9 +347,10 @@ def test_placement_boxes_are_unchanged(designs): ...                # battery_gr
     y or z (pouches stack along their thickness only). Each grid scales uniformly to the volume `pack_envelope` gives, so
     the editable energy density still sets the volume. `PACK_ASPECT` (3 : 1.5 : 1, `seed_data.py:90`) stays the first
     option. Basis for the uniform scaling: stand-in.
-  - `best_pod` takes the lightest pod: shell mass plus the battery or fuel its drag needs, before resizing (ledger ruling
-    2026-12-23, which reverses pre-flight L3); ties go to the shorter pod. The caller holds both rates through a mass
-    iteration.
+  - `best_pod` takes the lightest pod no wider than the default pack's narrowest one (ledger ruling 2026-12-23,
+    reversible: the lightest of all is short and wide on the G1s). Weight is the shell plus the battery or fuel the pod's
+    drag needs, before resizing (this reverses pre-flight L3); ties go to the shorter pod. The caller holds both rates
+    through a mass iteration.
   - A kit pod's length leaves room for the battery ahead of the avionics bay or behind it: behind the last box the fit
     check reads 12 mm (half a gap, a former, two webs), 2 mm more than the gap.
   - Height also grows until the boxes' corners fit the rounded corners (`PodSection.holds_box` on the inset section).

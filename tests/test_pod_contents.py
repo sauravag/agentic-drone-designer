@@ -1,5 +1,5 @@
 """The pod sized from what is inside it (pod and boom plan, Task 5): battery, avionics bay, internal payload, generator
-and fuel, with the battery pack and the bay arranged for the least weight. No design uses it before Task 13. Expected
+and fuel, with the battery pack and the bay arranged for a light, slim pod. No design uses it before Task 13. Expected
 sizes are worked out here from the boxes and the kit's own margins; `test_pod_contents_fit.py` has the kit's fit check
 and parts judge the pods."""
 
@@ -22,7 +22,7 @@ from src.tools.database.errors import ComponentNotFoundError
 from src.tools.database.matcher import match_battery
 from src.tools.database.packs import PackBoxError, build_pack
 from src.tools.database.seed_data import catalog_rows
-from src.tools.sizing.aero_model import fuselage_drag_area_m2
+from src.tools.sizing.aero_model import air_properties, fuselage_drag_area_m2
 from src.tools.sizing.matcher_needs import component_needs
 from src.tools.sizing.pod_contents import (KIT_MARGINS, SHELL_FIT_FRACTION, Box, PodContents, _grids, best_pod,
                                            pack_arrangements, pod_for, pod_options)
@@ -67,8 +67,8 @@ def test_the_last_part_keeps_the_room_the_fit_check_reads() -> None:
 
 
 def test_the_pod_does_not_depend_on_the_aircrafts_weight() -> None:
-    """No mass reaches the pod (the two weight rates only rank the options), and the contents cannot change under it (H4:
-    equal calls, equal pods)."""
+    """No mass reaches the pod (the two weight rates only rank the options), and the contents cannot change under it:
+    equal calls give equal pods (H4)."""
     for function in (pod_for, best_pod):
         names = set(inspect.signature(function).parameters)
         assert names <= {"contents", "options", "kit_built", "length_factor", "min_width_m", "reynolds_per_m",
@@ -234,12 +234,72 @@ def _weight_kg(pod: PodShape, drag_kg_per_m2: float) -> float:
 
 
 @pytest.mark.parametrize("drag_kg_per_m2", [0.0, 20.0, 130.0, 2000.0])
-def test_the_lightest_arrangement_is_chosen(drag_kg_per_m2: float) -> None:
+def test_the_lightest_arrangement_no_wider_than_the_default_packs_is_chosen(drag_kg_per_m2: float) -> None:
     options = _g1_options()
     index, pod = best_pod(options, True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, drag_kg_per_m2)
-    weights = [_weight_kg(pod_for(o, True), drag_kg_per_m2) for o in options]
-    assert pod == pod_for(options[index], True)
-    assert weights[index] == pytest.approx(min(weights), abs=1e-12) and weights[index] < weights[0]
+    pods = [pod_for(o, True) for o in options]
+    allowed = [_weight_kg(p, drag_kg_per_m2) for p in pods if p.width_m <= 0.1215 + 1e-9]
+    assert pod == pods[index] and 1 < len(allowed) < len(pods)
+    assert _weight_kg(pod, drag_kg_per_m2) == pytest.approx(min(allowed), abs=1e-12)
+    assert _weight_kg(pod, drag_kg_per_m2) < _weight_kg(pods[0], drag_kg_per_m2)
+
+
+# The closed kit designs of the four G1s: cell, S, P, the pack's default box, drag's cost (kg/m2), today's preview (mm).
+G1_BAYS: Final[tuple[Box, Box]] = ((0.172, 0.051, 0.040), (0.095, 0.106, 0.040))  # in one lane, in two
+G1_KITS: Final[dict[str, tuple[str, int, int, Box, float, tuple[int, int, int]]]] = {
+    "g1": ("18650 high-drain", 3, 8, (0.1731, 0.0865, 0.0577), 83.5, (111, 106, 687)),
+    "g1_vtail": ("18650 power", 4, 6, (0.1839, 0.0920, 0.0613), 84.1, (116, 110, 707)),
+    "g1_hand": ("18650 high-drain", 4, 8, (0.1905, 0.0952, 0.0635), 38.9, (122, 117, 687)),
+    "g1_epp_hand": ("18650 high-drain", 4, 5, (0.1629, 0.0814, 0.0543), 29.1, (110, 105, 643)),
+}
+
+
+def _with_both_bays(cell: str, series: int, parallel: int, box: Box, **more: object) -> list[PodContents]:
+    """Every pack box with its 5 mm power module on top, each with the G1's bay in one lane and in two."""
+    return [PodContents((l, w, h + 0.015), bay, more.get("payload"), None, 0.0)  # type: ignore[arg-type]
+            for l, w, h in pack_arrangements(_cell(cell), series, parallel, box) for bay in G1_BAYS]
+
+
+def _pick(options: list[PodContents], case: str, min_width_m: float = 0.0) -> PodShape:
+    req = CASES[case]
+    rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
+    return best_pod(options, True, 1.0, min_width_m, rho * req.cruise_speed_ms / mu, KIT_KG_PER_M2,
+                    G1_KITS[case][4])[1]
+
+
+@pytest.mark.parametrize("case", sorted(G1_KITS))
+def test_a_g1_gets_a_slim_pod(case: str) -> None:
+    """No wider than the default pack in one lane asks for, though two lanes in a shorter, wider pod are lighter."""
+    cell, series, parallel, box, _, expected = G1_KITS[case]
+    pod = _pick(_with_both_bays(cell, series, parallel, box), case)
+    assert tuple(round(1e3 * side) for side in (pod.width_m, pod.height_m, pod.length_m)) == expected
+    assert pod.width_m <= box[1] + 0.010 + 2 * 0.0125 + 1e-9
+
+
+def test_two_lanes_do_not_raise_the_cap_whichever_comes_first() -> None:
+    cell, series, parallel, box, _, _ = G1_KITS["g1"]
+    options = _with_both_bays(cell, series, parallel, box)
+    swapped = [o for pair in zip(options[1::2], options[::2]) for o in pair]
+    assert _pick(swapped, "g1") == _pick(options, "g1")
+
+
+def test_a_wide_payload_sets_the_cap_for_every_arrangement() -> None:
+    """150 mm of payload makes every pod 185 mm wide, so the lightest of them all is allowed: the two-lane bay fits."""
+    cell, series, parallel, box, _, _ = G1_KITS["g1"]
+    options = _with_both_bays(cell, series, parallel, box, payload=(0.100, 0.150, 0.040))
+    pod = _pick(options, "g1")
+    narrow = _with_both_bays(cell, series, parallel, box)
+    assert pod.width_m == pytest.approx(0.185, abs=1e-9)
+    assert pod.length_m < pod_for(options[0], True).length_m  # two lanes, shorter
+    assert _pick(narrow, "g1").width_m < 0.1215
+
+
+def test_a_minimum_width_above_the_cap_wins() -> None:
+    cell, series, parallel, box, _, _ = G1_KITS["g1"]
+    options = _with_both_bays(cell, series, parallel, box)
+    pod = _pick(options, "g1", min_width_m=0.160)
+    assert pod.width_m == 0.160
+    assert pod.length_m < pod_for(options[0], True).length_m  # the two-lane bay fits it, so it is allowed again
 
 
 def test_more_drag_cost_makes_the_pod_slimmer_and_longer() -> None:

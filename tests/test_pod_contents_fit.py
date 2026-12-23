@@ -140,8 +140,8 @@ def test_a_references_contents_fit_in_every_order(g1_layout: AircraftLayout, des
         for order in itertools.permutations(parts):
             row = _in_a_row(order, pod)
             assert all(fits_kit(part, layout, S) for part in row), [part.name for part in row]
-            if len(parts) == 2:
-                _assert_builds(layout, row)
+            if [p.name for p in row if p.name in ("battery", "avionics_bay")] == [p.name for p in row][:2]:
+                _assert_builds(layout, row)  # the battery and the bay in both orders, the rest behind them
 
 
 @pytest.mark.parametrize("case", sorted(CASES))

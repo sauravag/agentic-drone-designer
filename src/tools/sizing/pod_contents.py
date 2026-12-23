@@ -11,10 +11,10 @@ Everything is a pure function of its arguments and the contents are frozen: sizi
 `kit_built` fixed through one mass iteration (ruling H4), so equal trial weights give equal pods.
 
 The battery pack may be arranged longer and narrower (`pack_arrangements`) and the bay in one or two lanes (M11).
-`best_pod` picks the options' pod that costs the aircraft the least weight: its shell, plus the battery or fuel its drag
-needs. A longer, slimmer pod can have less drag and yet more skin, so neither area alone decides. It is an estimate
-before resizing: a lighter pod's smaller wing and motor, and what a longer pod does to the tail's arm and size, are not
-in it.
+`best_pod` picks, among the options' pods no wider than the default pack's (WIDTH_CAP_BASIS), the one that costs the
+aircraft the least weight: its shell, plus the battery or fuel its drag needs. A longer, slimmer pod can have less drag
+and yet more skin, so neither area alone decides. It is an estimate before resizing: a lighter pod's smaller wing and
+motor, and what a longer pod does to the tail's arm and size, are not in it.
 """
 
 import math
@@ -39,6 +39,13 @@ CORNER_PASSES: Final[int] = 40  # each pass shrinks the height's error at least 
 ARRANGEMENT_BASIS: Final[str] = (
     "stand-in: a pack's cells stand in a plain grid scaled evenly to the volume the pack's energy density gives, so "
     "the wrap, busbars and holders take the same share in every direction; no measured pack is behind it")
+WIDTH_CAP_BASIS: Final[str] = (
+    "controller's ruling, 2026-12-23, on the user's complaint that the pod is too fat: the lightest pod no wider than "
+    "the default 3 : 1.5 : 1 pack's own. Reversible: the user has seen a drawing of both and may still choose the "
+    "lightest of all. The cap is no invented margin but the "
+    "width the usual pack shape asks for. The lightest pod of all can be short and wide, and what the weight estimate "
+    "leaves out (room to balance, the boom's root, the camera) favours the longer one")
+WIDTH_EPS_M: Final[float] = 1e-9  # two pods of the same width may differ by rounding
 PACK_SIZE_DECIMALS: Final[int] = 4  # as `pack_envelope` rounds a pack's sides
 
 
@@ -214,8 +221,9 @@ def pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple
 # ---------------------------------------------------------------------------------------- the choice ---
 def pod_options(pack_boxes: Sequence[Box], avionics: AvionicsSet, module_in_line: bool, payload: Optional[Box],
                 generator: Optional[Box], fuel_m3: float) -> tuple[PodOption, ...]:
-    """Each pack box with the bay in one lane and in two. `module_in_line`: the power module rides on the battery
-    (`avionics_boxes.module_rides_in_line`), else in the bay."""
+    """Each pack box with the bay in one lane and in two, in the order given (`best_pod` wants the default box first, as
+    `pack_arrangements` gives it). `module_in_line`: the power module rides on the battery, else in the bay
+    (`avionics_boxes.module_rides_in_line`)."""
     module: PowerModule = avionics.power_module
     bays = bay_layouts(bay_boxes(avionics.flight_controller, avionics.companion_computer,
                                  None if module_in_line else module, avionics.receiver, avionics.telemetry))
@@ -224,11 +232,21 @@ def pod_options(pack_boxes: Sequence[Box], avionics: AvionicsSet, module_in_line
                  for box in pack_boxes for lanes, bay in enumerate(bays, start=1))
 
 
+def _within_width_cap(options: Sequence[PodContents], pods: Sequence[PodShape]) -> list[int]:
+    """The options whose pod is no wider than the default pack's (WIDTH_CAP_BASIS). The default pack is the first
+    option's; where it comes with several bay layouts its narrowest pod counts, so two lanes cannot raise the cap. That
+    pod is always allowed. A minimum width, or a payload, that makes the default's pod wide raises the cap with it. To
+    take the lightest pod of any width, return every index."""
+    cap_m: float = min(pod.width_m for contents, pod in zip(options, pods)
+                       if contents.battery_group == options[0].battery_group)
+    return [index for index, pod in enumerate(pods) if pod.width_m <= cap_m + WIDTH_EPS_M]
+
+
 def best_pod(options: Sequence[PodContents], kit_built: bool, length_factor: float, min_width_m: float,
              reynolds_per_m: float, shell_kg_per_m2: float, drag_kg_per_m2: float) -> tuple[int, PodShape]:
-    """(index, pod) of the option whose pod costs the least weight before resizing (module docstring); a tie goes to the
-    shorter pod, then to the earlier option. The caller works the rates out once and holds them through a mass
-    iteration, as it holds the contents (H4):
+    """(index, pod) of the option whose pod costs the least weight before resizing, among those no wider than the pod of
+    the default pack, which must come first (`_within_width_cap`); a tie goes to the shorter pod, then to the earlier
+    option. The caller works the rates out once and holds them through a mass iteration, as it holds the contents (H4):
     - `shell_kg_per_m2`, of the pod's wetted area: `mass_model.pod_shell_areal_kg_m2`, the shell's own model in sizing;
     - `drag_kg_per_m2`, battery or fuel per m2 of the pod's drag area at `reynolds_per_m`:
       `mission_profile.drag_area_kg_per_m2`, which says what an electric and a hybrid design pass."""
@@ -243,5 +261,5 @@ def best_pod(options: Sequence[PodContents], kit_built: bool, length_factor: flo
         pod = pods[index]
         drag_area_m2: float = fuselage_drag_area_m2(pod, reynolds_per_m * pod.length_m)
         return shell_kg_per_m2 * pod.wetted_area_m2 + drag_kg_per_m2 * drag_area_m2, pod.length_m
-    best: int = min(range(len(pods)), key=rank)
+    best: int = min(_within_width_cap(options, pods), key=rank)
     return best, pods[best]
