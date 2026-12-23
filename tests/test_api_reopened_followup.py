@@ -426,7 +426,7 @@ def test_an_older_run_with_closing_options_reopens_and_reruns_as_the_live_run(
         depth_unknown = "run_stages" in dropped  # then the user is asked for it, and the caption cannot name it
         assert (draft["depth"]["recorded"] is None) is depth_unknown
         if depth_unknown:
-            at_depth = ", at its depth (Quick)"
+            at_depth = " It is as thorough as the original (Quick)."
             assert at_depth in live_draft["review"]["caption"]
             live_draft["depth"] = draft["depth"]
             live_draft["review"]["caption"] = live_draft["review"]["caption"].replace(at_depth, "")

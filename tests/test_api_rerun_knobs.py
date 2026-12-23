@@ -148,7 +148,7 @@ def test_a_run_without_knobs_says_nothing_about_them(knob_client, monkeypatch):
     draft = _draft(client, run_id)
     review = _review(client, run_id, draft, endurance_hours=1.5)
     assert draft["knobs"] == [] and set(review["change"]["knobs"].values()) == {None}
-    assert review["caption"].endswith("with its kit settings.")
+    assert review["caption"].endswith(" It uses the original's laser kit settings.")
     assert _engine_knobs(client, run_id, monkeypatch, draft, review) == {}
 
 

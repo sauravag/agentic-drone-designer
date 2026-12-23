@@ -512,14 +512,14 @@ describe("the screen", () => {
     check();
   });
 
-  test("a run without kit settings says so in both steps", async () => {
+  test("a run without kit settings says so while it is edited; the caption says it in the review", async () => {
     const note = "This run does not record its kit settings, so the defaults are shown.";
     const { user } = await openEdit(rerunRoutes(null, {
       [`POST ${DRAFT}`]: { status: 200, json: { ...rawManualDraft(), kit_note: note } } }));
     expect(main().getByText(note)).toBeVisible();
     await user.click(mainButton("Review changes"));
     await heading(REVIEW_HEADING);
-    expect(main().getByText(note)).toBeVisible();
+    expect(main().queryByText(note)).toBeNull();
   });
 
   test("a kit form that cannot be read leaves the run's kit as it is, and says so", async () => {

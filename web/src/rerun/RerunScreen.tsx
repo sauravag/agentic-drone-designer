@@ -56,6 +56,8 @@ function CancelButton({ onCancel }: { onCancel: () => void }) {
 function EditStep({ rerun, draft, knobErrors, reviewButton, onCancel }: RerunScreenProps) {
   return (
     <>
+      {/* The review's caption says it there. */}
+      {draft.kit_note !== null && <p>{draft.kit_note}</p>}
       <p>{EDIT_POINTER}</p>
       <KnobBoxes fields={draft.knobs} values={rerun.state.knobs} errors={knobErrors}
         onChange={(key, value) => { rerun.edit({ type: "setKnob", key, value }); }} />
@@ -89,7 +91,7 @@ function ReviewStep({ review, rerun, draft, depthText, onEditValues, onCancel }:
 }
 
 export function RerunScreen(props: RerunScreenProps) {
-  const { rerun, draft, missionName } = props;
+  const { rerun, missionName } = props;
   const { review } = rerun.state;
   const isReview = review !== null;
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -107,7 +109,6 @@ export function RerunScreen(props: RerunScreenProps) {
       </h2>
       <p className="visually-hidden" role="status">{rerun.spoken}</p>
       <Problems notice={rerun.notice} problems={rerun.problems} />
-      {draft.kit_note !== null && <p>{draft.kit_note}</p>}
       {review === null ? <EditStep {...props} /> : <ReviewStep {...props} review={review} />}
     </section>
   );

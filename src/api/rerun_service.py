@@ -20,20 +20,19 @@ from src.schemas.changes import (AssumptionChanges, ChangeSet, KnobChanges, Requ
                                  merged_requirement_values)
 from src.schemas.fabrication import FabricationSettings, changed_fields
 from src.schemas.knobs import OVERRIDE_BOUNDS
-from src.schemas.payload_catalog import payload_booking_note
+from src.schemas.payload_catalog import payload_edited, payload_spec
 from src.schemas.requirements import HAND_LAUNCH_DEFAULTS
 from src.ui.agent_service import NO_CHANGE, AgentRunView
 from src.ui.change_format import approved_knobs, change_rows
 from src.ui.depth_rules import (RESULT_DEPTH_LABELS, UNKNOWN_DEPTH_CAPTION, RunDepth, depth_flags, depth_options,
                                 run_depth_of)
-from src.ui.edit_change import (LOCKED_FIELDS, LOCKED_REASON, SHEET_LABELS, Source, edited_fields, inheritance_text,
+from src.ui.edit_change import (LOCKED_FIELDS, LOCKED_REASON, SHEET_LABELS, Source, edited_fields,
                                 locked_errors, reviewed_change, same_effect, sheet_change, sheet_values)
 from src.ui.kit_diff import kit_diff
 from src.ui.kit_form import KitForm, kit_form, settings_from_form
 from src.ui.plain_labels import AUTO, CHANGE_LABELS
 from src.ui.presenters import form_defaults
 from src.ui.run_folder import OriginRecord
-from src.ui.run_lineage import run_ref
 
 INPUT_COLUMN: Final[str] = "Input"
 RUN_COLUMN: Final[str] = "This run"
@@ -41,8 +40,18 @@ NEW_COLUMN: Final[str] = "New run"
 KIT_NOT_RECORDED: Final[str] = "This run does not record its kit settings, so the defaults are shown."
 CHOOSE_DEPTH: Final[str] = "Choose how thorough the re-run should be."
 DEPTH_IS_KEPT: Final[str] = "This run's depth is {depth}, and a re-run keeps it."
-SOURCE_NOTE: Final[str] = " Source: {source}."
-PAYLOAD_NOTE: Final[str] = " Payload: {note}."
+# The review's caption, a sentence at a time. Streamlit's own words for the same facts are `inheritance_text`.
+STARTS_FROM: Final[str] = 'This starts a new design from "{design}".'
+SOURCE_NOTES: Final[dict[Source, str]] = {
+    "manual": "", "option": " You picked this from the options the app found.",
+    "chat": " The design chat proposed this."}
+DEPTH_NOTE: Final[str] = " It is as thorough as the original ({depth})."
+ORIGINAL_KIT: Final[str] = " It uses the original's laser kit settings."
+EDITED_KIT: Final[str] = " It uses the laser kit settings you edited."
+DEFAULT_KIT: Final[str] = " It uses the default laser kit settings{edits}, as the original does not record its own."
+WITH_EDITS: Final[str] = " with your edits"
+PAYLOAD_NOTE: Final[str] = (" {name} is always sized at its datasheet {mass:g} kg and {power:g} W, not at the values on "
+                            "the sheet; choose Custom payload to use your own.")
 KIT_MISSING: Final[str] = "The kit settings are missing: send the ones the review returned."
 ENTER_NUMBER: Final[str] = "enter a number"
 CHOOSE_VALUE: Final[str] = "choose a value"
@@ -317,11 +326,34 @@ def _input_rows(view: AgentRunView, change: ChangeSet) -> list[tuple[str, str, s
     return [(label, moved.get(label, old), new) for label, old, new in change_rows(change, view, approved_knobs(view))]
 
 
-def _booking_note(view: AgentRunView, change: ChangeSet) -> Optional[str]:
-    """The engine's own words when the new run would state another mass or power than a named payload's datasheet."""
+def _booking_note(view: AgentRunView, change: ChangeSet) -> str:
+    """Said when the new run would state another mass or power than a named payload's datasheet; else empty."""
     assert view.requirements is not None
     merged: dict[str, Any] = merged_requirement_values(view.requirements, change.requirements)
-    return payload_booking_note(merged["payload_model"], merged["payload_mass_kg"], merged["payload_power_w"])
+    spec = payload_spec(merged["payload_model"])
+    if spec is None or not payload_edited(merged["payload_model"], merged["payload_mass_kg"],
+                                          merged["payload_power_w"]):
+        return ""
+    return PAYLOAD_NOTE.format(name=spec.name, mass=spec.mass_kg, power=spec.power_w)
+
+
+def _kit_note(view: AgentRunView, is_edited: bool) -> str:
+    if not view.fabrication_recorded:
+        return DEFAULT_KIT.format(edits=WITH_EDITS if is_edited else "")
+    return EDITED_KIT if is_edited else ORIGINAL_KIT
+
+
+def _caption(view: AgentRunView, source: Source, proposal: Optional[ChangeSet], change: ChangeSet,
+             is_kit_edited: bool) -> str:
+    """What the new run is made from, in plain sentences. The depth only when the run records it: the page says the
+    one the user chose."""
+    assert view.requirements is not None
+    depth = run_depth_of(view)
+    return "".join((STARTS_FROM.format(design=view.requirements.mission_name.strip() or view.run_id),
+                    SOURCE_NOTES[source],
+                    "" if depth is None else DEPTH_NOTE.format(depth=RESULT_DEPTH_LABELS[depth]),
+                    _kit_note(view, is_kit_edited), _booking_note(view, change),
+                    knob_notes(view, source, proposal, change)))
 
 
 def _review_json(view: AgentRunView, source: Source, proposal: Optional[ChangeSet], change: ChangeSet,
@@ -330,11 +362,7 @@ def _review_json(view: AgentRunView, source: Source, proposal: Optional[ChangeSe
     the kit form to send back. `proposal` is what `change` came from, None for the user's own edit."""
     assert view.run_id is not None
     kit_rows = kit_diff(view.fabrication, settings)
-    note = _booking_note(view, change)
-    caption = "".join((inheritance_text(view, run_ref(view.run_id), bool(kit_rows)),
-                       "" if source == MANUAL else SOURCE_NOTE.format(source=source),
-                       "" if note is None else PAYLOAD_NOTE.format(note=note),
-                       knob_notes(view, source, proposal, change)))
+    caption = _caption(view, source, proposal, change, is_kit_edited=bool(kit_rows))
     rows = [{INPUT_COLUMN: label, RUN_COLUMN: old, NEW_COLUMN: new}
             for label, old, new in (*_input_rows(view, change), *kit_rows)]
     return {"rows": table(rows), "caption": caption, "change": change.model_dump(mode="json"), "kit": kit}

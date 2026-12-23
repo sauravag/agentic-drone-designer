@@ -17,7 +17,7 @@ from src.api.routes_rerun import RERUN_NEEDS_DESIGN, RERUN_RUN_ACTIVE
 from src.api.routes_runs import QUEUE_FULL_MESSAGE, UNKNOWN_RUN_MESSAGE
 from src.api.run_service import INVALID_SHEET_MESSAGE, RunSpec
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
-from src.schemas.payload_catalog import payload_booking_note, payload_spec
+from src.schemas.payload_catalog import payload_spec
 from src.schemas.requirements import ARK_JETSON_PAB, HAND_LAUNCH_MTOW_CEILING_KG
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT, UNKNOWN_DEPTH_CAPTION
@@ -32,6 +32,12 @@ WAIT_S: Final[float] = 10.0
 _RUN_NUMBERS = itertools.count(1)
 NO_EDITS = "'No edits' does not change anything in this design"
 SMALL_BED = FabricationSettings(bed_width_m=0.5, bed_height_m=0.3)
+STARTS = f'This starts a new design from "{G1_ELECTRIC_FW.mission_name}".'
+PICKED = " You picked this from the options the app found."
+PROPOSED = " The design chat proposed this."
+AS_THOROUGH = " It is as thorough as the original (Quick)."
+SAME_KIT = " It uses the original's laser kit settings."
+EDITED_KIT = " It uses the laser kit settings you edited."
 HOSTILE = "<img src=x onerror=alert(1)> *y*"
 
 
@@ -129,8 +135,7 @@ def test_a_proposal_draft_comes_with_its_review(rerun_client):
     draft = _draft(client, run_id, "option", change)
     assert draft["review"]["rows"] == {"columns": ["Input", "This run", "New run"],
                                        "rows": [["Endurance (h)", "2", "1.5"]]}
-    assert draft["review"]["caption"] == (f"Applies to a new run based on run {run_id}, at its depth (Quick) and "
-                                          "with its kit settings. Source: option.")
+    assert draft["review"]["caption"] == STARTS + PICKED + AS_THOROUGH + SAME_KIT
     assert draft["review"]["change"] == draft["change"] and draft["change"]["label"] == "Fly shorter"
     # H2: only the field the change moves differs from the run's own sheet
     assert draft["sheet"] == {**draft["run"],
@@ -148,7 +153,7 @@ def test_a_proposal_with_an_assumption_and_an_implied_value_shows_both(rerun_cli
     assert sheet["design_assumptions"] == {**draft["run"]["design_assumptions"], "battery_reserve_fraction": 0.25}
     assert (sheet["requirements"]["payload_mass_kg"], sheet["requirements"]["payload_power_w"]) == (
         spec.mass_kg, spec.power_w)
-    assert draft["review"]["caption"].endswith("with its kit settings. Source: chat.")
+    assert draft["review"]["caption"] == STARTS + PROPOSED + AS_THOROUGH + SAME_KIT
     assert _review(client, run_id, "chat", change).json() == draft["review"]
 
 
@@ -198,6 +203,20 @@ def test_a_run_without_kit_settings_says_so(rerun_client):  # Review Focus 2
     assert _draft(client, run_id)["kit_note"] == (
         "This run does not record its kit settings, so the defaults are shown.")
     _refused(_review(client, run_id), message=NO_EDITS)  # an untouched kit is no change
+    unrecorded = ", as the original does not record its own."
+    assert _review(client, run_id, requirements={"endurance_hours": 3}).json()["caption"] == (
+        STARTS + AS_THOROUGH + " It uses the default laser kit settings" + unrecorded)
+    assert _review(client, run_id, kit={"bed_width_m": 500}).json()["caption"] == (
+        STARTS + AS_THOROUGH + " It uses the default laser kit settings with your edits" + unrecorded)
+
+
+@pytest.mark.parametrize("name", ["  ", 'The "big" <b>one</b>'])
+def test_the_caption_names_the_design_or_else_its_run(rerun_client, name):
+    client, run_id = rerun_client
+    path = _folder(client, run_id) / "requirements.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "mission_name": name}))
+    caption = _review(client, run_id, requirements={"endurance_hours": 3}).json()["caption"]
+    assert caption.startswith(f'This starts a new design from "{name.strip() or run_id}". ')
 
 
 # ------------------------------------------------------------------------------------------------------ review ---
@@ -208,15 +227,14 @@ def test_review_lists_requirements_assumptions_knobs_and_kit(rerun_client):
     assert body["rows"]["rows"] == [["Endurance (h)", "2", "3"], ["Battery reserve", "0.2", "0.25"],
                                     ["Aspect ratio", "12", "14"], ["Bed width (mm)", "600", "500"]]
     assert body["change"]["label"] == "Longer (edited); kit settings changed"
-    assert body["caption"] == (f"Applies to a new run based on run {run_id}, at its depth (Quick) and with the kit "
-                               "settings you edited. Source: chat.")
+    assert body["caption"] == STARTS + PROPOSED + AS_THOROUGH + EDITED_KIT
 
 
 def test_a_manual_edit_is_labelled_by_what_it_changes(rerun_client):
     client, run_id = rerun_client
     body = _review(client, run_id, requirements={"endurance_hours": 3}).json()
     assert set(body) == {"rows", "caption", "change", "kit"} and body["change"]["label"] == "Endurance (h) 2 → 3"
-    assert "Source" not in body["caption"]
+    assert body["caption"] == STARTS + AS_THOROUGH + SAME_KIT  # the user's own edit has no one to name
     kit = _review(client, run_id, kit={"bed_width_m": 500}).json()
     assert kit["change"]["label"] == "Kit settings: Bed width (mm) 600 → 500"
     assert kit["rows"]["rows"] == [["Bed width (mm)", "600", "500"]]
@@ -360,11 +378,13 @@ def test_a_knob_set_back_to_its_default_is_no_change(rerun_client):
 def test_an_edited_mass_on_a_named_payload_says_what_sizing_books(rerun_client):  # H3
     client, run_id = rerun_client
     body = _review(client, run_id, requirements={"payload_mass_kg": 0.9}).json()
-    note = payload_booking_note(G1_ELECTRIC_FW.payload_model, 0.9, G1_ELECTRIC_FW.payload_power_w)
-    assert note is not None and body["caption"].endswith(f"with its kit settings. Payload: {note}.")
+    spec = payload_spec(G1_ELECTRIC_FW.payload_model)
+    assert body["caption"] == (
+        STARTS + AS_THOROUGH + SAME_KIT + f" {spec.name} is always sized at its datasheet {spec.mass_kg:g} kg and "
+        f"{spec.power_w:g} W, not at the values on the sheet; choose Custom payload to use your own.")
     assert body["change"]["requirements"]["payload_mass_kg"] == 0.9
     custom = _review(client, run_id, requirements={"payload_mass_kg": 0.9, "payload_model": "custom"}).json()
-    assert "booked" not in custom["caption"]
+    assert "datasheet" not in custom["caption"]
 
 
 def test_the_sheet_wins_over_implied_values(rerun_client):  # Review Focus 1
@@ -525,7 +545,7 @@ def test_an_unknown_depth_must_be_chosen(rerun_client, monkeypatch):
     seen = _recorder(client)
     assert _draft(client, run_id)["depth"] == {"recorded": None, "text": UNKNOWN_DEPTH_CAPTION, "problem": None}
     review = _review(client, run_id, requirements={"endurance_hours": 3}).json()
-    assert review["caption"] == f"Applies to a new run based on run {run_id} and with its kit settings."
+    assert review["caption"] == STARTS + SAME_KIT  # the page says the depth the user chose
     _refused(_start(client, run_id, review["change"]), message="Choose how thorough the re-run should be.")
     assert _start(client, run_id, review["change"], depth="full").json()["message"] == NO_SITL_HINT
     assert seen == []
