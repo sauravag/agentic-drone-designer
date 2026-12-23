@@ -22,6 +22,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.clearances import FORMER_TAB_INSET_M, FORMER_TAB_WIDTH_M, TAB_ROOM_M  # noqa: F401  (re-exported)
 from src.tools.fabrication.kit import KitPart, Vec3
 from src.tools.fabrication.rib_outline import (
     Hole,
@@ -38,9 +39,6 @@ from src.tools.sizing.pod_shape import PodSection
 
 STRINGER_COUNT: Final[int] = 8
 STRINGER_START_DEG: Final[float] = FULL_TURN_DEG / STRINGER_COUNT / 2.0  # none on the crutch plane
-FORMER_TAB_WIDTH_M: Final[float] = 0.006
-FORMER_TAB_INSET_M: Final[float] = 0.003  # tab outer edge inboard of the former rim / crutch edge
-TAB_ROOM_M: Final[float] = FORMER_TAB_INSET_M + FORMER_TAB_WIDTH_M + MIN_WEB_M  # crutch edge to an opening
 CRUTCH_TAIL_MARGIN_M: Final[float] = 0.010  # crutch runs this far past the last former's aft face
 # (r/R, deg); on a flat pod the share of the half width and height
 LIGHTENING_POLAR: Final[tuple[tuple[float, float], ...]] = ((0.50, 90.0), (0.62, 35.0), (0.62, 145.0))

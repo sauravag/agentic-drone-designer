@@ -29,6 +29,7 @@ from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
+from src.tools.clearances import MIN_WEB_M  # noqa: F401  (re-exported: its old home)
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
 from src.tools.fabrication.spar_inserts import SparInsert, tube_size_label
@@ -39,7 +40,6 @@ from src.units import G0
 if TYPE_CHECKING:  # wing_stiffness imports this module
     from src.tools.fabrication.wing_stiffness import WingStiffness
 
-MIN_WEB_M: Final[float] = 0.002  # wood left above and below the spar tube
 # EPP left above and below a foam core's spar channel (estimate, flagged: the wood web's 2 mm; the foam faces are
 # taped over, and no bending or torsion is credited to the foam either way).
 FOAM_CHANNEL_WALL_M: Final[float] = 0.002

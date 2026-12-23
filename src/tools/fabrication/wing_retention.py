@@ -18,13 +18,13 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
+from src.tools.clearances import BOLT_THREAD_MARGIN_M  # noqa: F401  (re-exported: its old home)
 from src.tools.fabrication.bolt_stock import BoltSize
 from src.tools.fabrication.rib_outline import Hole, circle_face, common, shape_area
 from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M, MIN_WEB_M, KitUnavailable
 
 # The M5's head plus washer, standing inboard of the plate's inner face: the upper bound kept for every stock size.
 BOLT_HEAD_STACK_M: Final[float] = 0.0045
-BOLT_THREAD_MARGIN_M: Final[float] = 0.002  # thread left beyond the nut
 BOLT_LENGTH_STEP_M: Final[float] = 0.005  # bolts are sold in 5 mm length steps
 NUT_PLATE_LABELS: Final[dict[int, str]] = {1: "NP-R", -1: "NP-L"}
 HEX_SIDES: Final[int] = 6

@@ -29,14 +29,16 @@ from src.tools.aero_cad.placed import (  # noqa: F401  (re-exported: callers imp
     overlap_volume_m3,
     payload,
 )
+from src.tools.clearances import (  # noqa: F401  (re-exported under their names here)
+    FUEL_DENSITY_KG_M3,
+    TANK_ULLAGE_FACTOR,
+    SHELL_FIT_FRACTION as RADIAL_FIT_MARGIN,
+    TANK_SECTION_FRACTION as TANK_DIAMETER_FRACTION,
+)
 from src.tools.electrical.placement import avionics_bay, battery_group
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, lift_unit_mass_kg
 from src.tools.sizing.pod_shape import PodSection
 
-FUEL_DENSITY_KG_M3: Final[float] = 720.0  # gasoline / avgas
-TANK_ULLAGE_FACTOR: Final[float] = 1.10
-TANK_DIAMETER_FRACTION: Final[float] = 0.80  # conformal tank, of the pod's diameter (a flat pod's width and height)
-RADIAL_FIT_MARGIN: Final[float] = 0.90  # usable fraction of the local section (frames, skin, wiring)
 COLLISION_VOLUME_TOL_M3: Final[float] = 1e-12
 CONTAINMENT_TOL_FRACTION: Final[float] = 0.01  # of part volume allowed outside the OML (boolean noise)
 

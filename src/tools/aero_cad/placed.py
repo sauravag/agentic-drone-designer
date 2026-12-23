@@ -12,12 +12,12 @@ import build123d as bd
 from src.schemas.components import SelectedBOM
 from src.schemas.payload_mount import is_internal_mount, mount_has_window, mount_of
 from src.tools.aero_cad import mass_properties as mp
+from src.tools.clearances import COMPONENT_GAP_M  # noqa: F401  (re-exported: its old home)
 from src.tools.aero_cad.layout import (  # noqa: F401  (NOSE_BAY_START_FRACTION re-exported)
     NOSE_BAY_START_FRACTION,
     AircraftLayout,
 )
 
-COMPONENT_GAP_M: Final[float] = 0.01
 PAYLOAD_SCAN_POINTS: Final[int] = 200  # candidate internal-payload stations across the constant section
 # Float tolerance on the sliders' free run (Task 11c): required_fuselage_length_m sizes the section exactly, so the run
 # beside a payload at a section end equals the reserve and rounding left it 1e-16 short (g1 + SIGINT receiver).
