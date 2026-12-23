@@ -84,6 +84,15 @@ describe("followKit", () => {
     expect(keys([MARGIN], withValues({ bed_height_m: 1200 }))).toEqual([]);
   });
 
+  test.each([["width (mm)", "a label inside a longer one"], ["Bed", "a label that starts a longer word"]])(
+    "a rule names a setting only by its whole label: %s, %s", (label) => {
+      const core = FORM.core.map((spec) => (spec.key === "kerf_m" ? { ...spec, label } : spec));
+      const errors = splitKitErrors(["Laser kit: Margin (mm): too wide for the Bedding, Bed width (mm) 400"],
+        { ...FORM, core }, KIT);
+      expect(followKit(errors, KIT, withValues({ kerf_m: 1 }))).toHaveLength(1);
+      expect(followKit(errors, KIT, withValues({ bed_width_m: 500 }))).toHaveLength(0);
+    });
+
   test("editing one cell clears only that cell's error, whatever else is wrong in the row or the table", () => {
     const details = ["Laser kit: Tube row 1: OD (mm): a", "Laser kit: Tube row 1: ID (mm): b",
       "Laser kit: Tube row 3: ID (mm): c"];

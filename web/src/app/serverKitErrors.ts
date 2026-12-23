@@ -3,7 +3,7 @@
  * lists them all. The parts are found by the schema's labels and by the words the server's messages start with, which
  * tests/test_web_kit_errors.py pins.
  */
-import type { KitForm, KitFormSchema } from "../api/types";
+import type { KitFieldSpec, KitForm, KitFormSchema } from "../api/types";
 import {
   isBlankRow, KIT_NOUNS, KIT_SECTION_ERROR, kitErrorKey, type KitListKey, type KitTableKey,
 } from "../sheet/kitModel";
@@ -28,6 +28,18 @@ export interface ServerKitError {
   place: KitPlace;
 }
 
+/** The settings a message names by their whole labels: not a label inside a longer one, nor the start of a word. */
+function namedKeys(message: string, specs: readonly KitFieldSpec[]): string[] {
+  const longestFirst = [...specs].sort((a, b) => b.label.length - a.label.length);
+  const { keys } = longestFirst.reduce<{ rest: string; keys: string[] }>(({ rest, keys }, { key, label }) => {
+    const literal = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Each label found is taken out, so a shorter one is not found inside it.
+    const after = rest.replace(new RegExp(`(?<![\\p{L}\\p{N}])${literal}(?![\\p{L}\\p{N}])`, "gu"), "\n");
+    return after === rest ? { rest, keys } : { rest: after, keys: [...keys, key] };
+  }, { rest: message, keys: [] });
+  return keys;
+}
+
 function settingError(text: string, form: KitFormSchema): ServerKitError | null {
   const specs = [...form.core, ...form.advanced];
   // The longest label wins, as one label may start another.
@@ -36,8 +48,7 @@ function settingError(text: string, form: KitFormSchema): ServerKitError | null 
   if (spec === undefined) return null;
   const message = text.slice(spec.label.length + 2);
   // A rule across settings names the others by their labels, and is out of date once any of them changes.
-  const named = specs.filter(({ label }) => message.includes(label)).map(({ key }) => key);
-  return { message, place: { kind: "setting", key: spec.key, named: [spec.key, ...named] } };
+  return { message, place: { kind: "setting", key: spec.key, named: [spec.key, ...namedKeys(message, specs)] } };
 }
 
 /** The error of one row, or of the cell whose column it starts with. The server counts rows without the blank ones. */

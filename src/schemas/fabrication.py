@@ -216,7 +216,8 @@ class FabricationSettings(BaseModel):
         DEFAULT_CARBON_MODULUS_PA, gt=0.0,
         description="Carbon tube / rod bending (Young's) modulus (Pa), for boom stiffness."
     )
-    # Rulings R43 (spar torsional stiffness) and R45 (D-box). The descriptions are shown as labels: no codes in them
+    # The next three fields: ruling R43 (carbon shear modulus, for spar torsion) and ruling R45 (balsa shear modulus and
+    # sheet thicknesses, for the D-box). Their descriptions are shown as labels, so the rulings are named only here.
     carbon_shear_modulus_pa: float = Field(
         DEFAULT_CARBON_SHEAR_MODULUS_PA, gt=0.0,
         description="Carbon tube / rod shear modulus (Pa), for spar torsional stiffness.",
