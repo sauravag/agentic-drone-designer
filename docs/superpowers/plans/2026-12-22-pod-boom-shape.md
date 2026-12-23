@@ -2,32 +2,48 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A flat-sided pod with rounded corners sized from its contents, the wing in a bolted saddle on top, and a tail
-arm of 4.5 wing chords, for both pod-and-boom layouts, through sizing, CAD, kit, simulator, report and UI.
+> **Revised 2026-12-23, after Task 7, for the user's decision: option B.** The wing's tubes pass through the pod's sides; the
+> bolted saddle is dropped. Tasks 1-5 stand as built. Tasks 7 to 17 below replace the earlier ones, with the same numbers and
+> letters added where one was too big or new (6b, 7b, 8a, 8b, 8c, 13a, 13b). Line numbers are of e4e446b.
+
+**Goal:** A flat-sided pod with rounded corners sized from its contents, the wing's tubes through the pod's sides, and a
+tail arm of 4.5 wing chords, for both pod-and-boom layouts, through sizing, CAD, kit, simulator, report and UI.
 
 **Architecture:** One immutable `PodShape` (width, height, corner radius, length, profile) replaces every "pod diameter"
-and first describes today's round pod exactly. The flat pod, saddle, kit search, foam blocks, packing and boom choice are
-then built and tested on explicitly flat pods while the app still designs round ones. One task (13) switches sizing over.
-Data flows one way inside a sizing pass: pack → contents → pod → mass and drag; the kit only verifies and widens the pod.
+and first describes today's round pod exactly. The flat pod, its wing box, kit search, foam blocks, packing and boom
+choice are then built and tested on explicitly flat pods while the app still designs round ones. One task (13) switches
+sizing over. Data flows one way inside a sizing pass: pack → contents → pod → mass and drag; the kit only verifies and
+widens the pod.
 
 **Tech Stack:** Python 3.11 (Docker) / 3.12 (host), pydantic, build123d, aerosandbox 4.2.10, OpenVSP 3.56 (Docker),
 JSBSim, ArduPlane SITL (Docker), pytest; Streamlit UI, FastAPI + TypeScript web UI.
 
-**Spec:** `docs/superpowers/specs/2026-12-22-pod-boom-shape-design.md` (approach C approved 2026-12-22), with
-`docs/images/pod-boom-proposal.png`.
+**Spec:** `docs/superpowers/specs/2026-12-22-pod-boom-shape-design.md` (approach C approved 2026-12-22, wing joint
+amended 2026-12-23), with `docs/images/pod-boom-proposal.png`.
 
 ## Global Constraints
 
 - Tail arm = 4.5 wing chords by default. The pod's sizes come from its contents with today's clearances and wood margins.
 - Never invent a figure. A new constant has a dated primary source in a `*_BASIS` string, or says "stand-in" there.
 - **Tasks 1-12 change no design**: the goldens and pinned masses stay as they are. A moved golden before Task 13 is a bug.
-- From Task 13 to Task 16, append each legitimately moved test (id, task, one-line cause) to
+- From Task 13a to Task 16, append each legitimately moved test (id, task, one-line cause) to
   `docs/superpowers/plans/2026-12-22-pod-boom-shape-notes.md`, "Expected moves", and leave it for Task 17, the ONE
   re-baseline. Any other failure is a bug in the task.
+- **Sampling (user, 2026-12-23), in place of full suites.** The full host suite runs twice: at the end of Task 13b and
+  in Task 17. Every other task runs its named files, `GOLDENS`, and `SAMPLE`. Fast random checks: 300 cases, fixed seed,
+  plus the known edges; slow ones (seconds each): 60. Design runs: g1, g1_epp_hand, g2_vtail, and another only for a
+  known risk, said why. Stations: front, middle, back, plus any that failed before. "Before" results are reused, not
+  re-run. A failure is fixed, then a NEW sample drawn. Reports state sample, seed, failures and what was not checked.
+- `SAMPLE` = 300 tests drawn with `random.sample`, seed = the task's number (8a: 81, 8b: 82, ...), from
+  `pytest --collect-only -q`, less the files the task names and tests known to take over 60 s. Keep the list in the task's
+  log folder.
 - No new design-loop lever: the critic and the LLM gain no knob. Non-convergence is reported honestly. Gust and flutter
   limits do not change. Recovery times are reported, not gated. EPP designs are hand-launched only. No moulded foam.
 - The LLM never does the maths. FPV code and FPV goldens do not change.
-- No Python 3.12-only syntax. Files stay under 800 lines, `src/ui` modules under 400.
+- No Python 3.12-only syntax. Files stay under 800 lines, `src/ui` modules under 400. Near the limit now: `tubes.py`
+  790, `cad_packer.py` 763, `build_kit.py` 756, `mission_solver.py` 755, `wing_parts.py` 754. New code goes in the new
+  modules named below; those five only gain calls, and each task ends with `wc -l` on the files it touched.
+- A `...` in a test below is a requirement in its name: the implementer writes the assertion and shows it failing first.
 - Tests first. Frozen dataclasses, type hints, no mutation, no swallowed errors.
 - `HOST <files>` = `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`
 - `DOCKER <files>` = `docker run --rm --user root -v "$PWD":/app -w /app isr-forge:latest sh -c 'pip install -q --root-user-action=ignore "fastapi>=0.115" "httpx>=0.27" && runuser -u forge -- env PATH="$PATH" python -m pytest -q -p no:cacheprovider <files>'`
@@ -40,12 +56,12 @@ JSBSim, ArduPlane SITL (Docker), pytest; Streamlit UI, FastAPI + TypeScript web 
 1. **An old run saved with a round pod**: it opens, shows its old sizes, and its flight model puts the lift rotors where
    they were (Tasks 1, 2, 15).
 2. **A tall camera on a hand-launched aircraft**: it must not become the first thing to hit the ground (Task 11).
-3. **An internal payload wider or taller than the battery**: the pod grows in that dimension only, and says why (Tasks 5,
-   9, 15).
+3. **A battery that cannot be taken out**: the hatch is where the battery was packed, and wide and long enough for it (Tasks
+   8c, 11).
 4. **A long boom that lets the tail hit the ground** at rotation, or at belly landing: the gear is taller, or the arm is
    shorter, with the reason reported (Tasks 12, 14).
-5. **Custom tube or sheet stock**, where a socket is fatter than the seat allows or no tube carries the boom: a readable
-   refusal, never a traceback or an overlap (Tasks 6, 8, 12).
+5. **A heavier wing or other tube stock** than the references': the wrap or the sleeve no longer fits the pod sizing
+   chose. The pod widens or the kit is refused in words, never a traceback or an overlap (Tasks 8a, 9, 12).
 
 ## Facts measured for this plan
 
@@ -63,21 +79,49 @@ From a host closure of each reference on this branch (g1 at root ×1.03, g1_hand
 
 - Both hand-launched designs have short arms in chords today, so 4.5 chords is a far bigger change for them than for g1.
   The spec's "almost no weight" trial covered the runway G1s only.
-- **OpenVSP 3.56 spike** (117×95×650 mm rounded-rectangle pod, 194 mm root sd7037 wing, tail boom). Wing chord line 0 to
-  12 mm below the pod's top: one valid solid. 4, 8 and 12 mm above it: two valid solids. A separate fairing body between
-  them gave no solid at one of four heights. So the wing stands clear of the pod with no fairing body.
+- **OpenVSP 3.56 spike, for the dropped wing on top** (117×95×650 mm rounded-rectangle pod, 194 mm root sd7037 wing,
+  tail boom). Wing chord line 0 to 12 mm below the pod's top: one valid solid. 4, 8 and 12 mm above it: two valid
+  solids. A separate fairing body between them gave no solid at one of four heights. So the wing stands clear of the pod
+  with no fairing body.
 - build123d fuses two separate plain boxes correctly, but not two of OpenVSP's surfaces: the fuse left an invalid face on
   the pod and lost about 0.7 % of its volume (Task 3). The OML loader (`aero_cad/oml.py`) fuses only solids that overlap.
+- **Option B's wing box on flat pods** (2026-12-23; today's code, only the wing's height set by the rule of Task 8a;
+  scripts in the session's scratch folder `plan-optionb/`). It passes on all four Group 1 designs, tubes 25 to 32 mm
+  below the pod's top:
+
+  | | g1 | g1_vtail | g1_epp_hand | g1_hand |
+  |---|---|---|---|---|
+  | Pod from the contents, W x H x L, mm | 111.3 x 103.2 x 687 | 116.1 x 107.3 x 707 | 110.1 x 102.1 x 643 | 121.9 x 114.5 x 687 |
+  | Root tube, sleeve OD, wrap length, mm | 12x10, 14, 92.2 | 14x12, 16, 91.3 | 18x16, 20, 90.7 | 20x16, 24, 103.8 |
+  | Least width for the wrap, mm | 111.2 | 110.3 | 109.7 | **122.8** |
+  | Tube axis below the top, mm | 25.1 | 26.7 | 27.9 | 31.8 |
+  | Wing box's lowest point below the top, mm | 35.9 | 38.4 | 41.8 | 47.4 |
+  | Bay's top to that point, mm (5 needed) | 15.8 | 17.4 | 8.8 | 15.7 |
+  | Stations where the box builds | 0.22-0.60 | 0.16-0.60 | 0.16-0.44 | 0.14-0.34 |
+  | Fore tab's load, worst case, N | 154 | 174 | 259 | 397 |
+  | Its bearing ratio: 3 mm tab today / the cure | 1.71 / 0.85 | 1.93 / 0.97 | 2.88 / 0.72 | 4.41 / 0.74 |
+  | The cure: tab, sheets in the fore former | 6 mm, 1 | 6 mm, 1 | 6 mm, 2 | 6 mm, 3 |
+  | Stations that balance (E), arm in chords, pod | 0.34-0.39 at 4.5, 687 | none at 707; 0.43-0.45 at 780 | 0.38-0.44 at 2.0-2.25, 643 | 0.38-0.39 at 780 |
+
+  Today's round kits carry the same tab loads (153, 178, 258, 395 N) on 3 mm tabs: **all four are over the limit, 1.7 to
+  4.4**. `wing-joint-comparison.md` gives 0.98 and 2.33 for g1 and g1_hand because it lets the former behind the sleeve
+  share the load; that former keeps as little as 2 mm of wood over the plate, so Task 7b does not count it.
+- **The wing inside a flat pod in OpenVSP 3.56** (Docker, before the boom fix): g1, g1_vtail and g1_epp_hand give one
+  valid solid at all 10 stations tried. **g1_hand with a 3.5- or 4.5-chord arm gives none, at any station, height or pod
+  size tried; without its tail boom, or with today's arm, it does.** So the boom's body is at fault, not the wing. Task
+  6b, the merge of the boom fix, should cure it and has to prove it.
 - Section parameters in OpenVSP: `RoundedRect_Width`, `RoundedRect_Height`, `RoundRectXSec_Radius`.
 
 ## Decisions this plan makes
 
-1. **Saddle.** The wing-box plates move out of the pod into a removable box: plates `WM-L/R`, end frames `SF-1/2`, base
-   `SB-1`. Four vertical nylon bolts clamp it to a ply deck `DK-1` in the pod's top. The heads are reached from above with
-   the wings off, and the nuts are captive under the deck. No load path relies on glue alone. Shear tabs on the end
-   frames take the loads along and across the pod (coordinator's ruling, 2026-12-23), so the bolts see tension only.
-2. **Saddle width = pod width.** The centreline overwrap and spar insertion can therefore still widen the pod, as today.
-   The report keeps saying so.
+Rulings 1, 2 and 10 to 18 were made in the revision of 2026-12-23. "Wrong" says what it costs if a ruling is wrong.
+
+1. **Wing joint** (user, 2026-12-23): today's in-pod wing box, on the flat pod: spar, sleeve, two side plates, formers. The
+   saddle's layout, checks and constants are deleted; its load cases and their sources stay for the tab check (Task 7b).
+2. **Where the tubes stand.** As high as the plates allow with their tops under the rounded corner: `cover 1.5 + web 2 +
+   the corner's radius inside those + web 2 + half the sleeve's hole + the dihedral's rise to the side`. It needs the
+   sleeve's size, so the design carries its joint (`WingJoint`: sleeve, wrap, boss) from the kit back to sizing, as it
+   does its mass. Why: a rule by the root's thickness puts g1_hand's tubes 10 mm too low. Wrong: a few mm of height.
 3. **Corner drag** uses Götten et al. 2021 (Task 2), about +4 % on the pod's form factor. Raymer's round-body formula stays
    the base, so a round pod's drag does not move.
 4. **Propeller limits leave the pod.** `PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO` and `PROP_TO_FUSELAGE_DIAMETER_RATIO` keep
@@ -90,10 +134,47 @@ From a host closure of each reference on this branch (g1 at root ×1.03, g1_hand
 7. **Longer pod for balance**: one retry in the CAD balance, with its reason. The existing CAD re-run then re-sizes on it.
 8. **Runway tractors get gear tall enough** for the boom to clear the ground at the 12° rotation already used for the
    propeller. This adds some gear mass.
-9. **Not modelled, and stated in the report**: the drag of the exposed saddle box, and the wing-position part of dihedral
-   effect (VSPAERO's lift set excludes the pod, as today).
+9. **Not modelled, and stated in the report**: the hatch lids' step in the air, the hatches' effect on the pod's stiffness,
+   the wing-position part of dihedral effect, and the moment of the wing's drag above the CG.
+10. **Least width.** `wrap + 2 x (plate 3 + boss 3 + cover 1.5 + web 2)` = wrap + 19 mm, given to `best_pod` as
+    `min_width_m`. Sizing and kit agree because both take it from the same `WingJoint`, and the closure settles only
+    when it repeats. Wrong: one more closure pass.
+11. **Tab check, all kits.** Only the two formers the plates are tabbed into count. The fore one takes 80 to 95 % of the
+    load. The cure is a second 3 mm sheet on the fore tab, then one or two more sheets on the fore former. Ordinary
+    limit of 1.0 with the 1.5 factor inside, since the joint has a known example. Wrong: about 11 g on g1_hand.
+12. **Today's round kits need the fix too.** Task 7b runs the check on them and prints the result and the cure on the build
+    sheet, without changing a part, so no golden moves. Flat kits get the parts (8b); round kits are retired in Task 16.
+    Master could have the check as well, if the user wants (see "Open questions"): a small port, since master has neither
+    `PodSection` nor the load cases.
+13. **The battery** keeps clear, along the pod, of the sleeve and wrap and of the fore former, on either side. It may stand
+    across the pin former and the one behind the sleeve. The avionics may pass under. Why: the fore former must stay whole,
+    also under the hatch. Wrong: g1_hand's battery sits about 30 mm further forward than it could.
+14. **Top margin 6.5 mm, not 9:** cover, web and stringer, as below. The 9 mm was the saddle's deck and nuts. Wrong: 2.5 mm.
+15. **g1_hand gets a longer pod, not a shorter arm.** The approved design says a design that does not balance gets a
+    longer pod, and the arm shortens for the boom or the belly only. It happens in the CAD balance (Task 13b), at most
+    25 % longer. Task 17 compares both ways for the user. Wrong: about 45 g on g1_hand, the longer pod's skin.
+16. **Hatches:** a lid over the battery, and one over the wing bolts where the battery's does not reach them. They use the
+    existing opening rules, as belly windows do. No hinge, no latch, no strength check. Wrong: a weaker shell, load-tested.
+17. **Hard landing:** nothing is designed to break away. The build sheet says what to look at. Wrong: a cracked plate
+    missed.
+18. **Group 2 and lift booms: noted only.** The nylon-bolt limit is gone, so option B does not rule Group 2 out. But both
+    of its references are over the kit's Group 2 line (26 and 28 kg), so they have no kit today either, and today's spar
+    checks refuse them on flat pods up to 270 mm wide (inserts, sleeve, pin edge). Nothing is built for them. Since no
+    Group 1 reference has lift booms, no flat kit with lift booms is tested. A design without a kit takes its wing height
+    from the root's thickness instead of a sleeve.
 
-## Open question for the user
+## Open questions for the user
+
+**1. Today's round kits (new, 2026-12-23).** They are what the app gives out until this branch ships, and their
+side-plate tabs are over the limit on all four Group 1 designs.
+- **(a) Recommended:** port Task 7b's check to master as its own small pull request, so that every build sheet says so and
+  gives the cure. No part, weight or golden changes there.
+- (b) Leave master as it is and tell nobody to cut a kit before this branch ships.
+- (c) Also change the round kits' parts on master: a re-baseline there for a shape that is about to be retired.
+
+No task here waits for the answer.
+
+**2. Asked on 2026-12-22, not answered; the default stands.**
 
 **A camera on a hand-launched aircraft.** The spec hangs a tall camera below the pod. A hand-launched aircraft lands on
 its belly, so a hanging camera would hit first, and the EPP kit already refuses that.
@@ -110,13 +191,17 @@ New in `src/`:
 - `tools/sizing/pod_shape.py` — `PodShape`, `PodSection`: the only description of the pod.
 - `schemas/pod.py` — `PodRecord` as saved; `tools/sizing/pod_record.py` — record ↔ shape, old records included.
 - `tools/sizing/pod_contents.py` — boxes inside the pod, pack arrangements, the pod they need.
-- `tools/sizing/wing_seat.py` — wing height and joint station for a pod.
+- `tools/sizing/wing_seat.py` — the tubes' height, the pod's least width and the joint's station, from a `WingJoint`.
+- `tools/sizing/pod_pass.py` — contents to pod, once per sizing pass.
 - `tools/fabrication/formers.py`, `crutch.py` — moved out of `fuselage_parts.py` (800 lines, at the limit).
-- `tools/fabrication/saddle_checks.py`, `saddle.py` — saddle loads and checks; saddle parts.
+- `tools/fabrication/wing_joint_loads.py` — the wing's limit load cases at the pod (from `saddle_checks.py`, deleted).
+- `tools/fabrication/side_plate_tabs.py` — the tab check and its cure; `wing_joint.py` — the joint settled on a pod.
+- `tools/fabrication/hatch.py` — the top hatches.
 - `tools/fabrication/boom_choice.py` — tail-boom tube choice.
 - `tools/as_built/tail_arm.py` — the arm-shortening search.
 
-New elsewhere: `tests/pod_fixtures.py`; `tests/test_{pod_shape,pod_record,pod_contents,wing_seat,saddle_checks,saddle_parts,flat_pod_kit,kit_pod_flat,flat_foam_blocks,flat_packing,boom_choice,tail_arm,pod_switch,pod_length_retry,old_round_runs}.py`,
+New elsewhere: `tests/pod_fixtures.py`;
+`tests/test_{pod_shape,pod_record,pod_contents,wing_seat,wing_joint_loads,side_plate_tabs,wing_joint,flat_wing_box,hatch,flat_pod_kit,kit_pod_flat,flat_foam_blocks,flat_packing,boom_choice,tail_arm,pod_switch,pod_length_retry,old_round_runs}.py`,
 `tests/test_flat_oml_docker.py`; `docs/research/2026-12-22-pod-saddle-sources.md`; the notes file.
 
 ---
@@ -314,7 +399,7 @@ def test_round_parts_are_unchanged(g1_kit): ...                        # vertice
   - `PodMargins(side_m, bottom_m, top_m)`; `KIT_MARGINS` from `DEFAULT_FABRICATION`: side = the larger of
     `formers.TAB_ROOM_M` and `crutch_rail_min_m`, + cover = 12.5 mm (a former's tab beside the opening: 3 inset + 6 tab +
     2 web = 11 mm, more than the 8 mm rail; + 1.5 cover); bottom = cover + `MIN_WEB_M` + stringer = 6.5 mm; top = deck
-    sheet 3 + the deeper of the M5 nut 4 and its plate 3 + the bolt's end past the nut 2 = 9.0 mm;
+    sheet 3 + the deeper of the M5 nut 4 and its plate 3 + the bolt's end past the nut 2 = 9.0 mm (6.5 mm from Task 8a on);
     The constants live in the leaf module `src/tools/clearances.py` (M3): `formers` and `tubes` import build123d.
     `SHELL_FIT_FRACTION = 0.90` for designs without a kit (today's `RADIAL_FIT_MARGIN`)
   - `pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple[Box, ...]`: only boxes the cells fit
@@ -362,260 +447,338 @@ def test_placement_boxes_are_unchanged(designs): ...                # battery_gr
 - [ ] **Step 4: Run** `HOST tests/test_pod_contents.py tests/test_avionics_placement.py tests/test_propulsion_loop.py`, `GOLDENS` — PASS.
 - [ ] **Step 5: Commit** `feat: pod contents, pack arrangements and the pod they need (not used yet)`
 
-### Task 6: The wing's seat
+### Task 6: The wing's seat — done (16d7e56), its flat-pod height replaced by Task 8a
+
+Built: `wing_seat.py` (`wing_z_root_m`, `wing_joint_y_m`), `SparTubeError.pod_width_m`, one rule for sizing, layout and
+kits.
+**What stands:** the round branch, `wing_joint_y_m` (the joint is still at the pod's side) and every caller. **What Task 8a
+changes:** the flat branch of `wing_z_root_m` puts the tubes inside the pod; `SADDLE_BASE_M` and its basis go.
+
+### Task 6b: Merge the true-size boom, before Task 7b
+
+- [ ] **Step 1:** `git merge fix/openvsp-boom-diameter` (b6201f0; it holds master up to c122790). Conflicts today:
+  `cad_packer.py`, `openvsp_builder.py`, `tests/test_balance_oml_watertight.py`. How to settle them (ledger, "Boom merge notes"):
+  - This branch's split of `cad_packer.py` wins. `oml_whole.py`'s `check_oml_whole` and `fuse_booms` stay in their own
+    file, beside `oml.py`; `check_oml_whole` reads the solid with `load_aircraft_oml(step, layout)`; errors come from
+    `packing_errors.py`.
+  - `openvsp_builder.py` keeps both sides: this branch's fuselage section and `pod_factor`, that one's tube booms and
+    `boom_ids`, with the whole-OML check last.
+  - `build.py`'s docstrings: the boom fix's wording. The packer's own refusal is now retried there: that closes the
+    ledger's carry about `_retry_off_breaks`.
+  - `oml.py:28-30`: the boom probe's limits were for a boom that tapers to a point. Look for the boom up to its end, and
+    revise `test_a_boom_that_hardly_leaves_the_pod_is_not_looked_for`.
+  - `tests/test_openvsp_booms_docker.py:47` passes pod sizes by position: use `PodShape.round_pod`.
+- [ ] **Step 2: Prove it on flat pods.** Empty `BOOM_FAULTS` (`tests/test_flat_oml_docker.py`) if g2_vtail at 0.65 is
+  cured. Check the 1 % skin limit on a flat pod.
+- [ ] **Step 3: Prove g1_hand.** Add `test_the_hand_launched_g1s_long_boom_trims`: the saved g1_hand on
+  `PodShape.flat(0.123, 0.115, 0.770)`, tail arm 4.5 chords, wing root's chord line 41 mm below the pod's top (set with
+  `dataclasses.replace`, as `_wing_above_top` does), stations 0.15, 0.30, 0.38. Expected: one valid solid at each.
+  Before the merge none has one. If it still fails, STOP and report: every later task needs g1_hand in OpenVSP.
+- [ ] **Step 4: Run** `GOLDENS`, the files that branch touched, `SAMPLE` (seed 7), and
+  `DOCKER tests/test_openvsp_booms_docker.py tests/test_flat_oml_docker.py tests/test_balance_oml_watertight.py tests/test_layout_golden.py` — PASS.
+  The boom branch's own golden changes come with it; nothing else moves.
+- [ ] **Step 5: Commit** the merge, `chore: merge the true-size OpenVSP booms`.
+
+### Task 7: Saddle loads and strength checks — closed at e4e446b, retired
+
+Built and reviewed, then dropped by the user's decision. Round 2 of its fixes is not built. Task 7b deletes the layout
+and keeps the loads. The record stays in the ledger and in git history.
+
+### Task 7b: The side plates' tabs, checked in every kit
 
 **Files:**
-- Create: `src/tools/sizing/wing_seat.py`
-- Modify: `src/tools/aero_cad/layout.py:204-211,284-300`, `src/tools/fabrication/spar_choice.py:115-122`, `epp_kit.py:76-79`,
-  `src/tools/sizing/epp_mass.py:131-160`, `src/agent/nodes.py:52,205`, `src/tools/sizing/errors.py`,
-  `src/tools/structures/spar_tube.py` (pre-flight H5)
-- Test: `tests/test_wing_seat.py`
+- Create: `src/tools/fabrication/wing_joint_loads.py`, `src/tools/fabrication/side_plate_tabs.py`
+- Delete: `src/tools/fabrication/saddle_checks.py`, `tests/test_saddle_checks.py`, `tests/test_saddle_layout.py`
+- Modify: `src/tools/fabrication/load_case_basis.py:25,99,215-312,359-387`, `bolt_stock.py:73-96`,
+  `build_kit.py:684-741` (one call and its note), `tests/test_load_case_basis.py:27-33`,
+  `docs/research/2026-12-22-pod-saddle-sources.md:42-150`
+- Test: `tests/test_wing_joint_loads.py`, `tests/test_side_plate_tabs.py`
 
 **Interfaces:**
-- Consumes: `PodShape`.
-- Produces: `SADDLE_BASE_M = 0.003`; `SOCKET_OD_STEP_MAX_M = 0.004` (the largest OD step from a root tube to its socket in
-  the default stock, pinned by a test); `wing_z_root_m(pod, root_thickness_m, camber_z_m) -> float`;
-  `wing_joint_y_m(section: PodSection, pod: PodShape) -> float`.
+- Consumes: `plate_loads`, `root_torque_nm` (`tubes.py:493,719`), `wing_shares` (`yaw_inertia.py:102`), `Mount`
+  (`formers.py:72`), `mount_stations` (`fuselage_parts.py:101`), `PodSection.half_height_at`.
+- Produces, in `wing_joint_loads.py`:
+  - `JointCase(name, lift_n, torque_nm, roll_nm, fore_aft_n=0.0, side_n=0.0, yaw_nm=0.0)`, frozen: both wings' load on
+    the spar's axis at the centreline. `joint_cases(sizing, layout, spar, settings) -> tuple[JointCase, ...]`
+- Produces, in `side_plate_tabs.py`:
+  - `TabGeometry(tab_sheets, former_sheets, tab_height_m, wood_over_m, posts_m, gap_m, socket_m, plate_span_m)`, frozen.
+    `wood_over_m`: the former's wood straight above the tab's two upper corners, added. `posts_m`: the wood either side
+    of the tab at its own height, added, less any opening. `gap_m`: between the two tabbed formers. `socket_m`: from the
+    fore one to the spar's axis
+  - `fore_tab_load_n(case, geometry) -> float`, `pin_tab_load_n(case, geometry) -> float`
+  - `TabCheck(name, ratio, case, load_n)`; `tab_checks(geometry, cases, settings) -> tuple[TabCheck, ...]`
+  - `choose_tabs(geometry_of: Callable[[int, int], TabGeometry], cases, settings) -> TabGeometry`, else
+    `TabRefusal(KitUnavailable, cause="side_plate_tabs")` naming check, case, load and ratio
+  - `round_geometry(layout, spar, settings, tab_sheets, former_sheets) -> TabGeometry` (from `Mount`),
+    `tab_note(geometry, cases, settings) -> str`, `NOT_CHECKED: tuple[str, ...]`
 
-- [ ] **Step 1: Write the failing tests**
-
-```python
-def test_a_round_pod_keeps_todays_wing_height_and_joint():
-    pod = PodShape.round_pod(0.2, 1.0)
-    assert wing_z_root_m(pod, 0.018, 0.005) == 0.25 * 0.2
-    assert wing_joint_y_m(pod.section_at(0.5), pod) == math.sqrt(0.1**2 - 0.05**2)
-
-def test_a_flat_pod_carries_the_socket_above_its_top():
-    pod = PodShape.flat(0.116, 0.097, 0.68)
-    # axis = top 48.5 + base 3 + web 2 + half of (18 + 4) = 64.5 mm; the chord line is 5 mm of camber below it
-    assert wing_z_root_m(pod, 0.018, 0.005) == pytest.approx(0.0595)
-    assert wing_joint_y_m(pod.section_at(0.3), pod) == pytest.approx(0.058)
-
-def test_the_socket_step_covers_the_default_stock(): ...   # every root's pick_socket OD - root OD <= SOCKET_OD_STEP_MAX_M
-def test_lift_rotors_keep_their_clearance_from_the_flat_sides(): ...
-```
-
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement**; the `WING_Z_FRACTION` / `joint_y_m` pairs become calls to these two
-  functions. `epp_mass.pod_diameter_for_joint_m` goes: the spar refusal carries the width of its pod
-  (`SparTubeError.pod_width_m`, H5), because no pod is at hand where sizing failed.
-- [ ] **Step 4: Run** the new tests, `GOLDENS`, `HOST tests/test_epp_sizing.py tests/test_min_pod_width.py tests/test_wing_capacity_gate.py` — PASS.
-- [ ] **Step 5: Commit** `refactor: one rule for where the wing meets the pod`
-
-### Task 7: Saddle loads and strength checks
-
-**Files:**
-- Create: `src/tools/fabrication/saddle_checks.py`
-- Modify: `src/tools/fabrication/load_case_basis.py` (three sources, `figures()`), `yaw_inertia.py` (`wing_shares`), the
-  sources note (section "Saddle")
-- Test: `tests/test_saddle_checks.py`, `tests/test_saddle_layout.py`
-
-**Interfaces:**
-- Consumes: `PlateLoads`, `SparPlan.centre_moment_nm`, `root_torque_nm` (`tubes.py`), `BoltSize` (`bolt_stock.py`),
-  `PA66_COND_YIELD_PA`, `PLY_TENSILE_ALLOW_PA`.
-- Produces:
-  - `UNSYMMETRICAL_WING_LOAD_FRACTION = 0.75` in `load_case_basis.py`. Basis: 14 CFR 23.349(a)(2), 1-1-11 edition
-    (historical, govinfo CFR-2011-title14-vol1-sec23-349, read 2026-12-23): "100 percent of the semispan wing airload acts
-    on one side of the airplane and 75 percent of this load acts on the other side". US rule text; the CS-VLA 349 text
-    could not be retrieved.
-  - `PLY_ROLLING_SHEAR_ALLOW_PA` = 540 psi (ANC-18 tables 2-12 and 2-6) and `GROUND_FRICTION_COEFFICIENT = 0.5`
-    (14 CFR 23.561(c)(3)(ii)), also in `load_case_basis.py`
-  - `PLY_COMPRESSION_ALLOW_PA`, `PLY_FACE_CRUSH_ALLOW_PA` (1,380 psi) and the deck's bending figures along the grain, all ANC-18
-  - `SaddleCase(name, lift_n, pitch_nm, roll_nm, fore_aft_n=0, side_n=0, yaw_nm=0)`;
-    `saddle_cases(sizing, layout, spar, settings) -> tuple[SaddleCase, ...]`; `bolt_tension_n(case, geometry) -> float`
-  - `SaddleGeometry`: everything Task 8 draws. Frame gap, bolt spacing and size, side plates' spacing, frame depth, deck
-    thickness and grain, deck tab width, the former's head and post, shear tab width; `depth_below_top_m`
-  - `RATIO_LIMIT = 0.85` and `SADDLE_BOLTS = (M4, M5)` (rulings, 2026-12-23: the joint has no known example; nylon weakens when
-    hot); `NOT_CHECKED`, the list for the build sheet and the report
-  - `SaddleCheck(name, ratio, case, load_n, load_on)`; `saddle_checks(geometry, cases, settings) -> tuple[SaddleCheck, ...]`;
-    `bolts_without_shear_tabs(geometry, cases, settings) -> SaddleCheck`, reported and never gated
-  - `SaddleSeat(section, headroom_m)`; `choose_saddle(frame_gap_m, seat, cases, settings) -> SaddleGeometry`: the thinnest
-    deck, then the smallest bolt, with the bolt spacing that leaves most to spare, and all parts side by side across the pod;
-    else `SaddleRefusal(KitUnavailable, cause="saddle")` naming the check, the case, its load and the pod width that would do
-  - `design_saddle(sizing, layout, spar, settings) -> SaddleGeometry`: the one call Task 8 needs. Refuses Group 2 (ruling,
-    2026-12-23) and a saddle that leaves the pod's full section, by its place
-  - For drawing: `saddle_frames_m`, `saddle_band_m(frames_m, settings)`, `pair_half_thickness_m`, `bolt_to_former_m(bolt,
-    settings)`, `nut_ring_diameter_m(bolt)`, `FRAME_SLITS_M`; `LARGE_WASHERS` (ISO 7093-1, steel) in `bolt_stock.py`
-
-- [ ] **Step 1: Write the failing tests**
+- [ ] **Step 1: Remove the saddle.** Move `SaddleCase`, `saddle_cases`, `_hover_cases`, `_lateral_gust`,
+  `_belly_deceleration_ms2`, `WINGTIP_BASIS` and `PEAK_SHEAR` (`saddle_checks.py:87,97,107,125,239-311`) to
+  `wing_joint_loads.py` under the names above, and their tests (`test_saddle_checks.py:362-505`) to
+  `test_wing_joint_loads.py`. Delete the rest. In `load_case_basis.py` keep `UNSYMMETRICAL_WING_LOAD_FRACTION`,
+  `GROUND_FRICTION_COEFFICIENT` and `LANDING_WING_LIFT_FRACTION`, reworded for the side plates; delete the two
+  `PLY_BENDING_*_ALONG_GRAIN`, `PLY_COMPRESSION_ALLOW_PA`, `PLY_FACE_CRUSH_ALLOW_PA`, `PLY_ROLLING_SHEAR_ALLOW_PA` and
+  `LARGE_WASHERS`, which nothing else uses. The sources note keeps its loads; its strengths, stand-ins and shear-tab
+  sections go under one heading, "Not used: the bolted saddle, dropped 2026-12-23". The moments change with the move:
+  they are about the spar's axis, so the lift's offset and the height above the deck drop out, and `torque_nm` is both
+  wings' root torque only (hover: the rotors' own moment about the axis).
+- [ ] **Step 2: Write the failing tests**
 
 ```python
-def test_bolt_tension_by_hand():
-    g = SaddleGeometry(frame_gap_m=0.120, bolt_span_m=0.080, bolt=M4, ...)
-    # fore frame 200/2 + 6/0.120 = 150 N, two bolts: 75 N; roll 5/(2 x 0.080) = 31.25 N
-    assert bolt_tension_n(SaddleCase("x", 200.0, 6.0, 5.0), g) == pytest.approx(106.25)
+G = TabGeometry(tab_sheets=2, former_sheets=1, tab_height_m=0.012, wood_over_m=0.024, posts_m=0.020,
+                gap_m=0.100, socket_m=0.020, plate_span_m=0.100)
+CASE = JointCase("unsymmetrical lift", lift_n=200.0, torque_nm=2.0, roll_nm=10.0)
 
-def test_m4_carries_that_load():
-    ratios = {c.name: c.ratio for c in saddle_checks(g, (case,), DEFAULT_FABRICATION)}
-    assert ratios["bolt tension"] == pytest.approx(106.25 / 273.8, rel=1e-3)   # 7.750 mm2 x 53 MPa / 1.5
-    assert ratios["frame bearing under the washer"] == pytest.approx(106.25 / 509.2, rel=1e-3)  # 50.92 mm2 x 10 MPa
+def test_the_fore_tab_takes_its_lever_share():
+    # one side: 200/2 + 10/0.100 = 200 N; fore 200 x 80/100 + (2/2)/0.100 = 170 N; pin 200 x 20/100 + 10 = 50 N
+    assert fore_tab_load_n(CASE, G) == pytest.approx(170.0)
+    assert pin_tab_load_n(CASE, G) == pytest.approx(50.0)
 
-def test_the_cases_are_lift_download_unsymmetrical_and_hover(): ...  # and the shear cases
-def test_one_shear_tab_carries_the_whole_fore_and_aft_load(): ...
-def test_the_end_frames_bending_by_hand(): ...
-def test_everything_across_the_pod_fits_together(): ...  # g1, g1_vtail, g1_epp_hand, g1_hand
-def test_every_ratio_keeps_the_margin_an_unproven_joint_needs(): ...
-def test_the_bolts_alone_by_hand(): ...
-def test_unsymmetrical_lift_rolls_the_saddle_by_a_quarter_of_the_centre_moment(): ...
-def test_a_refusal_names_the_check_the_case_and_its_own_load(): ...
-def test_a_pod_too_narrow_says_what_width_would_do(): ...
-@pytest.mark.parametrize("bad", [0.0, -1.0, math.nan])
-def test_non_physical_spans_are_refused(bad): ...
+def test_the_fore_tabs_checks_by_hand():
+    r = {c.name: c.ratio for c in tab_checks(G, (CASE,), DEFAULT_FABRICATION)}
+    assert r["fore tab bearing"] == pytest.approx(170 / 18 / 10.0, rel=1e-3)                    # 6 x 3 mm2; 15 MPa / 1.5
+    assert r["fore tab shear"] == pytest.approx(1.5 * 170 / 72 / (7 / 1.5), rel=1e-3)           # 12 x 6 mm2
+    assert r["former over the tab"] == pytest.approx(1.5 * 170 / 72 / (7 / 1.5), rel=1e-3)      # 24 x 3 mm2
+    assert r["former beside the tab"] == pytest.approx(170 / 60 / (23.44 / 1.5), rel=1e-3)      # 20 x 3 mm2
+
+def test_the_cure_is_the_first_that_passes(): ...   # order (tab, former sheets): (1,1), (2,1), (2,2), (2,3); then TabRefusal
+def test_the_saddles_load_cases_are_unchanged_but_for_their_axis(g1): ...   # lift, roll, side, yaw equal the old figures
+@pytest.mark.parametrize("case, today, cure", [("g1", 1.70, (2, 2)), ("g1_vtail", 1.98, (2, 2)), ("g1_epp_hand", 2.87, (2, 2))])
+def test_todays_round_kits_are_over_the_limit(case, today, cure): ...
+    # ratio of the fore tab's bearing within 0.03; g1 and g1_vtail need the second former sheet for the wood over the tab
+def test_the_round_hand_launched_g1_has_no_cure_from_stock(): ...     # tab shear 1.04 with two sheets: the note says so
+def test_a_round_kits_parts_and_mass_do_not_change(g1_kit): ...       # parts, tubes and mass equal; one more note
 ```
 
-- [ ] **Step 2: Run** — FAIL.
-- [ ] **Step 3: Implement.** Loads:
-  - Lift = both wings' `shear_n` (it already covers manoeuvre, gust and hover); download = 2 × `down_n`.
-  - Pitch = both wings' root torque, plus lift × its offset from mid-saddle.
-  - Roll = (1 − 0.75) × centre moment. In hover: one rotor out with three at full thrust, full roll and full pitch command,
-    from the rotors' positions.
-  - Along the pod: the lift's forward lean at the stall (drag points the other way and is smaller); for EPP designs, the
-    wing's inertia in the belly landing the foam checks already use, with friction. Across: the tail's side load shared by
-    inertia, with its yaw. A wingtip touching first is a labelled stand-in. No kit design has a cruise motor on its wing.
-  - One shear tab takes all of the fore-and-aft load; sideways load and yaw go on one frame's two tabs.
-  - Fore frame = lift/2 + pitch/gap. Download is carried by contact of frames on deck, so its bolts see pitch and roll only.
+- [ ] **Step 3: Run** — FAIL. **Step 4: Implement.** With V one side's load `|lift|/2 + |roll|/span`, t a sheet, n and m
+  the tab's and the former's sheets, h the tab's height:
 
-  **Layout** (fix round 1). Each end frame is two 3 mm sheets with the bolts between them, 4.5 mm (M4) or 6 mm (M5) apart on
-  plywood spacers: one 3 mm sheet would be cut in two by its own bolt. Washers bear on both sheets' edges. The deck is one to
-  three 3 mm sheets glued. A large steel washer lies between nut and deck; a plywood ring holds both. One 30 mm shear tab in
-  the foot of each sheet. A deck tab centred on each bolt in each former, whose near face stands 5.45 mm (M4) or 6.2 mm
-  (M5) from the bolt.
-
-  Checks, each at its allowable / `safety_factor`, and at most 0.85. T: the bolt's tension; P: a side plate's pull; a: bolt to
-  the former's middle; b: the deck tab's width, no more than the washer's + 2a; t: a sheet; D: the deck. Shear is the peak,
-  1.5 times the average.
-
-  | Check | Stress | Allowable |
+  | Check | Stress | Allowable, over `safety_factor` |
   |---|---|---|
-  | bolt tension | T / thread root area | `PA66_COND_YIELD_PA`, 53 MPa |
-  | frame bearing under the washer | T / washer's area on the two sheets | `ply_bearing_allow_pa` |
-  | frame bending | 6 P (half the plates' less half the bolts' spacing) / (2t × depth²) | the lower of `PLY_TENSILE_ALLOW_PA` and `PLY_COMPRESSION_ALLOW_PA` |
-  | frame shear | 1.5 P / (2t × depth) | `ply_shear_allow_pa` |
-  | deck crushing under the nut's washer | T / (washer less hole) | `PLY_FACE_CRUSH_ALLOW_PA`, 9.51 MPa |
-  | nut-washer punch-through | 1.5 T / (π × washer × D) | `PLY_ROLLING_SHEAR_ALLOW_PA`, 3.72 MPa |
-  | deck bending | 6 T a / ((b − hole) D²) | along the grain: 40.1 MPa at the limit load, 79.8 MPa at rupture |
-  | deck tabs in the formers | 1.5 T / (b D) | `PLY_ROLLING_SHEAR_ALLOW_PA` |
-  | former over the deck's tabs | 6 (T × tab / 8) / (t × head²) | as frame bending |
-  | former beside the deck's tabs | (T / 2) / (t × post) | `PLY_TENSILE_ALLOW_PA` |
-  | shear-tab bearing | the larger of X / (width × D) and Y / (2t × D) | `ply_bearing_allow_pa` |
-  | shear-tab shear | 1.5 X / (width × t), and 1.5 Y / (2 width × t), added | rolling shear for X, panel shear for Y |
+  | fore tab bearing | F / (n t x m t) | `ply_bearing_allow_pa` |
+  | fore tab shear | 1.5 F / (h x n t) | `ply_shear_allow_pa` |
+  | former over the tab | 1.5 F / (`wood_over_m` x m t) | `ply_shear_allow_pa` |
+  | former beside the tab | F / (`posts_m` x m t) | `PLY_TENSILE_ALLOW_PA` |
+  | second tab sheet's glue | F (n - 1) / n / its lap on the plate | `epoxy_lap_shear_pa` |
+  | plate across the sleeve's hole | F x `socket_m` / (lever between the wood above and below the hole x the smaller of the two) | `PLY_TENSILE_ALLOW_PA` |
+  | pin tab, the first four | as above, one sheet each | the same |
 
-  `NOT_CHECKED` lists the rest; the build sheet and the report print it (Tasks 8 and 15).
-- [ ] **Step 4: Run** `HOST tests/test_saddle_checks.py tests/test_saddle_layout.py tests/test_fabrication_retention.py` — PASS.
-- [ ] **Step 5: Commit** `feat: wing saddle loads and strength checks`
+  `NOT_CHECKED`: the formers' glue to the pod's shell and to the crutch; bending of a former's strip beside an opening;
+  the pod's shell round a hatch; fatigue; 14 CFR 23.349(b); a nose-first crash. The note on a round kit reads, for
+  example: "Side plates WM-L and WM-R: their fore tabs carry 154 N in unsymmetrical lift, 1.7 times what 3 mm of plywood
+  bears. Before flying, glue a second 3 mm sheet to each fore tab, widen its slot to 6 mm, and double former F-02U".
+  With no cure: "Do not fly this kit".
+- [ ] **Step 5: Run** the new tests, `GOLDENS`, `HOST tests/test_load_case_basis.py tests/test_fabrication_kit.py tests/test_fabrication_fuselage.py tests/test_fabrication_retention.py tests/test_pin_holes.py`,
+  `SAMPLE` — PASS. `grep -rni saddle src` finds only `boom_parts.py` and `wing_parts.py` (other saddles), the sources note's name in
+  `aero_model.py`, and the lines Task 8a rewrites.
+- [ ] **Step 6: Commit** twice: `refactor: the wing joint's load cases outlive the saddle`, then `feat: check the side
+  plates' tabs, and say so on the build sheet`.
 
-### Task 8: Saddle parts and the kit on a flat pod
+### Task 8a: The tubes' height inside a flat pod, and the least width
 
 **Files:**
-- Create: `src/tools/fabrication/saddle.py`, `tests/pod_fixtures.py`
-- Modify: `src/tools/fabrication/fuselage_parts.py` (stations, dispatch), `build_kit.py:571-584,667-724`,
-  `kit_structure.py:23`, `pin_station.py:213-243`, `overwrap.py` (text), `src/tools/as_built/ledger.py`,
-  `kit_export.py:78-105`, `kit_labels.py`
-- Test: `tests/test_saddle_parts.py`, `tests/test_flat_pod_kit.py`
+- Modify: `src/tools/sizing/wing_seat.py` (all of it), `src/tools/aero_cad/layout.py:209-227`,
+  `src/tools/sizing/pod_contents.py:100-119`, `src/schemas/pod.py`, `src/schemas/state.py` (`SizingOutput.wing_joint`,
+  `exclude_if` None), `src/tools/sizing/built_mass.py:26-48`, `src/tools/fabrication/spar_choice.py:128-141` (docstring)
+- Create: `src/tools/fabrication/wing_joint.py`
+- Test: `tests/test_wing_seat.py`, `tests/test_wing_joint.py`, `tests/test_pod_contents.py:45-57,94-98,130-134`,
+  `tests/test_flat_oml_docker.py`, `tests/test_epp_stiffness.py:274`
 
 **Interfaces:**
-- Consumes: Tasks 4, 6, 7.
-- Produces: `saddle_parts(layout, spar, settings, loads, cases) -> tuple[KitPart, ...]` with labels `WM-L`, `WM-R`,
-  `SF-1a/b`, `SF-2a/b` (two sheets each) with their spacers, `SB-1`, `DK-1a/b/c` (its sheets), `NP-S1`..`NP-S4` (the rings);
-  `pod_ceiling_m(layout, settings) -> float` (the deck's nuts' lowest z); `Kit.saddle: Optional[SaddleGeometry]`.
-- Produces for tests: `flat_design(sizing, bom, pod=None) -> SizingOutput` (the sizing with its contents' flat pod) and
-  `flat_layout(sizing, bom, station=0.30) -> AircraftLayout`.
+- Consumes: `kit_spar_plan`, `size_overwrap(fit=False)`, `socket_boss_depth_m`.
+- Produces, in `wing_seat.py` (no CAD kernel):
+  - `WingJoint(socket_od_m, wrap_length_m, boss_m)`, frozen, saved as `WingJointRecord` in `schemas/pod.py`
+  - `tube_depth_m(pod, socket_od_m, dihedral_deg) -> float`, ruling 2; `HOLE_ALLOWANCE_M = 0.0005` (basis: the 0.2 mm
+    fit clearance and the tube's lean through 3 mm of plywood)
+  - `wing_z_root_m(pod, socket_od_m, camber_z_m, dihedral_deg) -> float`; a round pod ignores the last three
+  - `least_pod_width_m(joint) -> float`, ruling 10
+- Produces, in `wing_joint.py`: `settled_joint(sizing, layout, settings) -> WingJoint`
+- Produces: `SizingOutput.wing_joint: Optional[WingJointRecord]`, `BuiltMass.wing_joint: Optional[WingJoint] = None`
 
-- [ ] **Step 1: Write the failing tests** (on `flat_design` of the saved g1 at its lever end, and of the closed
-  g1_vtail for a V-tail pusher; not g2_vtail: Group 2 has no saddle, ruling 2026-12-23, so no flat kit has lift booms until
-  metal fasteners exist)
+- [ ] **Step 1: Write the failing tests**
 
 ```python
-def test_a_flat_kit_builds_with_its_saddle(): ...            # every label above present; no WM plate below the pod's top
-def test_the_wing_box_no_longer_crosses_the_pod(): ...       # no saddle solid's z_min below height/2 except DK-1, NP-S*
-def test_saddle_parts_do_not_overlap_each_other_or_the_pod(): ...   # pairwise common volume <= 1e-10 m3 outside slots
-def test_plates_reach_the_frames_through_closed_slots(): ...
-def test_the_shear_tabs_fill_their_slots_in_the_deck(): ...           # width, count and full depth as `SaddleGeometry` says
-@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g1_hand", "g1_epp_hand"])   # 111, 116, 122 and 110 mm wide
-def test_real_plates_build_at_the_pods_width(case): ...
-    # Proves the widths the user was shown: Task 7 found them with the old wing box patched out. Real solids: pin and bolt
-    # holes with their edge distances, washer seats, no collision with a former or the overwrap, frames no deeper than the
-    # wing leaves, the wrap between the plates, and every web at least MIN_WEB_M
-def test_bolt_heads_are_reached_from_above_with_the_wings_off(): ...  # a washer-wide column above each head is clear
-def test_a_saddle_off_the_full_section_is_refused_readably(): ...     # wing station 0.10
-def test_a_socket_fatter_than_the_seat_is_refused_readably(): ...     # Review Focus 5: custom stock with an 8 mm OD step
-def test_saddle_parts_are_booked_as_fuselage_mass(): ...
-def test_the_build_sheet_says_how_to_bolt_the_saddle_down(): ...
+def test_a_flat_pod_carries_the_tubes_inside_under_its_corner():
+    pod = PodShape.flat(0.112, 0.103, 0.687)      # corner radius 12.875 mm
+    # 1.5 + 2 + (12.875 - 3.5) + 2 + (14 + 0.5) / 2 + tan 3 deg x 56 = 25.06 mm below the top
+    assert tube_depth_m(pod, 0.014, 3.0) == pytest.approx(0.02506, abs=1e-5)
+    assert wing_z_root_m(pod, 0.014, 0.005, 3.0) == pytest.approx(0.0515 - 0.02506 - 0.005, abs=1e-5)
+
+@pytest.mark.parametrize("wrap_mm, width_mm", [(92.2, 111.2), (91.3, 110.3), (90.7, 109.7), (103.8, 122.8)])
+def test_the_least_width_is_the_wrap_and_nineteen_millimetres(wrap_mm, width_mm): ...    # boss 3 mm
+
+def test_a_round_pod_keeps_todays_wing_height(): ...             # the two exact-equality tests stay, call shape only
+def test_the_margins_are_the_parts_own(): ...                    # KIT_MARGINS.top_m == bottom_m == 0.0065
+def test_the_joint_settles_and_only_ever_grows(designs): ...     # largest sleeve seen; at most 3 rounds; g1: 14 mm, g1_hand: 24 mm
+def test_a_design_without_a_kit_takes_its_height_from_the_root(): ...   # g3: wing_joint None: root thickness + 4 mm step
+def test_a_fatter_sleeve_lowers_the_tubes_or_is_refused_by_the_crutch(): ...   # Review Focus 5: custom stock, 8 mm step
+# Docker: replaces test_a_flat_pod_with_a_raised_wing_trims... and test_a_references_wing_stands_on_its_flat_pod
+def test_a_references_wing_passes_through_its_flat_pod(case, station): ...
+    # g1, g1_epp_hand, g2_vtail at front, middle, back, and g1_hand at 0.30, 0.38: ONE valid solid, no body missing
 ```
 
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement.**
-  - Plates keep today's socket, pin and wing-bolt holes, bosses and doublers (`fuselage_parts.py:389-565`), on the seat's
-    axis. Their end tabs sit in closed slots of `SF-1/2`. The outer face is at the joint, since no cover is outside it.
-  - `SB-1` joins the side plates between the end frames and is open under the overwrap; the frames stand on the deck itself.
-    `DK-1` replaces the top cover between two pod formers placed just outside the saddle, tabbed into both in closed slots.
-  - The saddle is `design_saddle`'s: draw `SaddleGeometry`, nothing else. `DK-1` is `deck_thickness_m` thick, of 3 mm sheets
-    glued with their face grain along the pod. Its DXF carries a grain arrow; the build sheet states the grain, the glue and
-    the eight steel ISO 7093-1 washers.
-  - `SF-1` and `SF-2` are two sheets each, held `FRAME_SLITS_M` apart by plywood spacers that also hold the bolts sideways. A
-    notch open at the top leaves `frame_depth_m` of wood under each washer. Needed at station 0.30: 15.0 (g1), 15.5
-    (g1_vtail), 19.5 (g1_epp_hand) and 24.5 mm (g1_hand), in any grain. The wing leaves 16.2, 16.7, 22.3 and 25.6 mm.
-  - Each sheet has one shear tab in the middle of its foot, through the full thickness of the deck in a closed slot.
-  - The formers' near faces stand `bolt_to_former_m` from the bolts. They rise `former_head_m` above the deck (9.5 to 16 mm),
-    beside the end frames, with `former_post_m` of wood outside the slots, and are notched below the deck for the nut rings.
-  - Under the deck: washer, then nut, in a ring `nut_ring_diameter_m` across (a 1.5 mm layer round the washer, a 3 mm one with
-    the nut's hexagon). `depth_below_top_m` is 12.2 (M4), 13.0 (M5) and 16.0 mm (M5 on a 9 mm deck), against the 9.0 mm that
-    `KIT_MARGINS.top_m` allows for: `pod_ceiling_m` uses it, and the pod's height grows by the difference where the battery
-    lies under the nuts.
-  - The spar chain must stop building the round pod's wing box on a flat pod: `wing_box_plate_gap_m`, and
-    `fuselage_parts(plates_only=True)` in `spar_choice` and `pin_station`, use the saddle's plates at the pod's sides
-    instead (today they refuse every flat pod).
-  - **Where the wing may stand.** The saddle has to stand on the full section, which leaves these stations: g1 0.25-0.55,
-    g1_vtail 0.25-0.60, g1_epp_hand 0.20-0.40, g1_hand 0.15-0.30. The hand-launched pair's aft limit comes from the frame gap
-    (173 and 236 mm), which `mount_stations` sets as for the old wing box: 10 mm behind the pin at 65 to 70 % of a long root
-    chord. The saddle does not need that. Give it its own frame stations: try the pin and the wing bolt further forward
-    (`pin_station` takes the aftmost pin that works), or let the side plates run past the aft frame. A shorter gap raises
-    the bolts' load, so `design_saddle` decides. Report the stations each design is left with; Task 13's balance needs them.
-  - `STRUCTURE_PART_PREFIXES` gains `SB-`, `SF-`, `DK-`, `NP-S`.
-  - `build_kit` uses the saddle for a flat pod and today's wing box for a round one until Task 16.
-  - Build-sheet notes: bolt the saddle down before fitting the wings; undo four bolts for transport and battery access;
-    everything in `saddle_checks.NOT_CHECKED`; the saddle is unproven, so load-test it before flight; what the bolts alone
-    hold if the shear tabs fail (`bolts_without_shear_tabs`).
-- [ ] **Step 4: Run** the new tests, `HOST tests/test_fabrication_kit.py tests/test_fabrication_fuselage.py tests/test_pin_station.py tests/test_kit_quantities.py`, `GOLDENS` — PASS.
-- [ ] **Step 5: Commit** `feat: a bolted wing saddle on a flat-sided kit pod`
+  - `settled_joint`: the joint of `kit_spar_plan(..., strict_pin=False)`, whose strength does not depend on the wing's
+    height; seat the layout on it; take the joint of the spar the kit then chooses; keep the larger sleeve and wrap;
+    repeat until nothing grows.
+  - `layout._wing_z_root_m` reads `sizing.wing_joint`; without one the sleeve is `root thickness +
+    SOCKET_OD_STEP_MAX_M`, as Task 6 had it.
+  - `kit_margins`: `top_m = bottom_m`; the docstring's saddle sentence goes. The four G1 pods get 2.5 mm lower: 103.2,
+    107.3, 102.1 and 114.5 mm.
+  - Six comments that name the saddle are reworded: `wing_seat.py`, `pod_contents.py:106`, `spar_choice.py:133`,
+    `aero_model.py:51` (the note's file name stays), `test_epp_stiffness.py:274`, `test_flat_pod_kit.py:72`.
+- [ ] **Step 4: Run** the changed test files, `GOLDENS`, `HOST tests/test_epp_sizing.py tests/test_min_pod_width.py tests/test_pod_contents_fit.py`,
+  `SAMPLE`, `DOCKER tests/test_flat_oml_docker.py` — PASS.
+- [ ] **Step 5: Commit** `feat: the wing's tubes stand inside a flat pod, and set its least width`
 
-### Task 9: The kit pod search in width and height
+### Task 8b: The kit on a flat pod
 
 **Files:**
-- Modify: `src/tools/fabrication/kit_pod.py`, `kit_gate.py:80-124`, `src/tools/as_built/pod_growth.py`,
-  `src/tools/aero_cad/payload_fit.py`
-- Test: `tests/test_kit_pod_flat.py`
+- Create: `tests/pod_fixtures.py`
+- Modify: `src/tools/fabrication/fuselage_parts.py:101-131,293-314,361-429,438-466`, `formers.py:72-86,266-287`,
+  `wing_box_bosses.py`, `pin_station.py:227-243`, `build_kit.py:684-741`, `kit.py` (`Kit.tabs: Optional[TabGeometry]`),
+  `as_built/ledger.py`, `kit_labels.py`
+- Test: `tests/test_flat_wing_box.py`
 
 **Interfaces:**
-- Consumes: Tasks 5, 8.
-- Produces: `kit_pod(sizing, bom, settings=DEFAULT_FABRICATION, anchor_m=None, *, fit_overwrap=True) -> PodShape`
-  (replaces `kit_fuselage_diameter_m`); `pod_fits_kit(sizing, bom, pod, settings) -> bool`;
-  `kit_refusal(sizing, bom, pod, settings, *, fit_overwrap=True)`; `KitUnavailable.grows: Literal["width", "height"]`,
-  default `"width"`; `overwrap_free_pod(...) -> PodShape`; `PodSize = PodShape` in `payload_fit.py`.
+- Consumes: Tasks 4, 7b, 8a.
+- Produces: parts `WM-LT`, `WM-RT` (the fore tab's second sheet, one piece with the socket boss `WM-LD`/`WM-RD` when
+  there is one), `F-nnU2`, `F-nnU3` (the fore former's extra sheets); `WingBoxOffSection(StationRefusal,
+  cause="wing_box_off_section")` with `aft_m`, `section_end_m`, `with_message` and `__reduce__`, as `OverwrapGap` has,
+  so `tubes.all_refused` keeps its numbers.
+- Produces for tests: `flat_design(sizing, bom, pod=None) -> SizingOutput` (the contents' flat pod and its settled
+  joint) and `flat_layout(sizing, bom, station) -> AircraftLayout`.
+
+- [ ] **Step 1: Write the failing tests** on the saved g1 (111.3 x 103.2 x 687, station 0.36), g1_vtail (116.1 x 107.3 x
+  780, 0.43) and g1_hand (122.8 x 114.5 x 780, 0.38). The boom is still a quarter of the pod: if `BM-1` refuses one, use
+  an explicit pod that builds and leave the contents' pod to Tasks 9 and 12 (pre-flight M4).
+
+```python
+@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g1_hand"])
+def test_a_flat_kit_builds_with_its_wing_box(case): ...
+    # real parts, no patches: WM-L/R and bosses, pin and bolt holes with their edges, wrap between the plates, kit not refused
+def test_the_least_width_is_the_narrowest_that_builds(case): ...       # least_pod_width_m builds; 0.5 mm less raises OverwrapGap
+def test_the_cure_is_drawn(): ...          # g1: one fore sheet, WM-RT; g1_hand: F-nnU2, F-nnU3, slots 6 mm wide in all three
+def test_the_check_reads_the_formers_as_cut(): ...
+    # wood_over_m and posts_m from the part's outline after its openings: a battery across a former narrows posts_m
+def test_every_ratio_is_at_most_one(case): ...
+def test_flat_wing_box_parts_do_not_overlap(case): ...                 # pairwise common volume <= 1e-10 m3 outside slots
+def test_a_wing_box_off_the_full_section_says_by_how_much(): ...       # g1_hand, 687 mm, station 0.42: WingBoxOffSection, both lengths
+def test_new_parts_are_booked_as_fuselage_mass(): ...
+def test_round_kits_are_unchanged(): ...                               # GOLDENS' kit.json, and g1_vtail's parts by label and area
+```
+
+- [ ] **Step 2: Run** — FAIL.
+- [ ] **Step 3: Implement.**
+  - The round wing box's code runs on the flat pod: `_mount`, `_plate_holes`, `_mount_plate`, the bosses,
+    `wing_box_floor_m`. Flat pods add: both tabbed formers stand on the constant section, else `WingBoxOffSection`; the
+    fore tab starts `MIN_WEB_M`, not 4 mm, above the plate's lower edge (g1_hand's tab shear is 1.02 without that, 0.93
+    with it); `choose_tabs` picks the sheets.
+  - Extra sheets go on the fore former's front face, so nothing moves towards the sleeve; `former_stations`' distance to
+    the firewall counts them. The slot is as wide as the tab in every sheet.
+  - The pin tab, the pin former and the former behind the sleeve stay as they are.
+  - Build-sheet notes: which sheets to laminate; `side_plate_tabs.NOT_CHECKED`; "the makers of comparable aircraft use
+    two tubes; this wing has one tube and a pin, and the pod's side of it is unproven. Load the wings with sandbags to
+    the limit load given here before the first flight" (both wings' `plate_loads(...).shear_n`, in kilograms).
+- [ ] **Step 4: Run** the new tests, `HOST tests/test_fabrication_kit.py tests/test_fabrication_fuselage.py tests/test_pin_station.py tests/test_kit_quantities.py tests/test_as_built_ledger.py tests/test_overwrap_gap.py`,
+  `GOLDENS`, `SAMPLE` — PASS.
+- [ ] **Step 5: Commit** `feat: the wing box of a flat-sided kit pod, with tabs that carry the wing`
+
+### Task 8c: Hatches in the pod's top, and what a hard landing breaks
+
+**Files:**
+- Create: `src/tools/fabrication/hatch.py`
+- Modify: `src/tools/fabrication/belly_window.py:98-150` (its cover and stringer cuts take a side), `build_kit.py:684-741`,
+  `as_built/ledger.py`, `kit_export.py:78-105,400-412`, `kit_labels.py`, `src/tools/electrical/placement.py:223-242`
+- Test: `tests/test_hatch.py`
+
+**Interfaces:**
+- Consumes: `cut_openings`' rule that a notched former becomes two pieces, each with its own crutch tab
+  (`formers.py:283-296`).
+- Produces: `Hatch(label, x0_m, x1_m, half_width_m, over)`; `hatches(layout, spar, components, settings) -> tuple[Hatch,
+  ...]`; `hatch_columns(hatches, components, layout) -> tuple[PlacedComponent, ...]`; `hatch_parts(...) ->
+  list[KitPart]`: lids `HL-1`, `HL-2` (1.5 mm ply, family `rib`; the ledger maps `HL-` and `HN-` to the fuselage) and
+  nut strips `HN-1a/b`, `HN-2a/b`; `Kit.hatches`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
-def test_the_search_starts_at_the_contents_pod_and_keeps_it_when_the_kit_builds(): ...
-def test_a_wing_joint_refusal_widens_the_pod_and_leaves_its_height(): ...    # OverwrapGap
-def test_a_shallow_tail_cone_refusal_makes_the_pod_taller(): ...             # "BM-1: the tail cone is too thin"
-def test_growth_stops_at_the_cap_with_the_kits_own_reason(): ...             # MAX_POD_GROWTH, each axis
-def test_the_battery_passes_under_the_deck_at_every_wing_station(): ...      # pod_ceiling_m, STRUCTURE_CLEARANCE_M
-def test_a_round_sizing_still_searches_a_round_pod(kit_designs): ...         # same diameter as today to 1e-9
+def test_the_battery_lifts_straight_out(case): ...
+    # the battery's box swept up through the hatch meets no part, stringer or cover; the opening is its box + 2 mm a side
+def test_the_opening_stays_on_the_flat_top(): ...         # half width <= width / 2 - corner radius, else refused with both widths
+def test_the_fore_former_is_never_cut(): ...              # a battery across it is refused: "the battery stands across F-02"
+def test_a_cut_former_keeps_a_crutch_tab_on_each_piece(): ...
+def test_the_wing_bolts_get_their_own_hatch_only_when_the_batterys_misses_them(): ...   # g1 battery aft: one; g1_hand: two
+def test_the_cover_and_the_top_stringers_lose_what_the_hatch_takes(): ...
+def test_the_gps_mast_keeps_off_the_hatches(): ...
+def test_a_kit_without_a_battery_has_no_battery_hatch(): ...
+def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks(): ...
 ```
 
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** One search variable at a time: step or bisect the axis the refusal
-  names, recompute the other from the contents, keep `POD_GROWTH_STEP`, `MAX_POD_GROWTH` and the 0.5 mm tolerance. The
-  pack arrangement and the bay lanes are held during the search, so a widened pod cannot jump to another pick. The kit
-  cache is keyed by all four pod numbers. Refusals that mean "too shallow" (boom mounts, crutch reach, firewall) get
-  `grows="height"`.
-- [ ] **Step 4: Run** the new tests, `GOLDENS`, `HOST tests/test_kit_gate.py tests/test_pod_search_mt11.py tests/test_overwrap_pod_growth.py tests/test_payload_pod_closure.py` — PASS.
+- [ ] **Step 2: Run** — FAIL.
+- [ ] **Step 3: Implement**, as `belly_window` does it upside down: a zero-mass column from the battery's top to above
+  the pod's top makes the formers, cover and stringers give way. `HATCH_CLEARANCE_M = 0.002`, `HATCH_LAP_M = 0.010`
+  (stand-ins). The lid lies on the cover, laps it by 10 mm fore and aft and out to where the corners start, and is held
+  by four M3 nylon bolts into nuts in two strips glued under the cover. The bolt hatch spans from the former behind the
+  sleeve to the pin former. Flat kits only. About 20 g for the battery's lid, 10 g for the other (E).
+  - Build sheet: "Reach the wing bolts with an L-shaped key through HL-n." "The lids' bolts, and the pod's stiffness
+    with its top open, are not checked." "After a hard landing take off both lids and the wings. The nylon wing bolts
+    may have snapped: replace them. Look for cracks in WM-L and WM-R round the sleeve and the pin, in the fore former's
+    tab slots, at the wrap's ends and in the formers' glue to the cover. Nothing in this joint is made to break first."
+    "Wet the 1.5 mm balsa cover to bend it round the pod's corners (12 to 14 mm radius, 6 mm near the ends), or build
+    them from strips."
+- [ ] **Step 4: Run** the new tests, `HOST tests/test_belly_window.py tests/test_fabrication_kit.py tests/test_avionics_placement.py tests/test_as_built_ledger.py`, `GOLDENS`, `SAMPLE` — PASS.
+- [ ] **Step 5: Commit** `feat: hatches over the battery and the wing bolts of a flat kit`
+
+### Task 9: The kit pod search in width and height
+
+**Files:**
+- Modify: `src/tools/fabrication/kit_pod.py:122-198,223-291`, `kit_gate.py:80-133`,
+  `src/tools/as_built/pod_growth.py:37-117`, `src/tools/aero_cad/payload_fit.py`,
+  `src/tools/as_built/closure.py:202-217` (call shape), `scripts/gust_flutter_margins.py:37,115`
+- Test: `tests/test_kit_pod_flat.py`
+
+**Interfaces:**
+- Consumes: Tasks 5, 8a, 8b.
+- Produces: `KitPod(pod: PodShape, joint: Optional[WingJoint])`; `kit_pod(sizing, bom, settings=DEFAULT_FABRICATION,
+  anchor_m=None, *, fit_overwrap=True) -> KitPod` (replaces `kit_fuselage_diameter_m`); `pod_fits_kit(sizing, bom, pod,
+  settings) -> bool`; `kit_refusal(sizing, bom, pod, settings, *, fit_overwrap=True)`; `KitUnavailable.grows:
+  Literal["width", "height", "length"]`, default `"width"`; `overwrap_free_pod(...) -> PodShape`; `PodSize = PodShape`
+  in `payload_fit.py`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_the_search_keeps_the_contents_pod_when_the_kit_builds(): ...           # g1: 111.3 x 103.2, joint 14 mm sleeve
+def test_the_wraps_least_width_is_taken_in_one_step(): ...                      # g1_hand: 121.9 -> 122.8, no 2 % ladder
+def test_sizing_given_the_joint_finds_the_same_pod_as_the_kit(): ...            # best_pod(min_width_m=least_pod_width_m(joint)).width
+def test_a_shallow_tail_cone_refusal_makes_the_pod_taller(): ...                # "BM-1: the tail cone is too thin"
+def test_the_avionics_pass_under_the_tubes_at_every_station_that_builds(): ...  # STRUCTURE_CLEARANCE_M; EPP has 8.8 mm, needs 5
+def test_the_battery_needs_a_place_beside_the_tubes_not_under_them(): ...       # no growth in height for it
+def test_a_wing_box_off_the_section_never_widens_the_pod(): ...                 # grows == "length": returned, not searched here
+def test_growth_stops_at_the_cap_with_the_kits_own_reason(): ...                # MAX_POD_GROWTH, each axis
+def test_the_closures_kit_books_the_hatches(): ...                              # its ledger has HL-1 before any battery is placed
+def test_a_round_sizing_still_searches_a_round_pod(kit_designs): ...            # same diameter as today to 1e-9
+```
+
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** The flat search starts at the contents' pod, settles the joint, and
+  widens at once to `least_pod_width_m`. After that one variable at a time: step or bisect the axis the refusal names,
+  recompute the other from the contents, keep `POD_GROWTH_STEP`, `MAX_POD_GROWTH` and the 0.5 mm tolerance. The pack
+  arrangement and bay lanes are held (ruling, 2026-12-23). The floor rule for the battery is round-only; on a flat pod
+  it applies to the bay. Station 0.30, where the gate builds the kit, is inside all four designs' ranges. The gate gets
+  a stand-in battery at the first place beside the tubes that holds it, so that the closure books the hatch's mass and
+  the CAD does not find it as a surprise. The kit cache is keyed by the four pod numbers. Refusals that mean "too
+  shallow" (boom mounts, crutch reach, firewall) get `grows="height"`. `kit_gate.py:85` and `kit_pod.py:144,163` stop
+  hard-coding `round_pod`.
+- [ ] **Step 4: Run** the new tests, `GOLDENS`, `HOST tests/test_kit_gate.py tests/test_pod_search_mt11.py tests/test_overwrap_pod_growth.py tests/test_payload_pod_closure.py`, `SAMPLE` — PASS.
 - [ ] **Step 5: Commit** `feat: the kit pod search grows width or height, whichever the kit needs`
 
 ### Task 10: Belly pad and nose block for a flat pod
 
 **Files:**
 - Modify: `src/tools/structures/foam_impact.py:81-135`, `src/tools/aero_cad/belly_landing.py:129-186`,
-  `src/tools/fabrication/foam_parts.py:498-505,581-640`, `foam_checks.py:351-419`, `foam_export.py:50-56`,
+  `src/tools/fabrication/foam_parts.py:436-442,498-505,581-640`, `foam_checks.py:366-419`, `foam_export.py:50-56`,
   `src/tools/sizing/epp_mass.py:103-128`
 - Test: `tests/test_flat_foam_blocks.py`
 
@@ -634,61 +797,88 @@ def test_a_round_pad_is_unchanged(): ...                           # the pinned 
 def test_the_pusher_nose_block_is_the_pods_rounded_rectangle(): ...  # area = section area grown by the pad
 def test_sizing_and_the_kit_book_the_same_blocks_on_a_flat_pod(): ... # block_note returns ()
 def test_the_flat_epp_kit_builds_its_blocks(): ...                 # FB-NOSE, FB-BELLY each one solid, clear of the pod
+    # the first flat EPP kit: 110.1 x 102.1 x 643 mm, station 0.41, its wing box, tabs (6 mm, two former sheets) and hatches too
 ```
 
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** The pad is a slab under the flat belly, `BLOCK_WIDTH_FRACTION` of the
-  width, never wider than the flat between the corners. Stroke, crush and step rules do not change.
-- [ ] **Step 4: Run** the new tests, `HOST tests/test_foam_checks.py tests/test_foam_parts.py tests/test_epp_sizing.py`, `GOLDENS` — PASS.
+  width, never wider than the flat between the corners. Stroke, crush and step rules do not change. The profile's break
+  stations get one owner: `foam_parts.py:442` and `skin.py:63` hold them twice (ledger). Option B changes nothing else here.
+- [ ] **Step 4: Run** the new tests, `HOST tests/test_foam_checks.py tests/test_foam_parts.py tests/test_epp_sizing.py`, `GOLDENS`, `SAMPLE` — PASS.
 - [ ] **Step 5: Commit** `feat: belly pad and nose block for a flat-sided pod`
 
-### Task 11: Packing a flat pod
+### Task 11: Packing a flat pod round the tubes
 
 **Files:**
-- Modify: `src/tools/aero_cad/placed.py:81-87`, `cad_packer.py:347-379`, `components.py:117-138`,
-  `src/tools/electrical/placement.py:290-356`, `src/tools/fabrication/kit_pod.py` (`seat_low`)
+- Modify: `src/tools/aero_cad/cad_packer.py:140-222,325-362`, `placed.py:81-87`, `components.py:117-138`,
+  `src/tools/fabrication/kit_structure.py:20-60`, `src/tools/electrical/placement.py:223-275`,
+  `src/tools/fabrication/kit_pod.py:71-84` (`seat_low`)
+- Create: `src/tools/aero_cad/sliders.py` (first commit, a pure move of `cad_packer.py:123-222,324-362`: that file has
+  37 lines left)
 - Test: `tests/test_flat_packing.py`
 
 **Interfaces:**
-- Consumes: Tasks 3, 5, 8, 9.
+- Consumes: Tasks 3, 5, 8b, 8c, 9.
 - Produces: `chin_payload(bom, layout, hand_launched: bool = False) -> PlacedComponent`; sliders built from
-  `SizingOutput.battery_box_m`.
+  `SizingOutput.battery_box_m`; `Keepout(x0_m, x1_m, what)` and `battery_keepouts(kit, layout) -> tuple[Keepout, ...]`:
+  bands the battery may not enter in x, whatever its height, for a flat pod.
 
-- [ ] **Step 1: Write the failing tests** (synthetic aero and OML from `tests/cad_helpers.py`)
+- [ ] **Step 1: Move** the slider solver, run `HOST tests/test_payload_balance.py tests/test_aero_cad.py tests/test_aero_cad_kit.py`, commit
+  `refactor: the slider solver leaves the packer`.
+- [ ] **Step 2: Write the failing tests** (synthetic aero and OML from `tests/cad_helpers.py`)
 
 ```python
+def test_the_battery_stands_ahead_of_or_behind_the_tubes_never_under(case): ...
+    # flat g1, g1_vtail, g1_hand over the scan: x-clear of sleeve + wrap by 5 mm, and of every sheet of the fore former by 5 mm
+def test_the_battery_may_stand_across_the_pin_former(): ...          # g1 aft: the only place that balances it
+def test_the_avionics_pass_under_the_tubes(): ...
+def test_both_orders_are_tried(): ...                                # one synthetic neutral point needs each; both are found
+def test_the_hatch_is_over_the_packed_battery(): ...                 # Review Focus 3: hatch x band == battery x band + 2 mm
 def test_a_tall_camera_hangs_below_a_runway_aircraft(): ...
-    # 85x85x129 camera, 111x106x687 pod: top inside the local section; bottom below -height/2
-def test_a_hand_launched_camera_stays_flush_with_the_belly(): ...  # Review Focus 2: bottom == -height/2, no foam strike
-def test_the_battery_may_slide_under_the_wing(): ...               # wing-station slots include the saddle's x band
-@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g2", "g3", "g1_epp_hand"])
-def test_a_flat_reference_packs_without_collisions(case): ...      # interference_count == 0 at some scan station
-def test_the_gps_mast_stands_on_the_flat_top_clear_of_the_saddle(): ...
+    # 85x85x129 camera, 111x103x687 pod: top inside the local section; bottom below -height/2
+def test_a_hand_launched_camera_stays_flush_with_the_belly(): ...    # Review Focus 2: bottom == -height/2, no foam strike
+@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g1_hand", "g1_epp_hand"])
+def test_a_flat_reference_packs_without_collisions(case): ...        # interference_count == 0 at a scan station, on Task 13's length
+def test_the_gps_mast_stands_on_the_flat_top_off_wing_and_hatches(): ...
+def test_a_station_without_a_place_for_the_gps_says_so(): ...
 def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 ```
 
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** The hanging camera's top sits at the bay-centre section's half-height
-  less cover and web. The wing box is now above the ceiling, so it no longer limits the sliders' height. If the GPS finds
-  no spot fore or aft of the wing, the station stays infeasible with today's message.
-- [ ] **Step 4: Run** the new tests, `HOST tests/test_payload_balance.py tests/test_payload_invariant.py tests/test_avionics_placement.py tests/test_aero_cad_pusher.py`, `GOLDENS` — PASS.
-- [ ] **Step 5: Commit** `feat: pack the parts in a flat-sided pod`
+- [ ] **Step 3: Run** — FAIL. **Step 4: Implement.**
+  - The solver already tries every order: it scans the bay's place and, for each, every free interval of the battery.
+    The keep-outs only shape the intervals. The side plates and bolt heads stand clear of the battery sideways (g1: 44.6
+    mm against 38.2), so they stay ordinary structure boxes.
+  - The hanging camera's top sits at the bay-centre section's half-height less cover and web.
+  - The GPS mast's blocked bands gain the hatches. On g1_hand the wing root covers most of the full section, so the mast
+    may have no place at some stations (pre-flight M1). If a design balances at none that has one, allow the mast on the
+    forward taper, its foot on the local top; don't lengthen the pod for it.
+  - Record in the task report, per design: the stations that pack, and the battery's side of the tubes. Expected (E, by
+    hand): g1 0.34-0.39 behind; g1_vtail 0.43-0.45 behind at 780 mm; g1_epp_hand 0.38-0.44 ahead, arm 2-2.25 chords;
+    g1_hand 0.38-0.39 ahead at 780 mm.
+- [ ] **Step 5: Run** the new tests, `HOST tests/test_payload_balance.py tests/test_payload_invariant.py tests/test_avionics_placement.py tests/test_aero_cad_pusher.py tests/test_kit_structure.py`,
+  `GOLDENS`, `SAMPLE` — PASS.
+- [ ] **Step 6: Commit** `feat: pack the parts in a flat-sided pod, the battery beside the tubes`
 
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 
 **Files:**
 - Create: `src/tools/fabrication/boom_choice.py`
-- Modify: `src/tools/sizing/layouts.py:46,94-98,111-136`, `src/schemas/knobs.py`, `src/tools/fabrication/build_kit.py:603-607`,
-  `fuselage_parts.py:364-385`, `src/tools/gear.py:40-99`, `src/schemas/state.py` (`tail_arm_chords`, `tail_boom_od_m`,
-  `tail_arm_note`, each `exclude_if` None)
+- Modify: `src/tools/sizing/layouts.py:46,95-99,112-136`, `src/schemas/knobs.py`,
+  `src/tools/fabrication/build_kit.py:620-624`, `fuselage_parts.py:210-234,417-429`,
+  `src/tools/aero_cad/layout.py:269-289`, `src/tools/sizing/kit_structure.py:64-74`, `src/tools/gear.py:40-99`,
+  `src/schemas/state.py` (`tail_arm_chords`, `tail_boom_od_m`, `tail_boom_id_m`, `tail_arm_note`, each `exclude_if`
+  None)
 - Test: `tests/test_boom_choice.py`, `tests/test_gear.py`
 
 **Interfaces:**
-- Consumes: `tail_boom_ratio` (`tail_boom.py:111`), `cantilever_deflection_m`.
+- Consumes: `tail_boom_ratio` (`tail_boom.py:111`), `cantilever_deflection_m`; the tube booms merged in Task 6b.
 - Produces:
   - `TAIL_ARM_CHORDS = 4.5` (basis: the approved design, 2026-12-22; the trial found about 3 to 5 chords nearly
-    weight-neutral on the main G1); `tail_arm_by_chord_m(spec, mean_chord_m, chords) -> float`
+    weight-neutral on the main G1; `docs/research/2026-12-23-reference-aircraft-proportions.md`: real single-boom
+    aircraft have 2.7 to 4.7 chords); `tail_arm_by_chord_m(spec, mean_chord_m, chords) -> float`
   - `TAIL_ARM_CHORDS_KEY = "tail_arm_chords"`: rule-only override, default 4.5, bounds (2.0, 6.0), hidden from the LLM and
     the user like `GUST_RATING_KEY`
-  - `tail_boom_choice(sizing, layout, settings, tip_mass) -> TubeStock`, or `TailBoomRefusal(KitUnavailable, cause="tail_boom")`
+  - `tail_boom_choice(sizing, layout, settings, tip_mass) -> TubeStock`, or `TailBoomRefusal(KitUnavailable,
+    cause="tail_boom")`
   - `boom_tip_deflection_m(tube, sizing, layout, settings, tip_mass) -> float`
   - `GearInputs.tail_point: Optional[tuple[float, float]] = None` (x, z of the boom end's underside)
 
@@ -699,31 +889,38 @@ def test_the_arm_is_four_and_a_half_chords(): assert tail_arm_by_chord_m(spec, 0
 def test_the_lightest_passing_tube_is_chosen_not_the_largest(): ...
 def test_no_passing_tube_names_the_loads_and_the_arm(): ...           # Review Focus 5
 def test_a_tube_too_fat_for_the_tail_cone_is_skipped(): ...
+def test_the_chosen_tube_is_the_one_built(): ...                      # H1: 20x16 chosen is 20x16 in layout, kit model and kit, not 20x18
+def test_a_record_without_a_tube_keeps_todays_boom(): ...             # old runs, and Group 3: a quarter of the reference diameter
 def test_gear_clears_the_boom_end_at_rotation():                      # Review Focus 4
     ...  # x_main 0.29, boom end (1.03, -0.011): leg height >= (1.03 - 0.29) * tan(12 deg) + 0.011, within 1 mm
 def test_gear_without_a_tail_point_is_unchanged(): ...
 def test_the_arm_key_is_not_an_agent_knob(): ...                      # not in agent_schemas.Knob nor the change set
 ```
 
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement**, unused by sizing until Task 13. Gear takes the tallest of base,
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement**, unused by sizing until Task 13. The design stores the tube's OD and
+  ID; layout, kit model and kit read it; none means today's rule (pre-flight H1). Gear takes the tallest of base,
   propeller and tail; a boom that just clears is enough, because no sourced margin exists. Runway launches only.
-- [ ] **Step 4: Run** the new tests, `HOST tests/test_fabrication_tubes.py tests/test_tail_gust_cases.py tests/test_layouts.py`, `GOLDENS` — PASS.
+- [ ] **Step 4: Run** the new tests, `HOST tests/test_fabrication_tubes.py tests/test_tail_gust_cases.py tests/test_layouts.py tests/test_kit_structure.py`, `GOLDENS`, `SAMPLE` — PASS.
 - [ ] **Step 5: Commit** `feat: tail arm by wing chord, tail-boom tube choice and tail ground clearance`
 
-### Task 13: Switch every design to the new shape
+### Task 13a: Sizing switches to the new shape
 
 **Files:**
-- Modify: `src/tools/sizing/mission_solver.py:245-275,501-537,581-644`, `mass_model.py:147-168,207-285,316-345`,
-  `src/tools/as_built/closure.py`, `src/tools/aero_cad/build.py:102-149`, `src/agent/wing_levers.py:396-409`,
-  `src/agent/critic.py:469-480`
-- Create: `docs/superpowers/plans/2026-12-22-pod-boom-shape-notes.md`
+- Create: `src/tools/sizing/pod_pass.py`, `docs/superpowers/plans/2026-12-22-pod-boom-shape-notes.md`
+- Modify: `src/tools/sizing/mission_solver.py:124-160,224-275,326-334,350-392,490-560,585-646`,
+  `mass_model.py:147-168,207-285,316-345`, `src/tools/as_built/closure.py:148-325,392-493,545-660`,
+  `src/pipeline.py:343-348` and its `DESIGN_ERRORS`, `src/agent/wing_levers.py:133,150,396-409`,
+  `src/agent/critic.py:469-480`, `src/agent/evaluator.py:106`, `src/schemas/state.py`
 - Test: `tests/test_pod_switch.py`
 
 **Interfaces:**
 - Consumes: everything above.
-- Produces: every `SizingOutput` carries `pod`, `battery_box_m`, `avionics_lanes` (the packer builds the bay in the lanes
-  sizing chose) and `tail_arm_chords`. The old `fuselage_diameter_m` and
-  `built_pod_diameter_m` hold the equivalent diameter, so older readers still get a number.
+- Produces: every `SizingOutput` carries `pod`, `battery_box_m`, `avionics_lanes`, `tail_arm_chords` and, with a kit,
+  `wing_joint`, the tail boom's tube and `contents_pod_width_m` (`exclude_if` None: the width before the wrap's). The
+  old `fuselage_diameter_m` and `built_pod_diameter_m` hold the equivalent diameter, so older readers still get a
+  number.
+- Produces: `pod_pass.pod_for_pass(design, energy_j, fuel_m3, joint) -> PodPass(pod, option)`, the one place that calls
+  `best_pod`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -733,83 +930,132 @@ def test_every_reference_is_sized_with_a_flat_pod_and_the_default_arm(case): ...
     # not sized_pod(s).is_round; s.tail_arm_m == pytest.approx(4.5 * s.mean_chord_m) unless s.tail_arm_note is set
 def test_the_pod_depends_on_the_contents_not_the_weight(): ...  # one electric pass, one fixed pack, two trial MTOWs: same pod
 def test_a_heavier_pack_changes_the_pod_only_through_its_box(): ...
-def test_sizing_and_the_kit_agree_on_the_battery_box(): ...     # select_bom's battery dims == sizing.battery_box_m
+def test_sizing_and_the_kit_agree_on_battery_box_and_pod(): ...
+    # select_bom's battery dims == sizing.battery_box_m; settled: sized_pod width and height == built_pod's to 0.5 mm
+def test_the_wraps_width_reaches_sizing_in_the_second_pass(): ...  # g1_hand: 122.8 mm or more, and still reported as the wrap's growth
 def test_g1_is_slimmer_than_today(): ...                        # width < 0.162 and length < 0.809
 def test_sizing_is_deterministic_and_settles(): ...             # two runs equal; pack passes <= MAX_PACK_PASSES
+def test_a_flat_designs_rerun_stays_flat_and_keeps_its_joint(): ...   # H2: _cad_seed, needs_rerun, size_from_cad pass PodShape
+def test_a_pack_no_box_can_hold_reaches_the_user_as_a_design_error(): ...   # NoPackArrangementError in DESIGN_ERRORS
+def test_no_stale_round_pod_survives_in_a_record(): ...          # built_pod set and cleared wherever built_pod_diameter_m is
 def test_no_reader_uses_the_old_diameter(): ...                 # src/ has fuselage_diameter_m only in an allow-list
 ```
 
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement.**
-  - The contents, the fuel volume, the group and `best_pod`'s two weight rates (shell and drag) are fields of the frozen
-    `_Design`: held through one `_converge` and updated outside it, by an outer loop with a pass limit and a tolerance, as
-    the airfoil loop does (pre-flight H4). Nothing inside the mass iteration changes the pod, so two equal calls give
+  - The contents, the fuel volume, the group, the joint and `best_pod`'s two weight rates are fields of the frozen
+    `_Design`: held through one `_converge` and updated outside it, by an outer loop with a pass limit and a tolerance,
+    as the airfoil loop does (pre-flight H4). Nothing inside the mass iteration changes the pod, so two equal calls give
     equal results.
-  - A pass without a pack takes its contents from `pack_envelope` of the previous pass's energy; a pass with one takes the
-    booked pack's arrangements through `best_pod`, with the pack's own box as `default`. Fuel volume is the previous
-    pass's. `NoPackArrangementError` must reach the user as a design error (`pipeline.DESIGN_ERRORS`), not a traceback.
-  - The pack arrangement and the bay lanes are also held while a kit width search widens the pod (Task 9).
-  - Group 1-2 designs use `KIT_MARGINS`, Group 3 uses `SHELL_FIT_FRACTION`. The group is the previous pass's, held once it
-    has changed, so a design at the Group 2 line cannot alternate.
-  - `fuselage_length_factor` multiplies the contents' length. Below 1 it no longer shortens the pod, because the contents
-    would not fit (`pod_for`); it still lowers the weight-based reference that limits the propeller. The LLM's text for the
-    knob (`prompts.py:42`) must say so: Task 15 corrects it. `min_pod_diameter_m` is the minimum width.
-  - The longer-pod retry of Task 14 is built here (ruling 2026-12-23): the new pods have no spare length, so the battery
-    cannot slide and a design may not balance without it. Its files, tests and rules are listed under Task 14.
-  - The closure's repeat key uses the pod's width, height and length. `CAD_POD_RERUN_TOL_M` applies to each.
+  - **The joint's way round:** the kit pod search settles it (Task 9); the closure puts it in `BuiltMass.wing_joint`;
+    the next sizing pass gives `max(min_pod_diameter_m, least_pod_width_m(joint))` to `best_pod` and writes the joint to
+    its record, from which the layout takes the tubes' height. The first pass has none and sizes on the contents alone.
+    The closure's repeat key gains the joint and the tail boom's tube, and uses the pod's width, height and length.
+  - The overwrap's growth is measured from `contents_pod_width_m`, not from the sized pod, which now includes it;
+    otherwise the critic's root-scale step loses its signal.
+  - A pass without a pack takes its contents from `pack_envelope` of the previous pass's energy; a pass with one takes
+    the booked pack's arrangements, with the pack's own box as `default`. Fuel volume is the previous pass's.
+  - Group 1-2 designs use `KIT_MARGINS`, Group 3 uses `SHELL_FIT_FRACTION`. The group is the previous pass's, held once
+    it has changed.
+  - `fuselage_length_factor` multiplies the contents' length. Below 1 it no longer shortens the pod; it still lowers the
+    weight-based reference that limits the propeller. `min_pod_diameter_m` is the minimum width, and every lever reads a
+    width (`wing_levers.py:133`).
+  - `_wiring_geometry` uses the arranged box's length (pre-flight M5). The closure chooses the tail boom's tube on each
+    pass and feeds it to the next.
+  - `closure.py:319,578,603` set and clear `built_pod` with the old fields; `:407,:620` stop building round pods.
   - Delete `FUSELAGE_LENGTH_COEFF`'s use for geometry (it stays in `prop_reference_diameter_m`) and `TAIL_ARM_FRACTION`.
-- [ ] **Step 4: Run** the new tests — PASS. Run the full host suite 7 files at a time. List each legitimately moved test in
-  the notes; fix the rest.
-- [ ] **Step 5: Record** in the notes, per reference: MTOW, pod W × H × L, arm, pack box, kit or refusal, closure passes,
-  before and after. If any reference is heavier than before, say so and why.
+- [ ] **Step 4: Run** the new tests — PASS — then `HOST tests/test_sizing.py tests/test_as_built_closure.py tests/test_cad_rerun.py tests/test_overwrap_pod_growth.py tests/test_wing_capacity_gate.py tests/test_epp_sizing.py`,
+  `GOLDENS` and `SAMPLE`. Many now fail for the new shape: list each in the notes with its cause; fix the rest.
+- [ ] **Step 5: Record** in the notes, per reference: MTOW, pod W x H x L, joint, arm, tube, pack box, kit or refusal,
+  closure passes, before and after. If any reference is heavier than before, say so and why.
 - [ ] **Step 6: Commit** `feat: size every design with a flat-sided pod and a 4.5-chord tail arm`
 
-### Task 14: Shorten the arm, lengthen the pod, and say why
+### Task 13b: The CAD balance switches, with a longer pod when it needs one
 
-**Split (ruling 2026-12-23):** the longer-pod retry (`POD_LENGTH_RETRIES`, `POD_LENGTH_RETRY_CAP`, `pod_length_note`,
-`tests/test_pod_length_retry.py`, the `build.py` and `cad_packer.py` edits, and the last three tests of Step 1) is built in
-Task 13. Task 14 keeps the shorter arm.
+**Files:**
+- Modify: `src/tools/aero_cad/build.py:103-220,303-343`, `cad_packer.py:306-322,596-637,740-746`, `src/schemas/state.py`
+  (`CADArtifacts.pod_length_note`)
+- Create: `src/tools/aero_cad/pod_length.py`
+- Test: `tests/test_pod_length_retry.py`
+
+**Interfaces:**
+- Consumes: `WingBoxOffSection` (8b), `kit_pod` (9), the keep-outs (11), Task 13a's records.
+- Produces: `POD_LENGTH_RETRIES = 1`, `POD_LENGTH_RETRY_CAP = 1.25` (basis: controller's call, 2026-12-22);
+  `longer_pod_m(search: Sequence[BalancedDesign], pod: PodShape) -> Optional[tuple[float, str]]`, the length and its reason;
+  `PackingResult.kit_refusal: Optional[KitUnavailable]`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+def test_a_wing_box_that_runs_into_the_tail_cone_gets_the_length_it_misses(): ...
+    # the box ends 313 mm behind the root's leading edge, balanced at 0.39: 0.313 / (0.80 - 0.39) = 763 mm
+def test_a_design_that_balances_nowhere_gets_its_cg_shortfall(): ...      # shortfall x total mass / battery mass, capped at x1.25
+def test_a_balanced_design_with_a_kit_never_retries(): ...                # evaluation count unchanged
+def test_a_balanced_station_without_a_kit_is_not_enough(): ...            # g1_hand's case: retried, not returned kitless
+def test_the_longer_pod_is_what_sizing_flies_after_the_cad_rerun(): ...   # and the re-run starts on it (pre-flight M6)
+def test_still_unbalanced_keeps_the_first_searchs_best_and_says_so(): ...
+def test_a_design_outside_the_kits_groups_is_lengthened_for_balance_only(): ...
+```
+
+- [ ] **Step 2: Run** — FAIL.
+- [ ] **Step 3: Implement.**
+  - **The rule that picks a longer pod over a shorter arm (ruling 15).** When the search ends without a balanced station
+    that also builds the kit: if a station balances and its kit was refused with `WingBoxOffSection`, the new length is
+    `box end behind the root's leading edge / (0.80 - station)`, 0.80 being where the full section ends, at the foremost
+    such station; else lengthen by the CG shortfall x total mass / battery mass. At most x1.25, once, then search again.
+    The arm is not touched. The reason goes to `pod_length_note`: "pod lengthened from 687 to 770 mm: the long tail puts
+    the wing where its side plates would run into the tail cone".
+  - Expected (E): g1 none; g1_vtail to 740-780 mm; g1_hand to 750-780. **g1_epp_hand is expected to stay unbalanced
+    here:** 4.5 chords would need about 880 mm, past the cap. Task 14's belly rule shortens its arm to about 2-2.5
+    chords, which fits 643 mm. Record it; don't work round it.
+  - After a longer-pod retry the re-run's search takes the flown pod's length as its floor. `build.py:114,206-220` stop
+    building round pods.
+  - Still unbalanced: the critic's existing `fuselage_length_factor` rule (`critic.py:380-388`) acts as before.
+- [ ] **Step 4: Run** the new tests and `HOST tests/test_balance_kit_search.py tests/test_cad_rerun.py tests/test_payload_balance.py` — PASS, or listed.
+- [ ] **Step 5: The switch's one full host suite**, 7 files at a time. Every failing test id goes into the notes with a
+  cause, or is fixed. FPV tests, the golden digest and the old-run tests are green.
+- [ ] **Step 6: Docker CAD runs** (no flight) of g1, g1_epp_hand, g2_vtail, and g1_hand and g1_vtail for the known risk
+  of balance. Notes: station, pod, reason, battery's side, kit or refusal, lightest and heaviest. A refusal is recorded,
+  not hidden. If no Group 1 design balances with a kit, STOP and show the user.
+- [ ] **Step 7: Commit** `feat: the CAD balance packs the flat pod, and lengthens it once when it must`
+
+### Task 14: Shorten the arm, and say why
 
 **Files:**
 - Create: `src/tools/as_built/tail_arm.py`
-- Modify: `src/tools/as_built/closure.py:471-494`, `src/tools/fabrication/foam_checks.py:408-433`,
-  `src/tools/aero_cad/build.py:317-358`, `cad_packer.py:726-756`, `src/schemas/state.py` (`CADArtifacts.pod_length_note`)
-- Test: `tests/test_tail_arm.py`, `tests/test_pod_length_retry.py`
+- Modify: `src/tools/as_built/closure.py:474-520,613-634` (`size_from_cad` too: pre-flight H3),
+  `src/tools/fabrication/foam_checks.py:408-433`, `src/tools/as_built/gust_rating.py:80-90` (it sizes once per rating),
+  `closure.py:279-289` (`budget_note`)
+- Test: `tests/test_tail_arm.py`
 
 **Interfaces:**
 - Consumes: `TailBoomRefusal`, `TAIL_ARM_CHORDS_KEY`.
-- Produces: `ARM_STEP_CHORDS = 0.25`, `ARM_FLOOR_CHORDS = 2.0` (basis: controller's call; the shortest arms built today are
-  1.68 and 2.07 chords); `BellyTailStrike(KitUnavailable, cause="belly_tail_strike")`;
-  `longest_belly_arm_m(layout, pad_thickness_m) -> float`;
-  `close_with_arm(close: Callable[[float], ClosedDesign]) -> ClosedDesign`; `POD_LENGTH_RETRIES = 1`,
-  `POD_LENGTH_RETRY_CAP = 1.25`.
+- Produces: `ARM_STEP_CHORDS = 0.25`, `ARM_FLOOR_CHORDS = 2.0` (basis: controller's call; the shortest arms built today
+  are 1.68 and 2.07 chords); `BellyTailStrike(KitUnavailable, cause="belly_tail_strike")`; `longest_belly_arm_m(layout,
+  pad_thickness_m) -> float`; `close_with_arm(close: Callable[[float], ClosedDesign]) -> ClosedDesign`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
 def test_the_arm_steps_down_until_a_tube_passes(): ...        # a stand-in close() that refuses above 3.6: 3.5, note set
-def test_other_refusals_do_not_touch_the_arm(): ...           # wing spar refusal: one close, 4.5 chords
+def test_other_refusals_do_not_touch_the_arm(): ...           # wing spar, side-plate tabs, wing box off the section: one close, 4.5 chords
 def test_nothing_passing_at_the_floor_keeps_the_default_arm_and_the_refusal(): ...
 def test_an_epp_tail_that_would_land_first_shortens_the_arm(): ...    # Review Focus 4: note says "belly landing"
 def test_a_design_without_a_kit_keeps_the_default_arm_unchecked(): ...  # Group 3
-def test_an_unbalanced_design_gets_one_longer_pod_with_its_reason(): ...
-def test_a_balanced_design_never_retries(): ...               # evaluation count unchanged
-def test_the_longer_pod_is_what_sizing_flies_after_the_cad_rerun(): ...
+def test_a_shortened_arm_and_its_note_survive_the_cad_rerun(): ...      # H3
 ```
 
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement.**
   - For EPP, start at `longest_belly_arm_m` rounded down to the grid, so most designs need one extra closure.
-  - Notes read, for example: "tail arm shortened from 4.5 to 2.75 wing chords: a longer boom would touch the ground before
+  - Notes read, for example: "tail arm shortened from 4.5 to 2.25 wing chords: a longer boom would touch the ground before
     the belly pad at 5° nose-up (belly landing)".
-  - Built-up hand-launched designs have no belly check today. They keep 4.5 chords, and a warning says when the tail would
-    touch first.
-  - Pod length: when no station balances, or none has a free slot, lengthen by the CG shortfall × total mass / battery
-    mass, capped at ×1.25, and search once more. Still unbalanced: the first search's best design stands, and the critic's
-    existing `fuselage_length_factor` rule (`critic.py:380-388`) acts as before.
-- [ ] **Step 4: Run** the new tests and `HOST tests/test_as_built_closure.py tests/test_cad_rerun.py tests/test_gust_rating.py`;
-  add moved pins to the notes.
-- [ ] **Step 5: Commit** `feat: shorten the tail arm or lengthen the pod when a check needs it, and report why`
+  - Built-up hand-launched designs (g1_hand) have no belly check today. They keep 4.5 chords, and a warning says when
+    the tail would touch first. Balance is not a cause here: Task 13b handled it with the pod's length.
+  - `budget_note` states the new budget; record the closures each reference took (pre-flight M7).
+- [ ] **Step 4: Run** the new tests, `HOST tests/test_as_built_closure.py tests/test_cad_rerun.py tests/test_gust_rating.py`, `SAMPLE`, and the
+  Docker CAD run of g1_epp_hand again. Every failure is on the notes' list, or gets a cause there.
+- [ ] **Step 5: Commit** `feat: shorten the tail arm when a check needs it, and report why`
 
 ### Task 15: Words, drawings, viewer and old runs
 
@@ -817,23 +1063,26 @@ def test_the_longer_pod_is_what_sizing_flies_after_the_cad_rerun(): ...
 - Modify: `src/ui/presenters.py:187`, `src/ui/electrical_presenters.py:155-170`, `src/ui/field_help.py:56-67`,
   `src/agent/report.py:304-385`, `src/agent/prompts.py:42`, `src/agent/critic.py:74,225-230,382`,
   `src/agent/wing_levers.py`, `src/tools/aero_cad/payload_fit.py:230-288`, `src/tools/as_built/agreement.py:99-107`,
-  `src/api/scene_payload.py:107-114`, `src/tools/fabrication/foam_export.py:50-56`, `README.md`,
+  `src/agent/critic_node.py:62-65`, `src/agent/drag_correction.py:55`, `src/api/scene_payload.py:107-114`,
+  `src/tools/fabrication/foam_export.py:50-56`, `README.md`,
   `web/src/test/fixtures/*` (via `scripts/dump_web_fixtures.py`)
 - Test: `tests/test_old_round_runs.py`, `tests/test_avionics_report.py`, `tests/test_run_folder.py`
 
 **Interfaces:**
-- Consumes: `sized_pod`, `built_pod`, `cad_pod`, `tail_arm_note`, `pod_length_note`, `Kit.saddle`.
-- Produces: `pod_size_text(pod: PodShape) -> str` in `pod_record.py`: `"111 × 106 × 687 mm (W × H × L)"`, or
+- Consumes: `sized_pod`, `built_pod`, `cad_pod`, `tail_arm_note`, `pod_length_note`, `Kit.tabs`, `Kit.hatches`,
+  `side_plate_tabs.NOT_CHECKED`.
+- Produces: `pod_size_text(pod: PodShape) -> str` in `pod_record.py`: `"111 × 103 × 687 mm (W × H × L)"`, or
   `"162 mm round × 809 mm"`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```python
 def test_pod_text_names_width_height_and_length(): ...
-def test_the_report_states_arm_tube_deflection_saddle_and_reasons(): ...
-    # arm in chords and mm; the tube; "tip deflection ... reported, not gated"; saddle bolts and governing check; both notes
-def test_the_report_states_what_is_not_modelled(): ...  # saddle box drag; wing-position dihedral effect; `NOT_CHECKED`
-def test_the_pod_growth_line_names_the_dimension_that_grew(): ...   # Review Focus 3
+def test_the_report_states_arm_tube_deflection_joint_and_reasons(): ...
+    # arm in chords and mm; the tube; "tip deflection ... reported, not gated"; the tubes' height, the side plates' governing
+    # check with its ratio and sheets; which side of the tubes the battery is; hatches; both notes
+def test_the_report_states_what_is_not_modelled(): ...  # decision 9's four items; `NOT_CHECKED`; the load test before flight
+def test_the_pod_growth_line_names_the_dimension_that_grew_and_why(): ...   # payload, wrap, or balance; height alone too (agreement.py:105)
 
 # Review Focus 1: a run folder built in tmp_path from tests/data/flight_control/{g1,g1_vtail,g2,legacy_g1,legacy_g2}
 @pytest.mark.parametrize("case", OLD_CASES)
@@ -842,36 +1091,41 @@ def test_an_old_run_can_be_reflown(case): ...              # build_flight_model 
 def test_an_old_run_edited_and_rerun_gets_the_new_shape(): ...
 ```
 
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** The prompt line (`prompts.py:42`) becomes "longer pod gives internal parts room;
-  below 1 the pod gets no shorter, since its contents would not fit" (it no longer lengthens the tail arm). The viewer needs no code change: it draws the exported mesh, so check it by loading a new
-  and an old run in both UIs. Grep `src web/src docs/*.md README.md` for "diameter", "D x L" and "D × L" about the pod.
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** The prompt line (`prompts.py:42`) becomes "longer pod gives
+  internal parts room; below 1 the pod gets no shorter, since its contents would not fit" (it no longer lengthens the
+  tail arm). The viewer needs no code change: it draws the exported mesh, so check it by loading a new and an old run in
+  both UIs. Grep `src web/src docs/*.md README.md` for "diameter", "D x L" and "D × L" about the pod.
 - [ ] **Step 4: Run** the new tests, `HOST tests/test_history.py tests/test_run_folder.py tests/test_not_converged_wording.py`,
-  and `npm --prefix web test` — PASS.
-- [ ] **Step 5: Commit** `feat: report the pod's shape, saddle and tail arm; old round runs still open`
+  `SAMPLE` and `npm --prefix web test` — PASS, or on the notes' list.
+- [ ] **Step 5: Commit** `feat: report the pod's shape, wing joint and tail arm; old round runs still open`
 
-### Task 16: Retire the round kit
+### Task 16: Retire the round kit (not the wing box)
 
 **Files:**
-- Modify: `src/tools/fabrication/fuselage_parts.py`, `kit_pod.py`, `build_kit.py`, `foam_parts.py`; `tests/conftest.py`,
-  `tests/cad_helpers.py`, `tests/reference_designs.py`, and the kit tests that assert round-pod parts
+- Modify: `src/tools/fabrication/kit_pod.py`, `kit_gate.py`, `side_plate_tabs.py`, `build_kit.py`, `foam_parts.py`,
+  `formers.py`, `crutch.py`, `skin.py`; `tests/conftest.py`, `tests/cad_helpers.py`, `tests/reference_designs.py`, and
+  the kit tests that assert round-pod parts
 - Test: the full kit test set
 
 **Interfaces:**
-- Consumes: `flat_design` (Task 8).
+- Consumes: `flat_design` (Task 8b).
 - Produces: `build_kit` refuses every round pod with `RERUN_HINT`; `saved_kit_design(case)` returns the saved design with
   its contents' flat pod; `saved_round_design(case)` returns it raw, for the reopening tests. The JSON fixtures are not
   edited.
 
 - [ ] **Step 1: List** each test that builds a round kit, and mark it "same rule, flat pod" (convert) or "a rule that no
   longer exists" (delete, with the reason in the notes). No rule loses its test: the notes map each deleted test to the
-  saddle or flat-pod test that covers its purpose.
+  flat-pod test that covers its purpose.
 - [ ] **Step 2: Convert the tests** and add `test_rebuilding_an_old_round_kit_asks_for_a_rerun` (the `KitUnavailable` text
   contains "re-run it to build a kit") to `tests/test_old_round_runs.py`. Run them — the new test and those that pin round
   geometry FAIL.
-- [ ] **Step 3: Delete the round wing box**, `wing_box_floor_m`'s in-pod floor and the round branches of the kit modules.
-  `PodShape.round_pod`, the round seat and the round flight-model path stay, for old runs.
-- [ ] **Step 4: Run** every `tests/test_fabrication_*.py`, `test_kit_*.py`, `test_foam_*.py` and
-  `test_old_round_runs.py` — PASS except moves listed in the notes. Check no file is over 800 lines.
+- [ ] **Step 3: Delete the round branches**: the diameter search in `kit_pod.py`, the round outlines and stringers,
+  `round_geometry` and the round kit's tab note (Task 7b). **The wing box stays**: `_mount`, `_plate_holes`, the bosses,
+  `wing_box_floor_m` and the pin and bolt station search now build the flat pods. `PodShape.round_pod`, the round seat
+  and the round flight-model path stay, for old runs. The re-run message comes before anything calls `grown_to`, which
+  raises on a round and a flat pod together.
+- [ ] **Step 4: Run** every `tests/test_fabrication_*.py`, `test_kit_*.py`, `test_foam_*.py`, `test_old_round_runs.py` and
+  `SAMPLE` — PASS except moves listed in the notes. Check no file is over 800 lines.
 - [ ] **Step 5: Commit** `refactor: the kit is built on flat-sided pods only`
 
 ### Task 17: The one re-baseline, and acceptance
@@ -880,40 +1134,64 @@ def test_an_old_run_edited_and_rerun_gets_the_new_shape(): ...
 - Modify: `tests/data/golden/propulsion_matching/**` (via `scripts/regenerate_layout_golden.py`),
   `src/tools/sizing/kit_structure.py:31-40`, `tests/test_fpv_isolation.py` (`FIXED_WING_GOLDEN_DIGEST`), every pin the
   notes list, `tests/reference_designs.py` (knobs), `tests/golden.py` (`LAYOUT_FIELDS` gains `pod`; docstring),
-  `docs/images/` (new drawing), the notes file
+  `docs/images/` (new drawing), `README.md` (its G1 rows, drag-correction example and results table), the web fixtures
+  again, `tests/data/flight_control/*` (stored aero, CG and inertias from before the boom fix), the notes file
 
-- [ ] **Step 1: Full host suite**, 7 files at a time. Every failure must be in "Expected moves"; fix anything else first.
+- [ ] **Step 1: Full host suite**, 7 files at a time: the branch's second and last. Every failure must be in "Expected
+  moves"; fix anything else first.
 - [ ] **Step 2: Re-derive `KIT_POD_AREAL_DENSITY_KG_M2`** with `scripts/derive_kit_pod_density.py` until the rounded value
   reproduces itself, as before, and record each iteration.
 - [ ] **Step 3: Re-find the test knobs** (`DESIGN_KNOBS`, `LEVER_END_KNOBS`, `KIT_VARIANT_KNOBS`, the EPP gust ratings) with
   the product's own searches, never by hand.
-- [ ] **Step 4: Regenerate** on the host, then `vsp_geometry` in Docker. In the notes, one row per moved value: old, new,
-  cause (pod from contents / corner drag / saddle / arm / tube choice / gear / density). FPV goldens must not move.
-- [ ] **Step 5: Run** the full host suite, the web tests, and the full Docker suite sharded by file — PASS. Record counts.
+- [ ] **Step 4: Regenerate** on the host, then `vsp_geometry` in Docker. In the notes, one row per moved value: old,
+  new, cause (pod from contents / corner drag / wing joint / hatches / longer pod / arm / tube choice / gear / density).
+  FPV goldens must not move.
+- [ ] **Step 5: Run** the tests that failed in Step 1, `GOLDENS`, `SAMPLE`, the web tests, and the full Docker suite
+  sharded by file — PASS. Record counts.
 - [ ] **Step 6: Full-agent acceptance.** For g1, g1_vtail, g2, g2_vtail, g3, g1_hand and g1_epp_hand (also with
   `--max-iterations 20`): `python -m src.main --spec FILE` in the image with the simulated flight on, the LLM provider's
-  variables passed by name (`-e NAME`). Record run id, status, iterations, MTOW sized and built, pod, arm with any reason,
-  static margin, gates, critic moves and flight results per plant.
-- [ ] **Step 7: Say plainly which converge**, beside the 2026-12-21 results: g2_vtail converged; g1, g1_vtail, g3, g1_hand
-  and g1_epp_hand did not. g2 was not in that table, so record it as new. A design that got worse is reported as worse. If
-  no Group 1 kit design builds its kit, or a reference that converged no longer does, STOP and show the user.
-- [ ] **Step 8: Draw** the new shapes to the proposal's scale from the built CAD and compare with the approved drawing. Open
-  one run per layout in both UIs, plus one old round run.
-- [ ] **Step 9: Commit** `test: re-baseline for the flat-sided pod and longer boom (reasons in notes)`
+  variables passed by name (`-e NAME`). Record run id, status, iterations, MTOW sized and built, pod, arm and pod length
+  with any reason, joint and its worst ratio, static margin, gates, critic moves and flight results per plant.
+- [ ] **Step 7: Say plainly which converge**, beside the 2026-12-21 results: g2_vtail converged; g1, g1_vtail, g3,
+  g1_hand and g1_epp_hand did not. g2 was not in that table, so record it as new. A design that got worse is reported as
+  worse. If no Group 1 kit design builds its kit, or a reference that converged no longer does, STOP and show the user.
+  Beside the table, say: the drag of the hatch lids is not modelled; the L/D gate compares sizing's CD0 on a wetted area
+  about 17 % under OpenVSP's, as before, for round and flat alike; ParasiteDrag still runs at loiter speed and without
+  the hot-day offset; sizing's pod volume factor is 0.60 against 0.77 to 0.78 built (openvsp-audit.md).
+- [ ] **Step 8: Compare tail arms** for the user's choice of default (rulings of 2026-12-23): 3.5, 4.0, 4.5 and 5.0
+  chords on g1 and g2_vtail, and 2.5 and 3.0 as well on g1_epp_hand. **On g1_hand also a longer pod against a shorter
+  arm:** 4.5 chords on the lengthened pod, 4.0 and 3.5 on the shortest pod that balances. Table: MTOW, drag, static
+  margin, tube margin, pod length. A new default is the user's call.
+- [ ] **Step 9: Draw** the new shapes to the proposal's scale from the built CAD, the wing in the pod's sides, and
+  compare with the approved drawing. Open one run per layout in both UIs, plus one old round run.
+- [ ] **Step 10: Commit** `test: re-baseline for the flat-sided pod and longer boom (reasons in notes)`
+
+After this task, not in it: the OpenVSP upgrade (user, 2026-12-23: once development and tests are done), the
+Allegro-Lite check, and the offers listed in the ledger.
 
 ---
 
-## Self-review
+## Self-review of the revision (2026-12-23)
 
-1. **Spec coverage.**
-   - Pod from contents and pack arrangement: Tasks 5, 9, 13. Section: 1-4. Wing on top and its strength checks: 6-8.
-   - Arm, tube choice and shortening: 12-14. Both layouts, quadplane and both wing materials: 8, 10, 11, 13.
-   - Balance and longer pod: 11, 14. Group 3: 5, 13, 14. Camera below the pod: 11, with the open question above.
-   - Reference designs look like the drawing: 17. One re-baseline, host, Docker and flight: 17. Old runs: 1, 2, 15.
-   - Out of scope and absent: new layouts, moulded foam, changed gust or flutter limits.
-2. **Step scan.** Each step names its file, signature and values. The STOP in Task 17 names its trigger.
-3. **Type consistency.** `PodShape` / `PodSection` (1) are used in 2-15; `PodContents` / `pod_for` / `best_pod` (5) in 9 and
-   13; `SaddleGeometry` (7) in 8 and 15; `flat_design` (8) in 9-11 and 16; `TailBoomRefusal` and `TAIL_ARM_CHORDS_KEY` (12)
-   in 14; `kit_pod` (9) replaces `kit_fuselage_diameter_m` in 13.
-4. **Review Focus.** Five lines, each with tests in the tasks it names.
-5. **Proportion.** Signatures, values, assertions and the checks table; no function bodies.
+1. **Spec coverage.** Pod from contents: 5, 9, 13a. Section: 1-4. Wing tubes through the sides: 7b, 8a, 8b. Hatches and
+   hard landing: 8c. Boom and arm: 12-14. Both layouts, quadplane and both wing materials: 8b, 10, 11, 13b; a flat kit
+   with lift booms is not covered (ruling 18). Balance and longer pod: 11, 13b. Group 3: 5, 8a, 13a. Camera below the
+   pod: 11, question 2. Looks and re-baseline: 17. Old runs: 1, 2, 15.
+2. **Rulings and carries in the ledger, and where they went.** Kept: former tabs' room (5), slim rule and held
+   arrangement (9), sampling (all), aft V-tail faces and true-size boom (6b), `DESIGN_ERRORS` and lever widths (13a), 4
+   mm sleeve step (8a: the real sleeve now counts), cover round the corners (8c), break stations' two owners (10),
+   `agreement.py` height, drag moment (15), re-run message order (16), arm comparison and audit leftovers (17). Gone
+   with the saddle: 0.85 limit, M4 minimum, washers, deck, boss under the base, nylon for Group 1 only, load tests of
+   bolts. The 0.85 limit was for a joint without an example; the tab check uses 1.0 (ruling 11).
+3. **Fixed on the way.** `best_pod` could not learn the wrap's width, as sizing knows no wrap: `WingJoint` in
+   `BuiltMass`. The wrap's growth would have vanished from the report and the critic: `contents_pod_width_m`. A balanced
+   station without a kit would have ended g1_hand's search: 13b's retry looks at the kit too. A longer pod is the wrong
+   cure for the EPP design: 13b says so and Task 14 cures it. The comparison's tab ratios counted a former that can't be
+   relied on: Task 7b doesn't. The former over the battery would have carried the wing with its middle cut out: ruling
+   13.
+4. **Type consistency.** `JointCase`, `TabGeometry` (7b) in 8b, 15; `WingJoint` (8a) in 9, 13a; `KitPod` (9) in 13a,
+   13b; `WingBoxOffSection` (8b) in 9, 13b; `Hatch` (8c) in 11, 15; `flat_design` (8b) in 9-11, 16; `TailBoomRefusal`,
+   `TAIL_ARM_CHORDS_KEY` (12) in 14.
+5. **Left open, on purpose.** The balance figures are by hand. The formers' glue to the shell, a former's strip beside
+   an opening and the shell round a hatch have no check; the build sheet says so. OpenVSP gives g1_hand no solid until
+   the boom merge proves it does.
