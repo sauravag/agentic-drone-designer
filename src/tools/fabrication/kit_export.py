@@ -71,6 +71,8 @@ MM2_PER_M2: Final[float] = 1e6
 CSV_MASS_DECIMALS: Final[int] = 6  # grams: rounding stays far below the 1e-6 kg mass identity
 CSV_AREA_DECIMALS: Final[int] = 3
 SHEET_LIST_SEPARATOR: Final[str] = ";"
+NOT_READY_BANNER: Final[str] = ("> **Not ready to build. Do not cut or fly this kit as drawn:** the first note under "
+                                "Summary says why.")
 LAY_UP_STEPS: Final[tuple[str, ...]] = (
     "Insert the sockets through the side plates (`WM-R`, `WM-L`) so they meet at the centreline.",
     "Glue the mitre where the two sockets meet.",
@@ -421,7 +423,8 @@ def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mappin
     bodies = (_summary(kit, by_name, placements), _parts(kit, settings, by_name), _tubes(kit), _linear(kit, settings),
               _joins(kit), _centreline_joint(kit, settings), _covering(kit, settings),
               _wing_stiffness(kit, settings), _hardware(kit, settings))
-    lines = ["# Laser-cut kit build sheet", ""]
+    is_faulty: bool = kit.side_plates is not None and not kit.side_plates.is_ready
+    lines = ["# Laser-cut kit build sheet", "", *([NOT_READY_BANNER, ""] if is_faulty else [])]
     for heading, body in zip(BUILD_SHEET_SECTIONS, bodies, strict=True):
         lines += [f"## {heading}", "", *body, ""]
     for heading, body in foam_sections(kit, settings):

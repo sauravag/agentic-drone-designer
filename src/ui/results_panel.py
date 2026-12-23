@@ -23,7 +23,8 @@ GENERIC_FAILURE: Final[str] = ("The design run failed unexpectedly; details are 
                                "folder's run_summary.json.")
 TECHNICAL_DETAIL: Final[str] = "Technical detail"
 VERDICT_COLUMNS: Final[list[int]] = [4, 1]
-VERDICT_WIDGETS: Final[dict[str, str]] = {"works": "success", "flight_test_failed": "warning",
+VERDICT_WIDGETS: Final[dict[str, str]] = {"works": "success", "kit_not_ready": "warning",
+                                          "flight_test_failed": "warning",
                                           "does_not_close": "error", "needs_info": "info", "error": "error"}
 
 

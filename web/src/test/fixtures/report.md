@@ -4,6 +4,8 @@ Run `20261220T101500Z-fixture` · 2026-12-20 10:15 UTC · status **NOT CONVERGED
 
 > **Experimental — Group 3 designs use models not yet validated for this size (structure, high-Reynolds aerodynamics, high-voltage power); treat results as preliminary.**
 
+> **Kit not ready to build.** Do not build this kit: it was saved before the check of the side plates' tabs, which carry the wing. Re-run the design to check them.
+
 Derived from run 20261219T101500Z-parent (chat): More battery | _less_ \[span\] &lt;b>
 
 ## Executive summary
@@ -243,8 +245,9 @@ not priced — re-run to price
 | CG | 0.324 m aft of nose |
 | Interferences | 0 |
 | As-built mass | 3.20 kg |
-| Laser kit | 0.79 kg, 0 sheets |
+| Laser kit | 0.79 kg, 0 sheets, not ready to build |
 | Kit load cases | not checked: cruise-speed torsion and landing loads (gear attachment, battery retention) |
+| Kit not ready to build | Do not build this kit: it was saved before the check of the side plates' tabs, which carry the wing. Re-run the design to check them |
 | Ixx / Iyy / Izz | 0.0577 / 0.135 / 0.181 kg·m² |
 | Ixz | 0.00205 kg·m² |
 

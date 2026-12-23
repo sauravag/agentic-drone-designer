@@ -252,7 +252,7 @@ def test_the_crutch_is_as_wide_as_the_pod_inside_its_cover(layout: AircraftLayou
 def test_the_wing_box_plates_reach_up_to_the_flat_top(g1_kit_inputs: tuple) -> None:
     """Today's wing box on a flat pod: under the straight part of the top the plates stop a web short of the cover."""
     layout, _, spar, settings = g1_kit_inputs
-    mount = fuselage_parts._mount(dataclasses.replace(layout, pod=PLAN_POD), spar, settings)
+    mount = fuselage_parts.wing_box_mount(dataclasses.replace(layout, pod=PLAN_POD), spar, settings)
     assert mount.y_outer_m < PLAN_POD.width_m / 2 - 0.015  # inboard of the corner
     assert mount.z_m[1] == pytest.approx(PLAN_POD.height_m / 2 - COVER_M - MIN_WEB_M, abs=1e-12)
 

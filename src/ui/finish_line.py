@@ -14,8 +14,8 @@ from src.ui.session_keys import LAST_RUN_KEY, RERUN_KEY
 FINISHED_KEY: Final[str] = "finished_status"  # the FinishedStatus of the run the rerun wiped the live status box of
 FinishState = Literal["complete", "error"]  # the live status box's state
 # The line's marker matches the run's verdict: a tick only for a run that works
-FINISH_MARKS: Final[dict[VerdictKind, str]] = {"works": "✓", "flight_test_failed": "⚠", "does_not_close": "✗",
-                                               "needs_info": "?", "error": "✗"}
+FINISH_MARKS: Final[dict[VerdictKind, str]] = {"works": "✓", "kit_not_ready": "⚠", "flight_test_failed": "⚠",
+                                               "does_not_close": "✗", "needs_info": "?", "error": "✗"}
 
 
 @dataclass(frozen=True)

@@ -277,7 +277,7 @@ def _plate_outer_y(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
     return lo
 
 
-def _mount(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> Mount:
+def wing_box_mount(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> Mount:
     """R12 wing-box plate: from the forward socket former to the pin former (tabbed into both), z from below the
     socket hole (MIN_WEB_M under it) up to the rim line, so components on the axis pass underneath."""
     fore, _, pin_station = mount_stations(layout, spar)
@@ -306,7 +306,7 @@ def _plate_gap_m(mount: Mount, depth_m: Optional[float], settings: FabricationSe
 def wing_box_plate_gap_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings,
                          loads: PlateLoads) -> float:
     """The clear width the centreline overwrap must fit in (R24), as the kit builds the plates and socket bosses."""
-    return _plate_gap_m(_mount(layout, spar, settings), socket_boss_depth_m(spar, settings, loads), settings)
+    return _plate_gap_m(wing_box_mount(layout, spar, settings), socket_boss_depth_m(spar, settings, loads), settings)
 
 
 def wing_box_floor_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings,
@@ -319,7 +319,7 @@ def wing_box_floor_m(layout: AircraftLayout, spar: SparPlan, settings: Fabricati
     `fit_overwrap` is False), no boss suffices, or the boss's skirt would reach the crutch (the kit's own checks, so
     pod sizing never accepts a pod the kit rejects)."""
     wrap_m = overwrap_layers(spar.centre_moment_nm, spar.socket, settings) * settings.overwrap_layer_thickness_m
-    mount = _mount(layout, spar, settings)
+    mount = wing_box_mount(layout, spar, settings)
     depth = socket_boss_depth_m(spar, settings, loads)
     size_overwrap(spar.centre_moment_nm, spar.socket, _plate_gap_m(mount, depth, settings), settings,  # R24 fit
                   fit=fit_overwrap)
@@ -453,7 +453,7 @@ def fuselage_parts(
     frame = Frame(
         layout=layout, settings=settings, components=tuple(components),
         stations=former_stations(layout, spar, settings, components),
-        boom_mounts=_boom_mount_stations(layout, settings), mount=_mount(layout, spar, settings),
+        boom_mounts=_boom_mount_stations(layout, settings), mount=wing_box_mount(layout, spar, settings),
         crutch_t_m=settings.sheet_for("crutch").thickness_m, former_t_m=settings.sheet_for("former").thickness_m,
         bulkhead_t_m=settings.sheet_for("bulkhead").thickness_m,
     )

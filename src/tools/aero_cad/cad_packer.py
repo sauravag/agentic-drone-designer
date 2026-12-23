@@ -732,7 +732,7 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         routed_regulator_kg=sum(r.device_kg for r in result.wiring) if result.wiring else None,
         **_pod_fields(result.pod),
         as_built_ledger=None if result.as_built_ledger is None else dict(result.as_built_ledger),
-        structure_checks=result.kit.structure if result.kit is not None else None,
+        structure_checks=result.kit.structure if result.kit is not None else None, **_side_plate_fields(result.kit),
         **_capacity_fields(result.capacity),
     )
 
@@ -743,6 +743,13 @@ def _pod_fields(pod: PodShape) -> dict[str, object]:
     diameter, length = pod.equivalent_diameter_m, pod.length_m
     fields = {"fuselage_diameter_m": diameter, "fuselage_length_m": length, "built_pod_m": (diameter, length)}
     return fields if pod.is_round else {**fields, "pod": record_of(pod)}
+
+
+def _side_plate_fields(kit: Optional[Kit]) -> dict[str, object]:
+    """The CAD record's side plate check (`kit_readiness` reads it); none without a kit or for one never checked."""
+    if kit is None or kit.side_plates is None:
+        return {}
+    return {"side_plates_checked": True, "side_plate_fault": kit.side_plates.fault}
 
 
 def _capacity_fields(capacity: Optional[CapacityRecord]) -> dict[str, object]:

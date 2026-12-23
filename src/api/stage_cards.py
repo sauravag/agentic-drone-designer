@@ -15,6 +15,7 @@ from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, SizingOutput
+from src.schemas.kit_readiness import NOT_READY_LABEL, kit_fault
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M)
 from src.ui.cost_presenters import AIR_TOTAL_LABEL, COST_COLUMN, SUMMARY_ITEM, cost_summary_rows
@@ -86,9 +87,10 @@ def _cad_card(run_dir: Path) -> Optional[StageCard]:
         return None
     rows = cad_rows(cad, load_stage(run_dir, "fabrication.json", FabricationSettings))
     values = dict(rows)
-    return StageCard("aero_cad", "3D model and kit", "info",
-                     f"Static margin {values['Static margin']}, as-built mass {values['As-built mass']}",
-                     tuple(rows))
+    headline = f"Static margin {values['Static margin']}, as-built mass {values['As-built mass']}"
+    if kit_fault(cad) is not None:
+        return StageCard("aero_cad", "3D model and kit", "fail", f"{NOT_READY_LABEL}. {headline}", tuple(rows))
+    return StageCard("aero_cad", "3D model and kit", "info", headline, tuple(rows))
 
 
 def _cost_card(run_dir: Path) -> Optional[StageCard]:

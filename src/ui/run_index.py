@@ -15,7 +15,9 @@ from pydantic import ValidationError
 
 from src import pipeline
 from src.schemas.fpv_requirements import FpvRequirements, load_requirements
+from src.schemas.kit_readiness import KIT_NOT_READY_KEY
 from src.ui.depth_rules import RunDepth, depth_of_stages
+from src.ui.results_summary import VERDICT_LABELS
 from src.ui.run_folder import (REQUIREMENTS_FILE, STATUS_INTERRUPTED, STATUS_LABELS, STATUS_RUNNING, SUMMARY_FILE,
                                is_regular_file, read_json, read_origin, run_dir_for, run_stages_of,
                                stored_run_message, summary_status, warn_once)
@@ -83,6 +85,13 @@ def _text(value: Any) -> Optional[str]:
     return value if isinstance(value, str) and value.strip() else None
 
 
+def _status_label(status: str, summary: dict[str, Any]) -> str:
+    """The status in words; a converged run whose kit must not be built as drawn does not read as working."""
+    if STATUS_LABELS[status] == VERDICT_LABELS["works"] and summary.get(KIT_NOT_READY_KEY) is True:
+        return VERDICT_LABELS["kit_not_ready"]
+    return STATUS_LABELS[status]
+
+
 def _item(run_dir: Path, active_run_id: Optional[str]) -> Optional[RunListItem]:
     name = _mission_name(run_dir)
     if name is None:
@@ -108,7 +117,7 @@ def _item(run_dir: Path, active_run_id: Optional[str]) -> Optional[RunListItem]:
     origin = None if lineage_parent else read_origin(run_dir)
     return RunListItem(
         run_id=run_id, mission_name=name, created_utc=_created_utc(run_id), status=status,
-        status_label=STATUS_LABELS[status],
+        status_label=_status_label(status, summary),
         depth=depth_of_stages(run_stages_of(summary)),
         iterations=iterations if isinstance(iterations, int) and not isinstance(iterations, bool) else None,
         parent_run_id=lineage_parent or (origin.parent_run_id if origin else None),

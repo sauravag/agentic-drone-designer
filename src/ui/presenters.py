@@ -25,6 +25,7 @@ from src.schemas.requirements import (ARK_JETSON_PAB, GROUND_ANTENNA_MAX_M, GROU
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, SizingOutput
+from src.schemas.kit_readiness import NOT_READY_LABEL, kit_fault
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
 from src.tools.structures.gust_loads import rating_warning
 from src.ui.fcs_rows import fcs_rows, format_measure  # noqa: F401 (re-exported: the SITL rows)
@@ -271,6 +272,7 @@ def propulsion_match_rows(match: PropulsionMatch) -> list[dict[str, Any]]:
     return [operating_point_row(op) for op in match.operating_points]
 
 
+NOT_READY_TEXT: Final[str] = "not ready to build"
 KIT_LOAD_CASES_LABEL: Final[str] = "Kit load cases"  # ruling K-54: shown on every run that built a kit
 LEGACY_ALLOWANCE_TEXT: Final[str] = "in the avionics allowance (record sized before named avionics)"
 
@@ -315,12 +317,13 @@ def kit_summary(cad: CADArtifacts, settings: Optional[FabricationSettings] = Non
     total = sum(per_stock.values())
     groups = ", ".join(f"{n} × {names.get(slug, slug.replace('-', ' '))}" for slug, n in sorted(per_stock.items()))
     mass = "" if cad.kit_mass_kg is None else f"{cad.kit_mass_kg:.2f} kg, "
-    return f"Laser kit: {mass}{total} sheet{'' if total == 1 else 's'}" + (f" ({groups})" if groups else "")
+    ready = "" if kit_fault(cad) is None else f", {NOT_READY_TEXT}"
+    return f"Laser kit: {mass}{total} sheet{'' if total == 1 else 's'}" + (f" ({groups})" if groups else "") + ready
 
 
 def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) -> list[tuple[str, str]]:
     """Packing, mass and inertia results as (label, formatted value) pairs; the kit follows the as-built mass."""
-    kit = kit_summary(cad, settings)
+    kit, fault = kit_summary(cad, settings), kit_fault(cad)
     return [
         ("Static margin", f"{cad.static_margin:.1%}"),
         ("CG", f"{cad.x_cg_m:.3f} m aft of nose"),
@@ -328,6 +331,7 @@ def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) 
         ("As-built mass", f"{cad.as_built_mass_kg:.2f} kg"),
         *([("Laser kit", kit.removeprefix("Laser kit: ")), (KIT_LOAD_CASES_LABEL, UNCHECKED_KIT_LOAD_CASES_TEXT)]
           if kit else []),
+        *([(NOT_READY_LABEL, fault)] if fault is not None else []),
         ("Ixx / Iyy / Izz", f"{cad.ixx_kgm2:.3g} / {cad.iyy_kgm2:.3g} / {cad.izz_kgm2:.3g} kg·m²"),
         ("Ixz", f"{cad.ixz_kgm2:.3g} kg·m²"),
     ]

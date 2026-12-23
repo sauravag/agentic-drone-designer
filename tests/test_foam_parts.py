@@ -463,7 +463,7 @@ def test_build_sheet_notes_the_tightest_belly_landing_margin(pusher: EppCase) ->
 def test_spar_note_when_the_kit_moved_the_spar_joint(light_pusher: EppCase) -> None:
     """The kit widened the example's pod: the build sheet says the spar differs from sizing's; at sizing's own pod
     it says nothing."""
-    (note,) = [n for n in light_pusher.kit.notes if "spar" in n]
+    (note,) = [n for n in light_pusher.kit.notes[1:] if "spar" in n]  # the first is the side plates' (pod-boom plan, Task 7b)
     assert "kit pod's joint" in note and "sizing booked" in note
     plain = layout_from_sizing(light_pusher.sizing)
     spar = epp_kit.epp_spar_plan(light_pusher.sizing, plain, SETTINGS)

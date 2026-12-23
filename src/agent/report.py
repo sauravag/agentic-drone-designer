@@ -30,6 +30,7 @@ from src.tools.aero_cad.payload_fit import (PAYLOAD_POD_PREFIX, flown_pod_name, 
                                             payload_fits_without_growth, payload_pod_growth)
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
+from src.schemas.kit_readiness import NOT_READY_LABEL, kit_fault_headline
 from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
 from src.tools.sizing.topology import hand_launch_limits, resolved_launch_method
 from src.ui import cost_presenters
@@ -555,13 +556,20 @@ def _experimental_lines(inputs: ReportInputs) -> list[str]:
     return [f"> **{banner}**\n"] if banner else []
 
 
+def _kit_lines(inputs: ReportInputs) -> list[str]:
+    """A kit that must not be built as drawn, as a blockquote under the title; its warning gives the figures."""
+    fault = kit_fault_headline(inputs.cad)
+    return [] if fault is None else [f"> **{NOT_READY_LABEL}.** {inline(fault)}\n"]
+
+
 def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
     inputs = with_fabrication(inputs)
     status: str = "CONVERGED" if inputs.converged else "NOT CONVERGED"
     stamp: str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     head: list[str] = [f"# Design report: {inline(inputs.requirements.mission_name)}\n",
                        f"Run `{inputs.run_id}` · {stamp} · status **{status}** after {inputs.iterations} critic "
-                       f"iteration(s)\n", *_experimental_lines(inputs), *_lineage_line(inputs), "## Executive summary\n",
+                       f"iteration(s)\n", *_experimental_lines(inputs), *_kit_lines(inputs), *_lineage_line(inputs),
+                       "## Executive summary\n",
                        "_Narrative written by the LLM from the computed results; the tables are authoritative._\n",
                        defang(narrative.executive_summary) + "\n"]
     tail: list[str] = options_section(inputs) + ["## Trade-offs\n", defang(narrative.trade_offs) + "\n",

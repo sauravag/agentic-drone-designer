@@ -44,6 +44,7 @@ from src.tools.as_built.pod_growth import forecast_overwrap_gap, forecast_overwr
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
 from src.tools.electrical.ampacity import WiringError
+from src.schemas.kit_readiness import KIT_NOT_READY_KEY, kit_fault
 from src.tools.electrical.avionics_set import PowerModuleError
 from src.tools.electrical.links import LinkError
 from src.tools.electrical.placement import IncompleteAvionicsError
@@ -673,6 +674,7 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         "explorer_mode": mode, "options_explanation": options_explanation,  # reread on Open (web UI)
         "warnings": run_warnings(state, include_non_convergence=False), "non_convergence": non_convergence_note(state),
         "validation_errors": state.get("validation_errors", []), "assumption_notes": state.get("assumptions", []),
+        KIT_NOT_READY_KEY: kit_fault(inputs.cad) is not None,  # the history rows' label
         "used_llm": ctx.llm is not None})
     return {"final_report_path": str(path), "viewer_error": state.get("viewer_error"),
             "cost_estimate": state.get("cost_estimate"), "cost_error": state.get("cost_error"),

@@ -230,7 +230,9 @@ def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1
     # re-pin): under the V_C gust g1_vtail's 16x14 root and its 14x12 member take bonded inserts, whose two bond notes
     # come before the packer's (task17-logs/full2/shard_aa.log). Since Task 11c the G1 V-tail carries the external
     # NextVision Raptor, so no belly-window note (test_belly_window pins that note whole)
-    assert result.kit.notes == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, *G1_VTAIL_INSERT_NOTES, FOLDING_PROP_NOTE)
+    # the first is the side plates' (pod-boom plan, Task 7b)
+    assert result.kit.notes[1:] == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, *G1_VTAIL_INSERT_NOTES,
+                                    FOLDING_PROP_NOTE)
 
 
 def test_packing_carries_the_real_gear_and_clearance(kit_designs: dict, packed) -> None:

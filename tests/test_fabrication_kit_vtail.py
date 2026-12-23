@@ -229,7 +229,8 @@ SAVED_G1_INSERT_NOTES = (
 
 def test_boom_end_pusher_notes_the_motor_wiring(vtail_kits, g1_kit):
     assert BOOM_MOTOR_WIRING_NOTE in vtail_kits["g1"].kit.notes
-    assert g1_kit.notes == SAVED_G1_INSERT_NOTES  # the tractor's build sheet has no motor wiring note
+    # the tractor's build sheet has no motor wiring note; its first is the side plates' (pod-boom plan, Task 7b)
+    assert g1_kit.notes[1:] == SAVED_G1_INSERT_NOTES
 
 
 def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
@@ -244,7 +245,7 @@ def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
 
 def test_folding_prop_note_follows_the_flag_for_a_tractor_too(g1_kit):
     """Controller ruling (Task 6): any hand-launched aircraft whose tip is below the belly line folds its prop."""
-    assert with_clearance_notes(g1_kit, True).notes == (*SAVED_G1_INSERT_NOTES, FOLDING_PROP_NOTE)
+    assert with_clearance_notes(g1_kit, True).notes[1:] == (*SAVED_G1_INSERT_NOTES, FOLDING_PROP_NOTE)
     assert with_clearance_notes(g1_kit, False) == g1_kit
 
 

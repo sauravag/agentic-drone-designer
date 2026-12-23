@@ -248,6 +248,8 @@ def test_blank_or_non_numeric_cells_are_reported_not_raised() -> None:
 
 # --------------------------------------------------------------- results ---
 def _cad(kit_dir: Optional[Path], **extra: Any) -> CADArtifacts:
+    """A CAD record; its kit's side plates passed their check (tests/test_kit_readiness.py has the others)."""
+    extra = {"side_plates_checked": kit_dir is not None, **extra}
     return CADArtifacts(oml_vsp3_path="a.vsp3", oml_step_path="b.step", assembly_step_path="c.step", x_cg_m=0.3,
                         static_margin=0.11, collision_count=0, as_built_mass_kg=10.0, ixx_kgm2=1.0, iyy_kgm2=1.0,
                         izz_kgm2=1.0, ixz_kgm2=0.0, kit_dir=None if kit_dir is None else str(kit_dir), **extra)

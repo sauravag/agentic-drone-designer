@@ -363,6 +363,10 @@ class CADArtifacts(_Frozen):
     # The kit's wing gust cases, tail gust loads and flutter estimates (`Kit.structure`, Task 10). None (left out of
     # the record) without a kit and in records saved before it.
     structure_checks: Optional[StructureChecks] = Field(None, exclude_if=lambda value: value is None)
+    # The check of the kit's side plates, whose tabs carry the wing (`side_plate_tabs`): why the kit must not be built as
+    # drawn, None when they pass. Records saved before the check have neither field: `kit_readiness` reads both.
+    side_plates_checked: bool = Field(False, exclude_if=lambda value: not value)
+    side_plate_fault: Optional[str] = Field(None, exclude_if=lambda value: value is None)
 
 
 class PlantCaseResult(_Frozen):

@@ -41,6 +41,7 @@ from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_
                                        size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
+from src.schemas.kit_readiness import NOT_READY_LABEL, kit_fault
 from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, UNVERIFIED_BOND_WARNING
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
@@ -231,6 +232,9 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
             notes.append(f"{stations_without_oml_text(cad.stations_without_oml)}.")
         if cad.kit_warning:
             notes.append(f"Laser-cut kit: {cad.kit_warning}")
+        fault = kit_fault(cad)
+        if fault is not None:
+            notes.append(f"{NOT_READY_LABEL}: {fault}.")
         if _spar_insert_warns(cad.spar_insert_note):
             notes.append(f"{SPAR_INSERT_WARNING_PREFIX}{cad.spar_insert_note}")
         if cad.cad_rerun_flag:

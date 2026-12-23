@@ -191,6 +191,9 @@ def test_artifacts_carry_kit_paths(kit_designs: dict, tmp_path: Path) -> None:
     assert art.build_sheet_path is not None and Path(art.build_sheet_path).exists()
     assert list((tmp_path / "kit" / "sheets").glob("*.dxf")) and (tmp_path / "kit" / "parts.csv").exists()
     assert art.kit_mass_kg is not None and art.kit_mass_kg > 0
+    # the side plates' check reaches the CAD record and the written build sheet (pod-boom plan, Task 7b)
+    assert art.side_plates_checked and art.side_plate_fault.startswith("Do not build this kit as drawn")
+    assert "Not ready to build" in Path(art.build_sheet_path).read_text(encoding="utf-8").split("## Summary")[0]
 
 
 def test_artifact_kit_mass_is_the_packed_kit_mass(packed, tmp_path: Path) -> None:

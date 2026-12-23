@@ -37,6 +37,7 @@ from src.tools.fabrication.wing_retention import WingBolt
 
 if TYPE_CHECKING:  # belly_window imports this module's CoverSurface and LinearStock
     from src.tools.fabrication.belly_window import BellyWindow
+    from src.tools.fabrication.side_plate_tabs import TabReport
 
 __all__ = ["BOOM_MOTOR_WIRING_NOTE", "Box2", "CoverSurface", "FOLDING_PROP_NOTE", "FoamKind", "FoamPart", "Kit",
            "KitPart", "KitUnavailable", "LinearStock", "OVERWRAP_LABEL", "Overwrap", "TAIL_CONE_SLOT_NOTE", "TubePart",
@@ -171,6 +172,7 @@ class Kit:
     # Task 10): the CAD record copies it (`CADArtifacts.structure_checks`).
     structure: Optional[StructureChecks] = None
     windows: tuple["BellyWindow", ...] = ()  # belly windows under payloads that look out of the pod
+    side_plates: Optional["TabReport"] = None  # the check of the plates that carry the wing (`side_plate_tabs`)
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:
         """The overwrap as one tube per socket (wrapped OD over the socket OD), each lapping its socket from the

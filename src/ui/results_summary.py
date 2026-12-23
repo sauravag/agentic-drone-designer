@@ -16,6 +16,7 @@ from src.schemas.requirements import LAYOUT_LABELS, OperationalRequirements
 from src.schemas.state import PropulsionChoice, SizingOutput
 from src.tools.aero_cad.payload_fit import (no_growth_row_text, payload_fits_without_growth, payload_pod_growth,
                                             pod_growth_row_text)
+from src.schemas.kit_readiness import kit_fault_headline
 from src.tools.sizing.reserve import installed_reserve
 from src.tools.sizing.topology import effective_max_stall_speed_ms
 from src.ui.agent_service import STATUS_CLARIFY, STATUS_ERROR, AgentRunView
@@ -30,8 +31,9 @@ from src.ui.presenters import payload_display
 from src.ui.results_notes import (ASSUMPTIONS_DEFAULT_TEXT, CRITIC_NOTE_LLM, CRITIC_NOTE_RULES,  # noqa: F401
                                   assumptions_used_text, critic_note, gate_status, technical_line_texts)
 
-VerdictKind = Literal["works", "flight_test_failed", "does_not_close", "needs_info", "error"]
-VERDICT_LABELS: Final[dict[VerdictKind, str]] = {"works": "Works", "flight_test_failed": "Flight test failed",
+VerdictKind = Literal["works", "kit_not_ready", "flight_test_failed", "does_not_close", "needs_info", "error"]
+VERDICT_LABELS: Final[dict[VerdictKind, str]] = {"works": "Works", "kit_not_ready": "Kit not ready",
+                                                 "flight_test_failed": "Flight test failed",
                                                  "does_not_close": "Does not close",
                                                  "needs_info": "Needs more information", "error": "Error"}
 TOP_FIXES: Final[int] = 2
@@ -51,6 +53,7 @@ ENVELOPE_LIMITS: Final[dict[Optional[str], str]] = {
 NEEDS_INFO_PREFIX: Final[str] = "Needs more information:"
 ERROR_SENTENCE: Final[str] = "❌ ISR-Forge could not complete this run."
 WORKS_BARE: Final[str] = "✅ Works."
+KIT_NOT_READY_PREFIX: Final[str] = "⚠️ Sizes and passes the design checks, but its kit is not ready to build."
 NO_CHECKS_SENTENCE: Final[str] = "❌ Does not pass every check:"
 NO_CHECK_DETAILS: Final[str] = "❌ Does not pass every check (no check details recorded)"
 SITL_FAILED_PREFIX: Final[str] = "⚠️ Sizes and passes the checks, but the simulated flight failed:"
@@ -118,7 +121,8 @@ def verdict(view: AgentRunView) -> Verdict:
     if view.status == SITL_FAILED_STATUS:
         return Verdict("flight_test_failed", f"{SITL_FAILED_PREFIX} {sitl_sentence(view) or SITL_ABORTED}")
     if view.status in CONVERGED_STATUSES:
-        return _works(view)
+        fault = kit_fault_headline(view.cad)
+        return _works(view) if fault is None else Verdict("kit_not_ready", f"{KIT_NOT_READY_PREFIX} {fault}")
     return _failed_checks(view) if view.sizing is not None else _refusal(view)
 
 

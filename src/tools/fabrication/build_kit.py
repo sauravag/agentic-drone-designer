@@ -39,8 +39,10 @@ Structural checks (R24-R35): the spar is sized against bending and torsion (`kit
 root torque, the tail boom is checked and the tail spars sized for each panel's load (R35), the plates get socket
 bosses when bearing or the downward web load needs them (and pin bosses when the pin needs them), and the centreline
 mitre gets its overwrap (`Kit.overwrap`), which must fit between the plates' (or bosses') inner faces. Part and tube
-labels are unique. The kit records the built airframe's gust and flutter checks (`Kit.structure`, Task 10): a flutter
-shortfall is reported there for the critic, never a refusal.
+labels are unique. The side plates' tabs are checked and reported (`side_plate_tabs`: `Kit.side_plates` and the first
+build note), not cured: a kit that fails is not ready to build, but no part changes. The kit records the built
+airframe's gust and flutter checks (`Kit.structure`, Task 10): a flutter shortfall is reported there for the critic,
+never a refusal.
 """
 
 import dataclasses
@@ -105,6 +107,7 @@ from src.tools.fabrication.kit import (
 from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, insert_label, insert_notes,
                                                 spar_member_label)
 from src.tools.fabrication.rib_outline import camber_point
+from src.tools.fabrication.side_plate_tabs import round_geometry, tab_note, tab_report
 from src.tools.fabrication.skin import pod_skin
 from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
@@ -117,6 +120,7 @@ from src.tools.fabrication.tubes import (
     boom_tube,
     plate_loads,
 )
+from src.tools.fabrication.wing_joint_loads import joint_cases
 from src.tools.fabrication.wing_parts import (
     has_root_block,
     panel_planform,
@@ -724,7 +728,9 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     stringers = _stringers(layout, stations, settings)
     linear = (*split_stringers(stringers, windows, settings.stringer_side_m), *surfaces.edges)
     assert_unique_labels(parts, tubes)
-    notes = (*((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()), *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()),
+    plates, cases = round_geometry(layout, spar, settings, fuselage), joint_cases(sizing, layout, spar, settings)
+    notes = (tab_note(plates, cases, settings), *((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()),
+             *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()),
              *(window_note(w, crossing_stringers(stringers, w, settings.stringer_side_m)) for w in windows))
     if epp_kit.is_epp(sizing):  # the foam needs the final parts and tubes; a moved spar joint gets a note
         notes = (*notes, *epp_kit.spar_note(sizing, spar, settings))
@@ -737,7 +743,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     return Kit(parts=parts, tubes=tubes, linear=linear, covering=cover_with_windows(surfaces.covering, windows),
                spar=spar, joins=join_notes(parts), overwrap=overwrap,
                wing_bolt=_wing_bolt(layout, spar, fuselage, settings), notes=(*notes, *bonding), foam=foam,
-               spar_insert_notes=bonding, windows=windows,
+               spar_insert_notes=bonding, windows=windows, side_plates=tab_report(plates, cases, settings),
                structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
 
 
