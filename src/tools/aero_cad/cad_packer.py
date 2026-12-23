@@ -264,9 +264,13 @@ def fuse_booms(oml_step: Path, layout: AircraftLayout) -> None:
 
 
 def check_oml_whole(oml_step: Path, openvsp_skin_m2: float) -> None:
-    """Raise OmlNotWatertightError unless the trimmed STEP holds the whole aircraft: OpenVSP can also leave a solid that
-    is only a splinter of it, which would be packed and weighed as the aircraft."""
-    skin: float = _load_oml(oml_step).area
+    """Raise OmlNotWatertightError unless the trimmed STEP holds the whole aircraft in valid faces: OpenVSP can also
+    leave a solid that is only a splinter of it, or one whose faces do not close, which would be packed and weighed as
+    the aircraft."""
+    oml: bd.Shape = _load_oml(oml_step)
+    if not oml.is_valid:
+        raise OmlNotWatertightError(f"OML STEP {oml_step} holds a solid with invalid faces")
+    skin: float = oml.area
     if abs(skin / openvsp_skin_m2 - 1.0) > OML_SKIN_TOLERANCE:
         raise OmlNotWatertightError(f"OML STEP {oml_step} holds a solid with {skin:.4f} m2 of the aircraft's "
                                     f"{openvsp_skin_m2:.4f} m2 of skin: the surface is not watertight")

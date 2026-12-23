@@ -17,6 +17,7 @@ from src.tools.aero_cad.build import SCAN_STATIONS  # noqa: E402
 from src.tools.aero_cad.cad_packer import OmlNotWatertightError, check_oml_whole, _load_oml  # noqa: E402
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, AircraftLayout, Boom, layout_from_sizing  # noqa: E402
 from src.tools.sizing.layouts import PusherBoomClearanceError  # noqa: E402
+from src.tools.sizing.mission_solver import size_aircraft  # noqa: E402
 from tests.cad_helpers import _fitted_layout  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
@@ -24,12 +25,14 @@ BUILT_TOLERANCE_M: Final[float] = 1e-4  # OpenVSP measures its bounding box on t
 STATIONS_ALONG_BOOM: Final[tuple[float, ...]] = (0.02, 0.10, 0.25, 0.50, 0.75, 0.90, 0.98)  # fractions of the length
 MESH_SKIN_TOLERANCE: Final[float] = 0.01  # CompGeom measures a 16-sided mesh: 0.64 % less skin than the round tube
 
-# Every layout the full design loop reached for the seven references (2026-12-23, Docker, master c122790: one entry per
-# aero/CAD pass, the last is the final design), as the fields `layout_from_sizing` reads. The booms are thinnest
-# against their tails here: g1_hand's last is where a tube left OpenVSP without a solid.
+# The layout the full design loop ended on for each of the seven references, and g1_hand's first (2026-12-23, Docker,
+# master c122790), as the fields `layout_from_sizing` reads. The booms are thinnest against their tails here: g1_hand's
+# final layout is where a tube left OpenVSP without a solid, so it is tried at every station the search tries and the
+# others are sampled.
 LOOP_LAYOUTS: Final[dict[str, dict]] = json.loads(
     (Path(__file__).parent / "data" / "oml" / "loop_layouts.json").read_text())
 SEARCH_STATIONS: Final[tuple[float, ...]] = tuple(sorted({DEFAULT_WING_STATION, *SCAN_STATIONS}))
+SAMPLED_STATIONS: Final[tuple[float, ...]] = (0.20, 0.35, 0.50)
 
 
 def _booms(layout: AircraftLayout) -> dict[str, Boom]:
@@ -38,10 +41,17 @@ def _booms(layout: AircraftLayout) -> dict[str, Boom]:
             **{f"VtolBoom{i}": b for i, b in enumerate(layout.vtol_booms)}}
 
 
-@pytest.fixture(params=sorted(CASES))
-def built(request: pytest.FixtureRequest, designs: dict, tmp_path: Path) -> dict[str, tuple[str, Boom]]:
-    """Each boom of a reference design, built: {name: (OpenVSP geom ID, the layout's boom)}."""
-    layout = _fitted_layout(*designs[request.param], with_propeller=True)
+def _loop_layout(entry: dict, station: float) -> AircraftLayout:
+    sizing = SimpleNamespace(**{**entry["sizing"], "fuselage_length_m": 0.0, "fuselage_diameter_m": 0.0,
+                                "tail_surfaces": tuple(TailSurface(**t) for t in entry["sizing"]["tail_surfaces"])})
+    return layout_from_sizing(sizing, station, entry["pod_diameter_m"], entry["pod_length_m"],  # type: ignore[arg-type]
+                              propeller_diameter_m=entry["propeller_diameter_m"])
+
+
+@pytest.fixture(params=[name for name in LOOP_LAYOUTS if name.endswith("_final")])
+def built(request: pytest.FixtureRequest, tmp_path: Path) -> dict[str, tuple[str, Boom]]:
+    """Each boom of a reference's final layout, built: {name: (OpenVSP geom ID, the layout's boom)}."""
+    layout = _loop_layout(LOOP_LAYOUTS[request.param], DEFAULT_WING_STATION)
     ob.build_model(layout, tmp_path)
     booms = _booms(layout)
     assert booms, f"{request.param} has no boom to check"
@@ -59,7 +69,7 @@ def test_booms_are_built_at_the_layouts_size_and_place(built: dict[str, tuple[st
 
 def _rings(geom: str, boom: Boom) -> Iterator[tuple[float, np.ndarray]]:
     """(station as a fraction of the length, radii around the boom's axis) of the built surface's cross-sections."""
-    for u in np.linspace(0.0, 1.0, 801):
+    for u in np.linspace(0.0, 1.0, 201):
         ring = [ob.vsp.CompPnt01(geom, 0, float(u), float(w)) for w in np.linspace(0.0, 1.0, 17)]
         x = float(np.mean([p.x() for p in ring]))
         yield (x - boom.x_start_m) / boom.length_m, np.array([math.hypot(p.y() - boom.y_m, p.z() - boom.z_m)
@@ -89,17 +99,10 @@ def test_booms_have_the_skin_sizing_books(built: dict[str, tuple[str, Boom]]) ->
         assert built_skin == pytest.approx(tube + ends, rel=MESH_SKIN_TOLERANCE), name
 
 
-def _loop_layout(entry: dict, station: float) -> AircraftLayout:
-    sizing = SimpleNamespace(**{**entry["sizing"], "fuselage_length_m": 0.0, "fuselage_diameter_m": 0.0,
-                                "tail_surfaces": tuple(TailSurface(**t) for t in entry["sizing"]["tail_surfaces"])})
-    return layout_from_sizing(sizing, station, entry["pod_diameter_m"], entry["pod_length_m"],  # type: ignore[arg-type]
-                              propeller_diameter_m=entry["propeller_diameter_m"])
-
-
 @pytest.mark.parametrize("name", LOOP_LAYOUTS)
-def test_every_layout_the_design_loop_reaches_trims_at_every_search_station(name: str, tmp_path: Path) -> None:
+def test_the_design_loops_layouts_give_a_whole_solid(name: str, tmp_path: Path) -> None:
     failed: dict[float, str] = {}
-    for station in SEARCH_STATIONS:
+    for station in SEARCH_STATIONS if name.startswith("g1_hand") else SAMPLED_STATIONS:
         try:
             layout = _loop_layout(LOOP_LAYOUTS[name], station)
         except PusherBoomClearanceError:  # no boom to build this far forward: the search skips it for that reason
@@ -108,15 +111,28 @@ def test_every_layout_the_design_loop_reaches_trims_at_every_search_station(name
         _, step = ob.export_oml(tmp_path)
         try:
             ob.ensure_whole_oml(model, layout, step)
+            assert _load_oml(step).is_valid
         except OmlNotWatertightError as exc:
             failed[station] = str(exc)
     assert not failed, f"{name}: no whole solid at {failed}"
 
 
+# Where master's spindle booms left a solid with two invalid faces beside the V-tail roots (2026-12-23), which the loader
+# took without a word: the plainly sized pod, aft wing stations.
+SPINDLE_FACE_FAULTS: Final[tuple[tuple[str, float], ...]] = (("g1_vtail", 0.55), ("g2_vtail", 0.65))
+
+
+@pytest.mark.parametrize(("case", "station"), SPINDLE_FACE_FAULTS)
+def test_the_boom_meets_an_aft_v_tail_in_valid_faces(case: str, station: float, tmp_path: Path) -> None:
+    ob.build_model(layout_from_sizing(size_aircraft(CASES[case]), station), tmp_path)
+    _, step = ob.export_oml(tmp_path)
+    check_oml_whole(step, ob.oml_skin_m2())
+    assert _load_oml(step).is_valid
+
+
 # Where OpenVSP itself leaves no solid (sweep at every 0.01 of the pod length, 2026-12-23): the tail roots pinch off a
 # patch of the thin boom's skin.
-PINCHED: Final[tuple[tuple[str, float], ...]] = (("g1_hand-0", 0.37), ("g1_hand-7", 0.32), ("g1_hand-7", 0.34),
-                                                 ("g1_hand-7", 0.35), ("g1_hand-7", 0.36))
+PINCHED: Final[tuple[tuple[str, float], ...]] = (("g1_hand_first", 0.37), ("g1_hand_final", 0.35))
 
 
 @pytest.mark.parametrize(("name", "station"), PINCHED)

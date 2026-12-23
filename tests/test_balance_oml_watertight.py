@@ -64,6 +64,13 @@ def test_a_step_holding_only_part_of_the_aircraft_raises_the_watertight_error(tm
         cad_packer.check_oml_whole(step, 3.27)
 
 
+def test_a_solid_with_invalid_faces_raises_the_watertight_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    bad = SimpleNamespace(area=0.88, is_valid=False)  # OpenVSP wrote such solids beside V-tail roots and lift booms
+    monkeypatch.setattr(cad_packer, "_load_oml", lambda _step: bad)
+    with pytest.raises(OmlNotWatertightError, match="invalid faces"):
+        cad_packer.check_oml_whole(tmp_path / "oml.step", 0.88)
+
+
 def test_a_step_holding_the_whole_aircraft_passes(tmp_path: Path) -> None:
     step = tmp_path / "oml.step"
     bd.export_step(bd.Box(1.0, 0.2, 0.2), str(step), unit=bd.Unit.M)
