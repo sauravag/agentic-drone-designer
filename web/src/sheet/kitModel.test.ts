@@ -3,19 +3,19 @@ import { describe, expect, test } from "vitest";
 import type { KitForm } from "../api/types";
 import { SCHEMA } from "../test/fixtures";
 import { assumptionBoundsText } from "./assumptionModel";
-import { changedKitCount, ENTER_A_WHOLE_NUMBER, helpBeyondLabel, isKitChanged, kitErrors, kitFields } from "./kitModel";
+import {
+  changedKitCount, ENTER_A_WHOLE_NUMBER, helpBeyondLabel, isBlankRow, isKitChanged, kitErrorKey, kitErrors, kitField,
+} from "./kitModel";
 
 const FORM = SCHEMA.fabrication.form!;
 const KIT = FORM.defaults;
-const withValues = (values: Record<string, number | null>): KitForm => ({ ...KIT, values: { ...KIT.values, ...values } });
+const withValues = (values: Record<string, number | null>): KitForm =>
+  ({ ...KIT, values: { ...KIT.values, ...values } });
 
-describe("kitFields", () => {
-  test("every number setting, core first, with the schema's bounds in the assumptions' words", () => {
-    const fields = kitFields(FORM);
-    expect(fields.map((f) => f.key)).toEqual([...FORM.core, ...FORM.advanced].map((f) => f.key));
-    const bounds = Object.fromEntries(fields.map((f) => [f.key, assumptionBoundsText(f)]));
-    expect(bounds).toMatchObject({ bed_width_m: "> 0", margin_m: "≥ 0", glue_fraction: "0–1", overwrap_max_layers: "1–1000" });
-  });
+test("a setting's bounds are the schema's, in the assumptions' words", () => {
+  const specs = [...FORM.core, ...FORM.advanced];
+  expect(Object.fromEntries(specs.map((spec) => [spec.key, assumptionBoundsText(kitField(spec))]))).toMatchObject({
+    bed_width_m: "> 0", margin_m: "≥ 0", glue_fraction: "0–1", overwrap_max_layers: "1–1000" });
 });
 
 describe("kitErrors", () => {
@@ -34,9 +34,25 @@ describe("kitErrors", () => {
     expect(ENTER_A_WHOLE_NUMBER).toBe("Enter a whole number.");
   });
 
-  test("tables and lists are left to the server", () => {
-    expect(kitErrors(FORM, { ...KIT, sheets: [], tubes: [{ "OD (mm)": null, "ID (mm)": 3 }], rods: "x", dbox: "" }).size)
-      .toBe(0);
+  test("text a number cell can't hold is an error at the cell, after the bed and before the allowables", () => {
+    const tubes = [...KIT.tubes, { "OD (mm)": "6,5", "ID (mm)": "1e1" }];
+    const kit = { ...withValues({ kerf_m: null, safety_factor: null }), tubes };
+    expect([...kitErrors(FORM, kit)]).toEqual([
+      ["kerf_m", "Enter a number."],
+      [kitErrorKey("tubes", KIT.tubes.length, 0), "Enter a number."],
+      [kitErrorKey("tubes", KIT.tubes.length, 1), "Enter a number."],
+      ["safety_factor", "Enter a number."],
+    ]);
+  });
+
+  test("a row of unreadable text is not a blank one", () => {
+    expect(isBlankRow({ "OD (mm)": "6,5", "ID (mm)": null })).toBe(false);
+    expect(isKitChanged({ ...KIT, tubes: [...KIT.tubes, { "OD (mm)": "6,5", "ID (mm)": null }] }, KIT)).toBe(true);
+  });
+
+  test("blank cells, short tables and the lists are left to the server", () => {
+    const kit = { ...KIT, sheets: [], tubes: [{ "OD (mm)": null, "ID (mm)": 3 }], rods: "x", dbox: "" };
+    expect(kitErrors(FORM, kit).size).toBe(0);
   });
 });
 

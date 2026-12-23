@@ -7,8 +7,8 @@ from typing import Any, Final
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.ui.kit_form import (ERROR_PREFIX, TABLE_NOUNS, build_settings, dbox_text, display_values, rods_text,
-                             sheet_rows, tube_rows)
+from src.ui.kit_form import (ERROR_PREFIX, TABLE_NOUNS, build_settings, dbox_text, display_values, field_label,
+                             rods_text, sheet_rows, tube_rows)
 
 WEB_SRC: Final[Path] = Path(__file__).resolve().parent.parent / "web" / "src"
 SERVER_KIT_ERRORS: Final[str] = (WEB_SRC / "app" / "serverKitErrors.ts").read_text(encoding="utf-8")
@@ -51,3 +51,12 @@ def test_a_table_without_rows_is_named() -> None:
 def test_a_bad_list_starts_with_the_lists_name(part: str) -> None:
     assert _error(**{part: "x"}).startswith(f"{ERROR_PREFIX}{_web_words(SERVER_KIT_ERRORS, 'LIST_NAMES')[part]}: ")
     assert _error(**{part: ""}).startswith(f"{ERROR_PREFIX}{_web_words(KIT_MODEL, 'KIT_NOUNS')[part]} stock needs")
+
+
+def test_the_rules_across_settings_start_with_a_settings_label_and_name_the_others_by_theirs() -> None:
+    values = display_values(DEFAULT_FABRICATION)
+    margin = _error(values={**values, "margin_m": 500})
+    cloth = _error(values={**values, "overwrap_cloth_g_m2": 500})
+    assert margin.startswith(f"{ERROR_PREFIX}{field_label('margin_m')}: ") and field_label("bed_height_m") in margin
+    assert cloth.startswith(f"{ERROR_PREFIX}{field_label('overwrap_cloth_g_m2')}: ")
+    assert all(field_label(n) in cloth for n in ("overwrap_layer_thickness_m", "overwrap_density_kg_m3"))

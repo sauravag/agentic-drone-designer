@@ -1,7 +1,7 @@
 import type { KitFieldSpec, KitForm, KitFormSchema, KitListSpec, KitTableSpec } from "../api/types";
 import { KitTable } from "./KitTable";
 import {
-  changedKitCount, helpBeyondLabel, isSettingChanged, isTableChanged, KIT_SECTION_ERROR, kitField, kitInputId, kitRowErrorKey,
+  changedKitCount, helpBeyondLabel, isSettingChanged, isTableChanged, KIT_SECTION_ERROR, kitField, kitInputId,
 } from "./kitModel";
 import { changedOrigin, DEFAULT_WORDS, NumberRow, SheetRow, type SectionWords } from "./SheetRow";
 import { TextInput } from "./TextInput";
@@ -12,17 +12,11 @@ export interface KitSectionProps {
   kit: KitForm;
   /** What the kit is compared with: the defaults, or a run's settings. */
   base: KitForm;
-  /** By the keys kitModel names: a setting's, a table's, a list's, a row's or the whole kit's. */
+  /** By the keys kitModel names: a setting's, a list's, a table's, a row's, a cell's or the whole kit's. */
   errors: ReadonlyMap<string, string>;
   words?: SectionWords;
   onChange: (kit: KitForm) => void;
   onReset: () => void;
-}
-
-/** The errors of a table's rows, by row index. */
-function rowErrorsOf(table: KitTableSpec, count: number, errors: ReadonlyMap<string, string>): ReadonlyMap<number, string> {
-  return new Map(Array.from({ length: count }, (_, index) => [index, errors.get(kitRowErrorKey(table.key, index))] as const)
-    .filter((entry): entry is readonly [number, string] => entry[1] !== undefined));
 }
 
 /**
@@ -43,15 +37,15 @@ export function KitSection({ form, kit, base, errors, words = DEFAULT_WORDS, onC
   );
   const stockTable = (table: KitTableSpec) => (
     <KitTable key={table.key} table={table} rows={kit[table.key]} words={words}
-      changed={isTableChanged(kit[table.key], base[table.key])} error={errors.get(table.key) ?? null}
-      rowErrors={rowErrorsOf(table, kit[table.key].length, errors)}
+      changed={isTableChanged(kit[table.key], base[table.key])} errors={errors} limits={form.limits}
       onChange={(rows) => onChange({ ...kit, [table.key]: rows })} />
   );
   const stockList = ({ key, label, help }: KitListSpec) => (
     <SheetRow key={key} inputId={kitInputId(key)} label={label} {...changedOrigin(kit[key] !== base[key], words)}
       help={helpBeyondLabel(label, help)} error={errors.get(key) ?? null}>
       {(control) => (
-        <TextInput {...control} value={kit[key]} maxLength={null} onCommit={(text) => onChange({ ...kit, [key]: text })} />
+        <TextInput {...control} value={kit[key]} maxLength={form.limits.list_chars}
+          onCommit={(text) => onChange({ ...kit, [key]: text })} />
       )}
     </SheetRow>
   );

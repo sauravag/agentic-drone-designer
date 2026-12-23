@@ -343,6 +343,34 @@ def test_a_non_finite_or_text_kit_number_is_422(tmp_path, catalog, bad):
     assert response.status_code == 422
 
 
+BLANK_TUBE = {"OD (mm)": None, "ID (mm)": None}
+
+
+@pytest.mark.parametrize("edits, error", [
+    ({"rods": "1" * 501}, "Rod diameters: Use at most 500 characters"),
+    ({"dbox": "1" * 501}, "D-box sheets: Use at most 500 characters"),
+    ({"tubes": [{"OD (mm)": 6, "ID (mm)": 4}] * 101}, "Tube stock takes at most 100 rows"),
+    ({"tubes": [BLANK_TUBE, {"OD (mm)": "6", "ID (mm)": 4}]}, "Tube row 1: OD (mm): Enter a number"),
+    ({"sheets": [{"Name": "n" * 201}]}, "Sheet row 1: Name: Use at most 200 characters"),
+    ({"values": {"bed_width_m": "abc"}}, "Bed width (mm): Enter a number"),
+    ({"values": {"bed_width": 1}}, "unknown setting 'bed_width'"),
+])
+def test_what_the_kits_shape_refuses_is_said_in_the_panels_words(tmp_path, catalog, edits, error):
+    """Rows are counted as every other kit error counts them: without the wholly blank ones."""
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick",
+                                                  "kit": {**_kit(), **edits}})
+    assert response.status_code == 422 and response.json()["field_errors"] == [f"Laser kit: {error}"]
+
+
+def test_a_kit_that_is_no_kit_is_422_in_words(tmp_path, catalog):
+    with api_client(api_settings(tmp_path, catalog)) as client:
+        for kit in ("x", {**_kit(), "extra": 1}, {**_kit(), "tubes": ["x"]}, {**_kit(), "tubes": 3}):
+            response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick", "kit": kit})
+            assert response.status_code == 422
+            assert all(e.startswith("Laser kit: ") for e in response.json()["field_errors"])
+
+
 def test_an_overflowing_kit_value_is_422(tmp_path, catalog):
     with api_client(api_settings(tmp_path, catalog)) as client:
         response = client.post("/api/runs", json={"requirements": _sheet(), "depth": "quick",

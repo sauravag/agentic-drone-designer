@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 
 import type { KitForm } from "../api/types";
 import { SCHEMA } from "../test/fixtures";
-import { KIT_SECTION_ERROR, kitRowErrorKey } from "./kitModel";
+import { KIT_SECTION_ERROR, kitErrorKey } from "./kitModel";
 import { KitSection } from "./KitSection";
 
 type Props = ComponentProps<typeof KitSection>;
@@ -57,7 +57,8 @@ describe("what it shows", () => {
 
   test("changes are counted and marked against the base", () => {
     const base = { ...KIT, rods: "3" };
-    render(<KitSection {...props({ base, kit: { ...base, values: { ...KIT.values, bed_width_m: 500 }, tubes: [] } })} />);
+    const kit = { ...base, values: { ...KIT.values, bed_width_m: 500 }, tubes: [] };
+    render(<KitSection {...props({ base, kit })} />);
     expect(screen.getByText("Laser kit settings · 2 changed")).toBeInTheDocument();
     const row = screen.getByLabelText(BED).closest<HTMLElement>(".sheet-row")!;
     expect(row).toHaveAttribute("data-origin", "user");
@@ -69,7 +70,8 @@ describe("what it shows", () => {
   });
 
   test("the words can be a run's", () => {
-    render(<KitSection {...props({ words: { same: "as in the run", changed: "changed", reset: "Back to the run's values" } })} />);
+    const words = { same: "as in the run", changed: "changed", reset: "Back to the run's values" };
+    render(<KitSection {...props({ words })} />);
     expect(screen.getByText("Laser kit settings · as in the run")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Back to the run's values/, hidden: true })).toBeInTheDocument();
   });
@@ -164,6 +166,65 @@ describe("editing", () => {
   });
 });
 
+describe("what a number cell can't read", () => {
+  test("is kept as typed, apart from an empty cell, and a number replaces it", async () => {
+    const { user, kit } = renderOpen();
+    const cell = screen.getByLabelText("Tube 1 OD (mm)");
+    const type = async (text: string): Promise<void> => {
+      await user.clear(cell);
+      await user.type(cell, `${text}{Enter}`);
+    };
+    for (const text of ["6,5", "1e1", "−6"]) {
+      await type(text);
+      expect(kit().tubes[0]!["OD (mm)"]).toBe(text);
+      expect(cell).toHaveValue(text);
+    }
+    await type("-6"); // a number; its sign is the server's to refuse
+    expect(kit().tubes[0]!["OD (mm)"]).toBe(-6);
+    await type("junk");
+    await user.clear(cell);
+    await user.tab();
+    expect(kit().tubes[0]!["OD (mm)"]).toBeNull();
+    await type("junk");
+    await type("6");
+    expect(kit()).toEqual(KIT);
+  });
+
+  test("Escape puts the kept text back, and Reset the default", async () => {
+    const { user } = renderOpen();
+    const cell = screen.getByLabelText("Tube 1 OD (mm)");
+    await user.clear(cell);
+    await user.type(cell, "6,5{Enter}");
+    await user.type(cell, "x{Escape}");
+    expect(cell).toHaveValue("6,5");
+    await user.click(screen.getByRole("button", { name: /^Reset to defaults/ }));
+    expect(cell).toHaveValue("6");
+  });
+});
+
+describe("limits", () => {
+  test("cells and lists take no more text than the server does", () => {
+    render(<KitSection {...props()} />);
+    expect(screen.getByLabelText("Sheet 1 Name")).toHaveAttribute("maxlength", "200");
+    expect(screen.getByLabelText("Sheet 1 Families")).toHaveAttribute("maxlength", "200");
+    expect(screen.getByLabelText("Carbon rod diameters (mm)")).toHaveAttribute("maxlength", "500");
+  });
+
+  test("a full table can't take another row, and says why", async () => {
+    const onChange = vi.fn();
+    const row = KIT.tubes[0]!;
+    const kit = { ...KIT, tubes: Array.from({ length: 99 }, () => ({ ...row })) };
+    const { rerender } = render(<KitSection {...props({ kit, onChange })} />);
+    const add = screen.getByRole("button", { name: "Add row to Carbon tube stock", hidden: true });
+    expect(add).not.toHaveAttribute("aria-disabled");
+    rerender(<KitSection {...props({ kit: { ...kit, tubes: [...kit.tubes, row] }, onChange })} />);
+    expect(add).toHaveAttribute("aria-disabled", "true");
+    expect(add).toHaveAccessibleDescription("A table takes at most 100 rows.");
+    await userEvent.click(add);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
 describe("errors", () => {
   test("a core error opens the section only; an advanced one opens both", () => {
     const { rerender } = render(<KitSection {...props()} />);
@@ -171,7 +232,8 @@ describe("errors", () => {
     expect([section().open, advanced().open]).toEqual([true, false]);
     expect(screen.getByLabelText(BED)).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText(BED)).toHaveAccessibleDescription(/Enter a number\./);
-    rerender(<KitSection {...props({ errors: new Map([["bed_width_m", "Enter a number."], ["safety_factor", "Too low."]]) })} />);
+    const both = new Map([["bed_width_m", "Enter a number."], ["safety_factor", "Too low."]]);
+    rerender(<KitSection {...props({ errors: both })} />);
     expect(advanced().open).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
@@ -179,14 +241,18 @@ describe("errors", () => {
 
   test("a row's error marks the cell it names, or the whole row when it names none", () => {
     render(<KitSection {...props({ errors: new Map([
-      [kitRowErrorKey("tubes", 1), "OD (mm) must be a number"],
-      [kitRowErrorKey("tubes", 2), "inner diameter must be below outer diameter"]]) })} />);
+      [kitErrorKey("tubes", 1, 0), "must be a number"], [kitErrorKey("tubes", 0, 1), "Enter a number."],
+      [kitErrorKey("tubes", 2), "inner diameter must be below outer diameter"]]) })} />);
     const invalid = (label: string) => screen.getByLabelText(label).getAttribute("aria-invalid");
     expect(invalid("Tube 2 OD (mm)")).toBe("true");
     expect(invalid("Tube 2 ID (mm)")).toBe("false");
-    expect(screen.getByLabelText("Tube 2 OD (mm)")).toHaveAccessibleDescription("Tube 2: OD (mm) must be a number");
+    expect(screen.getByLabelText("Tube 2 OD (mm)")).toHaveAccessibleDescription("Tube 2 OD (mm) must be a number");
+    expect(screen.getByLabelText("Tube 1 ID (mm)")).toHaveAccessibleDescription("Tube 1 ID (mm): Enter a number.");
+    expect(screen.getByLabelText("Tube 3 ID (mm)")).toHaveAccessibleDescription(
+      "Tube 3: inner diameter must be below outer diameter");
     expect(screen.getByLabelText("Tube 2 ID (mm)")).not.toHaveAccessibleDescription();
-    expect([invalid("Tube 3 OD (mm)"), invalid("Tube 3 ID (mm)"), invalid("Tube 1 OD (mm)")]).toEqual(["true", "true", "false"]);
+    expect([invalid("Tube 3 OD (mm)"), invalid("Tube 3 ID (mm)"), invalid("Tube 1 OD (mm)")])
+      .toEqual(["true", "true", "false"]);
   });
 
   test("a table's, a list's and the whole section's error are shown where they belong", () => {

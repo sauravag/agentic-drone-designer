@@ -1,5 +1,6 @@
 """The laser kit settings form without Streamlit: display units, validation, the diff in words, and the schema form."""
 import json
+import re
 from typing import Any
 
 import pytest
@@ -103,6 +104,47 @@ def test_a_field_states_its_label_help_bounds_and_whole() -> None:
                                                                             kit.bounds("bed_width_m")[1], True, False)
     assert fields["overwrap_max_layers"]["whole"] is True
     assert [f["key"] for f in form["core"]] == list(kit.CORE_LABELS)
+
+
+def _errors(**edits: Any) -> list[str]:
+    form = kit_form(DEFAULT_FABRICATION).model_dump(by_alias=True)
+    changed = {**form, **{k: v for k, v in edits.items() if k in form},
+               "values": {**form["values"], **{k: v for k, v in edits.items() if k not in form}}}
+    return settings_from_form(KitForm.model_validate(changed), DEFAULT_FABRICATION)[1]
+
+
+def test_the_margin_rule_speaks_the_forms_unit_and_labels() -> None:
+    assert _errors(margin_m=500) == ["Laser kit: Margin (mm): 500 leaves no usable bed: twice the margin must be below "
+                                     "the bed's smaller side, Bed height (mm) 400"]
+    assert _errors(margin_m=100, bed_width_m=150)[0].endswith("Bed width (mm) 150")
+
+
+def test_the_cloth_rule_uses_the_forms_labels_and_numbers() -> None:
+    cloth, layer, density = (kit.field_label(f"overwrap_{n}") for n in ("cloth_g_m2", "layer_thickness_m",
+                                                                         "density_kg_m3"))
+    assert _errors(overwrap_cloth_g_m2=500) == [
+        f"Laser kit: {cloth}: 500 must be below the cured layer's areal mass, 375 g/m^2 "
+        f"({layer} 0.25 x {density} 1500)"]
+
+
+@pytest.mark.parametrize("part, row, column", [
+    ("tubes", {"OD (mm)": -1, "ID (mm)": 0}, "OD (mm)"), ("tubes", {"OD (mm)": 3, "ID (mm)": -1}, "ID (mm)"),
+    ("sheets", {"Name": "x", "Thickness (mm)": 0, "Density (kg/m3)": 1, "Families": "rib"}, "Thickness (mm)"),
+    ("sheets", {"Name": "x", "Thickness (mm)": 1, "Density (kg/m3)": 0, "Families": "rib"}, "Density (kg/m3)"),
+    ("sheets", {"Name": "x", "Thickness (mm)": 1, "Density (kg/m3)": 1, "Families": "zz"}, "Families")])
+def test_a_bad_cell_is_named_by_its_column(part: str, row: dict[str, Any], column: str) -> None:
+    noun = "Tube" if part == "tubes" else "Sheet"
+    assert _errors(**{part: [row]})[0].startswith(f"Laser kit: {noun} row 1: {column}: ")
+
+
+def test_labels_and_help_hold_no_internal_ruling_codes() -> None:
+    for name, field in FabricationSettings.model_fields.items():
+        assert not re.search(r"\bR\d+\b", f"{kit.field_label(name)} {field.description}"), name
+
+
+def test_the_form_states_its_limits() -> None:
+    assert build_schema()["fabrication"]["form"]["limits"] == {
+        "cell_chars": kit.MAX_CELL_CHARS, "list_chars": kit.MAX_LIST_CHARS, "table_rows": kit.MAX_TABLE_ROWS}
 
 
 def test_help_names_the_unit_the_form_shows() -> None:

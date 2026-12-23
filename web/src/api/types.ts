@@ -82,7 +82,7 @@ export interface Schema {
 
 // ---- the laser kit --------------------------------------------------------------------------------------------------
 
-/** A table cell in the form's units; null is blank. */
+/** A table cell in the form's units; null is blank. Text in a number column is what was typed that is no number. */
 export type KitCell = string | number | null;
 /** One stock row, keyed by the column names the schema gives ("OD (mm)"). */
 export type KitRow = Record<string, KitCell>;
@@ -127,6 +127,12 @@ export interface KitListSpec {
   help: string;
 }
 
+export interface KitLimits {
+  cell_chars: number;
+  list_chars: number;
+  table_rows: number;
+}
+
 export interface KitFormSchema {
   caption: string;
   advanced_title: string;
@@ -135,6 +141,8 @@ export interface KitFormSchema {
   advanced: KitFieldSpec[];
   tables: KitTableSpec[];
   lists: KitListSpec[];
+  /** What the server takes at most: characters in a cell and in a list, rows in a table. */
+  limits: KitLimits;
   defaults: KitForm;
 }
 

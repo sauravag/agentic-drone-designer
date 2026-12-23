@@ -15,7 +15,8 @@ export interface TextInputProps extends ControlProps {
 const LINE_BREAKS = /\s*[\r\n]+\s*/g;
 
 /** Keeps the typed text locally and commits it on blur or Enter when it changed; Escape puts the value back. */
-export function TextInput({ id, invalid, describedBy, value, maxLength, label, wraps = false, onCommit }: TextInputProps) {
+export function TextInput(props: TextInputProps) {
+  const { id, invalid, describedBy, value, maxLength, label, wraps = false, onCommit } = props;
   const [draft, setDraft] = useState<string>(value);
   // True from the person's first keystroke until they commit, leave or press Escape.
   const [isTyping, setTyping] = useState(false);

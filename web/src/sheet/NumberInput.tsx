@@ -4,22 +4,30 @@ import { formatNumber, parseNumberText } from "../format/number";
 import type { ControlProps } from "./SheetRow";
 
 export interface NumberInputProps extends ControlProps {
-  value: number | null;
+  /** Text is what the person typed that is no number, given to `onUnreadable` and shown as it was. */
+  value: number | string | null;
   format: string | null;
   /** The accessible name, for an input without a <label> (a table cell). */
   label?: string;
   onCommit: (value: number | null) => void;
+  /**
+   * Takes text that is no number, where an empty box is allowed and the two must not be confused. Without it such text
+   * commits null, which is right only where a blank is an error too.
+   */
+  onUnreadable?: (text: string) => void;
 }
 
-function shownText(value: number | null, format: string | null): string {
+function shownText(value: number | string | null, format: string | null): string {
+  if (typeof value === "string") return value;
   return value === null ? "" : formatNumber(value, format);
 }
 
 /**
  * A decimal text box that keeps what the person types locally and commits on blur or Enter.
- * Junk commits `null` (the sheet then shows the error); Escape puts the shown value back.
+ * Junk commits `null`, or goes to `onUnreadable` (the sheet then shows the error); Escape puts the shown value back.
  */
-export function NumberInput({ id, value, format, invalid, describedBy, label, onCommit }: NumberInputProps) {
+export function NumberInput(props: NumberInputProps) {
+  const { id, value, format, invalid, describedBy, label, onCommit, onUnreadable } = props;
   const [draft, setDraft] = useState<string>(() => shownText(value, format));
 
   // True from the person's first keystroke until they commit, leave or press Escape.
@@ -28,7 +36,7 @@ export function NumberInput({ id, value, format, invalid, describedBy, label, on
   // Re-seed from outside changes during render, not in an effect, so the box never shows a stale draft that a blur
   // could commit. Two drafts are kept: one the person is still typing (an outside write such as a parse must not wipe
   // it; leaving commits it, Escape shows the store's value), and junk that a null commit left, so they see what to fix.
-  const [seen, setSeen] = useState<{ value: number | null; format: string | null }>({ value, format });
+  const [seen, setSeen] = useState<{ value: number | string | null; format: string | null }>({ value, format });
   if (!Object.is(seen.value, value) || seen.format !== format) {
     setSeen({ value, format });
     if (!isTyping) {
@@ -42,6 +50,12 @@ export function NumberInput({ id, value, format, invalid, describedBy, label, on
     // text would round the API's number (8.333… shown as "8.33") and post it as a hand edit.
     if (draft === shownText(value, format)) return;
     const parsed = parseNumberText(draft);
+    const text = draft.trim();
+    if (parsed === null && text !== "" && onUnreadable !== undefined) {
+      if (text === value) setDraft(text);
+      else onUnreadable(text);
+      return;
+    }
     if (!Object.is(parsed, value)) onCommit(parsed);
     // Nothing changed ("2.0000" for 2): show the stored value as the store formats it. Junk stays for the error.
     else if (parsed !== null) setDraft(shownText(value, format));

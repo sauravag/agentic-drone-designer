@@ -332,7 +332,7 @@
 }
 
 .kit-col-row {
-  width: 18px;
+  width: 22px;
 }
 
 /* Beside text, a number needs only a few digits' room. */
@@ -392,6 +392,11 @@
 .kit-remove:hover {
   border-color: var(--line2);
   color: var(--text);
+}
+
+.assumptions-reset[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 /* Stands on its own under the assumptions, so it brings the section's gutters. */

@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from src import pipeline
 from src.agent import llm, providers
 from src.ui import agent_service
+from src.ui.kit_errors import shape_error
 from src.ui.plain_labels import FIELD_LABELS
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,7 @@ ErrorCode = Literal["not_started", "busy", "invalid", "forbidden", "unsupported_
                     "llm_failed", "not_found", "too_large", "internal"]
 INTERNAL_MESSAGE: Final[str] = "Something went wrong on the server; details are in the server log."
 INVALID_MESSAGE: Final[str] = "The request is not valid."
+KIT_LOC: Final[tuple[str, str]] = ("body", "kit")  # where a request holds the laser kit settings
 HTTP_CONFLICT: Final[int] = 409
 HTTP_TOO_MANY_REQUESTS: Final[int] = 429
 HTTP_UNPROCESSABLE: Final[int] = 422
@@ -57,7 +59,11 @@ def respond(status: int, code: ErrorCode, message: str, field_errors: Sequence[s
     return JSONResponse(status_code=status, content=body.model_dump(), headers=dict(headers or {}))
 
 
-def _field_error(error: dict) -> str:
+def _field_error(error: dict, body: object = None) -> str:
+    """`body` is the request as it was sent. An error inside its kit settings is worded as the kit form's own."""
+    loc = tuple(error.get("loc", ()))
+    if loc[:2] == KIT_LOC and isinstance(body, dict):
+        return shape_error(error, loc[len(KIT_LOC):], body.get("kit"))
     names = [part for part in error.get("loc", ()) if isinstance(part, str)]
     name = names[-1] if names else "request"
     return f"{FIELD_LABELS.get(name, name)}: {error.get('msg', 'invalid')}"
@@ -91,7 +97,7 @@ async def _on_validation_error(request: Request, exc: Exception) -> JSONResponse
 async def _on_request_validation(_: Request, exc: Exception) -> JSONResponse:
     validation = cast(RequestValidationError, exc)
     return respond(HTTP_UNPROCESSABLE, "invalid", INVALID_MESSAGE,
-                    [_field_error(e) for e in validation.errors()])
+                    [_field_error(e, validation.body) for e in validation.errors()])
 
 
 async def _on_http_error(_: Request, exc: Exception) -> JSONResponse:

@@ -31,6 +31,8 @@ describe("readKitFormSchema", () => {
     ["an unknown table", (raw) => { raw.tables[0].key = "foams"; }],
     ["an unknown kind of column", (raw) => { raw.tables[0].columns[0].kind = "date"; }],
     ["an unknown list", (raw) => { raw.lists[0].key = "foams"; }],
+    ["no limits", (raw) => { delete raw.limits; }],
+    ["a limit in text", (raw) => { raw.limits.table_rows = "100"; }],
     ["fields that are not a list", (raw) => { raw.core = {}; }],
   ];
   test.each(DAMAGE)("a form with %s is dropped whole and said to be damaged", (_name, damage) => {

@@ -24,12 +24,14 @@ export interface SheetRowProps {
 }
 
 /** One sheet row: label, origin in words, bounds, the control, any help and any error. */
-export function SheetRow({ inputId, label, origin, originText, bounds = null, help = null, error, children }: SheetRowProps) {
+export function SheetRow(props: SheetRowProps) {
+  const { inputId, label, origin, originText, bounds = null, help = null, error, children } = props;
   const boundsId = `${inputId}-bounds`;
   const helpId = `${inputId}-help`;
   const errorId = `${inputId}-error`;
   // Only ids that exist on the page.
-  const describedBy = [bounds !== null ? boundsId : null, help !== null ? helpId : null, error !== null ? errorId : null]
+  const describedBy = [bounds !== null ? boundsId : null, help !== null ? helpId : null,
+    error !== null ? errorId : null]
     .filter((id): id is string => id !== null)
     .join(" ");
   return (
@@ -78,8 +80,8 @@ export interface NumberRowProps {
 /** A number with a default: the row of the design assumptions and of the laser kit's settings. */
 export function NumberRow({ inputId, field, value, changed, words, help, error, onChange }: NumberRowProps) {
   return (
-    <SheetRow inputId={inputId} label={field.label} {...changedOrigin(changed, words)} bounds={assumptionBoundsText(field)}
-      help={help} error={error}>
+    <SheetRow inputId={inputId} label={field.label} {...changedOrigin(changed, words)}
+      bounds={assumptionBoundsText(field)} help={help} error={error}>
       {(control) => <NumberInput {...control} value={value} format={null} onCommit={onChange} />}
     </SheetRow>
   );

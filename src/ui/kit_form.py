@@ -1,4 +1,5 @@
-"""The laser kit settings form without Streamlit: display units, labels, bounds, validation, and the form's wire shape.
+"""The laser kit settings form without Streamlit: bounds, validation, and the form's wire shape. Its words and units are
+in `kit_labels`, its error messages in `kit_errors`; other modules may take the names of `kit_labels` from here.
 
 The classic UI's panel (`fabrication_panel`) and the web's kit form share it. Settings are shown in display units (mm
 for lengths, MPa for stresses; everything else in the model's own unit). The scalar fields come from the model's
@@ -13,101 +14,15 @@ from typing import Annotated, Any, Callable, Final, Iterable, Mapping, Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from src.schemas.fabrication import ALL_FAMILIES, DEFAULT_FABRICATION, FabricationSettings
+from src.ui.kit_errors import describe_error, is_blank_row
+from src.ui.kit_labels import (ADVANCED_CAPTION, ADVANCED_TITLE, CORE_LABELS, DBOX_HELP, DBOX_LABEL, DENSITY_COLUMN,
+                               ERROR_PREFIX, FAMILIES_COLUMN, FAMILY_SEPARATORS, ID_COLUMN, KIT_CAPTION, LIST_NAMES,
+                               MAX_CELL_CHARS, MAX_LIST_CHARS, MAX_TABLE_ROWS, MM, NAME_COLUMN, OD_COLUMN, RODS_HELP,
+                               RODS_LABEL, SCALAR_FIELDS, SHEET_COLUMNS, SHEET_HELP, SHEETS_TITLE, SIGNIFICANT_DIGITS,
+                               TABLE_FIELDS, TABLE_NOUNS, THICKNESS_COLUMN, TUBE_COLUMNS, TUBE_HELP, TUBES_TITLE,
+                               _label, _round, _to_display, _to_model, field_help, field_label, is_whole)
 
-ERROR_PREFIX: Final[str] = "Laser kit: "
 DEFAULT_STEP: Final[float] = 0.1
-SIGNIFICANT_DIGITS: Final[int] = 12  # rounds away the float noise of mm <-> m and MPa <-> Pa conversions
-NAME_COLUMN: Final[str] = "Name"
-THICKNESS_COLUMN: Final[str] = "Thickness (mm)"
-DENSITY_COLUMN: Final[str] = "Density (kg/m3)"
-FAMILIES_COLUMN: Final[str] = "Families"
-OD_COLUMN: Final[str] = "OD (mm)"
-ID_COLUMN: Final[str] = "ID (mm)"
-SHEET_COLUMNS: Final[tuple[tuple[str, str], ...]] = ((NAME_COLUMN, "text"), (THICKNESS_COLUMN, "number"),
-                                                     (DENSITY_COLUMN, "number"), (FAMILIES_COLUMN, "text"))
-TUBE_COLUMNS: Final[tuple[tuple[str, str], ...]] = ((OD_COLUMN, "number"), (ID_COLUMN, "number"))
-MAX_TABLE_ROWS: Final[int] = 100
-MAX_LIST_CHARS: Final[int] = 500
-MAX_CELL_CHARS: Final[int] = 200
-
-KIT_CAPTION: Final[str] = ("The laser bed, sheet and tube stock, and structural allowables for the cut kit of "
-                           "Group 1-2 designs. Defaults describe a 600 x 400 mm bed and birch ply")
-ADVANCED_TITLE: Final[str] = "Structural allowables (advanced)"
-ADVANCED_CAPTION: Final[str] = ("Stock sizes, material properties and structural allowables the kit sizing uses. "
-                                "Defaults are typical values; change them to match your material test data.")
-SHEETS_TITLE: Final[str] = "Sheet stock"
-TUBES_TITLE: Final[str] = "Carbon tube stock"
-RODS_LABEL: Final[str] = "Carbon rod diameters (mm)"
-DBOX_LABEL: Final[str] = "D-box balsa sheet thicknesses (mm)"
-
-TABLE_FIELDS: Final[tuple[str, ...]] = ("sheets", "tubes", "rods_m", "dbox_sheet_thickness_m")
-SCALAR_FIELDS: Final[tuple[str, ...]] = tuple(n for n in FabricationSettings.model_fields if n not in TABLE_FIELDS)
-TABLE_NOUNS: Final[dict[str, str]] = {"sheets": "Sheet", "tubes": "Tube", "rods_m": "Rod",
-                                       "dbox_sheet_thickness_m": "D-box sheet"}
-CORE_LABELS: Final[dict[str, str]] = {
-    "bed_width_m": "Bed width (mm)",
-    "bed_height_m": "Bed height (mm)",
-    "margin_m": "Margin (mm)",
-    "kerf_m": "Kerf (mm)",
-}
-# (suffix, display unit, factor from the model's unit): lengths show in mm, stresses in MPa.
-_UNITS: Final[tuple[tuple[str, str, float], ...]] = (("_m", "mm", 1e3), ("_pa", "MPa", 1e-6))
-_UNIT_TOKENS: Final[dict[str, str]] = {"(m)": "(mm)", "(Pa)": "(MPa)"}
-MM: Final[float] = 1e-3
-
-SHEET_HELP: Final[str] = ("One row per sheet stock; Families lists the part families cut from it, comma separated "
-                          f"({', '.join(ALL_FAMILIES)}). Each family goes on exactly one sheet.")
-TUBE_HELP: Final[str] = "Carbon tube stock the sizing picks from (outer and inner diameter)."
-RODS_HELP: Final[str] = "Solid carbon rod diameters (mm), comma separated."
-DBOX_HELP: Final[str] = ("Balsa sheet thicknesses (mm) for the leading-edge D-box, comma separated; the wing "
-                         "stiffness check fits the thinnest that passes.")
-FAMILY_SEPARATORS: Final[str] = r"[,\s]+"
-
-
-# ------------------------------------------------------------ conversions ---
-def _unit(name: str) -> tuple[str, float]:
-    return next(((unit, factor) for suffix, unit, factor in _UNITS if name.endswith(suffix)), ("", 1.0))
-
-
-def _round(value: float) -> float:
-    return float(f"{value:.{SIGNIFICANT_DIGITS}g}")
-
-
-def is_whole(name: str) -> bool:
-    return FabricationSettings.model_fields[name].annotation is int
-
-
-def _to_display(name: str, value: float) -> float:
-    return int(value) if is_whole(name) else _round(value * _unit(name)[1])
-
-
-def _to_model(name: str, value: float) -> float:
-    return int(value) if is_whole(name) else _round(value / _unit(name)[1])
-
-
-def field_help(name: str) -> str:
-    """The model's description of a setting, in the unit the form shows it in."""
-    text = FabricationSettings.model_fields[name].description or ""
-    if _unit(name)[0]:
-        for token, shown in _UNIT_TOKENS.items():
-            text = text.replace(token, shown, 1)
-    return text
-
-
-def _label(name: str) -> str:
-    return CORE_LABELS.get(name) or field_help(name).rstrip(".") or name
-
-
-def field_label(name: str) -> str:
-    """How the panel names a setting: its input's label, or the table it is edited in."""
-    if name in TABLE_FIELDS:
-        return f"{TABLE_NOUNS[name]}s"
-    return _label(name)
-
-
-def _words(name: str) -> str:
-    """A field name as plain words (unit suffix dropped), for the cross-field messages the model words itself."""
-    return re.sub(r"_(pa|m|kg_m2|kg_m3|g_m2)$", "", name).replace("_", " ")
 
 
 def display_values(settings: FabricationSettings) -> dict[str, float]:
@@ -151,10 +66,6 @@ def _cell(row: dict[str, Any], column: str, where: str) -> float:
     return number
 
 
-def _is_blank(row: dict[str, Any]) -> bool:
-    return all(v is None or v == "" or (isinstance(v, float) and math.isnan(v)) for v in row.values())
-
-
 def _sheet(row: dict[str, Any], where: str) -> dict[str, Any]:
     name = str(row.get(NAME_COLUMN) or "").strip()
     if not name:
@@ -166,7 +77,8 @@ def _sheet(row: dict[str, Any], where: str) -> dict[str, Any]:
     families = tuple(f for f in re.split(FAMILY_SEPARATORS, str(row.get(FAMILIES_COLUMN) or "")) if f)
     unknown = [f for f in families if f not in ALL_FAMILIES]
     if unknown:
-        raise _CellError(f"{where}: unknown part family {unknown[0]!r} (use {', '.join(ALL_FAMILIES)})")
+        raise _CellError(f"{where}: {FAMILIES_COLUMN}: {unknown[0]!r} is not a part family (use "
+                         f"{', '.join(ALL_FAMILIES)})")
     return {"name": name, "thickness_m": _round(_cell(row, THICKNESS_COLUMN, where) * MM),
             "density_kg_m3": _cell(row, DENSITY_COLUMN, where), "families": families}
 
@@ -191,36 +103,18 @@ def _table_data(sheets: list[dict[str, Any]], tubes: list[dict[str, Any]],
     errors: list[str] = []
     for key, rows, parse, noun in (("sheets", sheets, _sheet, "Sheet"), ("tubes", tubes, _tube, "Tube")):
         parsed: list[Any] = []
-        for number, row in enumerate((r for r in rows if not _is_blank(r)), start=1):
+        for number, row in enumerate((r for r in rows if not is_blank_row(r)), start=1):
             try:
                 parsed.append(parse(row, f"{noun} row {number}"))
             except _CellError as exc:
                 errors.append(f"{ERROR_PREFIX}{exc}")
         data[key] = parsed
-    for key, text, what in (("rods_m", rods, "Rod diameters"), ("dbox_sheet_thickness_m", dbox, "D-box sheets")):
+    for key, text, what in (("rods_m", rods, LIST_NAMES["rods"]), ("dbox_sheet_thickness_m", dbox, LIST_NAMES["dbox"])):
         try:
             data[key] = _mm_list(text, what)
         except _CellError as exc:
             errors.append(f"{ERROR_PREFIX}{exc}")
     return data, errors
-
-
-def _describe(error: Any) -> str:
-    """One pydantic error in user terms: the field's label for field errors, raw field names replaced otherwise."""
-    loc, msg = error["loc"], error["msg"].removeprefix("Value error, ")
-    if "id_m" in msg and "od_m" in msg:  # the tube rule, worded by the model in metres
-        msg = "inner diameter must be below outer diameter"
-    if error["type"] == "too_short" and len(loc) == 1 and loc[0] in TABLE_FIELDS:
-        return f"{ERROR_PREFIX}{TABLE_NOUNS[str(loc[0])]} stock needs at least one entry"
-    if loc and loc[0] in SCALAR_FIELDS:
-        return f"{ERROR_PREFIX}{_label(str(loc[0]))}: {msg}"
-    if loc and loc[0] in TABLE_FIELDS:
-        where = TABLE_NOUNS[str(loc[0])]
-        row = f" row {int(loc[1]) + 1}" if len(loc) > 1 and isinstance(loc[1], int) else ""
-        return f"{ERROR_PREFIX}{where}{row}: {msg}"
-    for name in SCALAR_FIELDS:
-        msg = re.sub(rf"\b{name}\b", _words(name), msg)
-    return f"{ERROR_PREFIX}{msg}"
 
 
 def as_shown(settings: FabricationSettings) -> tuple[Any, ...]:
@@ -246,7 +140,7 @@ def build_settings(values: Mapping[str, Optional[float]], sheets: list[dict[str,
     try:
         return FabricationSettings.model_validate(data), []
     except ValidationError as exc:
-        return None, [_describe(e) for e in exc.errors()]
+        return None, [describe_error(e) for e in exc.errors()]
 
 
 def step(name: str) -> float:

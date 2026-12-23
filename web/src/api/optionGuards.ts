@@ -1,7 +1,8 @@
 /**
  * Guards for a run's options, its follow-up chips and the answer to an explore. Tolerant: a bad card, line or chip
  * drops only itself (a panel counts the cards it lost), a chip of a kind this page does not know is left out, and a
- * missing block (a record from before Phase 5b) reads as nothing to show. A `change` is opaque: carried untouched and never read.
+ * missing block (a record from before Phase 5b) reads as nothing to show. A `change` is opaque: carried untouched and
+ * never read.
  */
 import { bad, isObject, keepGood, nullable, obj, oneOf, orBadResponse, str, stringsOf, textOrNull } from "./guardPrimitives";
 import type { ExploreResponse, OptionCard, OptionCards, ProposalSource, RunOptions, Suggestion } from "./types";

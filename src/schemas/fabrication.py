@@ -216,18 +216,19 @@ class FabricationSettings(BaseModel):
         DEFAULT_CARBON_MODULUS_PA, gt=0.0,
         description="Carbon tube / rod bending (Young's) modulus (Pa), for boom stiffness."
     )
+    # Rulings R43 (spar torsional stiffness) and R45 (D-box). The descriptions are shown as labels: no codes in them
     carbon_shear_modulus_pa: float = Field(
         DEFAULT_CARBON_SHEAR_MODULUS_PA, gt=0.0,
-        description="Carbon tube / rod shear modulus (Pa), for spar torsional stiffness (R43).",
+        description="Carbon tube / rod shear modulus (Pa), for spar torsional stiffness.",
     )
     balsa_shear_modulus_pa: float = Field(
         DEFAULT_BALSA_SHEAR_MODULUS_PA, gt=0.0,
-        description="Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion (R45).",
+        description="Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion.",
     )
     dbox_sheet_thickness_m: tuple[float, ...] = Field(
         DEFAULT_DBOX_SHEET_THICKNESSES_M, min_length=1,
         description="Leading-edge D-box balsa sheet thicknesses (m) the stiffness check tries, thinnest first; the "
-                    "sheet's mass uses the stringer (balsa) density (R45).",
+                    "sheet's mass uses the stringer (balsa) density.",
     )
     sigma_allow_pa: float = Field(DEFAULT_SIGMA_ALLOW_PA, gt=0.0, description="Allowable carbon stress (Pa).")
     safety_factor: float = Field(DEFAULT_SAFETY_FACTOR, ge=1.0, description="Ultimate-load safety factor.")

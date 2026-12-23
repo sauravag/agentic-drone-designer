@@ -25,7 +25,7 @@ STREAMLIT_FREE += ["src.api.chat_payload", "src.api.chat_service", "src.api.rout
 STREAMLIT_FREE += ["src.ui.payload_form"]
 STREAMLIT_FREE += ["src.ui.option_text"]
 STREAMLIT_FREE += ["src.ui.edit_change"]
-STREAMLIT_FREE += ["src.ui.kit_form", "src.ui.kit_diff"]
+STREAMLIT_FREE += ["src.ui.kit_form", "src.ui.kit_labels", "src.ui.kit_errors", "src.ui.kit_diff"]
 STREAMLIT_FREE += ["src.ui.option_guard"]
 STREAMLIT_FREE += ["src.ui.explore_store", "src.api.run_gate", "src.api.finished_run", "src.api.options_payload",
                    "src.api.routes_explore"]

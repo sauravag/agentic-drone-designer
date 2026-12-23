@@ -1422,14 +1422,14 @@
         },
         "carbon_shear_modulus_pa": {
           "default": 5000000000.0,
-          "description": "Carbon tube / rod shear modulus (Pa), for spar torsional stiffness (R43).",
+          "description": "Carbon tube / rod shear modulus (Pa), for spar torsional stiffness.",
           "exclusiveMinimum": 0.0,
           "title": "Carbon Shear Modulus Pa",
           "type": "number"
         },
         "balsa_shear_modulus_pa": {
           "default": 130000000.0,
-          "description": "Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion (R45).",
+          "description": "Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion.",
           "exclusiveMinimum": 0.0,
           "title": "Balsa Shear Modulus Pa",
           "type": "number"
@@ -1441,7 +1441,7 @@
             0.0025,
             0.003
           ],
-          "description": "Leading-edge D-box balsa sheet thicknesses (m) the stiffness check tries, thinnest first; the sheet's mass uses the stringer (balsa) density (R45).",
+          "description": "Leading-edge D-box balsa sheet thicknesses (m) the stiffness check tries, thinnest first; the sheet's mass uses the stringer (balsa) density.",
           "items": {
             "type": "number"
           },
@@ -1745,8 +1745,8 @@
         },
         {
           "key": "carbon_shear_modulus_pa",
-          "label": "Carbon tube / rod shear modulus (MPa), for spar torsional stiffness (R43)",
-          "help": "Carbon tube / rod shear modulus (MPa), for spar torsional stiffness (R43).",
+          "label": "Carbon tube / rod shear modulus (MPa), for spar torsional stiffness",
+          "help": "Carbon tube / rod shear modulus (MPa), for spar torsional stiffness.",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1754,8 +1754,8 @@
         },
         {
           "key": "balsa_shear_modulus_pa",
-          "label": "Balsa sheet in-plane shear modulus (MPa), for the leading-edge D-box torsion (R45)",
-          "help": "Balsa sheet in-plane shear modulus (MPa), for the leading-edge D-box torsion (R45).",
+          "label": "Balsa sheet in-plane shear modulus (MPa), for the leading-edge D-box torsion",
+          "help": "Balsa sheet in-plane shear modulus (MPa), for the leading-edge D-box torsion.",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -2003,6 +2003,11 @@
           "help": "Balsa sheet thicknesses (mm) for the leading-edge D-box, comma separated; the wing stiffness check fits the thinnest that passes."
         }
       ],
+      "limits": {
+        "cell_chars": 200,
+        "list_chars": 500,
+        "table_rows": 100
+      },
       "defaults": {
         "values": {
           "bed_width_m": 600.0,

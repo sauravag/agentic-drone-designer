@@ -1,5 +1,5 @@
 import type { KitForm, RunDepth, RunRequestBody } from "../api/types";
-import { isKitChanged } from "../sheet/kitModel";
+import { changedKitCount, isKitChanged } from "../sheet/kitModel";
 import type { MissionState, ParseNote } from "./missionState";
 
 /** Mirrors the API's `PARSE_NOTES_MAX` (`src/api/run_service.py`). */
@@ -31,9 +31,21 @@ export function fieldsSetCount(state: MissionState): number {
   return Object.values(state.origins).filter((o) => o !== "default").length;
 }
 
+function isAssumptionChanged(state: MissionState, key: string): boolean {
+  return !Object.is(state.assumptions[key], state.assumptionDefaults[key]);
+}
+
+/** Everything on the sheet that is not at its default: the fields, the assumptions and the parts of the laser kit. */
+export function changedCount(state: MissionState): number {
+  const { kit, kitDefaults, assumptionDefaults } = state;
+  const assumptions = Object.keys(assumptionDefaults).filter((key) => isAssumptionChanged(state, key)).length;
+  const kitParts = kit === null || kitDefaults === null ? 0 : changedKitCount(kit, kitDefaults);
+  return fieldsSetCount(state) + assumptions + kitParts;
+}
+
 /** True while every design assumption still holds its default (a blank one does not). */
 export function assumptionsAtDefault(state: MissionState): boolean {
-  return Object.keys(state.assumptionDefaults).every((k) => Object.is(state.assumptions[k], state.assumptionDefaults[k]));
+  return !Object.keys(state.assumptionDefaults).some((key) => isAssumptionChanged(state, key));
 }
 
 /**

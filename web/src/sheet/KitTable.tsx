@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { KitCell, KitColumn, KitRow, KitTableSpec } from "../api/types";
-import { KIT_NOUNS, kitInputId } from "./kitModel";
+import type { KitCell, KitColumn, KitLimits, KitRow, KitTableSpec } from "../api/types";
+import { KIT_NOUNS, kitErrorId, kitErrorKey, kitInputId, type KitTableKey } from "./kitModel";
 import { NumberInput } from "./NumberInput";
 import { changedOrigin, DEFAULT_WORDS, type ControlProps, type SectionWords } from "./SheetRow";
 import { TextInput } from "./TextInput";
@@ -9,27 +9,23 @@ import { TextInput } from "./TextInput";
 export interface KitTableProps {
   table: KitTableSpec;
   rows: readonly KitRow[];
+  limits: KitLimits;
   onChange: (rows: KitRow[]) => void;
   changed?: boolean;
   words?: SectionWords;
-  /** What is wrong with the table as a whole. */
-  error?: string | null;
-  /** What is wrong with a row, by its index. */
-  rowErrors?: ReadonlyMap<number, string>;
+  /** The kit's errors; the table shows its own, its rows' and its cells' (see `kitErrorKey`). */
+  errors: ReadonlyMap<string, string>;
 }
 
-const NO_ROW_ERRORS: ReadonlyMap<number, string> = new Map();
-
-/** Whether the row's error is about this cell: it starts with the column's name, or names none and is about them all. */
-function isErrorOn(column: KitColumn, columns: readonly KitColumn[], error: string | null): boolean {
-  if (error === null) return false;
-  const named = columns.find(({ name }) => error.startsWith(`${name} `));
-  return named === undefined || named === column;
+/** "Tube 2 ID (mm) must be a number" for a message that goes on, "Tube 2 ID (mm): Enter a number." for a sentence. */
+function cellErrorText(name: string, message: string): string {
+  return `${name}${/^[a-z]/.test(message) ? " " : ": "}${message}`;
 }
 
 /**
  * An id per row that stays with it, so what is typed in a row never shows in the one that takes its place. Rows are
- * added and removed here together with their ids; when the rows change from outside (a reset), the ids are fitted to them.
+ * added and removed here together with their ids; when the rows change from outside (a reset), the ids are fitted to
+ * them.
  */
 function useRowIds(count: number) {
   const [ids, setIds] = useState<number[]>(() => Array.from({ length: count }, (_, index) => index));
@@ -38,7 +34,6 @@ function useRowIds(count: number) {
   if (ids.length !== count) setIds(fitted);
   return {
     ids: fitted,
-    nextId,
     add: (): void => setIds([...ids, nextId]),
     remove: (index: number): void => setIds(ids.filter((_, i) => i !== index)),
   };
@@ -48,46 +43,50 @@ interface CellProps extends ControlProps {
   column: KitColumn;
   label: string;
   value: KitCell;
+  maxLength: number;
   onCommit: (value: KitCell) => void;
 }
 
-function Cell({ column, value, ...input }: CellProps) {
-  if (column.kind === "number") return <NumberInput {...input} value={typeof value === "number" ? value : null} format={null} />;
-  return <TextInput {...input} value={typeof value === "string" ? value : ""} maxLength={null} wraps />;
+function Cell({ column, value, maxLength, ...input }: CellProps) {
+  // A blank cell is allowed, so text that is no number is kept as text: a blank row is skipped, a bad one must not be.
+  if (column.kind === "number") {
+    return <NumberInput {...input} value={value === "" ? null : value} format={null} onUnreadable={input.onCommit} />;
+  }
+  return <TextInput {...input} value={typeof value === "string" ? value : ""} maxLength={maxLength} wraps />;
 }
 
-interface StockRowProps {
-  /** The start of the row's element ids. */
-  id: string;
-  number: number;
-  noun: string;
+interface StockRowProps extends Pick<KitTableProps, "errors" | "limits"> {
+  table: KitTableKey;
+  index: number;
   columns: readonly KitColumn[];
   row: KitRow;
-  error: string | null;
   onCell: (column: string, value: KitCell) => void;
   onRemove: () => void;
 }
 
-const cellId = (rowId: string, column: number): string => `${rowId}-${column}`;
-const removeId = (rowId: string): string => `${rowId}-remove`;
-const rowErrorId = (rowId: string): string => `${rowId}-error`;
+const rowName = (table: KitTableKey, index: number): string => `${KIT_NOUNS[table]} ${index + 1}`;
+const removeId = (table: KitTableKey, index: number): string => `${kitInputId(kitErrorKey(table, index))}-remove`;
 
-function StockRow({ id, number, noun, columns, row, error, onCell, onRemove }: StockRowProps) {
+function StockRow({ table, index, columns, row, errors, limits, onCell, onRemove }: StockRowProps) {
+  const name = rowName(table, index);
+  const rowKey = kitErrorKey(table, index);
   return (
     <tr>
-      <th scope="row">{number}</th>
-      {columns.map((column, index) => {
-        const invalid = isErrorOn(column, columns, error);
+      <th scope="row">{index + 1}</th>
+      {columns.map((column, at) => {
+        const key = kitErrorKey(table, index, at);
+        // The cell's own error, and the row's when it is about all its cells.
+        const describedBy = [key, rowKey].filter((k) => errors.has(k)).map(kitErrorId).join(" ");
         return (
           <td key={column.name}>
-            <Cell id={cellId(id, index)} column={column} label={`${noun} ${number} ${column.name}`}
-              value={row[column.name] ?? null} invalid={invalid} describedBy={invalid ? rowErrorId(id) : ""}
+            <Cell id={kitInputId(key)} column={column} label={`${name} ${column.name}`} value={row[column.name] ?? null}
+              maxLength={limits.cell_chars} invalid={describedBy !== ""} describedBy={describedBy}
               onCommit={(value) => onCell(column.name, value)} />
           </td>
         );
       })}
       <td>
-        <button type="button" id={removeId(id)} className="kit-remove" aria-label={`Remove ${noun} ${number}`}
+        <button type="button" id={removeId(table, index)} className="kit-remove" aria-label={`Remove ${name}`}
           onClick={onRemove}>
           <span aria-hidden="true">×</span>
         </button>
@@ -96,18 +95,36 @@ function StockRow({ id, number, noun, columns, row, error, onCell, onRemove }: S
   );
 }
 
+type StockErrorsProps = Pick<KitTableProps, "table" | "rows" | "errors">;
+
+/** Under the table, so its rows stay stock: the table's error, then each row's and cell's by name. */
+function StockErrors({ table: { key, columns }, rows, errors }: StockErrorsProps) {
+  const named = rows.flatMap((_, index) => [
+    { errorKey: kitErrorKey(key, index), text: (message: string) => `${rowName(key, index)}: ${message}` },
+    ...columns.map(({ name }, at) => ({ errorKey: kitErrorKey(key, index, at),
+      text: (message: string) => cellErrorText(`${rowName(key, index)} ${name}`, message) })),
+  ]);
+  return (
+    <>
+      {errors.has(key) && <p id={kitErrorId(key)} className="sheet-error">{errors.get(key)}</p>}
+      {named.filter(({ errorKey }) => errors.has(errorKey)).map(({ errorKey, text }) => (
+        <p key={errorKey} id={kitErrorId(errorKey)} className="sheet-error">{text(errors.get(errorKey)!)}</p>
+      ))}
+    </>
+  );
+}
+
 /** One stock table: a row per stock, every cell named by its row and column. The server checks what is in it. */
 export function KitTable(props: KitTableProps) {
-  const { table, rows, onChange, changed = false, words = DEFAULT_WORDS, error = null, rowErrors = NO_ROW_ERRORS } = props;
+  const { table, rows, limits, onChange, changed = false, words = DEFAULT_WORDS, errors } = props;
   const { columns } = table;
-  const noun = KIT_NOUNS[table.key];
   const tableId = kitInputId(table.key);
   const titleId = `${tableId}-title`;
   const helpId = `${tableId}-help`;
-  const errorId = `${tableId}-error`;
   const addId = `${tableId}-add`;
-  const { ids, nextId, add, remove } = useRowIds(rows.length);
-  const rowElementId = (id: number): string => `${tableId}-${id}`;
+  const fullId = `${tableId}-full`;
+  const { ids, add, remove } = useRowIds(rows.length);
+  const isFull = rows.length >= limits.table_rows;
 
   // The control to focus once the row it is in has been drawn, or the removed one has gone.
   const focusNext = useRef<string | null>(null);
@@ -118,13 +135,14 @@ export function KitTable(props: KitTableProps) {
   }, [rows]);
 
   const onAdd = (): void => {
-    focusNext.current = cellId(rowElementId(nextId), 0);
+    if (isFull) return;
+    focusNext.current = kitInputId(kitErrorKey(table.key, rows.length, 0));
     add();
     onChange([...rows, Object.fromEntries(columns.map(({ name }) => [name, null]))]);
   };
   const onRemove = (index: number): void => {
-    const next = ids[index + 1];
-    focusNext.current = next === undefined ? addId : removeId(rowElementId(next));
+    // The next row moves up into this one's place.
+    focusNext.current = index === rows.length - 1 ? addId : removeId(table.key, index);
     remove(index);
     onChange(rows.filter((_, i) => i !== index));
   };
@@ -138,7 +156,8 @@ export function KitTable(props: KitTableProps) {
         <span id={titleId}>{table.title}</span> <span className="sheet-origin">{originText}</span>
       </legend>
       <p id={helpId} className="assumptions-help">{table.help}</p>
-      <table className="kit-table" aria-labelledby={titleId} aria-describedby={error === null ? helpId : `${helpId} ${errorId}`}>
+      <table className="kit-table" aria-labelledby={titleId}
+        aria-describedby={errors.has(table.key) ? `${helpId} ${kitErrorId(table.key)}` : helpId}>
         <colgroup>
           <col className="kit-col-row" />
           {columns.map(({ name, kind }) => <col key={name} className={`kit-col-${kind}`} />)}
@@ -153,22 +172,19 @@ export function KitTable(props: KitTableProps) {
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <StockRow key={ids[index]} id={rowElementId(ids[index]!)} number={index + 1} noun={noun} columns={columns}
-              row={row} error={rowErrors.get(index) ?? null} onCell={(column, value) => onCell(index, column, value)}
+            <StockRow key={ids[index]} table={table.key} index={index} columns={columns} row={row} errors={errors}
+              limits={limits} onCell={(column, value) => onCell(index, column, value)}
               onRemove={() => onRemove(index)} />
           ))}
         </tbody>
       </table>
-      {error !== null && <p id={errorId} className="sheet-error">{error}</p>}
-      {/* Under the table, so its rows stay stock; each cell concerned has its row's error as its description. */}
-      {[...rowErrors].map(([index, text]) => (
-        <p key={ids[index]} id={rowErrorId(rowElementId(ids[index]!))} className="sheet-error">
-          {`${noun} ${index + 1}: ${text}`}
-        </p>
-      ))}
-      <button type="button" id={addId} className="assumptions-reset" aria-label={`Add row to ${table.title}`} onClick={onAdd}>
+      <StockErrors table={table} rows={rows} errors={errors} />
+      {/* aria-disabled, not disabled: it stays in the Tab order with its reason. */}
+      <button type="button" id={addId} className="assumptions-reset" aria-label={`Add row to ${table.title}`}
+        aria-disabled={isFull ? true : undefined} aria-describedby={isFull ? fullId : undefined} onClick={onAdd}>
         Add row
       </button>
+      {isFull && <p id={fullId} className="assumptions-help">{`A table takes at most ${limits.table_rows} rows.`}</p>}
     </fieldset>
   );
 }

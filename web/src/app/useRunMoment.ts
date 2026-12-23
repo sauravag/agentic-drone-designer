@@ -1,7 +1,8 @@
 /**
  * The shell's three moments (setup, designing, ended) and every move between them: Design aircraft, Watch, auto-resume
- * after a reload, the run's outcome, opening an earlier run, Back to the mission sheet and New design. Each move that opens a stream renews
- * the mission scope, and the stream is given the signal that renew returned, so no late event reaches another mission.
+ * after a reload, the run's outcome, opening an earlier run, Back to the mission sheet and New design. Each move that
+ * opens a stream renews the mission scope, and the stream is given the signal that renew returned, so no late event
+ * reaches another mission.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
@@ -19,7 +20,7 @@ import { useStartRun } from "../run/useStartRun";
 import { focusFieldById } from "../run/focusField";
 import { fieldInputId, MISSION_NAME_KEY, type SheetModel } from "../sheet/sheetModel";
 import { splitFieldErrors, type ServerFieldErrors } from "./serverFieldErrors";
-import { splitKitErrors, type ServerKitError } from "./serverKitErrors";
+import { useServerKitErrors } from "./useServerKitErrors";
 
 /** Phase 3 has no follow-ups to a running design (Phase 5 adds them), so the designing moment locks both inputs. */
 export const DESIGNING_COMPOSER_REASON =
@@ -41,7 +42,6 @@ export type Moment =
 
 const SETUP: Moment = { kind: "setup" };
 const NO_SERVER_ERRORS: ServerFieldErrors = new Map();
-const NO_KIT_ERRORS: readonly ServerKitError[] = [];
 
 export function missionNameOf(values: Record<string, FieldValue>): string {
   const name = values[MISSION_NAME_KEY];
@@ -110,7 +110,7 @@ export interface RunMomentInput {
   kitForm?: KitFormSchema | null;
 }
 
-/** What to focus once the sheet has expanded: the first problem (a blocked Design) or the sheet's first field (Back). */
+/** What to focus once the sheet has expanded: the first problem (a blocked Design) or its first field (Back). */
 type PendingFocus = "firstProblem" | "firstField" | null;
 
 /** The collapsible sheet, and the presses that must open it before they can move focus into it. */
@@ -150,7 +150,7 @@ export function useRunMoment(input: RunMomentInput) {
   const run = useStartRun();
   const [moment, setMoment] = useState<Moment>(SETUP);
   const [serverErrors, setServerErrors] = useState<ServerFieldErrors>(NO_SERVER_ERRORS);
-  const [serverKitErrors, setServerKitErrors] = useState<readonly ServerKitError[]>(NO_KIT_ERRORS);
+  const kitErrors = useServerKitErrors(state.kit);
   const sheet = useSheetCollapse(gate.showFirstProblem, model);
   const { setSheetCollapsed, openAtFirstField } = sheet;
   const { refresh: refreshJobs } = activeJobs;
@@ -168,11 +168,11 @@ export function useRunMoment(input: RunMomentInput) {
 
   const clearServerErrors = (): void => {
     setServerErrors(NO_SERVER_ERRORS);
-    setServerKitErrors(NO_KIT_ERRORS);
+    kitErrors.clear();
   };
 
-  // An edit of the assumptions or the kit alone adds no thread entry, so each is checked on its own. A design that is starting counts as
-  // touched: resuming would renew the scope and abort its accepted POST.
+  // An edit of the assumptions or the kit alone adds no thread entry, so each is checked on its own. A design that is
+  // starting counts as touched: resuming would renew the scope and abort its accepted POST.
   const isUntouched = moment.kind === "setup" && state.thread.length === 0 && fieldsSetCount(state) === 0
     && assumptionsAtDefault(state) && kitAtDefault(state) && !run.busy && !run.isStarting();
   useAutoResume({ activeJobs, isUntouched, watch: onWatch });
@@ -203,11 +203,10 @@ export function useRunMoment(input: RunMomentInput) {
       // Every field error is listed in the thread; those that name a sheet field or a part of the kit
       // are also marked there.
       const { onFields } = splitFieldErrors(outcome.details, model, body.requirements);
-      const onKit = kitForm === null || state.kit === null ? NO_KIT_ERRORS
-        : splitKitErrors(outcome.details, kitForm, state.kit);
+      const onKitCount = kitForm === null || state.kit === null ? 0
+        : kitErrors.show(outcome.details, kitForm, state.kit);
       setServerErrors(onFields);
-      setServerKitErrors(onKit);
-      if (onFields.size > 0 || onKit.length > 0) setSheetCollapsed(false);
+      if (onFields.size > 0 || onKitCount > 0) setSheetCollapsed(false);
       dispatch({ type: "error", message: outcome.message, details: outcome.details });
     }
   };
@@ -251,7 +250,8 @@ export function useRunMoment(input: RunMomentInput) {
   };
 
   return {
-    busy: run.busy, moment, serverErrors, serverKitErrors, sheetCollapsed: sheet.sheetCollapsed, onBlocked: sheet.onBlocked,
+    busy: run.busy, moment, serverErrors, serverKitErrors: kitErrors.errors,
+    sheetCollapsed: sheet.sheetCollapsed, onBlocked: sheet.onBlocked,
     toggleSheet: sheet.toggleSheet, onStart, newDesign, onWatch, onEnded, openRun, backToSheet,
   };
 }

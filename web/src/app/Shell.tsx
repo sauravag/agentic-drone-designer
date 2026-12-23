@@ -10,7 +10,7 @@ import { Composer } from "../composer/Composer";
 import { useMissionChat } from "../composer/useMissionChat";
 import { useMissionScope } from "../mission/missionScope";
 import { canUndo, initMission, missionReducer, type MissionState } from "../mission/missionState";
-import { fieldsSetCount } from "../mission/selectors";
+import { changedCount } from "../mission/selectors";
 import { RunEnded } from "../progress/RunEnded";
 import { RunScreen, type EndedRun } from "../progress/RunScreen";
 import { LeftRail } from "../rail/LeftRail";
@@ -50,7 +50,7 @@ export interface ShellProps {
 }
 
 function fieldsSetText(state: MissionState): string {
-  const count = fieldsSetCount(state);
+  const count = changedCount(state);
   if (count === 0) return "all at default";
   return `${countOf(count, "field")} set`;
 }
@@ -115,8 +115,8 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
   const design = useRunMoment({ state, dispatch, depth, model, gate, scope, activeJobs, history, kitForm });
   const sheetErrors = useMemo(() => withServerErrors(gate.sheetErrors, design.serverErrors, state.values),
     [gate.sheetErrors, design.serverErrors, state.values]);
-  const kitErrors = useMemo(() => (state.kit === null ? gate.kitErrors
-    : withServerKitErrors(gate.kitErrors, design.serverKitErrors, state.kit)), [gate.kitErrors, design.serverKitErrors, state.kit]);
+  const kitErrors = useMemo(() => withServerKitErrors(gate.kitErrors, design.serverKitErrors),
+    [gate.kitErrors, design.serverKitErrors]);
 
   const { moment } = design;
   const isSetup = moment.kind === "setup";

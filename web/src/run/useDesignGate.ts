@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 
 import type { FieldValue, KitForm, KitFormSchema, RunDepth } from "../api/types";
 import { assumptionErrors, type AssumptionGroupModel } from "../sheet/assumptionModel";
-import { kitErrors, kitFields } from "../sheet/kitModel";
+import { kitErrors } from "../sheet/kitModel";
 import type { SheetModel } from "../sheet/sheetModel";
 import { sheetErrors } from "../sheet/validate";
 import type { ParseKind } from "../composer/useMissionChat";
@@ -32,9 +32,9 @@ export interface DesignGate {
    */
   blocker: string | null;
   /**
-   * For a press on a blocked Design: focuses the first invalid field, on the sheet, in the assumptions or in the
-   * kit. False when
-   * nothing is invalid or the field is not on the page (a collapsed sheet): expand the sheet, then call it again.
+   * For a press on a blocked Design: focuses the first invalid field, on the sheet, in the assumptions or in the kit.
+   * False when nothing is invalid or the field is not on the page (a collapsed sheet): expand the sheet, then call it
+   * again.
    */
   showFirstProblem: () => boolean;
 }
@@ -45,14 +45,14 @@ export function useDesignGate(input: DesignGateInput): DesignGate {
   const { model, values, groups, assumptions, depth, parsePending = null, kitForm = null, kit = null } = input;
   const sheet = useMemo(() => sheetErrors(model, values), [model, values]);
   const assumption = useMemo(() => assumptionErrors(groups, assumptions), [groups, assumptions]);
-  const kitProblems = useMemo(() => (kitForm === null || kit === null ? NO_ERRORS : kitErrors(kitForm, kit)), [kitForm, kit]);
+  const kitProblems = useMemo(() => (kitForm === null || kit === null ? NO_ERRORS : kitErrors(kitForm, kit)),
+    [kitForm, kit]);
   const blocker = designBlocker(sheet.size + assumption.size + kitProblems.size, depth, parsePending);
 
   const showFirstProblem = useCallback((): boolean => {
-    const id = firstInvalidFieldId(model, sheet, groups, assumption, kitForm === null ? [] : kitFields(kitForm),
-      kitProblems);
+    const id = firstInvalidFieldId(model, sheet, groups, assumption, kitProblems);
     return id !== null && focusFieldById(id);
-  }, [model, sheet, groups, assumption, kitForm, kitProblems]);
+  }, [model, sheet, groups, assumption, kitProblems]);
 
   return { sheetErrors: sheet, assumptionErrors: assumption, kitErrors: kitProblems, blocker, showFirstProblem };
 }

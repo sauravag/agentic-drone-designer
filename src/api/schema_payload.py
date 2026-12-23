@@ -118,6 +118,8 @@ def _kit_form() -> dict[str, Any]:
                     "columns": _kit_columns(kit_form.TUBE_COLUMNS)}],
         "lists": [{"key": "rods", "label": kit_form.RODS_LABEL, "help": kit_form.RODS_HELP},
                   {"key": "dbox", "label": kit_form.DBOX_LABEL, "help": kit_form.DBOX_HELP}],
+        "limits": {"cell_chars": kit_form.MAX_CELL_CHARS, "list_chars": kit_form.MAX_LIST_CHARS,
+                   "table_rows": kit_form.MAX_TABLE_ROWS},
         "defaults": kit_form.kit_form(DEFAULT_FABRICATION).model_dump(mode="json", by_alias=True),
     }
 
