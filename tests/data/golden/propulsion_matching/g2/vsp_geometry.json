@@ -52,7 +52,11 @@
    "XForm.X_Rel_Location": 1.46778004,
    "XForm.Z_Rel_Location": 0.0
   },
-  "type": "Pod"
+  "size": {
+   "diameter_m": 0.058245,
+   "length_m": 0.497712
+  },
+  "type": "Fuselage"
  },
  {
   "name": "VtolBoom0",
@@ -60,7 +64,11 @@
    "XForm.X_Rel_Location": -0.328886555,
    "XForm.Z_Rel_Location": 0.0582656944
   },
-  "type": "Pod"
+  "size": {
+   "diameter_m": 0.056896,
+   "length_m": 1.817495
+  },
+  "type": "Fuselage"
  },
  {
   "name": "VtolBoom1",
@@ -68,7 +76,11 @@
    "XForm.X_Rel_Location": -0.328886555,
    "XForm.Z_Rel_Location": 0.0582656944
   },
-  "type": "Pod"
+  "size": {
+   "diameter_m": 0.056896,
+   "length_m": 1.817495
+  },
+  "type": "Fuselage"
  },
  {
   "name": "LiftRotor0",

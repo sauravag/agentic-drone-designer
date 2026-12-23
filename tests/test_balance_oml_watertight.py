@@ -54,6 +54,22 @@ def test_a_step_without_a_solid_raises_the_watertight_error(tmp_path: Path) -> N
         cad_packer._load_oml(step)
 
 
+SPLINTER_M: float = 1e-3  # OpenVSP 3.56 left a 1 mm, zero-volume splinter as the only solid of a hand-launched g1
+
+
+def test_a_step_holding_only_part_of_the_aircraft_raises_the_watertight_error(tmp_path: Path) -> None:
+    step = tmp_path / "oml.step"
+    bd.export_step(bd.Box(SPLINTER_M, SPLINTER_M, SPLINTER_M), str(step), unit=bd.Unit.M)
+    with pytest.raises(OmlNotWatertightError, match="holds a solid with .* of the aircraft's"):
+        cad_packer.check_oml_whole(step, 3.27)
+
+
+def test_a_step_holding_the_whole_aircraft_passes(tmp_path: Path) -> None:
+    step = tmp_path / "oml.step"
+    bd.export_step(bd.Box(1.0, 0.2, 0.2), str(step), unit=bd.Unit.M)
+    cad_packer.check_oml_whole(step, 0.878)  # OpenVSP's mesh reads a fraction of a per cent low
+
+
 # ------------------------------------------------- a missing solid is retried beside, and never silent (boom fix) ---
 def _near(station: float) -> set[float]:
     """`station` and the retry station beside it: neither gives a solid."""
