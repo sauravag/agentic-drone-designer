@@ -4,12 +4,14 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from src import pipeline
 from src.agent.graph import initial_state
 from src.agent.providers import LLMConfigError
+from src.agent.report import inline
 from src.schemas.state import DesignState, RunLineage
 from src.tools.sizing.mission_solver import size_aircraft
 from src.ui import agent_service
@@ -249,6 +251,54 @@ def test_rerun_with_the_parents_settings_records_no_change(tmp_path: Path, no_ke
     second = agent_service.rerun(first, change, "manual", tmp_path / "o", tmp_path / "c.db", False, False,
                                  lambda _: None, fabrication=CUSTOM_FABRICATION)
     assert second.lineage.fabrication_changes == ()
+
+
+def test_rerun_reports_each_artifact(tmp_path: Path, no_key: None) -> None:
+    first = _run(tmp_path, requirements=G1_ELECTRIC_FW)
+    change = ChangeSet(label="shorter", requirements=RequirementChanges(endurance_hours=1.5),
+                       assumptions=AssumptionChanges(), knobs=KnobChanges())
+    seen: list[tuple[str, str]] = []
+    second = agent_service.rerun(first, change, "manual", tmp_path / "o", tmp_path / "c.db", False, False,
+                                 lambda _: None, on_artifact=lambda run_id, name: seen.append((run_id, name)))
+    names = [name for _, name in seen]
+    assert {run_id for run_id, _ in seen} == {second.run_id} and second.run_id != first.run_id
+    assert names[0] == "requirements.json" and 0 < names.index("sizing.json")
+
+
+def test_a_kit_only_rerun_runs_and_no_change_at_all_is_refused(tmp_path: Path, no_key: None) -> None:
+    first = _run(tmp_path, requirements=G1_ELECTRIC_FW)
+    empty = ChangeSet(label="*No* edits", requirements=RequirementChanges(), assumptions=AssumptionChanges(),
+                      knobs=KnobChanges())
+    second = agent_service.rerun(first, empty, "manual", tmp_path / "o", tmp_path / "c.db", False, False,
+                                 lambda _: None, fabrication=CUSTOM_FABRICATION)
+    assert second.requirements == first.requirements and second.fabrication == CUSTOM_FABRICATION
+    assert second.lineage.fabrication_changes == ("bed_width_m", "bed_height_m")
+    for settings in (None, first.fabrication):
+        with pytest.raises(agent_service.NoChangeError) as refused:
+            agent_service.rerun(first, empty, "manual", tmp_path / "o", tmp_path / "c.db", False, False,
+                                lambda _: None, fabrication=settings)
+        assert str(refused.value) == agent_service.NO_CHANGE.format(label=inline("*No* edits"))
+    assert agent_service.NO_CHANGE == "'{label}' does not change anything in this design"
+
+
+def test_rerun_judges_no_change_against_the_parents_knobs_when_given(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+                                                                     no_key: None) -> None:
+    """The web passes the knobs approved on the parent; Streamlit passes none, and is judged against the defaults."""
+    started: list[Any] = []
+    monkeypatch.setattr(agent_service, "_run_agent", lambda *args: started.append(args[3]))
+    parent = agent_service.AgentRunView("converged", run_id="p", requirements=G1_ELECTRIC_FW)
+    default, kept = (ChangeSet(label="x", requirements=RequirementChanges(), assumptions=AssumptionChanges(),
+                               knobs=KnobChanges(aspect_ratio=value)) for value in (12.0, 14.0))
+
+    def rerun(change: ChangeSet, **extra: Any) -> None:
+        agent_service.rerun(parent, change, "manual", tmp_path, tmp_path / "c.db", False, False, lambda _: None, **extra)
+
+    rerun(default, parent_knobs={"aspect_ratio": 14.0})
+    rerun(kept)
+    assert started == [{"aspect_ratio": 12.0}, {"aspect_ratio": 14.0}]
+    for change, extra in ((kept, {"parent_knobs": {"aspect_ratio": 14.0}}), (default, {})):
+        with pytest.raises(agent_service.NoChangeError):
+            rerun(change, **extra)
 
 
 def test_old_lineage_records_load_without_fabrication_changes() -> None:

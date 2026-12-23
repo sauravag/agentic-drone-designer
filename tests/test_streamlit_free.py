@@ -23,6 +23,15 @@ STREAMLIT_FREE += ["src.ui.chat_store", "src.ui.chat_text", "src.ui.run_lineage"
 STREAMLIT_FREE += ["src.ui.fcs_rows", "src.ui.results_notes"]
 STREAMLIT_FREE += ["src.api.chat_payload", "src.api.chat_service", "src.api.routes_chat"]
 STREAMLIT_FREE += ["src.ui.payload_form"]
+STREAMLIT_FREE += ["src.ui.option_text"]
+STREAMLIT_FREE += ["src.ui.edit_change"]
+STREAMLIT_FREE += ["src.ui.kit_form", "src.ui.kit_labels", "src.ui.kit_errors", "src.ui.kit_diff",
+                   "src.ui.number_text"]
+STREAMLIT_FREE += ["src.ui.option_guard"]
+STREAMLIT_FREE += ["src.ui.explore_store", "src.api.run_gate", "src.api.finished_run", "src.api.options_payload",
+                   "src.api.routes_explore"]
+STREAMLIT_FREE += ["src.api.suggestions"]
+STREAMLIT_FREE += ["src.api.rerun_service", "src.api.routes_rerun", "src.api.rerun_knobs", "src.api.rule_words"]
 
 
 @pytest.mark.parametrize("module", STREAMLIT_FREE)
@@ -43,6 +52,12 @@ def test_streamlit_modules_reuse_the_moved_names() -> None:
     assert history.RunOrigin is run_lineage.RunOrigin and history.FIRST_RUN is run_lineage.FIRST_RUN
     assert assumptions_panel.GROUPS is assumption_fields.ASSUMPTION_GROUPS
     assert chat_panel.PLACEHOLDER is chat_text.PLACEHOLDER and chat_panel.SAVE_FAILURE is chat_text.SAVE_FAILURE
+    from src.ui import design_loop, option_text
+    assert design_loop.checked_text is option_text.checked_text
+    from src.ui import edit_change, edit_panel, results_panel
+    assert edit_panel.manual_change is edit_change.manual_change and edit_panel._old_text is edit_change.old_text
+    assert design_loop.RERUN_FAILURE is edit_change.RERUN_FAILURE and results_panel.EDIT_LABEL is edit_change.EDIT_LABEL
+    assert chat_panel.REVIEW_CHANGE is chat_text.REVIEW_CHANGE and chat_text.REVIEW_CHANGE == "Review this change"
     assert chat_panel.NO_LLM_CAPTION == "The design chat needs an LLM (see Describe it in words)"
 
 

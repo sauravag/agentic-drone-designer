@@ -70,7 +70,9 @@ describe("asRunDetail", () => {
     expect(read).toEqual({ run_id: "r", status: "running", message: null, summary: null, tables: {},
       texts: EMPTY_TEXTS, report_markdown: null, files: [], viewer_download_url: null, archive_url: null,
       scene_url: null, charts: NO_CHARTS, stages: [], chat: [],
-      chat_info: { opening: null, closed_reason: null }, lineage: null });
+      chat_info: { opening: null, closed_reason: null },
+      options: { note: null, explanation: null, closure: null, alternatives: null, can_explore: false }, suggestions: [],
+      lineage: null });
   });
 
   test("a malformed table drops only that table", () => {

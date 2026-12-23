@@ -5,7 +5,7 @@ Every number in a what-if row comes from the evaluator; LLM-written text is only
 caller escapes or defangs it for its own medium.
 """
 
-from typing import Callable, Final, Optional, Sequence
+from typing import Callable, Final, Mapping, Optional, Sequence
 
 from src.agent.design_chat import ChatMessage, WhatIfResult
 from src.agent.evaluator import fact_text
@@ -22,6 +22,7 @@ PLACEHOLDER: Final[str] = "Ask about this design, e.g. what would close it while
 CHAT_HEADING: Final[str] = "Design chat"
 SPINNER_TEXT: Final[str] = "Checking what-ifs with sizing + catalog…"
 STRAY_PREFIX: Final[str] = "Warning: numbers in this answer that no solver result backs: "
+REVIEW_CHANGE: Final[str] = "Review this change"  # under a proposal: opens the review, runs nothing
 NO_LLM_SHORT: Final[str] = "The design chat needs an LLM"
 LLM_FAILURE: Final[str] = "The design assistant could not answer: {error}"
 CHAT_FAILURE: Final[str] = "The design chat failed unexpectedly; details are in the server log."
@@ -44,13 +45,15 @@ def what_if_note(what_if: WhatIfResult) -> str:
     return plain("; ".join(part for part in parts if part)) or "-"
 
 
-def what_if_rows(message: ChatMessage, view: AgentRunView) -> list[dict[str, str]]:
+def what_if_rows(message: ChatMessage, view: AgentRunView,
+                 knobs: Optional[Mapping[str, float]] = None) -> list[dict[str, str]]:
+    """`knobs`: what a knob change is compared with (`change_format.change_rows`)."""
     rows: list[dict[str, str]] = []
     for what_if in message.what_ifs:
         result = what_if.result
         rows.append({
             "What-if": plain(what_if.change.label),
-            "Change": change_text(what_if.change, view, plain=True),
+            "Change": change_text(what_if.change, view, plain=True, knobs=knobs),
             "Closes": "-" if result is None else ("yes" if result.closes else "no"),
             "MTOW (kg)": fact_text(None if result is None else result.mtow_kg),
             "Group": "-" if result is None or result.dod_group is None else str(result.dod_group),
@@ -59,12 +62,12 @@ def what_if_rows(message: ChatMessage, view: AgentRunView) -> list[dict[str, str
     return rows
 
 
-def has_effect(message: ChatMessage, view: AgentRunView) -> bool:
-    """A proposal worth reviewing: it moves at least one field of the shown run."""
+def has_effect(message: ChatMessage, view: AgentRunView, knobs: Optional[Mapping[str, float]] = None) -> bool:
+    """A proposal worth reviewing: it moves at least one field of the shown run (a knob against `knobs`)."""
     change = message.proposal
     if change is None or change.is_empty() or view.requirements is None:
         return False
-    return bool(change.describe(view.requirements, view.design_assumptions))
+    return bool(change.describe(view.requirements, view.design_assumptions, knobs))
 
 
 def _unchanged(text: str) -> str:
@@ -84,11 +87,12 @@ def rounds_text(rounds: int) -> str:
     return f"{rounds} LLM round{'s' if rounds != 1 else ''} · {CHECKED_NOTE}"
 
 
-def proposal_text(message: ChatMessage, view: AgentRunView) -> Optional[str]:
+def proposal_text(message: ChatMessage, view: AgentRunView,
+                  knobs: Optional[Mapping[str, float]] = None) -> Optional[str]:
     """The plain-text proposal line, only when it changes the shown design."""
-    if message.proposal is None or not has_effect(message, view):
+    if message.proposal is None or not has_effect(message, view, knobs):
         return None
-    return f"Proposed: {change_text(message.proposal, view, plain=True)}"
+    return f"Proposed: {change_text(message.proposal, view, plain=True, knobs=knobs)}"
 
 
 def failed_gate_details(view: AgentRunView) -> list[tuple[str, str]]:

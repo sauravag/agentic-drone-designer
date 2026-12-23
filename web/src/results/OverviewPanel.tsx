@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import type { RunDetail, StageCard } from "../api/types";
 import { DataTableView, TextList } from "./DataTableView";
 import { CostByGroupChart } from "./CostByGroupChart";
@@ -21,6 +21,8 @@ interface OverviewPanelProps {
   detail: RunDetail;
   missionName: string;
   onOpenFiles: () => void;
+  /** The run's options, right after the verdict they answer. */
+  optionsPanel?: ReactNode;
 }
 
 /** The last flight card (the final attempt), or null. */
@@ -66,7 +68,7 @@ function MorePanels({ detail }: { detail: RunDetail }) {
 }
 
 /** The results Overview. Leaving it unmounts the 3D view, which aborts its fetch and disposes its engine. */
-export function OverviewPanel({ detail, missionName, onOpenFiles }: OverviewPanelProps) {
+export function OverviewPanel({ detail, missionName, onOpenFiles, optionsPanel }: OverviewPanelProps) {
   const { summary, texts, charts } = detail;
   const massId = useId();
   const costId = useId();
@@ -77,6 +79,7 @@ export function OverviewPanel({ detail, missionName, onOpenFiles }: OverviewPane
     return (
       <div className="overview">
         <VerdictBlock summary={null} texts={texts} />
+        {optionsPanel}
         <p>{SIZING_NOT_RUN_TEXT}</p>
         <StagesList stages={detail.stages} />
         <MorePanels detail={detail} />
@@ -86,6 +89,7 @@ export function OverviewPanel({ detail, missionName, onOpenFiles }: OverviewPane
   return (
     <div className="overview">
       <VerdictBlock summary={summary} texts={texts} />
+      {optionsPanel}
       <KpiStrip tiles={summary.kpis} />
       <div className="overview-row">
         <section className="overview-panel" aria-label="3D view">

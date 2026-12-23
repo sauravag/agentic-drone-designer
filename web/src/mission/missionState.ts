@@ -1,4 +1,5 @@
-import type { FieldValue, Origin, ParseChip, ParseResponse, Reference, Schema } from "../api/types";
+import type { FieldValue, KitForm, Origin, ParseChip, ParseResponse, Reference, Schema } from "../api/types";
+import { asItRuns } from "../sheet/sheetModel";
 
 /** One field's change in a hand edit, with everything Undo needs to put the field back exactly. */
 export interface EditChange {
@@ -42,6 +43,9 @@ export interface MissionState {
   parseNotes: ParseNote[];
   assumptions: Record<string, number | null>;
   assumptionDefaults: Record<string, number>;
+  /** The laser kit settings; both are null when the schema has no kit form. */
+  kit: KitForm | null;
+  kitDefaults: KitForm | null;
   /** Numbers both thread entries and parses, so every id is unique. */
   nextId: number;
   /** What is typed in the describe box and not sent yet: it outlives the results screen, and New design clears it. */
@@ -60,7 +64,9 @@ export type MissionAction =
   | { type: "agentMessage"; text: string }
   | { type: "error"; message: string; details?: string[] }
   | { type: "setAssumption"; key: string; value: number | null }
-  | { type: "resetAssumptions" };
+  | { type: "resetAssumptions" }
+  | { type: "setKit"; kit: KitForm }
+  | { type: "resetKit" };
 
 const FIRST_ID = 1;
 
@@ -73,6 +79,7 @@ function assumptionDefaultsOf(schema: Schema): Record<string, number> {
 
 export function initMission(schema: Schema): MissionState {
   const assumptionDefaults = assumptionDefaultsOf(schema);
+  const kitDefaults = schema.fabrication.form?.defaults ?? null;
   return {
     defaults: { ...schema.defaults },
     values: { ...schema.defaults },
@@ -83,6 +90,8 @@ export function initMission(schema: Schema): MissionState {
     parseNotes: [],
     assumptions: { ...assumptionDefaults },
     assumptionDefaults,
+    kit: kitDefaults,
+    kitDefaults,
     nextId: FIRST_ID,
     describeText: "",
   };
@@ -133,6 +142,7 @@ function newDesign(state: MissionState): MissionState {
     thread: [],
     parseNotes: [],
     assumptions: { ...state.assumptionDefaults },
+    kit: state.kitDefaults,
     describeText: "",
   };
 }
@@ -149,7 +159,8 @@ function applyReference(state: MissionState, reference: Reference): MissionState
 
 function applyParse(state: MissionState, response: ParseResponse, knownKeys: ReadonlySet<string>): MissionState {
   const parseId = state.nextId;
-  const stated = Object.entries(response.fields).filter(([k]) => knownKeys.has(k));
+  const stated = Object.entries(response.fields).filter(([k]) => knownKeys.has(k))
+    .map(([k, value]): [string, FieldValue] => [k, asItRuns(k, value, state.defaults[k])]);
   const notes = response.notes.map((text, i) => ({ text, fields: [...(response.note_fields[i] ?? [])], parseId }));
   const filled: MissionState = {
     ...writeFields(state, stated, "chat", parseId),
@@ -243,5 +254,9 @@ export function missionReducer(state: MissionState, action: MissionAction): Miss
       return setAssumption(state, action.key, action.value);
     case "resetAssumptions":
       return { ...state, assumptions: { ...state.assumptionDefaults } };
+    case "setKit":
+      return state.kitDefaults === null ? state : { ...state, kit: action.kit };
+    case "resetKit":
+      return { ...state, kit: state.kitDefaults };
   }
 }

@@ -5,7 +5,8 @@ import { parseResponse, REFERENCES, SCHEMA } from "../test/fixtures";
 import { buildSheetModel } from "../sheet/sheetModel";
 import { initMission, missionReducer, type MissionAction, type MissionState } from "./missionState";
 import {
-  buildRunRequest, changedAssumptions, fieldsSetCount, notesToSend, PARSE_NOTES_MAX, runSource,
+  buildRunRequest, changedAssumptions, changedCount, fieldsSetCount, kitAtDefault, notesToSend, PARSE_NOTES_MAX,
+  runSource,
 } from "./selectors";
 
 const keys: ReadonlySet<string> = new Set(buildSheetModel(SCHEMA).byKey.keys());
@@ -77,8 +78,43 @@ test("changedAssumptions is null at the defaults and refuses a blank value", () 
   expect(() => changedAssumptions(blank)).toThrow(/liion_max_c_rate/);
 });
 
+test("the kit is sent only when it differs from the defaults", () => {
+  const defaults = SCHEMA.fabrication.form!.defaults;
+  expect(kitAtDefault(initMission(SCHEMA))).toBe(true);
+  expect(buildRunRequest(initMission(SCHEMA), "quick")).not.toHaveProperty("kit");
+  const kit = { ...defaults, values: { ...defaults.values, bed_width_m: 500 } };
+  const s = run({ type: "setKit", kit });
+  expect(kitAtDefault(s)).toBe(false);
+  expect(buildRunRequest(s, "quick").kit).toBe(kit);
+  expect(buildRunRequest(run({ type: "setKit", kit: structuredClone(defaults) }), "quick")).not.toHaveProperty("kit");
+  const older = initMission({ ...SCHEMA, fabrication: { ...SCHEMA.fabrication, form: null } });
+  expect(kitAtDefault(older)).toBe(true);
+  expect(buildRunRequest(older, "quick")).not.toHaveProperty("kit");
+});
+
 test("fieldsSetCount counts every field not at its default origin", () => {
   expect(fieldsSetCount(initMission(SCHEMA))).toBe(0);
   const s = run(parsed({ endurance_hours: 6 }, [], []), { type: "edit", changes: { cruise_speed_ms: 22 } });
   expect(fieldsSetCount(s)).toBe(2);
+});
+
+test("a Jetson switch the ARK stack overrules is not counted: its row reads as default", () => {
+  const s = missionReducer(initMission(SCHEMA), { type: "edit",
+    changes: { companion_computer: true, flight_controller: "ark_jetson_pab" } });
+  expect(fieldsSetCount(s)).toBe(1);
+});
+
+test("changedCount adds the assumptions and the kit to the fields; fieldsSetCount stays the fields alone", () => {
+  const defaults = SCHEMA.fabrication.form!.defaults;
+  const kit = { ...defaults, rods: "3", values: { ...defaults.values, bed_width_m: 500 } };
+  const kitOnly = run({ type: "setKit", kit });
+  const assumptionOnly = run({ type: "setAssumption", key: "liion_max_c_rate", value: 4 });
+  expect([initMission(SCHEMA), kitOnly, assumptionOnly].map(changedCount)).toEqual([0, 2, 1]);
+  expect([kitOnly, assumptionOnly].map(fieldsSetCount)).toEqual([0, 0]);
+  const all = run({ type: "setKit", kit }, { type: "setAssumption", key: "liion_max_c_rate", value: null },
+    { type: "edit", changes: { endurance_hours: 3 } });
+  expect(changedCount(all)).toBe(4);
+  const reset = [{ type: "resetKit" }, { type: "resetAssumptions" }] as const;
+  expect(changedCount(reset.reduce<MissionState>(missionReducer, all))).toBe(1);
+  expect(changedCount(initMission({ ...SCHEMA, fabrication: { ...SCHEMA.fabrication, form: null } }))).toBe(0);
 });

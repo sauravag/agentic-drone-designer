@@ -12,8 +12,8 @@ export const CHAT_NO_LLM = "The design chat needs an LLM";
 
 export const CHAT_BOX_LABEL = "Ask about this design";
 export const WHAT_IFS_CAPTION = "What-ifs checked";
-/** Under a proposal until 5b adds "Review this change". */
-export const REVIEW_LATER = "Reviewing and re-running a proposed change comes in a later version.";
+/** Under a proposal: opens its review and runs nothing. Pinned by `tests/test_web_rerun_constants.py`. */
+export const REVIEW_CHANGE = "Review this change";
 
 /** Why the box is off when no LLM is configured, and where to read how to set one. */
 export function noLlmText(): string {

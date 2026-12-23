@@ -4,11 +4,14 @@
  */
 import type { FieldValue } from "../api/types";
 import type { SheetModel } from "../sheet/sheetModel";
+import { fieldsRead } from "../sheet/sheetRules";
 
-/** A server error on one field, with the value it was about: it shows only while the field still holds that value. */
+/** A server error on one field, with the values it was about: it shows only while they are all still on the sheet. */
 export interface ServerFieldError {
   message: string;
   value: FieldValue;
+  /** For a rule between fields: what else it read. */
+  others?: Readonly<Record<string, FieldValue>>;
 }
 
 export type ServerFieldErrors = ReadonlyMap<string, ServerFieldError>;
@@ -20,14 +23,13 @@ export interface SplitFieldErrors {
 
 const LABEL_SEPARATOR = ": ";
 
-/** The field whose label starts the error; the longest label wins, as one label may start another. */
-function fieldFor(detail: string, model: SheetModel): { key: string; label: string } | null {
-  let best: { key: string; label: string } | null = null;
-  for (const [key, field] of model.byKey) {
-    const fits = detail.startsWith(`${field.label}${LABEL_SEPARATOR}`);
-    if (fits && (best === null || field.label.length > best.label.length)) best = { key, label: field.label };
-  }
-  return best;
+/** The field whose label starts the error, with the rest of it; the longest label wins, as one may start another. */
+export function fieldFor<T extends { label: string }>(detail: string, fields: Iterable<T>):
+  { field: T; message: string } | null {
+  const [field] = [...fields].filter(({ label }) => detail.startsWith(`${label}${LABEL_SEPARATOR}`))
+    .sort((a, b) => b.label.length - a.label.length);
+  return field === undefined ? null
+    : { field, message: detail.slice(field.label.length + LABEL_SEPARATOR.length) };
 }
 
 export function splitFieldErrors(details: readonly string[], model: SheetModel,
@@ -35,21 +37,28 @@ export function splitFieldErrors(details: readonly string[], model: SheetModel,
   const onFields = new Map<string, ServerFieldError>();
   const rest: string[] = [];
   for (const detail of details) {
-    const field = fieldFor(detail, model);
-    if (field === null || onFields.has(field.key)) {
+    const found = fieldFor(detail, model.byKey.values());
+    if (found === null || onFields.has(found.field.key)) {
       rest.push(detail);
       continue;
     }
-    const message = detail.slice(field.label.length + LABEL_SEPARATOR.length);
-    onFields.set(field.key, { message, value: sent[field.key] ?? null });
+    const { field: { key }, message } = found;
+    const others = fieldsRead(key, message).filter((name) => name !== key);
+    onFields.set(key, { message, value: sent[key] ?? null,
+      ...(others.length > 0 && { others: Object.fromEntries(others.map((name) => [name, sent[name] ?? null])) }) });
   }
   return { onFields, rest };
 }
 
-/** The errors the sheet shows: the server's, while their field is unchanged, under the sheet's own (which win). */
+function stillHolds(key: string, { value, others = {} }: ServerFieldError,
+  values: Record<string, FieldValue>): boolean {
+  return Object.entries({ ...others, [key]: value }).every(([name, sent]) => Object.is(values[name] ?? null, sent));
+}
+
+/** What the sheet shows: the server's errors, while what they are about is unchanged, under its own (which win). */
 export function withServerErrors(local: ReadonlyMap<string, string>, server: ServerFieldErrors,
   values: Record<string, FieldValue>): ReadonlyMap<string, string> {
   if (server.size === 0) return local;
-  const current = [...server].filter(([key, error]) => Object.is(values[key] ?? null, error.value));
+  const current = [...server].filter(([key, error]) => stillHolds(key, error, values));
   return new Map([...current.map(([key, error]) => [key, error.message] as const), ...local]);
 }

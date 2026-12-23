@@ -3,7 +3,7 @@
  * messages, and a capped box. With no LLM, or on a run that cannot chat, the box is off and says why (spec
  * decision 6). New messages are read once through the log; a failed send is spoken once in the box's own status.
  */
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import type { ChatInfo, ChatEntry, ChatOpening, Meta } from "../api/types";
@@ -12,6 +12,7 @@ import { capCountText, isAtCap as reachesCap } from "../composer/textCap";
 import { clipToChars } from "../format/text";
 import { CHAT_BOX_LABEL, CHAT_HEADING, CHAT_PLACEHOLDER, CHAT_SENDING, chatCapText, noLlmText } from "./chatCopy";
 import { AGENT_ROLE, ChatEntryView } from "./ChatEntryView";
+import { type FollowUpActions, FollowUps } from "./FollowUps";
 import { useRunChat } from "./useRunChat";
 import "./Chat.css";
 
@@ -21,6 +22,15 @@ export interface RunChatProps {
   info: ChatInfo;
   llm: Meta["llm"];
   maxChars: number;
+  /** The question left unsent when this chat was last on screen, and where to keep it when it goes. */
+  unsent?: UnsentQuestion;
+  /** The run's follow-up chips and what they and the proposals can open. */
+  followUps?: FollowUpActions;
+}
+
+export interface UnsentQuestion {
+  textFor: (runId: string) => string;
+  keep: (runId: string, text: string) => void;
 }
 
 function OpeningView({ opening }: { opening: ChatOpening }) {
@@ -48,14 +58,16 @@ function closedNote(info: ChatInfo, llm: Meta["llm"]): string | null {
   return llm.available ? info.closed_reason : noLlmText();
 }
 
-export function RunChat({ runId, initial, info, llm, maxChars }: RunChatProps) {
+export function RunChat({ runId, initial, info, llm, maxChars, unsent, followUps }: RunChatProps) {
   const chat = useRunChat(runId, initial);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => unsent?.textFor(runId) ?? "");
+  useEffect(() => { unsent?.keep(runId, text); }, [unsent, runId, text]);
   const box = useRef<HTMLTextAreaElement>(null);
   const headingId = useId();
   const boxId = useId();
   const noteId = useId();
   const countId = useId();
+  const sendingId = useId();
   const note = closedNote(info, llm);
   const trimmed = text.trim();
   const canSubmit = note === null && !chat.sending && trimmed.length > 0;
@@ -88,11 +100,17 @@ export function RunChat({ runId, initial, info, llm, maxChars }: RunChatProps) {
         <ol>
           {/* Keyed by position: the server only appends to a chat, so an index always names the same message. */}
           {chat.entries.map((entry, i) => (
-            <li key={i}><ChatEntryView entry={entry} answerNumber={numbers[i] ?? 0} /></li>
+            <li key={i}><ChatEntryView entry={entry} answerNumber={numbers[i] ?? 0}
+              rerun={followUps?.rerun} /></li>
           ))}
         </ol>
       </div>
-      {chat.sending && <p className="chat-sending" aria-busy="true">{CHAT_SENDING}</p>}
+      {chat.sending && <p id={sendingId} className="chat-sending" aria-busy="true">{CHAT_SENDING}</p>}
+      {/* A chip's question goes by itself: the text typed in the box is the user's next one, and stays. */}
+      {followUps !== undefined && (
+        <FollowUps {...followUps} closedId={note === null ? null : noteId} onAsk={(message) => void chat.send(message)}
+          chatOffId={note !== null ? noteId : chat.sending ? sendingId : null} />
+      )}
       <form className="chat-composer" onSubmit={handleSubmit}>
         <label className="visually-hidden" htmlFor={boxId}>{CHAT_BOX_LABEL}</label>
         <textarea

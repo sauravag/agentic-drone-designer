@@ -484,7 +484,7 @@ test("the copy is the plan's", () => {
 });
 
 test("the open row is a full-width button with a focus ring", () => {
-  expect(railCss).toMatch(/\.rail-open\s*{[^}]*width:\s*100%/);
+  expect(railCss).toMatch(/\.rail-open\s*{[^}]*width:\s*calc\(100% \+ 16px\)/);
   expect(railCss).toMatch(/\.rail-open:focus-visible\s*{[^}]*2px solid var\(--focus\)/);
   expect(railCss).toMatch(/\.rail-change\s*{[^}]*color:\s*var\(--muted\)/);
 });
@@ -613,4 +613,9 @@ test("an open run not yet listed under Earlier leaves the watched job's row curr
   renderRail({ activeJobs: [RUNNING_JOB], watchingJobId: "j1", openRunId: "not-listed-yet" });
   expect(document.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
   expect(screen.getByText("Coastal patrol · Running")).toHaveAttribute("aria-current", "true");
+});
+
+test("the focus ring of a run is drawn inside its row, which fills a list that cuts off what sticks out", () => {
+  expect(railCss).toMatch(/\.rail-earlier {[^}]*overflow-y: auto;/);
+  expect(railCss).toMatch(/\.rail-open:focus-visible {[^}]*outline-offset: -2px;/);
 });

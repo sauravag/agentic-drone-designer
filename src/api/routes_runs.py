@@ -82,6 +82,21 @@ def _write_origin(outputs_root: Path, spec: RunSpec, run_id: str) -> None:
     write_origin(outputs_root / run_id, spec.origin)
 
 
+def submit_design(request: Request, spec: RunSpec) -> str:
+    """Queue the design (a new run or a re-run) and return its job id; ApiError 409 `busy` when the queue is full."""
+    settings: ApiSettings = request.app.state.settings
+    jobs: JobManager = request.app.state.jobs
+    try:
+        # origin.json is written with the run's first file, so even an interrupted run keeps it
+        return jobs.submit(partial(request.app.state.runner, spec, settings),
+                           plan_steps(False, spec.with_aero_cad, spec.with_sitl),
+                           on_run_folder=partial(_write_origin, settings.outputs_root, spec),
+                           describe_stage=partial(stage_card_json, settings.outputs_root),
+                           mission_name=spec.requirements.mission_name)
+    except JobQueueFull:
+        raise ApiError(HTTP_CONFLICT, "busy", QUEUE_FULL_MESSAGE) from None
+
+
 @router.post("/api/runs")
 def post_run(body: RunRequest, request: Request) -> JSONResponse:
     """202 with the job id, or 200 with a clarification (FPV). Toolchain and sheet problems never reach the queue."""
@@ -89,18 +104,7 @@ def post_run(body: RunRequest, request: Request) -> JSONResponse:
         spec = build_spec(body, pipeline.aero_cad_available(), pipeline.sitl_available())
     except ClarificationNeeded as question:
         return JSONResponse({"job_id": None, "clarification": question.message})
-    settings: ApiSettings = request.app.state.settings
-    jobs: JobManager = request.app.state.jobs
-    try:
-        # origin.json is written with the run's first file, so even an interrupted run keeps it
-        job_id = jobs.submit(partial(request.app.state.runner, spec, settings),
-                             plan_steps(False, spec.with_aero_cad, spec.with_sitl),
-                             on_run_folder=partial(_write_origin, settings.outputs_root, spec),
-                             describe_stage=partial(stage_card_json, settings.outputs_root),
-                             mission_name=spec.requirements.mission_name)
-    except JobQueueFull:
-        raise ApiError(HTTP_CONFLICT, "busy", QUEUE_FULL_MESSAGE) from None
-    return JSONResponse({"job_id": job_id, "clarification": None}, status_code=HTTP_ACCEPTED)
+    return JSONResponse({"job_id": submit_design(request, spec), "clarification": None}, status_code=HTTP_ACCEPTED)
 
 
 @router.get("/api/runs")
@@ -179,7 +183,8 @@ def get_run(run_id: str, request: Request) -> dict:
         return body
     # never offer a link that would answer 409 while the run is still writing its files
     return {**body, "status": STATUS_RUNNING, "archive_url": None, "viewer_download_url": None, "scene_url": None,
-            "chat_info": {**body["chat_info"], "closed_reason": CHAT_RUN_ACTIVE}}
+            "chat_info": {**body["chat_info"], "closed_reason": CHAT_RUN_ACTIVE},
+            "options": {**body["options"], "can_explore": False}}
 
 
 def close_fd(fd: int) -> None:

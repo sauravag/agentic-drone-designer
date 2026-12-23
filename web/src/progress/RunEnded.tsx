@@ -35,7 +35,7 @@ export function RunEnded({ ended, onBackToSheet }: RunEndedProps) {
       </h2>
       {outcome.message !== null && <p>{outcome.message}</p>}
       <RunIdLine runId={outcome.runId} />
-      <button type="button" onClick={onBackToSheet}>
+      <button type="button" className="button" onClick={onBackToSheet}>
         {BACK_TO_SHEET}
       </button>
       {progress !== null && <ProgressDetails progress={progress} />}

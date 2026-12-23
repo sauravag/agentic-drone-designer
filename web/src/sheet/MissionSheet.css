@@ -45,6 +45,8 @@
 }
 
 .sheet-body {
+  /* Holds the visually hidden (absolute) text of a long section, which would else make the page itself scroll. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -63,9 +65,17 @@
   border: 0;
 }
 
+/* Stays in sight however far the sheet is scrolled: disabled number boxes look much like live ones. */
 .sheet-readonly {
-  margin: 8px 0;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--side);
   color: var(--muted);
+  font-size: 12.5px;
 }
 
 .sheet-legend {
@@ -164,6 +174,15 @@
   color: var(--origin-user);
 }
 
+/* What the value was can be long, so it takes lines of its own rather than squeezing the bounds. */
+.sheet-row[data-was] .sheet-row-meta {
+  flex-wrap: wrap;
+}
+
+.sheet-row[data-was] .sheet-origin {
+  overflow-wrap: anywhere;
+}
+
 .sheet-control {
   display: flex;
   justify-content: flex-end;
@@ -186,6 +205,21 @@
 .sheet-number {
   font-family: var(--font-mono);
   text-align: right;
+}
+
+/* A value that cannot be changed here: plain readable text in a dashed box, as tall as its text. */
+.sheet-control .sheet-locked {
+  height: auto;
+  min-height: 24px;
+  padding: 3px 6px;
+  border-style: dashed;
+  border-color: var(--line2);
+  background: transparent;
+  field-sizing: content;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  resize: none;
+  cursor: not-allowed;
 }
 
 .sheet-control [aria-invalid="true"] {
@@ -216,6 +250,11 @@
   transition: left 0.2s;
 }
 
+.sheet-switch[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .sheet-switch:checked {
   background: var(--accent);
 }
@@ -242,7 +281,7 @@
   }
 }
 
-/* Design assumptions: reuse the row styles; tokens only, so light and dark both work. */
+/* Design assumptions and the laser kit: reuse the row styles; tokens only, so light and dark both work. */
 .assumptions {
   padding: 4px 16px 8px;
 }
@@ -297,6 +336,109 @@
   margin: 6px 0 0;
   color: var(--muted);
   font-size: 11.5px;
+}
+
+/* What a setting means, under its row's label and box. */
+.sheet-help {
+  grid-column: 1 / -1;
+  margin: 1px 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+/* The laser kit's stock tables. The columns share the sheet's width, so a table never scrolls sideways. */
+.assumptions-details .assumptions-details {
+  margin-top: 8px;
+}
+
+.kit-stock[data-origin="user"] .sheet-origin {
+  color: var(--origin-user);
+}
+
+.kit-stock .sheet-origin {
+  margin-left: 6px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.kit-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.kit-col-row {
+  width: 22px;
+}
+
+/* Beside text, a number needs only a few digits' room. */
+.kit-table:has(.kit-col-text) .kit-col-number {
+  width: 56px;
+}
+
+.kit-col-remove {
+  width: 26px;
+}
+
+.kit-table th {
+  padding: 2px 3px 2px 0;
+  color: var(--muted);
+  font: 500 10.5px var(--font-body);
+  text-align: left;
+  vertical-align: bottom;
+}
+
+/* On the line of the row's first box, however tall a wrapped cell makes the row. */
+.kit-table tbody th {
+  padding-top: 7px;
+  vertical-align: top;
+}
+
+.kit-table td {
+  padding: 2px 3px 2px 0;
+  vertical-align: top;
+}
+
+.kit-table td [aria-invalid="true"] {
+  border-color: var(--red);
+}
+
+/* Grows with its text where the browser can (field-sizing); elsewhere it is two lines and scrolls. */
+.kit-table textarea {
+  display: block;
+  height: auto;
+  min-height: 24px;
+  padding: 3px 5px;
+  field-sizing: content;
+  font-size: 11.5px;
+  line-height: 1.35;
+  resize: none;
+}
+
+.kit-remove {
+  width: 24px;
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.kit-remove:hover {
+  border-color: var(--line2);
+  color: var(--text);
+}
+
+.assumptions-reset[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+/* Stands on its own under the assumptions, so it brings the section's gutters. */
+.sheet-kit-note {
+  padding: 0 16px 8px;
 }
 
 /* Collapsed to the shell's 52 px strip: only the toggle shows; the title stays for screen readers. */

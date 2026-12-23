@@ -1,12 +1,12 @@
 /**
  * The guard for the run JSON. Every key added since Phase 1 is optional (an older record reads with defaults), and one
- * bad part drops only itself: a table, tile, gate, file, card, chart or text. Only `run_id`, `status` and a present
+ * bad part drops only itself: a table, tile, gate, file, card, chart, text, option or chip. Only `run_id`, `status` and a present
  * summary's `verdict.{kind,label,sentence}` are required, else ApiRequestError(0, "bad_response").
  * Unknown keys are dropped, except the keys of `tables`, which pass through for the "More results" view.
  */
-import { ApiRequestError, BAD_RESPONSE_MESSAGE } from "./client";
 import { stageCardOrNull } from "./jobEventGuards";
-import { Malformed, bad, obj, str, tableOrNull, textOrNull } from "./guardPrimitives";
+import { keepGood, num, obj, orBadResponse, str, stringsOf, tableOrNull, textOrNull } from "./guardPrimitives";
+import { runOptions, suggestions } from "./optionGuards";
 import { chatEntries, chatInfo, lineageText } from "./chatGuards";
 import type {
   CostGroupBar, DataTable, GateLine, KpiTile, MassItem, RunCharts, RunDetail, RunFileLink, RunSummary, RunTexts,
@@ -35,27 +35,6 @@ const NULLABLE_TEXT_KEYS = ["experimental_banner", "kit_summary", "cost_footnote
   "non_convergence", "rc_loss", "critic_note", "gust_characterisation"] as const;
 const TEXT_LIST_KEYS = ["warnings", "assumptions", "cost_warnings"] as const;
 const NULLABLE_LIST_KEYS = ["avionics_notes", "structure_estimates"] as const;
-
-function num(raw: unknown): number {
-  return typeof raw === "number" && Number.isFinite(raw) ? raw : bad();
-}
-
-/** The string items of a list; a missing or wrong-typed list reads as empty, a non-string item is dropped. */
-function stringsOf(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string") : [];
-}
-
-/** Each readable item of a list; one that throws is dropped. */
-function keepGood<T>(raw: unknown, read: (item: unknown) => T): T[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((item) => {
-    try {
-      return [read(item)];
-    } catch {
-      return [];
-    }
-  });
-}
 
 function tables(raw: unknown): Record<string, DataTable> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
@@ -150,16 +129,13 @@ function stageCards(raw: unknown): StageCard[] {
 }
 
 export function asRunDetail(raw: unknown): RunDetail {
-  try {
+  return orBadResponse(() => {
     const o = obj(raw);
     return { run_id: str(o.run_id), status: str(o.status), message: textOrNull(o.message), summary: summary(o.summary),
       tables: tables(o.tables), texts: texts(o.texts), report_markdown: textOrNull(o.report_markdown),
       files: keepGood(o.files, fileLink), viewer_download_url: textOrNull(o.viewer_download_url),
       scene_url: textOrNull(o.scene_url), archive_url: textOrNull(o.archive_url), charts: charts(o.charts),
       stages: stageCards(o.stages), chat: chatEntries(o.chat), chat_info: chatInfo(o.chat_info),
-      lineage: lineageText(o.lineage) };
-  } catch (error) {
-    if (!(error instanceof Malformed)) throw error;
-    throw new ApiRequestError(0, "bad_response", BAD_RESPONSE_MESSAGE);
-  }
+      options: runOptions(o.options), suggestions: suggestions(o.suggestions), lineage: lineageText(o.lineage) };
+  });
 }

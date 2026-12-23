@@ -2,13 +2,47 @@ import { expect, test } from "vitest";
 
 import { buildSheetModel } from "../sheet/sheetModel";
 import { SCHEMA } from "../test/fixtures";
-import { boundText, formatFieldValue, formatNumber, parseNumberText } from "./number";
+import { boundText, formatFieldValue, formatInputNumber, formatNumber, formatNumberChange, parseNumberText } from "./number";
 
 test("formats with the schema's printf format", () => {
   expect(formatNumber(1, "%.4f")).toBe("1.0000");
   expect(formatNumber(8.333333, "%.2f")).toBe("8.33");
   expect(formatNumber(15, "%.0f")).toBe("15");
   expect(formatNumber(0.5335, null)).toBe("0.5335");
+});
+
+const look = (format: string | null, roundedDefault?: number) => ({ format, roundedDefault });
+
+test.each<[number, string | null, string, string]>([
+  // value, format, as typed by the person, as it came from the server
+  [15, "%.0f", "15", "15"], [2, "%.1f", "2.0", "2.0"], [0.64, "%.4f", "0.6400", "0.6400"], [600, null, "600", "600"],
+  [15.4, "%.0f", "15.4", "15.4"], [0.64001, "%.4f", "0.64001", "0.64001"], [-0.4, "%.0f", "-0.4", "-0.4"],
+  [27.77777777777778, "%.1f", "27.77777777777778", "27.7778"], [1234.567, "%.0f", "1234.567", "1234.57"],
+  [15.0000001, "%.0f", "15.0000001", "15"], [2.0000001, "%.1f", "2.0000001", "2.0"],
+  [1234567.8, null, "1234567.8", "1234568"], // the whole part is never rounded
+  [0.000000123456789, null, "0.000000123456789", "0.000000123457"], [-0, "%.1f", "0.0", "0.0"],
+])("%d in %s reads %s when typed, else %s", (value, format, typed, given) => {
+  expect(formatInputNumber(value, look(format), true)).toBe(typed);
+  expect(parseNumberText(typed)).toBe(value + 0);
+  expect(formatInputNumber(value, look(format), false)).toBe(given);
+});
+
+test("a field's own long default keeps its short look", () => {
+  expect(formatInputNumber(8.333333333333334, look("%.2f", 8.333333333333334), true)).toBe("8.33");
+  expect(formatInputNumber(8.336, look("%.2f", 8.333333333333334), true)).toBe("8.336");
+});
+
+test.each<[number, boolean, number, string, string]>([
+  [27.7778, true, 27.77777777777778, "27.7778", "27.77778"],
+  [27.777779, false, 27.777778, "27.777779", "27.777778"],
+  [27.77777777777778, false, 27.77777777777779, "27.77777777777778", "27.77777777777779"],
+  [15.4, true, 15, "15.4", "15"],
+])("%d (typed: %s) beside %d never look equal", (value, isTyped, was, text, wasText) => {
+  expect(formatNumberChange(look("%.0f"), value, isTyped, was)).toEqual({ text, was: wasText });
+});
+
+test("a typed minus zero is zero", () => {
+  expect(parseNumberText("-0.0")).toBe(0);
 });
 
 test("a format that is not %.Nf falls back to the plain number", () => {
@@ -61,6 +95,8 @@ test("formatFieldValue shows a list or object value as its JSON text", () => {
 test("formatFieldValue formats numbers and text, and copes with an unknown field", () => {
   const model = buildSheetModel(SCHEMA);
   expect(formatFieldValue(model.byKey.get("payload_mass_kg"), 1)).toBe("1.0000");
+  expect(formatFieldValue(model.byKey.get("combat_radius_km"), 15.4)).toBe("15.4");
+  expect(formatFieldValue(model.byKey.get("hand_launch_max_stall_speed_ms"), 8.333333333333334)).toBe("8.33");
   expect(formatFieldValue(model.byKey.get("companion_computer"), false)).toBe("no");
   expect(formatFieldValue(model.byKey.get("mission_name"), "Recon")).toBe("Recon");
   expect(formatFieldValue(undefined, 3.25)).toBe("3.25");

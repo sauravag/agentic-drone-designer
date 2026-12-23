@@ -1,4 +1,6 @@
-import type { RunDepth, RunRequestBody } from "../api/types";
+import type { KitForm, RunDepth, RunRequestBody } from "../api/types";
+import { effectiveOrigins } from "../sheet/arkStack";
+import { changedKitCount, isKitChanged } from "../sheet/kitModel";
 import type { MissionState, ParseNote } from "./missionState";
 
 /** Mirrors the API's `PARSE_NOTES_MAX` (`src/api/run_service.py`). */
@@ -27,12 +29,24 @@ export function runSource(state: MissionState): "description" | "form" {
 }
 
 export function fieldsSetCount(state: MissionState): number {
-  return Object.values(state.origins).filter((o) => o !== "default").length;
+  return Object.values(effectiveOrigins(state.origins, state.values)).filter((o) => o !== "default").length;
+}
+
+function isAssumptionChanged(state: MissionState, key: string): boolean {
+  return !Object.is(state.assumptions[key], state.assumptionDefaults[key]);
+}
+
+/** Everything on the sheet that is not at its default: the fields, the assumptions and the parts of the laser kit. */
+export function changedCount(state: MissionState): number {
+  const { kit, kitDefaults, assumptionDefaults } = state;
+  const assumptions = Object.keys(assumptionDefaults).filter((key) => isAssumptionChanged(state, key)).length;
+  const kitParts = kit === null || kitDefaults === null ? 0 : changedKitCount(kit, kitDefaults);
+  return fieldsSetCount(state) + assumptions + kitParts;
 }
 
 /** True while every design assumption still holds its default (a blank one does not). */
 export function assumptionsAtDefault(state: MissionState): boolean {
-  return Object.keys(state.assumptionDefaults).every((k) => Object.is(state.assumptions[k], state.assumptionDefaults[k]));
+  return !Object.keys(state.assumptionDefaults).some((key) => isAssumptionChanged(state, key));
 }
 
 /**
@@ -47,6 +61,16 @@ export function changedAssumptions(state: MissionState): Record<string, number> 
     if (typeof value !== "number") throw new Error(`Assumption ${k} has no value; validate before starting a run.`);
     return [k, value];
   }));
+}
+
+/** The kit settings when they differ from the defaults, else `null` (also when the schema has no kit form). */
+export function changedKit(state: MissionState): KitForm | null {
+  const { kit, kitDefaults } = state;
+  return kit !== null && kitDefaults !== null && isKitChanged(kit, kitDefaults) ? kit : null;
+}
+
+export function kitAtDefault(state: MissionState): boolean {
+  return changedKit(state) === null;
 }
 
 /**
@@ -64,5 +88,6 @@ export function buildRunRequest(state: MissionState, depth: RunDepth): RunReques
     source: runSource(state),
   };
   const assumptions = changedAssumptions(state);
-  return assumptions === null ? body : { ...body, design_assumptions: assumptions };
+  const kit = changedKit(state);
+  return { ...body, ...(assumptions !== null && { design_assumptions: assumptions }), ...(kit !== null && { kit }) };
 }

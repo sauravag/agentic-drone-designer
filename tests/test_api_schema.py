@@ -56,6 +56,13 @@ def test_schema_carries_sixteen_assumptions_and_the_kit_defaults(client):
     assert body["fabrication"]["defaults"] == DEFAULT_FABRICATION.model_dump(mode="json")
 
 
+def test_schema_describes_the_kit_form(client):
+    form = client.get("/api/schema").json()["fabrication"]["form"]
+    assert form["caption"].endswith("birch ply.") and form["advanced_title"] == "Structural allowables (advanced)"
+    assert [f["label"] for f in form["core"]] == ["Bed width (mm)", "Bed height (mm)", "Margin (mm)", "Kerf (mm)"]
+    assert form["defaults"]["values"]["bed_width_m"] == 600.0 and form["defaults"]["rods"] == "3, 4, 5, 6, 8"
+
+
 def test_references_are_the_seven_examples(client):
     refs = client.get("/api/references").json()
     assert [r["name"] for r in refs] == list(EXAMPLE_MISSIONS)

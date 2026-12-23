@@ -156,7 +156,7 @@ test("collapsed to its narrow strip, the sheet keeps only the toggle in view", (
 test("a number field shows a new value that arrives from outside", () => {
   const { rerender } = renderSheet();
   rerender({ values: { ...SCHEMA.defaults, endurance_hours: 6.25 } });
-  expect(screen.getByLabelText("Endurance (h)")).toHaveValue((6.25).toFixed(1));
+  expect(screen.getByLabelText("Endurance (h)")).toHaveValue("6.25"); // what is sent, not "6.3"
 });
 
 /** Reads the boxes in a layout effect: after the DOM update, before any passive effect has run. */

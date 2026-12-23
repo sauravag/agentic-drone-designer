@@ -118,7 +118,7 @@ def _set_fields(model: BaseModel) -> dict[str, object]:
     return {name: value for name, value in model.model_dump().items() if value is not None}
 
 
-def _requirement_values(req: OperationalRequirements, changes: RequirementChanges) -> dict[str, object]:
+def merged_requirement_values(req: OperationalRequirements, changes: RequirementChanges) -> dict[str, object]:
     """Merged requirement values as they will be after re-validation, so `describe` and `apply_changes` agree.
 
     Moving off the ARK stack keeps its Jetson (as a separate companion) unless the change says otherwise; on the
@@ -193,7 +193,7 @@ class ChangeSet(BaseModel):
             named = plain.get(name, {})
             return named[value] if value in named else _format_requirement(name, value)
 
-        merged = _requirement_values(req, self.requirements)
+        merged = merged_requirement_values(req, self.requirements)
         # Requirement rows compare the effective result, so implied changes (the Jetson kept off ARK, a model's
         # datasheet mass and power) show and no-ops do not.
         for name in RequirementChanges.model_fields:
@@ -218,7 +218,7 @@ def apply_changes(
 
     Raises `pydantic.ValidationError` for out-of-bounds requirements/assumptions and `ValueError` for knobs.
     """
-    new_req = OperationalRequirements.model_validate(_requirement_values(req, change.requirements))
+    new_req = OperationalRequirements.model_validate(merged_requirement_values(req, change.requirements))
     new_assumptions = DesignAssumptions.model_validate({**assumptions.model_dump(), **_set_fields(change.assumptions)})
     knobs: dict[str, float] = {name: float(value) for name, value in _set_fields(change.knobs).items()}
     for name, value in knobs.items():

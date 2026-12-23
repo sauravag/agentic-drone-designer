@@ -8,7 +8,7 @@ from typing import Any, Final, Literal, Mapping, Optional
 
 from src.schemas.state import RunLineage
 from src.ui.agent_service import AgentRunView
-from src.ui.change_format import change_text
+from src.ui.change_format import approved_knobs, change_rows, change_text
 from src.ui.depth_rules import run_depth_of
 from src.ui.requirements_text import requirements_diff
 from src.ui.run_folder import OriginRecord
@@ -23,6 +23,7 @@ RERUN_FROM_RUN: Final[str] = "re-run (from run {run_id})"
 NO_CHANGE: Final[str] = "no change"
 CHANGE_NOT_RECORDED: Final[str] = "change not recorded"
 INPUTS_NOT_RECORDED: Final[str] = "inputs not recorded"
+KIT_CHANGED: Final[str] = "kit settings changed"
 DEPTH_NOT_RECORDED: Final[str] = "depth not recorded"
 MAX_FORM_CHANGES: Final[int] = 3  # a form run's Change cell lists this many changes, then "and N more"
 
@@ -45,12 +46,19 @@ def lineage_label_text(label: str, parent_run_id: str, change_source: Optional[s
     return f"{flat} (from run {parent_run_id}, {source})" if source else f"{flat} (from run {parent_run_id})"
 
 
-def lineage_text(lineage: RunLineage, parent: Optional[AgentRunView], parent_ref: str) -> str:
-    """The change worded against the parent run; its stored label when the parent is not at hand."""
+def lineage_text(lineage: RunLineage, parent: Optional[AgentRunView], parent_ref: str,
+                 parent_knobs: Optional[Mapping[str, float]] = None) -> str:
+    """The change worded against the parent run (and that the kit settings changed with it: a kit-only change's label
+    already says so); its stored label when the parent is not at hand. A knob is compared with its value in
+    `parent_knobs`, else with its default. The web gives the knobs approved on the parent, which its re-runs keep;
+    Streamlit's start at the defaults, as its review panel says."""
     if parent is None:
         return lineage_label_text(lineage.change_set.label, lineage.parent_run_id, lineage.change_source)
     source = SOURCE_WORDS[lineage.change_source]
-    return f"{change_text(lineage.change_set, parent, plain=True)} (from {parent_ref}, {source})"
+    changes = change_rows(lineage.change_set, parent, parent_knobs)
+    kit = f"; {KIT_CHANGED}" if lineage.fabrication_changes and changes else ""
+    change = change_text(lineage.change_set, parent, plain=True, knobs=parent_knobs)
+    return f"{change}{kit} (from {parent_ref}, {source})"
 
 
 def other_input_changes(old: AgentRunView, new: AgentRunView) -> tuple[str, ...]:
@@ -61,7 +69,7 @@ def other_input_changes(old: AgentRunView, new: AgentRunView) -> tuple[str, ...]
         ("depth changed" if old_depth != new_depth else None)
     return tuple(text for text in (
         "design assumptions changed" if old.design_assumptions != new.design_assumptions else None,
-        "kit settings changed" if old.fabrication != new.fabrication else None,
+        KIT_CHANGED if old.fabrication != new.fabrication else None,
         depth_text) if text is not None)
 
 
@@ -120,7 +128,8 @@ def detail_change_text(view: AgentRunView, origin: Optional[OriginRecord],
                        parent: Optional[AgentRunView]) -> Optional[str]:
     """A run page's change, worded against the parent when it is loaded."""
     if view.lineage is not None:
-        return lineage_text(view.lineage, parent, run_ref(view.lineage.parent_run_id))
+        return lineage_text(view.lineage, parent, run_ref(view.lineage.parent_run_id),
+                            None if parent is None else approved_knobs(parent))
     if origin is not None and origin.kind == "form" and origin.parent_run_id is not None and parent is not None:
         return form_text(view, parent, run_ref(origin.parent_run_id))
     return _origin_text(origin)

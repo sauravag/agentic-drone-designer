@@ -1,9 +1,13 @@
-import { useState, type ChangeEvent, type KeyboardEvent } from "react";
+import type { ChangeEvent } from "react";
 
 import type { ChoiceOption, FieldValue, Origin } from "../api/types";
-import { boundText } from "../format/number";
+import { boundText, formatFieldValue } from "../format/number";
+import { LockedControl } from "./LockedControl";
 import { NumberInput } from "./NumberInput";
-import { fieldInputId, type SheetField as SheetFieldModel } from "./sheetModel";
+import { isChangedFromRun, numberTexts, RUN_WORDS, runValueText } from "./rowMarks";
+import { fieldInputId, isWithinTolerance, type SheetField as SheetFieldModel } from "./sheetModel";
+import { changedOrigin, SheetRow, type ControlProps } from "./SheetRow";
+import { TextInput } from "./TextInput";
 
 /** Each origin in words, so it never rests on colour alone. */
 export const ORIGIN_WORDS: Record<Origin, string> = {
@@ -21,14 +25,19 @@ export interface SheetFieldProps {
   value: FieldValue;
   origin: Origin;
   error: string | null;
+  /** In a re-run, what the row is marked against instead of showing its origin. */
+  run?: RunFieldMark | null;
+  /** Why a switch does nothing beside the sheet's other values: it is then off, can be reached and says why. */
+  overruled?: string | null;
   onCommit: (value: FieldValue) => void;
 }
 
-/** Shared attributes every control gets: its id, invalid state and descriptions. */
-interface ControlProps {
-  id: string;
-  invalid: boolean;
-  describedBy: string;
+export interface RunFieldMark {
+  value: FieldValue;
+  /** Where the field started: any other value was typed. */
+  start: FieldValue;
+  /** Why the field cannot be changed here; null when it can. */
+  lockedReason: string | null;
 }
 
 function boundsText(min: number | null, max: number | null): string | null {
@@ -60,49 +69,15 @@ function ChoiceControl({ id, invalid, describedBy, options, value, onCommit }: C
   );
 }
 
-interface TextControlProps extends ControlProps {
-  value: string;
-  maxLength: number | null;
-  onCommit: (value: string) => void;
+interface ControlSwitchProps extends ControlProps, Pick<SheetFieldProps, "field" | "value" | "onCommit"> {
+  /** How a number reads. */
+  text: string;
+  /** The value that runs in place of one within the field's tolerance: the run's, or in a new design the default. */
+  anchor: FieldValue | undefined;
+  isOverruled: boolean;
 }
 
-/** Keeps the typed text locally and commits it on blur or Enter when it changed; Escape puts the value back. */
-function TextControl({ id, invalid, describedBy, value, maxLength, onCommit }: TextControlProps) {
-  const [draft, setDraft] = useState<string>(value);
-  // True from the person's first keystroke until they commit, leave or press Escape.
-  const [isTyping, setTyping] = useState(false);
-  // Re-seed during render, not in an effect: the box never shows a stale draft that a blur could commit. A draft the
-  // person is still typing survives an outside write (a parse); leaving commits it, Escape shows the store's value.
-  const [seenValue, setSeenValue] = useState<string>(value);
-  if (seenValue !== value) {
-    setSeenValue(value);
-    if (!isTyping) setDraft(value);
-  }
-  const commit = (): void => {
-    setTyping(false);
-    if (draft !== value) onCommit(draft);
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === "Enter") commit();
-    if (event.key === "Escape") {
-      setTyping(false);
-      setDraft(value);
-    }
-  };
-  const onChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    setTyping(true);
-    setDraft(event.target.value);
-  };
-  return (
-    <input id={id} type="text" className="sheet-text" value={draft} maxLength={maxLength ?? undefined}
-      aria-invalid={invalid} aria-describedby={describedBy || undefined}
-      onChange={onChange} onBlur={commit} onKeyDown={onKeyDown} />
-  );
-}
-
-type ControlSwitchProps = ControlProps & Pick<SheetFieldProps, "field" | "value" | "onCommit">;
-
-function Control({ field, value, onCommit, ...control }: ControlSwitchProps) {
+function Control({ field, value, text, anchor, isOverruled, onCommit, ...control }: ControlSwitchProps) {
   switch (field.kind) {
     case "choice":
       return <ChoiceControl {...control} options={field.options} value={value} onCommit={onCommit} />;
@@ -110,44 +85,36 @@ function Control({ field, value, onCommit, ...control }: ControlSwitchProps) {
       return (
         <input id={control.id} type="checkbox" role="switch" className="sheet-switch" checked={value === true}
           aria-invalid={control.invalid} aria-describedby={control.describedBy || undefined}
-          onChange={(event) => onCommit(event.target.checked)} />
+          aria-disabled={isOverruled ? true : undefined}
+          onChange={(event) => { if (!isOverruled) onCommit(event.target.checked); }} />
       );
     case "text":
-      return <TextControl {...control} value={typeof value === "string" ? value : ""} maxLength={field.maxLength}
+      return <TextInput {...control} value={typeof value === "string" ? value : ""} maxLength={field.maxLength}
         onCommit={onCommit} />;
     case "number":
-      return <NumberInput {...control} value={typeof value === "number" ? value : null} format={field.format}
+      return <NumberInput {...control} value={typeof value === "number" ? value : null} text={text}
+        settle={(typed) => (typeof anchor === "number" && isWithinTolerance(field, typed, anchor) ? anchor : typed)}
         onCommit={onCommit} />;
   }
 }
 
-/** One sheet row: label, origin in words, bounds for numbers, the control and any error. */
-export function SheetField({ field, value, origin, error, onCommit }: SheetFieldProps) {
-  const inputId = fieldInputId(field.key);
-  const boundsId = `${inputId}-bounds`;
-  const errorId = `${inputId}-error`;
+/** One mission field's row, with its bounds when it is a number. */
+export function SheetField({ field, value, origin, error, run = null, overruled = null, onCommit }: SheetFieldProps) {
   const bounds = field.kind === "number" ? boundsText(field.min, field.max) : null;
-  // Only ids that exist on the page: the bounds for numbers, the error while there is one.
-  const describedBy = [bounds !== null ? boundsId : null, error !== null ? errorId : null]
-    .filter((id): id is string => id !== null)
-    .join(" ");
-
+  const isTyped = run === null ? origin === "user" : value !== run.value && value !== run.start;
+  const { text, was } = field.kind === "number" && run !== null ? numberTexts(field, value, run.value, isTyped)
+    : { text: formatFieldValue(field, value, isTyped), was: run === null ? "" : runValueText(field, run.value) };
+  const mark = run === null ? { origin, originText: ORIGIN_WORDS[origin] }
+    : changedOrigin(isChangedFromRun(field, value, run.value), RUN_WORDS, was);
+  const anchor = run !== null ? run.value : field.kind === "number" ? field.roundedDefault : undefined;
+  const lockedReason = run?.lockedReason ?? null;
   return (
-    <div className="sheet-row" data-origin={origin}>
-      <div className="sheet-row-text">
-        <label htmlFor={inputId}>{field.label}</label>
-        <span className="sheet-row-meta">
-          <span className="sheet-origin">{ORIGIN_WORDS[origin]}</span>
-          {bounds !== null && <span id={boundsId} className="sheet-bounds mono">{bounds}</span>}
-        </span>
-      </div>
-      <div className="sheet-control">
-        <Control id={inputId} invalid={error !== null} describedBy={describedBy} field={field} value={value}
-          onCommit={onCommit} />
-      </div>
-      {/* Not an alert: the input's description carries it (aria-invalid + aria-describedby), and a server error is
-          already announced by the thread's log, so one error is never read twice. */}
-      {error !== null && <p id={errorId} className="sheet-error">{error}</p>}
-    </div>
+    <SheetRow inputId={fieldInputId(field.key)} label={field.label} {...mark} bounds={bounds} error={error}
+      help={overruled} lockedReason={lockedReason}>
+      {(control) => (lockedReason !== null
+        ? <LockedControl {...control} text={formatFieldValue(field, value)} />
+        : <Control {...control} field={field} value={value} text={text} anchor={anchor}
+          isOverruled={overruled !== null} onCommit={onCommit} />)}
+    </SheetRow>
   );
 }

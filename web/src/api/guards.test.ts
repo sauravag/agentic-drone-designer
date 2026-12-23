@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { FAILED_ROW_MESSAGE, META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, RUN_PAGE_2, SCHEMA, withExtraChoiceField } from "../test/fixtures";
+import schemaJson from "../test/fixtures/schema.json";
 import { BAD_RESPONSE_MESSAGE } from "./client";
 import { initMission, missionReducer } from "../mission/missionState";
 import { buildRunRequest } from "../mission/selectors";
@@ -225,5 +226,32 @@ describe("Phase 5 list and schema keys", () => {
     expect(typeof SCHEMA.limits.chat_max_chars).toBe("number");
     const limits = { description_max_chars: 2000 };
     expect(asSchema({ ...SCHEMA, limits }).limits.chat_max_chars).toBeNull();
+  });
+});
+
+describe("asSchema: the laser kit form", () => {
+  const { defaults } = SCHEMA.fabrication;
+  const form = SCHEMA.fabrication.form!;
+  const withForm = (changes: object) => ({ ...SCHEMA, fabrication: { defaults, form: { ...form, ...changes } } });
+
+  test("the real schema's form reads whole", () => {
+    expect(form).toEqual(schemaJson.fabrication.form);
+    expect(form.core[0]).toEqual({ key: "bed_width_m", label: "Bed width (mm)", help: "Laser bed width (mm).", min: 0,
+      max: null, min_exclusive: true, whole: false });
+    expect(form.tables.map((t) => t.key)).toEqual(["sheets", "tubes"]);
+    expect(form.lists.map((l) => l.key)).toEqual(["rods", "dbox"]);
+    expect([...form.core, ...form.advanced].map((f) => f.key).sort()).toEqual(Object.keys(form.defaults.values).sort());
+  });
+
+  test("a schema without the kit form reads as null", () => {
+    const none = { defaults, form: null, is_form_damaged: false };
+    expect(asSchema({ ...SCHEMA, fabrication: { defaults } }).fabrication).toEqual(none);
+    expect(asSchema({ ...SCHEMA, fabrication: { defaults, form: null } }).fabrication).toEqual(none);
+  });
+
+  test("a damaged form drops only the kit settings; the rest of the schema still reads", () => {
+    const schema = asSchema(withForm({ core: [{ ...form.core[0], min: undefined }] }));
+    expect(schema.fabrication).toEqual({ defaults, form: null, is_form_damaged: true });
+    expect({ ...schema, fabrication: SCHEMA.fabrication }).toEqual(SCHEMA);
   });
 });

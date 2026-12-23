@@ -12,6 +12,7 @@ from src.agent.report import defang, inline
 from src.ui import (agent_service, chat_panel, cost_presenters, design_archive, design_loop, edit_panel,
                     electrical_presenters, gate_text, presenters, results_summary, run_files, viewer_panel)
 from src.ui.agent_service import AgentRunView
+from src.ui.edit_change import EDIT_LABEL
 from src.ui.session_keys import RUNS_KEY
 
 logger = logging.getLogger(__name__)
@@ -208,7 +209,7 @@ def _verdict_with_edit(verdict: results_summary.Verdict, view: AgentRunView) -> 
     verdict_col, edit_col = st.columns(VERDICT_COLUMNS)
     with verdict_col:
         _show_verdict(verdict)
-    edit_col.button("Edit and re-run", key="edit_rerun", on_click=edit_panel.open_edit, args=(view,))
+    edit_col.button(EDIT_LABEL, key="edit_rerun", on_click=edit_panel.open_edit, args=(view,))
 
 
 def render_summary(view: AgentRunView, number: Optional[int]) -> None:
