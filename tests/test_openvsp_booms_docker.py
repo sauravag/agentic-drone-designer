@@ -2,6 +2,7 @@
 aircraft with those booms trims into one solid at every wing station the balance search tries (Docker only)."""
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Final, Iterator
@@ -15,6 +16,7 @@ from src.schemas.state import TailSurface  # noqa: E402
 from src.tools.aero_cad import openvsp_builder as ob  # noqa: E402
 from src.tools.aero_cad.build import SCAN_STATIONS  # noqa: E402
 from src.tools.aero_cad.cad_packer import OmlNotWatertightError, _load_oml  # noqa: E402
+from src.tools.aero_cad.components import boom_obstacles, overlap_volume_m3  # noqa: E402
 from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, AircraftLayout, Boom, layout_from_sizing,  # noqa: E402
                                        tail_trailing_edge_m)
 from src.tools.aero_cad.oml_whole import check_oml_whole  # noqa: E402
@@ -171,6 +173,27 @@ def test_a_lift_boom_fault_leaves_the_tail_on_its_boom(station: float, tmp_path:
     assert len(oml.solids()) == 1 and oml.is_valid
     assert oml.bounding_box().max.X == pytest.approx(tail_trailing_edge_m(layout.tail_surfaces), abs=BUILT_TOLERANCE_M)
     assert fused == "lift booms"
+
+
+# A random layout near the G2 V-tail (2026-12-23): with its lift booms unrolled, OpenVSP needs the fallback, and the CAD
+# kernel fuses the lift booms into a "valid" solid that does not count the booms' inside as inside.
+MISFUSED: Final[dict] = json.loads((Path(__file__).parent / "data" / "oml" / "misfused_boom_layout.json").read_text())
+MISFUSED_STATION: Final[float] = 0.578
+
+
+def test_a_fused_solid_with_a_hollow_boom_is_not_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ob, "LIFT_BOOM_ROLL_DEG", 0.0)
+    layout = _loop_layout(MISFUSED, MISFUSED_STATION)
+    model = ob.build_model(layout, tmp_path)
+    _, step = ob.export_oml(tmp_path)
+    try:
+        ob.ensure_whole_oml(model, layout, step)
+    except OmlNotWatertightError:
+        return  # refused: the station is lost, and said to be
+    for boom in boom_obstacles(layout):
+        length, diameter, _ = boom.size_m
+        core = replace(boom, size_m=(0.98 * length, 0.8 * diameter, 0.8 * diameter)).solid()
+        assert overlap_volume_m3(core, _load_oml(step)) == pytest.approx(core.volume, rel=0.01), boom.name
 
 
 # A boom left out of the trimmed STEP for real, where the rest of the aircraft still gives one valid solid.
