@@ -60,6 +60,9 @@ function isResultsMoment(moment: Moment): boolean {
   return moment.kind === "ended" && moment.ended.outcome.kind === "finished";
 }
 
+/** The results ask to open a re-run; its screen comes with Task 12 of Phase 5b. */
+const openRerunLater = (): void => undefined;
+
 interface MomentViewProps {
   moment: Moment;
   onEnded: (ended: EndedRun) => void;
@@ -82,7 +85,7 @@ function MomentView(props: MomentViewProps): JSX.Element {
     if (isResultsMoment(moment)) {
       return (
         <ResultsScreen key={outcome.runId} run={moment.ended} missionName={moment.missionName} llm={llm}
-          chatMaxChars={chatMaxChars} onBackToSheet={onBackToSheet} />
+          chatMaxChars={chatMaxChars} onBackToSheet={onBackToSheet} onOpenRerun={openRerunLater} />
       );
     }
     // Keyed by run, so a second interrupted or failed run opened right after another mounts afresh and is said.

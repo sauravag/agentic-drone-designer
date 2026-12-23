@@ -12,6 +12,7 @@ import { capCountText, isAtCap as reachesCap } from "../composer/textCap";
 import { clipToChars } from "../format/text";
 import { CHAT_BOX_LABEL, CHAT_HEADING, CHAT_PLACEHOLDER, CHAT_SENDING, chatCapText, noLlmText } from "./chatCopy";
 import { AGENT_ROLE, ChatEntryView } from "./ChatEntryView";
+import { type FollowUpActions, FollowUps } from "./FollowUps";
 import { useRunChat } from "./useRunChat";
 import "./Chat.css";
 
@@ -21,6 +22,8 @@ export interface RunChatProps {
   info: ChatInfo;
   llm: Meta["llm"];
   maxChars: number;
+  /** The run's follow-up chips and what they and the proposals can open. */
+  followUps?: FollowUpActions;
 }
 
 function OpeningView({ opening }: { opening: ChatOpening }) {
@@ -48,7 +51,7 @@ function closedNote(info: ChatInfo, llm: Meta["llm"]): string | null {
   return llm.available ? info.closed_reason : noLlmText();
 }
 
-export function RunChat({ runId, initial, info, llm, maxChars }: RunChatProps) {
+export function RunChat({ runId, initial, info, llm, maxChars, followUps }: RunChatProps) {
   const chat = useRunChat(runId, initial);
   const [text, setText] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
@@ -56,6 +59,7 @@ export function RunChat({ runId, initial, info, llm, maxChars }: RunChatProps) {
   const boxId = useId();
   const noteId = useId();
   const countId = useId();
+  const sendingId = useId();
   const note = closedNote(info, llm);
   const trimmed = text.trim();
   const canSubmit = note === null && !chat.sending && trimmed.length > 0;
@@ -88,11 +92,17 @@ export function RunChat({ runId, initial, info, llm, maxChars }: RunChatProps) {
         <ol>
           {/* Keyed by position: the server only appends to a chat, so an index always names the same message. */}
           {chat.entries.map((entry, i) => (
-            <li key={i}><ChatEntryView entry={entry} answerNumber={numbers[i] ?? 0} /></li>
+            <li key={i}><ChatEntryView entry={entry} answerNumber={numbers[i] ?? 0}
+              rerun={followUps?.rerun} /></li>
           ))}
         </ol>
       </div>
-      {chat.sending && <p className="chat-sending" aria-busy="true">{CHAT_SENDING}</p>}
+      {chat.sending && <p id={sendingId} className="chat-sending" aria-busy="true">{CHAT_SENDING}</p>}
+      {/* A chip's question goes by itself: the text typed in the box is the user's next one, and stays. */}
+      {followUps !== undefined && (
+        <FollowUps {...followUps} closedId={note === null ? null : noteId} onAsk={(message) => void chat.send(message)}
+          chatOffId={note !== null ? noteId : chat.sending ? sendingId : null} />
+      )}
       <form className="chat-composer" onSubmit={handleSubmit}>
         <label className="visually-hidden" htmlFor={boxId}>{CHAT_BOX_LABEL}</label>
         <textarea

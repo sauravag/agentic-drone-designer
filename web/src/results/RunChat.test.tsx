@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { ChatEntry } from "../api/types";
 import { fakeFetch } from "../test/fakeFetch";
 import { META_DOCKER, META_HOST, RUN_DETAIL } from "../test/fixtures";
-import { CHAT_BOX_LABEL, CHAT_SENDING, chatCapText, noLlmText, REVIEW_LATER, whatIfsRegionLabel } from "./chatCopy";
+import { CHAT_BOX_LABEL, CHAT_SENDING, chatCapText, noLlmText, whatIfsRegionLabel } from "./chatCopy";
 import chatCss from "./Chat.css?raw";
 import { RunChat } from "./RunChat";
 
@@ -41,7 +41,6 @@ test("answers render as text with their table, warnings and proposal", () => {
   expect(within(log).getByText("Warning: numbers in this answer that no solver result backs: 6.5")).toBeInTheDocument();
   expect(within(log).getByText("2 LLM rounds · what-ifs checked with sizing + catalog only")).toBeInTheDocument();
   expect(within(log).getByText("Proposed: Endurance (h) 2 → 3")).toBeInTheDocument();
-  expect(within(log).getByText(REVIEW_LATER)).toBeInTheDocument();
   expect(within(log).queryByRole("button", { name: /review/i })).toBeNull();
   expect(within(log).getByText("A 2 h patrol drone")).toHaveClass("chat-designer");
 });

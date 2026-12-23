@@ -1,0 +1,68 @@
+/* The run's options on Overview and the follow-up chips in the dock. Tokens only, so both follow the themes. */
+.options-panel { display: grid; gap: 12px; }
+.options-panel p { margin: 0; overflow-wrap: anywhere; }
+.options-block { display: grid; gap: 8px; min-width: 0; }
+.options-panel .options-block h3 { margin: 0; overflow-wrap: anywhere; }
+/* The assistant's explanation keeps its line breaks. */
+.options-explanation { white-space: pre-wrap; }
+.options-notice { color: var(--amber); }
+.options-others { color: var(--muted); }
+
+.option-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.option-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  background: var(--card2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.option-title { font-weight: 600; }
+.option-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+/* The buttons of a row of cards line up, however long the words above them are. */
+.option-card .option-actions { margin-top: auto; }
+
+.options-panel button,
+.follow-ups button,
+.chat-proposal button,
+.results-actions button {
+  padding: 5px 12px;
+  background: var(--card);
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.options-panel button:hover,
+.follow-ups button:hover,
+.chat-proposal button:hover,
+.results-actions button:hover { border-color: var(--accent); }
+
+.options-panel button[aria-disabled="true"],
+.follow-ups button[aria-disabled="true"],
+.chat-proposal button[aria-disabled="true"],
+.results-actions button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.follow-ups { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.follow-ups li { display: grid; gap: 2px; justify-items: start; min-width: 0; }
+.follow-ups button { max-width: 100%; border-radius: 14px; text-align: left; overflow-wrap: anywhere; }
+
+.chat-proposal { display: grid; gap: 6px; justify-items: start; }
+
+/* What a button's request is doing, or why it failed, beside the button. */
+.action-state { min-width: 0; color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
+.action-failed { color: var(--red); }
