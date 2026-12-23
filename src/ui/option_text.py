@@ -3,7 +3,7 @@ through the same functions. `escape` is the text escape of the surface that show
 Streamlit passes `inline`). Every number shown comes from the explorer / solver, never from an LLM."""
 
 import json
-from typing import Any, Callable, Final, Mapping, Optional
+from typing import Any, Callable, Final, Iterable, Mapping, Optional
 
 from src.agent.evaluator import fact_text, floor_note
 from src.agent.explorer import TIME_BUDGET_REASON
@@ -28,6 +28,9 @@ CHECKED_NOTE: Final[str] = "checked with sizing + catalog only"
 KIT_CLOSED_MARK: Final[str] = "kit-closed"
 KIT_CHECKED_NOTE: Final[str] = "checked with sizing + catalog and the kit closure"
 MINUS: Final[str] = "−"  # the typographic minus for mass savings
+SAVING_DECIMALS: Final[int] = 1  # kg, as savings are shown: what rounds to 0.0 is no saving
+SAME_WEIGHT_TEXT: Final[str] = "about the same weight"
+HEAVIER_TEXT: Final[str] = "{figure} heavier"
 MODEL_SAVING_LABEL: Final[str] = "model estimate"  # K-59: the improvement ranking basis
 KIT_SAVING_LABEL: Final[str] = "kit-closed"  # K-59: base closed MTOW - chosen option closed MTOW
 EXPLORE_FAILURE: Final[str] = "Exploring alternatives failed unexpectedly; details are in the server log."
@@ -89,9 +92,36 @@ def outcome_text(result: dict[str, Any]) -> str:
 
 
 def saving_text(mtow_saved_kg: float) -> str:
-    """'MTOW − 3.1 kg' for a lighter design, 'MTOW + 0.1 kg' when the step makes it heavier."""
-    sign = MINUS if mtow_saved_kg >= 0 else "+"
-    return f"MTOW {sign} {abs(mtow_saved_kg):.1f} kg"
+    """'MTOW − 3.1 kg' for a lighter design, '0.1 kg heavier' when the step makes it heavier, and in words when the
+    difference rounds to nothing."""
+    rounded = round(mtow_saved_kg, SAVING_DECIMALS)
+    if rounded == 0:
+        return SAME_WEIGHT_TEXT
+    figure = f"{abs(rounded):.{SAVING_DECIMALS}f} kg"
+    return f"MTOW {MINUS} {figure}" if rounded > 0 else HEAVIER_TEXT.format(figure=figure)
+
+
+def _deciding_saving(option: Any) -> Optional[float]:
+    """The saving as its card shows it, rounded: the kit-closed one when the option has it. None when there is none to
+    read, a damaged option included (`option_guard` skips those)."""
+    if not isinstance(option, Mapping):
+        return None
+    kit_closed = option.get("kit_closed_saved_kg")
+    saved = option.get("mtow_saved_kg") if kit_closed is None else kit_closed
+    is_number = isinstance(saved, (int, float)) and not isinstance(saved, bool)
+    return round(saved, SAVING_DECIMALS) if is_number else None
+
+
+def is_no_lighter(option: Any) -> bool:
+    """True for an option that weighs about the same as the design, or more."""
+    saved = _deciding_saving(option)
+    return saved is not None and saved <= 0
+
+
+def savings_first(options: Iterable[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
+    """The alternatives as they are shown: the cards of those that are no lighter after the others, the explorer's order
+    otherwise."""
+    return tuple(sorted(options, key=lambda option: is_no_lighter(option) and bool(option.get("closes"))))
 
 
 def unevaluated(option: dict[str, Any]) -> bool:

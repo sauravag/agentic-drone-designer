@@ -22,7 +22,7 @@ from src.agent.explorer import explore_improvement
 from src.api.chat_payload import chat_json
 from src.api.options_payload import option_cards, options_json
 from src.api.rerun_service import DraftRequest, ReviewRequest, draft_json, review
-from src.api.suggestions import suggestions
+from src.api.suggestions import MAX_REVIEW_CHIPS, suggestions
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.changes import ChangeSet
 from src.schemas.fabrication import FabricationSettings
@@ -33,6 +33,7 @@ from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
 from src.ui.examples import G1_ELECTRIC_FW
 from src.ui.explore_store import write_explored
+from src.ui.option_text import is_no_lighter, savings_first
 from src.ui.presenters import form_defaults
 from src.ui.run_folder import load_run_view
 from src.ui.run_lineage import lineage_label_text
@@ -270,19 +271,19 @@ def test_explore_on_a_reopened_run_matches_the_live_run(tmp_path, catalog, paren
     cards = option_cards(found, live, saving=True)
     assert cards["cards"] and any(option["kit_closed"] and option["closes"] for option in found)
     before, after = options_json(live, None), options_json(live, found)
-    assert [chip["kind"] for chip in suggestions(live, before)] == ["explore"]
-    assert {chip["kind"] for chip in suggestions(live, after)} == {"review"}
+    assert [chip["kind"] for chip in suggestions(live, before, None)] == ["explore"]
+    assert {chip["kind"] for chip in suggestions(live, after, found)} == {"review"}
 
     settings = _reopened_at(tmp_path, catalog, live)
     with _unhurried_searches() as searches, api_client(settings) as client:  # a fresh server
         opened = _detail(client, live.run_id)
-        assert (opened["options"], opened["suggestions"]) == (before, suggestions(live, before))
+        assert (opened["options"], opened["suggestions"]) == (before, suggestions(live, before, None))
         explored = _ok(client.post(f"/api/runs/{live.run_id}/explore"))
     with api_client(settings) as client:  # and a third: the answer comes back from explore.json
         reread = _detail(client, live.run_id)
     assert explored["options"]["alternatives"] == cards and explored["warning"] is None
     for answer in (explored, reread):
-        assert (answer["options"], answer["suggestions"]) == (after, suggestions(live, after))
+        assert (answer["options"], answer["suggestions"]) == (after, suggestions(live, after, found))
     api_search, = searches
     assert api_search == live_search and live_search[0][3] == KIT  # the run's knobs, pinned powertrain and kit too
 
@@ -385,8 +386,9 @@ def test_the_alternative_closed_on_the_runs_knobs_reruns_alike_on_a_reopened_run
         chips = _ok(client.post(f"/api/runs/{live.run_id}/explore"))["suggestions"]
     write_explored(tmp_path, live.run_id, found)  # the live run explored, in a folder of its own
     explored_live = AgentRunView(**{**vars(live), "out_dir": tmp_path})
-    closing = [option for option in found if option["closes"]]
-    assert [option["kit_closed"] for option in closing[:2]] == [True, False] and len(chips) == len(closing)
+    closing = [option for option in savings_first(found) if option["closes"] and not is_no_lighter(option)]
+    assert [option["kit_closed"] for option in closing[:2]] == [True, False]
+    assert len(chips) == min(len(closing), MAX_REVIEW_CHIPS)
     for chip, option, knob in zip(chips, closing, (14.0, 12.0)):
         proposal = ChangeSet.model_validate(option["change"])
         asked = _draft_body(chip["source"], chip["change"])
@@ -412,7 +414,7 @@ def test_an_older_run_with_closing_options_reopens_and_reruns_as_the_live_run(
     path.write_text(json.dumps({key: value for key, value in summary.items() if key not in dropped}))
 
     options = options_json(live, None)
-    chips = suggestions(live, options)
+    chips = suggestions(live, options, None)
     assert options["closure"]["cards"] and {chip["kind"] for chip in chips} == {"chat", "review"}
     with api_client(settings) as client:
         opened = _detail(client, run_id)

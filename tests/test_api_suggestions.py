@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from src.api.options_payload import options_json
-from src.api.suggestions import MAX_GATE_CHIPS, suggestions
+from src.api.suggestions import MAX_GATE_CHIPS, MAX_REVIEW_CHIPS, suggestions
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
@@ -21,15 +21,16 @@ def _gate(name: Any, passed: Any = False) -> dict[str, Any]:
     return {"name": name, "detail": "x", "passed": passed}
 
 
-def _option(hours: float, closes: bool = True) -> dict[str, Any]:
+def _option(hours: float, closes: bool = True, saved: float = 0.5, **more: Any) -> dict[str, Any]:
     change = {"label": f"Endurance {hours}", "requirements": {"endurance_hours": hours}, "assumptions": {},
               "knobs": {}}
     result = {"mtow_kg": 2.5, "dod_group": 1} if closes else {"reason": "too heavy"}
-    return {"closes": closes, "result": result, "change": change, "mtow_saved_kg": 0.5 if closes else None}
+    return {"closes": closes, "result": result, "change": change, "mtow_saved_kg": saved if closes else None,
+            **more}
 
 
 def _chips(view: AgentRunView, explored: Any = None) -> list[dict[str, Any]]:
-    return suggestions(view, options_json(view, explored))
+    return suggestions(view, options_json(view, explored), explored)
 
 
 def _failed(view: AgentRunView, *gates: dict[str, Any]) -> AgentRunView:
@@ -84,6 +85,32 @@ def test_a_run_that_cannot_be_explored_offers_no_explore(quick_view):
     assert EXPLORE_CHIP in _chips(quick_view)
     assert EXPLORE_CHIP not in _chips(replace(quick_view, sizing=None))
     assert EXPLORE_CHIP not in _chips(replace(quick_view, status="not_converged"))
+
+
+def _reviewed_hours(chips: list[dict[str, Any]]) -> list[float]:
+    return [c["change"]["requirements"]["endurance_hours"] for c in chips if c["kind"] == "review"]
+
+
+def test_only_the_first_two_options_shown_get_a_review_chip(quick_view):
+    assert MAX_REVIEW_CHIPS == 2
+    closing = (_option(1.8), _option(1.7, closes=False), _option(1.6), _option(1.5), _option(1.4))
+    failed = replace(quick_view, status="not_converged", explorer_mode=CLOSURE_MODE, options=closing)
+    assert _reviewed_hours(_chips(failed)) == [1.8, 1.6]
+    assert _reviewed_hours(_chips(quick_view, closing)) == [1.8, 1.6]
+    both = replace(failed, options=closing[:2])  # one cap over the closing options and the alternatives together
+    assert _reviewed_hours(_chips(both, (_option(1.3), _option(1.2)))) == [1.8, 1.3]
+
+
+def test_an_alternative_that_is_no_lighter_gets_no_chip(quick_view):
+    explored = (_option(1.8, saved=0.04), _option(1.7, saved=-0.2), _option(1.6, saved=0.9, kit_closed_saved_kg=0.0),
+                _option(1.5))
+    assert _reviewed_hours(_chips(quick_view, explored)) == [1.5]
+    assert _chips(quick_view, explored[:3]) == []  # explored, so no explore chip either
+    titles = [card["title"] for card in options_json(quick_view, explored)["alternatives"]["cards"]]
+    assert [title.split(" → ")[1] for title in titles] == [
+        "1.5: model estimate: MTOW − 0.5 kg", "1.8: model estimate: about the same weight",
+        "1.7: model estimate: 0.2 kg heavier",
+        "1.6: model estimate: MTOW − 0.9 kg; kit-closed: about the same weight"]
 
 
 def test_each_closing_option_can_be_reviewed(quick_view):

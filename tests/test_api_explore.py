@@ -115,7 +115,7 @@ def test_explore_answers_saves_and_shows_in_the_run_json(explore_client):
     assert _options(client, copy) == body["options"]
 
 
-def test_explore_answers_with_a_review_chip_for_each_closing_alternative_and_no_explore_chip(explore_client):
+def test_explore_answers_with_a_review_chip_for_the_closing_alternatives_and_no_explore_chip(explore_client):
     client, copy = explore_client
     assert [c["kind"] for c in client.get(f"/api/runs/{copy.name}").json()["suggestions"]] == ["explore"]
     chips = _explore(client, copy).json()["suggestions"]
@@ -610,6 +610,6 @@ def test_a_real_explore_on_the_quick_run(quick_run, monkeypatch):
     monkeypatch.setattr(agent_service, "explore_improvement", partial(explore_improvement, time_budget_s=math.inf))
     body = _explore(client, copy).json()
     cards = body["options"]["alternatives"]["cards"]
-    assert "MTOW − " in cards[0]["title"]  # ranked by saving; a later one may close and be heavier ("MTOW + ")
-    assert all(": model estimate: MTOW " in card["title"] for card in cards)
+    assert "MTOW − " in cards[0]["title"]  # the real savings come first
+    assert all(": model estimate: " in card["title"] and "0.0 kg" not in card["title"] for card in cards)
     assert body["warning"] is None and _options(client, copy) == body["options"]

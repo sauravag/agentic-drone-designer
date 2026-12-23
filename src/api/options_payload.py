@@ -12,7 +12,7 @@ from src.ui.agent_service import STATUS_CONVERGED, AgentRunView
 from src.ui.change_format import change_text
 from src.ui.option_guard import DAMAGED, checked_change, skips_text
 from src.ui.option_text import (ALTERNATIVES_HEADING, CLOSURE_MODE, NO_ALTERNATIVES, OTHERS_HEADING, card_detail,
-                                card_title, options_heading, other_line)
+                                card_title, options_heading, other_line, savings_first)
 
 logger: Final[logging.Logger] = logging.getLogger(__name__)
 OPTION_SOURCE: Final[str] = "option"
@@ -25,12 +25,12 @@ def _card(option: dict[str, Any], change: ChangeSet, view: AgentRunView, saving:
 
 def option_cards(options: Sequence[dict[str, Any]], view: AgentRunView, saving: bool) -> dict[str, Any]:
     """The closing options as cards and the rest as lines, in the explorer's order. `saving` is True for the
-    alternatives (with their savings), False for the closure options."""
+    alternatives (with their savings, and the ones that save nothing last), False for the closure options."""
     cards: list[dict[str, Any]] = []
     others: list[str] = []
     kept: list[dict[str, Any]] = []
     skipped: list[tuple[int, Exception]] = []
-    for index, option in enumerate(options):
+    for index, option in enumerate(savings_first(options) if saving else options):
         try:
             change = checked_change(option)
             if option["closes"]:

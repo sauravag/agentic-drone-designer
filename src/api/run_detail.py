@@ -220,12 +220,13 @@ def run_detail(view: AgentRunView, origin: Optional[OriginRecord], chat: tuple[C
     out_dir, run_id = Path(view.out_dir), view.run_id
     viewer_url = f"{run_url(run_id)}/viewer" if is_regular_file(out_dir / VIEWER_FILE) else None
     scene_url = f"{run_url(run_id)}/scene" if is_regular_file(out_dir / VIEWER_MODEL_FILE) else None
-    options = options_json(view, read_explored(out_dir))
+    explored = read_explored(out_dir)
+    options = options_json(view, explored)
     return {
         "run_id": run_id, "status": view.status, "message": view.message or None,
         "depth": run_depth_of(view), "origin": origin.model_dump(mode="json") if origin else None,
         "chat": chat_json(chat, view), "chat_info": chat_info(view),
-        "options": options, "suggestions": suggestions(view, options),
+        "options": options, "suggestions": suggestions(view, options, explored),
         "lineage": _lineage(view, origin, parent), "record": _record(view), "summary": _summary(view),
         "tables": _tables(view), "texts": _texts(view),
         "report_markdown": read_report(out_dir, view.report_path), "files": _files(run_id, out_dir),

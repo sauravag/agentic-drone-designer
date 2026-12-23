@@ -92,4 +92,5 @@ async def post_explore(run_id: str, request: Request) -> dict[str, Any]:
         raise ApiError(HTTP_INTERNAL, "internal", EXPLORE_FAILURE) from None
     options = options_json(view, explored.options)
     return {"options": options, "warning": None if explored.saved else SAVE_FAILED,
-            "spoken": _spoken(explored, options["alternatives"]), "suggestions": suggestions(view, options)}
+            "spoken": _spoken(explored, options["alternatives"]),
+            "suggestions": suggestions(view, options, explored.options)}

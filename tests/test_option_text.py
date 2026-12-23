@@ -7,7 +7,8 @@ import pytest
 from src.agent.report import inline
 from src.ui import design_loop, option_text
 from src.ui.agent_service import AgentRunView
-from src.ui.option_text import card_detail, card_title, other_line, savings_suffix, tried_text
+from src.ui.option_text import (card_detail, card_title, is_no_lighter, other_line, saving_text, savings_first,
+                                savings_suffix, savings_text, tried_text)
 from tests.reference_designs import G1_ELECTRIC_FW
 
 
@@ -35,6 +36,54 @@ def test_savings_suffix_is_empty_without_a_saving_to_show() -> None:
     assert savings_suffix({"mtow_saved_kg": 0.61}, saving=True) == ": model estimate: MTOW − 0.6 kg"
     assert savings_suffix({"mtow_saved_kg": 0.61}, saving=False) == ""
     assert savings_suffix({}, saving=True) == ""
+
+
+@pytest.mark.parametrize(("saved_kg", "words"), [
+    (0.61, "MTOW − 0.6 kg"), (0.06, "MTOW − 0.1 kg"), (0.04, "about the same weight"), (0.0, "about the same weight"),
+    (-0.04, "about the same weight"), (-0.06, "0.1 kg heavier"), (-1.24, "1.2 kg heavier")])
+def test_a_saving_that_rounds_to_nothing_and_a_heavier_design_are_said_in_words(saved_kg: float, words: str) -> None:
+    assert saving_text(saved_kg) == words
+    assert is_no_lighter({"mtow_saved_kg": saved_kg}) is not words.startswith("MTOW")
+
+
+def test_the_kit_closed_saving_decides_when_a_card_has_both() -> None:
+    lost_on_the_kit = {"mtow_saved_kg": 0.6, "kit_closed_saved_kg": -0.12}
+    won_on_the_kit = {"mtow_saved_kg": 0.0, "kit_closed_saved_kg": 0.3}
+    assert savings_text(lost_on_the_kit) == "model estimate: MTOW − 0.6 kg; kit-closed: 0.1 kg heavier"
+    assert is_no_lighter(lost_on_the_kit) and not is_no_lighter(won_on_the_kit)
+
+
+def test_the_real_savings_come_first_and_the_solvers_order_stays_otherwise() -> None:
+    saved = {"same": 0.01, "a": 0.3, "heavier": -0.5, "b": 0.9, "unknown": None, "same_too": -0.02}
+    options = [{"id": name, "closes": True, "mtow_saved_kg": kg} for name, kg in saved.items()]
+    tried = {"id": "tried", "closes": False, "mtow_saved_kg": -0.5}  # not a card: stays where it was
+    assert [o["id"] for o in savings_first([tried, *options])] == [
+        "tried", "a", "b", "unknown", "same", "heavier", "same_too"]
+
+
+@pytest.mark.parametrize("damaged", [3, {}, {"mtow_saved_kg": "0.6"}, {"mtow_saved_kg": 10 ** 400},
+                                     {"mtow_saved_kg": float("nan")}, {"kit_closed_saved_kg": [1]}])
+def test_ordering_leaves_a_damaged_option_for_the_check_to_skip(damaged: object) -> None:
+    good = {"closes": True, "mtow_saved_kg": 0.5}
+    assert savings_first([damaged, good]) == (damaged, good)
+
+
+def test_streamlit_shows_the_alternatives_in_the_same_order(run_view: AgentRunView,
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    page = MagicMock()
+    page.button.return_value = False
+    result = {"mtow_kg": 2.5, "dod_group": 1}
+    explored = tuple({"closes": True, "change": _change(endurance_hours=hours), "mtow_saved_kg": saved,
+                      "result": result} for hours, saved in ((1.8, 0.0), (1.5, 0.61)))
+    page.session_state = {design_loop.EXPLORED_KEY: {"r1": explored}}
+    monkeypatch.setattr(design_loop, "st", page)
+    design_loop.render_options(run_view, Path("unused"))
+    assert [call.args[0] for call in page.markdown.call_args_list] == [
+        "**Endurance (h) 2 → 1.5**: model estimate: MTOW − 0.6 kg",
+        "**Endurance (h) 2 → 1.8**: model estimate: about the same weight"]
+    selects = [call.kwargs for call in page.button.call_args_list if call.args[0] == "Select"]
+    assert [(kwargs["key"], kwargs["args"][0].requirements.endurance_hours) for kwargs in selects] == [
+        ("select_option_0", 1.5), ("select_option_1", 1.8)]
 
 
 def test_only_the_change_is_bold_on_a_streamlit_card(run_view: AgentRunView, monkeypatch: pytest.MonkeyPatch) -> None:

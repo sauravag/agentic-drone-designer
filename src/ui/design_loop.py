@@ -27,7 +27,7 @@ from src.ui.edit_change import (CANCEL_LABEL, RERUN_FAILURE, RERUN_LABEL, RERUN_
 from src.ui.history import ORIGINS_KEY, RunOrigin
 from src.ui.option_text import (ALTERNATIVES_HEADING, CLOSURE_MODE, EXPLORE_BUSY_TEXT, EXPLORE_FAILURE, EXPLORE_HELP,
                                 EXPLORE_LABEL, NO_ALTERNATIVES, OTHERS_HEADING, SELECT_LABEL, card_detail,
-                                options_heading, other_line, savings_suffix)
+                                options_heading, other_line, savings_first, savings_suffix)
 from src.ui.option_text import (CHECKED_NOTE, KIT_CLOSED_MARK, NOT_CHECKED_TEXT, basis_suffix,  # noqa: F401 (for tests)
                                 checked_text, saving_text, savings_text)
 from src.ui.option_text import outcome_text as _outcome_text  # noqa: F401  (the name the tests import)
@@ -139,7 +139,7 @@ def render_options(view: AgentRunView, db_path: Path) -> None:
         st.subheader(ALTERNATIVES_HEADING)
         if not improved:
             st.info(NO_ALTERNATIVES)
-        _option_cards(improved, view, saving=True)
+        _option_cards(savings_first(improved), view, saving=True)
 
 
 # -------------------------------------------------------------- review ---
