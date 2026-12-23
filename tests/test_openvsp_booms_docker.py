@@ -176,7 +176,8 @@ def test_a_lift_boom_fault_leaves_the_tail_on_its_boom(station: float, tmp_path:
 
 
 # A random layout near the G2 V-tail (2026-12-23): with its lift booms unrolled, OpenVSP needs the fallback, and the CAD
-# kernel fuses the lift booms into a "valid" solid that does not count the booms' inside as inside.
+# kernel fuses the lift booms into a "valid" solid that does not count the booms' inside as inside: a kernel fault whose
+# cause is not known, so the solid is refused.
 MISFUSED: Final[dict] = json.loads((Path(__file__).parent / "data" / "oml" / "misfused_boom_layout.json").read_text())
 MISFUSED_STATION: Final[float] = 0.578
 

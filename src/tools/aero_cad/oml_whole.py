@@ -18,7 +18,9 @@ from src.tools.aero_cad.placed import overlap_volume_m3
 # boom is looked for by itself.
 OML_SKIN_RATIO: Final[float] = 1.004
 OML_SKIN_TOLERANCE: Final[float] = 0.01
-# A boom is there when its core, clear of its own skin, lies inside the solid.
+# A boom is there when its core, clear of its own skin, lies inside the solid. Keep the core this thick: the CAD kernel
+# once fused a "valid" solid that held a 0.5-diameter core and yet put a 0.8-diameter one 0.3 % inside. Why is not
+# known, so such a solid is refused.
 CORE_LENGTH_FRACTION: Final[float] = 0.98
 CORE_DIAMETER_FRACTION: Final[float] = 0.8
 CORE_VOLUME_TOLERANCE: Final[float] = 0.01  # boolean noise
