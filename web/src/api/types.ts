@@ -72,8 +72,10 @@ export interface Schema {
   assumptions: { groups: AssumptionGroup[]; json_schema: { properties: Record<string, JsonSchemaNumber> } };
   fabrication: {
     defaults: Record<string, unknown>;
-    /** Null for a server from before Phase 5b: the sheet then has no kit section. */
+    /** Null for a server from before Phase 5b, or when it is damaged: the sheet then has no kit section. */
     form: KitFormSchema | null;
+    /** Set by the guard, not the server: a form came but could not be read, which the sheet says. */
+    is_form_damaged: boolean;
   };
   limits: { description_max_chars: number; mission_name_max_chars: number | null; chat_max_chars: number | null };
 }
@@ -466,6 +468,8 @@ export interface OptionCard {
 export interface OptionCards {
   heading: string;
   cards: OptionCard[];
+  /** Counted by the guard, not the server: how many cards could not be read and are missing from `cards`. */
+  dropped_cards: number;
   others_heading: string | null;
   others: string[];
   /** What to say when the search found nothing; null when there is something to show. */

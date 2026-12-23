@@ -1,9 +1,11 @@
 /**
- * Guards for the laser kit: the form's description in the schema, and the settings a re-run carries. Both are strict
- * (they throw Malformed): the kit goes back to the server as a whole, so a half-read one must never be sent.
+ * Guards for the laser kit: the form's description in the schema, and the settings a re-run carries. Both are read
+ * whole or not at all: the kit goes back to the server as a whole, so a half-read one must never be sent. Damaged
+ * settings throw Malformed; a damaged description costs the page only its kit section.
  */
-import { bool, listOf, nullable, num, obj, oneOf, str } from "./guardPrimitives";
-import type { KitCell, KitColumn, KitFieldSpec, KitForm, KitFormSchema, KitListSpec, KitTableSpec } from "./types";
+import { bad, bool, listOf, Malformed, nullable, num, obj, oneOf, str } from "./guardPrimitives";
+import type { KitCell, KitColumn, KitFieldSpec, KitForm, KitFormSchema, KitListSpec, KitTableSpec,
+  Schema } from "./types";
 
 const nullableNum = nullable(num);
 
@@ -47,11 +49,23 @@ function list(raw: unknown): KitListSpec {
   return { key: oneOf(["rods", "dbox"] as const)(o.key), label: str(o.label), help: str(o.help) };
 }
 
-/** The form's description; null for an older server, which sends none (its sheet then has no kit section). */
-export function kitFormSchema(raw: unknown): KitFormSchema | null {
-  if (raw === undefined || raw === null) return null;
+function formSchema(raw: unknown): KitFormSchema {
   const o = obj(raw);
-  return { caption: str(o.caption), advanced_title: str(o.advanced_title), advanced_caption: str(o.advanced_caption),
+  const form = { caption: str(o.caption), advanced_title: str(o.advanced_title), advanced_caption: str(o.advanced_caption),
     core: listOf(field)(o.core), advanced: listOf(field)(o.advanced), tables: listOf(table)(o.tables),
     lists: listOf(list)(o.lists), defaults: kitForm(o.defaults) };
+  // A setting without a default would start blank, and so block Design on a sheet nobody touched.
+  const hasDefault = ({ key }: KitFieldSpec): boolean => typeof form.defaults.values[key] === "number";
+  return [...form.core, ...form.advanced].every(hasDefault) ? form : bad();
+}
+
+/** The form's description, or null with the reason: an older server sends none, or what came is damaged. */
+export function readKitFormSchema(raw: unknown): Pick<Schema["fabrication"], "form" | "is_form_damaged"> {
+  if (raw === undefined || raw === null) return { form: null, is_form_damaged: false };
+  try {
+    return { form: formSchema(raw), is_form_damaged: false };
+  } catch (error) {
+    if (!(error instanceof Malformed)) throw error;
+    return { form: null, is_form_damaged: true };
+  }
 }

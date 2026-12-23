@@ -6,7 +6,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
 
-import type { Meta } from "../api/types";
+import type { Meta, Schema } from "../api/types";
 import { Shell } from "../app/Shell";
 import { fakeFetch, type FakeRoutes } from "./fakeFetch";
 import type { ControlledSse } from "./fakeStream";
@@ -53,10 +53,10 @@ export function useShellTestSetup(): void {
   });
 }
 
-export function renderShell(meta: Meta, routes: FakeRoutes) {
+export function renderShell(meta: Meta, routes: FakeRoutes, schema: Schema = SCHEMA) {
   const { calls } = fakeFetch({ ...HISTORY, ...routes });
   const user = userEvent.setup();
-  render(<Shell meta={meta} schema={SCHEMA} references={REFERENCES} />);
+  render(<Shell meta={meta} schema={schema} references={REFERENCES} />);
   return { calls, user };
 }
 

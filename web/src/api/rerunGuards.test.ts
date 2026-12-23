@@ -81,6 +81,9 @@ describe("asRerunDraft", () => {
     ["a sheet that left out a requirement", (raw) => { delete raw.sheet.requirements.endurance_hours; }],
     ["a sheet that left out an assumption", (raw) => { delete raw.sheet.design_assumptions.battery_reserve_fraction; }],
     ["a sheet that left out a kit setting", (raw) => { delete raw.sheet.kit.values.kerf_m; }],
+    ["a sheet with a requirement the run does not have", (raw) => { raw.sheet.requirements.future = 1; }],
+    ["a sheet with an assumption the run does not have", (raw) => { raw.sheet.design_assumptions.future = 1; }],
+    ["a sheet with a kit setting the run does not have", (raw) => { raw.sheet.kit.values.future = 1; }],
     ["a sheet without its kit", (raw) => { delete raw.sheet.kit; }],
     ["an assumption in text", (raw) => { raw.run.design_assumptions.battery_reserve_fraction = "0.2"; }],
     ["a kit value in text", (raw) => { raw.sheet.kit.values.kerf_m = "0.1"; }],
@@ -89,6 +92,8 @@ describe("asRerunDraft", () => {
     ["a knob without its value", (raw) => { delete raw.knobs[0].value; }],
     ["a knob bound in text", (raw) => { raw.knobs[0].max = "25"; }],
     ["a lock without its reason", (raw) => { raw.locked.mission_name = null; }],
+    ["a kit note that is a number", (raw) => { raw.kit_note = 3; }],
+    ["a kit note that is a list", (raw) => { raw.kit_note = ["Defaults."]; }],
     ["a problem that is not text", (raw) => { raw.problems = [1]; }],
     ["a damaged review", (raw) => { delete raw.review.kit; }],
   ];

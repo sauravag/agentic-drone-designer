@@ -9,9 +9,8 @@
  * Values a newer server may add are tolerated, not fatal: an unknown depth on offer is left out of `Meta.depths`,
  * and a run's `depth` and `status` are any string.
  */
-import { ApiRequestError, BAD_RESPONSE_MESSAGE } from "./client";
-import { orBadResponse } from "./guardPrimitives";
-import { kitFormSchema } from "./kitGuards";
+import { bool, listOf, nullable, num, obj, oneOf, orBadResponse, recordOf, str } from "./guardPrimitives";
+import { readKitFormSchema } from "./kitGuards";
 import type {
   AssumptionFieldSpec,
   AssumptionGroup,
@@ -35,52 +34,15 @@ import type {
   SchemaSection,
 } from "./types";
 
-type Json = Record<string, unknown>;
 type Check<T> = (raw: unknown) => T;
 
 export const RUN_DEPTHS: readonly RunDepth[] = ["quick", "full_no_flight", "full"];
 const PARSE_STATUSES: readonly ParseResponse["status"][] = ["ok", "clarification"];
 
-function bad(): never {
-  throw new ApiRequestError(0, "bad_response", BAD_RESPONSE_MESSAGE);
-}
-
-// ---- primitive checks -------------------------------------------------------------------------------------------
-
-function obj(raw: unknown): Json {
-  return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Json) : bad();
-}
-
-function str(raw: unknown): string {
-  return typeof raw === "string" ? raw : bad();
-}
-
-function num(raw: unknown): number {
-  return typeof raw === "number" && Number.isFinite(raw) ? raw : bad();
-}
-
-function bool(raw: unknown): boolean {
-  return typeof raw === "boolean" ? raw : bad();
-}
-
-function nullable<T>(check: Check<T>): Check<T | null> {
-  return (raw) => (raw === null ? null : check(raw));
-}
+// ---- value checks ---------------------------------------------------------------------------------------------
 
 function optional<T>(check: Check<T>): Check<T | undefined> {
   return (raw) => (raw === undefined ? undefined : check(raw));
-}
-
-function list<T>(check: Check<T>): Check<T[]> {
-  return (raw) => (Array.isArray(raw) ? raw.map(check) : bad());
-}
-
-function dict<T>(check: Check<T>): Check<Record<string, T>> {
-  return (raw) => Object.fromEntries(Object.entries(obj(raw)).map(([key, value]) => [key, check(value)]));
-}
-
-function oneOf<T extends string>(allowed: readonly T[]): Check<T> {
-  return (raw) => (allowed.includes(raw as T) ? (raw as T) : bad());
 }
 
 function fieldValue(raw: unknown): FieldValue {
@@ -116,12 +78,12 @@ function numberField(raw: unknown): NumberFieldSpec {
 
 function section(raw: unknown): SchemaSection {
   const o = obj(raw);
-  return { title: str(o.title), fields: list(numberField)(o.fields) };
+  return { title: str(o.title), fields: listOf(numberField)(o.fields) };
 }
 
 function layoutSection(raw: unknown): LayoutSection {
   const o = obj(raw);
-  return { title: str(o.title), keys: list(str)(o.keys) };
+  return { title: str(o.title), keys: listOf(str)(o.keys) };
 }
 
 function choiceOption(raw: unknown): ChoiceOption {
@@ -142,7 +104,7 @@ function assumptionField(raw: unknown): AssumptionFieldSpec {
 
 function assumptionGroup(raw: unknown): AssumptionGroup {
   const o = obj(raw);
-  return { title: str(o.title), help: str(o.help), fields: list(assumptionField)(o.fields) };
+  return { title: str(o.title), help: str(o.help), fields: listOf(assumptionField)(o.fields) };
 }
 
 function jsonSchemaNumber(raw: unknown): JsonSchemaNumber {
@@ -159,8 +121,8 @@ function jsonSchemaNumber(raw: unknown): JsonSchemaNumber {
 function assumptions(raw: unknown): Schema["assumptions"] {
   const o = obj(raw);
   const jsonSchema = obj(o.json_schema);
-  return { groups: list(assumptionGroup)(o.groups),
-    json_schema: { properties: dict(jsonSchemaNumber)(jsonSchema.properties) } };
+  return { groups: listOf(assumptionGroup)(o.groups),
+    json_schema: { properties: recordOf(jsonSchemaNumber)(jsonSchema.properties) } };
 }
 
 function limits(raw: unknown): Schema["limits"] {
@@ -172,22 +134,24 @@ function limits(raw: unknown): Schema["limits"] {
 
 function fabrication(raw: unknown): Schema["fabrication"] {
   const o = obj(raw);
-  return { defaults: obj(o.defaults), form: orBadResponse(() => kitFormSchema(o.form)) };
+  return { defaults: obj(o.defaults), ...readKitFormSchema(o.form) };
 }
 
 export function asSchema(raw: unknown): Schema {
-  const o = obj(raw);
-  return {
-    sections: list(section)(o.sections),
-    layout: list(layoutSection)(o.layout),
-    choices: dict(list(choiceOption))(o.choices),
-    payloads: list(payload)(o.payloads),
-    labels: dict(str)(o.labels),
-    defaults: dict(defaultValue)(o.defaults),
-    assumptions: assumptions(o.assumptions),
-    fabrication: fabrication(o.fabrication),
-    limits: limits(o.limits),
-  };
+  return orBadResponse(() => {
+    const o = obj(raw);
+    return {
+      sections: listOf(section)(o.sections),
+      layout: listOf(layoutSection)(o.layout),
+      choices: recordOf(listOf(choiceOption))(o.choices),
+      payloads: listOf(payload)(o.payloads),
+      labels: recordOf(str)(o.labels),
+      defaults: recordOf(defaultValue)(o.defaults),
+      assumptions: assumptions(o.assumptions),
+      fabrication: fabrication(o.fabrication),
+      limits: limits(o.limits),
+    };
+  });
 }
 
 // ---- meta and references ----------------------------------------------------------------------------------------
@@ -198,30 +162,32 @@ function isRunDepth(raw: unknown): raw is RunDepth {
 
 /** A depth this client cannot start (a newer server's addition) is left out; its row must still be well formed. */
 function depthOptions(raw: unknown): DepthOption[] {
-  return list(obj)(raw)
+  return listOf(obj)(raw)
     .map((o) => ({ id: str(o.id), label: str(o.label), available: bool(o.available), hint: nullable(str)(o.hint) }))
     .filter((row): row is DepthOption => isRunDepth(row.id));
 }
 
 export function asMeta(raw: unknown): Meta {
-  const o = obj(raw);
-  const llm = obj(o.llm);
-  const toolchain = obj(o.toolchain);
-  return {
-    llm: { available: bool(llm.available), label: nullable(str)(llm.label), problem: nullable(str)(llm.problem) },
-    toolchain: { aero_cad: bool(toolchain.aero_cad), sitl: bool(toolchain.sitl) },
-    depths: depthOptions(o.depths),
-  };
+  return orBadResponse(() => {
+    const o = obj(raw);
+    const llm = obj(o.llm);
+    const toolchain = obj(o.toolchain);
+    return {
+      llm: { available: bool(llm.available), label: nullable(str)(llm.label), problem: nullable(str)(llm.problem) },
+      toolchain: { aero_cad: bool(toolchain.aero_cad), sitl: bool(toolchain.sitl) },
+      depths: depthOptions(o.depths),
+    };
+  });
 }
 
 function reference(raw: unknown): Reference {
   const o = obj(raw);
-  return { id: str(o.id), name: str(o.name), requirements: dict(defaultValue)(o.requirements),
+  return { id: str(o.id), name: str(o.name), requirements: recordOf(defaultValue)(o.requirements),
     image_url: nullable(str)(o.image_url) };
 }
 
 export function asReferences(raw: unknown): Reference[] {
-  return list(reference)(raw);
+  return orBadResponse(() => listOf(reference)(raw));
 }
 
 // ---- parse ------------------------------------------------------------------------------------------------------
@@ -236,28 +202,32 @@ function chip(raw: unknown): ParseChip {
  * (general notes); a long one is cut to the notes' length.
  */
 function noteFields(raw: unknown, notes: readonly string[]): string[][] {
-  const fields = raw === undefined ? [] : list(list(str))(raw);
+  const fields = raw === undefined ? [] : listOf(listOf(str))(raw);
   return notes.map((_, index) => fields[index] ?? []);
 }
 
 export function asParseResponse(raw: unknown): ParseResponse {
-  const o = obj(raw);
-  const notes = list(str)(o.notes);
-  return {
-    status: oneOf(PARSE_STATUSES)(o.status),
-    fields: dict(defaultValue)(o.fields),
-    chips: list(chip)(o.chips),
-    notes,
-    note_fields: noteFields(o.note_fields, notes),
-    clarification: nullable(str)(o.clarification),
-  };
+  return orBadResponse(() => {
+    const o = obj(raw);
+    const notes = listOf(str)(o.notes);
+    return {
+      status: oneOf(PARSE_STATUSES)(o.status),
+      fields: recordOf(defaultValue)(o.fields),
+      chips: listOf(chip)(o.chips),
+      notes,
+      note_fields: noteFields(o.note_fields, notes),
+      clarification: nullable(str)(o.clarification),
+    };
+  });
 }
 
 // ---- runs -------------------------------------------------------------------------------------------------------
 
 export function asRunStart(raw: unknown): RunStartResponse {
-  const o = obj(raw);
-  return { job_id: nullable(str)(o.job_id), clarification: nullable(str)(o.clarification) };
+  return orBadResponse(() => {
+    const o = obj(raw);
+    return { job_id: nullable(str)(o.job_id), clarification: nullable(str)(o.clarification) };
+  });
 }
 
 function runListItem(raw: unknown): RunListItem {
@@ -278,7 +248,9 @@ function runListItem(raw: unknown): RunListItem {
 }
 
 export function asRunPage(raw: unknown): RunPage {
-  const o = obj(raw);
-  return { items: list(runListItem)(o.items), page: num(o.page), page_size: num(o.page_size), total: num(o.total),
-    has_more: bool(o.has_more) };
+  return orBadResponse(() => {
+    const o = obj(raw);
+    return { items: listOf(runListItem)(o.items), page: num(o.page), page_size: num(o.page_size), total: num(o.total),
+      has_more: bool(o.has_more) };
+  });
 }

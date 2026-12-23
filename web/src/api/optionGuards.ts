@@ -1,7 +1,7 @@
 /**
  * Guards for a run's options, its follow-up chips and the answer to an explore. Tolerant: a bad card, line or chip
- * drops only itself, a chip of a kind this page does not know is left out, and a missing block (a record from before
- * Phase 5b) reads as nothing to show. A `change` is opaque: carried untouched and never read.
+ * drops only itself (a panel counts the cards it lost), a chip of a kind this page does not know is left out, and a
+ * missing block (a record from before Phase 5b) reads as nothing to show. A `change` is opaque: carried untouched and never read.
  */
 import { bad, isObject, keepGood, nullable, obj, oneOf, orBadResponse, str, stringsOf, textOrNull } from "./guardPrimitives";
 import type { ExploreResponse, OptionCard, OptionCards, ProposalSource, RunOptions, Suggestion } from "./types";
@@ -14,14 +14,16 @@ function optionCard(raw: unknown): OptionCard {
     change: obj(o.change) };
 }
 
-/** Null when nothing in it can be shown: a damaged panel must not read as "nothing found". */
+/** Null when there is nothing to say: a damaged panel must not read as "nothing found". */
 function optionCards(raw: unknown): OptionCards | null {
   if (!isObject(raw) || typeof raw.heading !== "string") return null;
   const cards = keepGood(raw.cards, optionCard);
+  const dropped = Array.isArray(raw.cards) ? raw.cards.length - cards.length : 0;
   const others = stringsOf(raw.others);
   const empty = textOrNull(raw.empty);
-  if (cards.length === 0 && others.length === 0 && empty === null) return null;
-  return { heading: raw.heading, cards, others_heading: textOrNull(raw.others_heading), others, empty };
+  if (cards.length === 0 && dropped === 0 && others.length === 0 && empty === null) return null;
+  return { heading: raw.heading, cards, dropped_cards: dropped, others_heading: textOrNull(raw.others_heading), others,
+    empty };
 }
 
 export function runOptions(raw: unknown): RunOptions {

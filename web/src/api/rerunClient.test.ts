@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { fakeFetch } from "../test/fakeFetch";
 import { MANUAL_DRAFT, RERUN_DRAFT, rawExploreResponse, rawRerunDraft } from "../test/fixtures";
+import { asExploreResponse } from "./optionGuards";
 import { draftRerun, exploreRun, rerunBody, reviewBody, reviewRerun, startRerun } from "./rerunClient";
 import type { EditedSheet, RerunBody, RerunReview } from "./types";
 
@@ -16,7 +17,7 @@ describe("exploreRun", () => {
   test("posts without a body and reads the answer; the run id is escaped and the signal passed on", async () => {
     const { calls } = fakeFetch({ "POST /api/runs/a%2Fb/explore": { status: 200, json: rawExploreResponse() } });
     const { signal } = new AbortController();
-    await expect(exploreRun("a/b", signal)).resolves.toEqual(rawExploreResponse());
+    await expect(exploreRun("a/b", signal)).resolves.toEqual(asExploreResponse(rawExploreResponse()));
     expect(calls[0]!.init.body).toBeUndefined();
     expect(calls[0]!.init.signal).toBe(signal);
   });

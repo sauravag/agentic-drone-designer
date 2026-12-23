@@ -23,6 +23,7 @@ import { defaultDepth } from "../run/designRules";
 import { useActiveJobs } from "../run/useActiveJobs";
 import { useDesignGate } from "../run/useDesignGate";
 import { buildAssumptionGroups } from "../sheet/assumptionModel";
+import { KitDamagedNote } from "../sheet/KitDamagedNote";
 import { MissionAssumptions } from "../sheet/MissionAssumptions";
 import { MissionSheet } from "../sheet/MissionSheet";
 import { editsFor } from "../sheet/payloadFill";
@@ -176,6 +177,7 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
           </>
         )}>
         <MissionAssumptions groups={groups} state={state} dispatch={dispatch} errors={gate.assumptionErrors} />
+        {schema.fabrication.is_form_damaged && <KitDamagedNote />}
       </MissionSheet>
     </div>
   );

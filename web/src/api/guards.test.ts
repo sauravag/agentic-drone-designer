@@ -244,19 +244,14 @@ describe("asSchema: the laser kit form", () => {
   });
 
   test("a schema without the kit form reads as null", () => {
-    expect(asSchema({ ...SCHEMA, fabrication: { defaults } }).fabrication.form).toBeNull();
-    expect(asSchema({ ...SCHEMA, fabrication: { defaults, form: null } }).fabrication.form).toBeNull();
+    const none = { defaults, form: null, is_form_damaged: false };
+    expect(asSchema({ ...SCHEMA, fabrication: { defaults } }).fabrication).toEqual(none);
+    expect(asSchema({ ...SCHEMA, fabrication: { defaults, form: null } }).fabrication).toEqual(none);
   });
 
-  test.each([
-    ["no defaults", { defaults: undefined }],
-    ["a default in text", { defaults: { ...form.defaults, values: { bed_width_m: "600" } } }],
-    ["a field without its bound", { core: [{ ...form.core[0], min: undefined }] }],
-    ["a bound in text", { advanced: [{ ...form.advanced[0], max: "1" }] }],
-    ["an unknown table", { tables: [{ ...form.tables[0], key: "foams" }] }],
-    ["an unknown kind of column", { tables: [{ ...form.tables[0], columns: [{ name: "Name", kind: "date" }] }] }],
-    ["an unknown list", { lists: [{ ...form.lists[0], key: "foams" }] }],
-  ])("a form with %s is a bad response", (_name, changes) => {
-    expect(() => asSchema(withForm(changes))).toThrow(BAD_RESPONSE_MESSAGE);
+  test("a damaged form drops only the kit settings; the rest of the schema still reads", () => {
+    const schema = asSchema(withForm({ core: [{ ...form.core[0], min: undefined }] }));
+    expect(schema.fabrication).toEqual({ defaults, form: null, is_form_damaged: true });
+    expect({ ...schema, fabrication: SCHEMA.fabrication }).toEqual(SCHEMA);
   });
 });

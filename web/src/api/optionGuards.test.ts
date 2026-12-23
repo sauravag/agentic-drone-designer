@@ -5,12 +5,21 @@ import { ApiRequestError, BAD_RESPONSE_MESSAGE } from "./client";
 import { asExploreResponse, runOptions, suggestions } from "./optionGuards";
 import { asRunDetail } from "./runDetailGuards";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Raw = Record<string, any>;
+
+/** The raw options as they read when nothing was dropped: each panel also says so. */
+function whole(options: Raw): Raw {
+  const panel = (raw: Raw | null) => (raw === null ? null : { ...raw, dropped_cards: 0 });
+  return { ...options, closure: panel(options.closure), alternatives: panel(options.alternatives) };
+}
+
 const NOTHING = { note: null, explanation: null, closure: null, alternatives: null, can_explore: false };
 
 describe("options in the run JSON", () => {
   test("the fixture's options and suggestions read through the guard, word for word", () => {
     const raw = rawRunDetail();
-    expect(RUN_DETAIL.options).toEqual(raw.options);
+    expect(RUN_DETAIL.options).toEqual(whole(raw.options));
     expect(RUN_DETAIL.options.alternatives!.others[0]).toContain("<img src=x onerror=alert(1)>");
     expect(RUN_DETAIL.suggestions).toEqual(raw.suggestions);
     expect(RUN_DETAIL.suggestions.map((s) => s.kind)).toEqual(["chat", "explore", "review"]);
@@ -22,7 +31,7 @@ describe("options in the run JSON", () => {
     expect(asRunDetail(raw).options.alternatives!.cards[0]!.change).toBe(raw.options.alternatives.cards[0].change);
   });
 
-  test("a bad card drops only itself", () => {
+  test("a bad card drops only itself, and the panel counts it", () => {
     const raw = rawRunDetail();
     const good = raw.options.alternatives.cards[0];
     const { change, ...noChange } = good;
@@ -32,6 +41,7 @@ describe("options in the run JSON", () => {
     raw.options.alternatives.others = [4, "kept", null];
     const read = asRunDetail(raw);
     expect(read.options.alternatives!.cards).toEqual([good]);
+    expect(read.options.alternatives!.dropped_cards).toBe(6);
     expect(read.options.alternatives!.others).toEqual(["kept"]);
     expect(read.summary).not.toBeNull();
   });
@@ -63,16 +73,18 @@ describe("options in the run JSON", () => {
   test("a wrong-typed part of the options leaves the rest", () => {
     const raw = rawRunDetail().options;
     expect(runOptions({ ...raw, note: 3, explanation: "why", closure: "x", can_explore: "yes" })).toEqual({
-      ...raw, note: null, explanation: "why", closure: null, can_explore: false });
+      ...whole(raw), note: null, explanation: "why", closure: null, can_explore: false });
     expect(runOptions({ ...raw, alternatives: { ...raw.alternatives, heading: null } }).alternatives).toBeNull();
   });
 
-  test("a panel whose every part is damaged is not shown as an empty one", () => {
+  test("a panel whose every card is damaged still says how many, never that nothing was found", () => {
     const raw = rawRunDetail().options;
-    const damaged = { ...raw.alternatives, cards: [1], others: [2] };
-    expect(runOptions({ ...raw, alternatives: damaged }).alternatives).toBeNull();
+    const damaged = { ...raw.alternatives, cards: [1, {}], others: [2] };
+    expect(runOptions({ ...raw, alternatives: damaged }).alternatives).toEqual({
+      ...raw.alternatives, cards: [], dropped_cards: 2, others: [] });
+    expect(runOptions({ ...raw, alternatives: { ...damaged, cards: "x" } }).alternatives).toBeNull();
     const none = { heading: "Alternatives", cards: [], others_heading: null, others: [], empty: "Nothing found." };
-    expect(runOptions({ ...raw, alternatives: none }).alternatives).toEqual(none);
+    expect(runOptions({ ...raw, alternatives: none }).alternatives).toEqual({ ...none, dropped_cards: 0 });
   });
 
   test("two reads share nothing a caller could change", () => {
@@ -83,7 +95,8 @@ describe("options in the run JSON", () => {
 
 describe("asExploreResponse", () => {
   test("the fixture reads through whole", () => {
-    expect(asExploreResponse(rawExploreResponse())).toEqual(rawExploreResponse());
+    const raw = rawExploreResponse();
+    expect(asExploreResponse(raw)).toEqual({ ...raw, options: whole(raw.options) });
   });
 
   test("a damaged card or chip drops only itself, and a save warning is kept", () => {
@@ -91,7 +104,10 @@ describe("asExploreResponse", () => {
     raw.options.alternatives.cards.push({});
     raw.suggestions.push({ kind: "?" });
     raw.warning = "not saved";
-    expect(asExploreResponse(raw)).toEqual({ ...rawExploreResponse(), warning: "not saved" });
+    const good = rawExploreResponse();
+    const options = whole(good.options);
+    expect(asExploreResponse(raw)).toEqual({ ...good, warning: "not saved",
+      options: { ...options, alternatives: { ...options.alternatives, dropped_cards: 1 } } });
   });
 
   test.each([["no options", { suggestions: [], warning: null, spoken: "x" }], ["a list", []], ["null", null],

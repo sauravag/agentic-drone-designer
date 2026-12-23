@@ -286,9 +286,30 @@ def test_exploring_again_does_not_label_an_unedited_alternative_edited(knob_clie
     review = _review(client, run_id, draft)
     assert review["change"] == draft["review"]["change"] and review["change"]["label"] == "Shorter"
     assert _rows(review) == _rows(draft["review"])
+    # The caption gives the knob's state, with a reason only when the alternative closed by now was checked without it.
+    knob_note = (" Kept from this run: Aspect ratio 14." if closed_at_draft else BACK)
+    assert review["caption"].endswith(knob_note)
     assert _engine_knobs(client, run_id, monkeypatch, draft, review) == {AR: shown}
     for edits in ({"knobs": {AR: 16}}, {"endurance_hours": 1.4}):  # what the user does change is still said
         assert _review(client, run_id, draft, **edits)["change"]["label"] == "Shorter (edited)"
+
+
+@pytest.mark.parametrize("closed_at_draft, other", [(True, 12.0), (False, 14.0)])
+def test_known_limit_switching_an_alternatives_knob_by_hand_is_not_labelled(knob_client, monkeypatch, closed_at_draft,
+                                                                           other):
+    """A known limit, pinned so that a change to it is noticed: an alternative may have been drafted with the approved
+    knob or with the default, and the server cannot tell which. Moving it from one to the other by hand is therefore not
+    labelled "(edited)". What runs and what the rows list are the user's values."""
+    client, run_id = knob_client
+    _parent(client, run_id, {AR: 14.0})
+    change = _change("Shorter", endurance_hours=1.5)
+    _explored(client, run_id, change, kit_closed=closed_at_draft)
+    draft = _draft(client, run_id, "option", change)
+    assert draft["knobs"][0]["value"] == (14.0 if closed_at_draft else 12.0)
+    review = _review(client, run_id, draft, knobs={AR: other})
+    assert review["change"]["label"] == "Shorter"
+    assert (["Aspect ratio", "14", "12"] in _rows(review)) is (other == 12.0)
+    assert _engine_knobs(client, run_id, monkeypatch, draft, review) == {AR: other}
 
 
 def test_keeping_the_approved_knob_of_a_chat_proposal_is_an_edit(knob_client):

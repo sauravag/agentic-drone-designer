@@ -299,6 +299,11 @@
   font-size: 11.5px;
 }
 
+/* Stands on its own under the assumptions, so it brings the section's gutters. */
+.sheet-kit-note {
+  padding: 0 16px 8px;
+}
+
 /* Collapsed to the shell's 52 px strip: only the toggle shows; the title stays for screen readers. */
 .sheet[data-collapsed="true"] .sheet-header {
   justify-content: center;
