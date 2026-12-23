@@ -115,15 +115,15 @@ def test_the_pick_is_the_lightest_within_the_cap_for_each_reference(sized: dict[
     req, is_kit = ev.design.req, kit_eligible(sizing)
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
     reynolds_per_m = rho * req.cruise_speed_ms / mu
-    options = [o.contents for o in _options((sizing, bom))]
-    index, _ = best_pod(options, is_kit, 1.0, 0.0, reynolds_per_m, pod_shell_areal_kg_m2(sizing.mtow_kg, is_kit),
-                        _rate(ev, sizing))
+    options, default = ([o.contents for o in group] for group in _options((sizing, bom)))
+    index, _ = best_pod(options, default, is_kit, 1.0, 0.0, reynolds_per_m,
+                        pod_shell_areal_kg_m2(sizing.mtow_kg, is_kit), _rate(ev, sizing))
     areal = 1.54 if is_kit else 1.0 + 0.002 * sizing.mtow_kg
     pods = [pod_for(o, is_kit) for o in options]
     flown = _cda_m2(ev.aero.geom.pod, reynolds_per_m)
     weights = [areal * p.wetted_area_m2 + _store_kg(ev, sizing, MISC * (_cda_m2(p, reynolds_per_m) - flown))
                for p in pods]
-    cap = min(pods[0].width_m, pods[1].width_m)  # the default pack with the bay in one lane and in two
+    cap = min(pod_for(o, is_kit).width_m for o in default)  # the default pack with the bay in one lane and in two
     allowed = [w for w, p in zip(weights, pods) if p.width_m <= cap + 1e-9]
     assert pods[index].width_m <= cap + 1e-9
     assert weights[index] == pytest.approx(min(allowed), abs=1e-6)
@@ -133,13 +133,13 @@ def test_the_pick_is_the_lightest_within_the_cap_for_each_reference(sized: dict[
 def test_a_long_and_a_short_mission_pick_different_pods(sized: dict[str, Sized]) -> None:
     ev, sizing, bom = sized["g1"]
     d = ev.design
-    options = [o.contents for o in _options((sizing, bom))]
+    options, default = ([o.contents for o in group] for group in _options((sizing, bom)))
 
     def pick(hours: float) -> PodShape:
         req = d.req.model_copy(update={"endurance_hours": hours})
         plan = tuple(dataclasses.replace(p, duration_s=req.endurance_s) if p.name == "Loiter" else p for p in ev.plan)
         rate = drag_area_kg_per_m2(req, d.airframe, d.propulsion, 0.2, d.assumptions, "li_ion", plan, d.efficiencies)
-        return best_pod(options, True, 1.0, 0.0, 1.0e6, 1.54, rate)[1]
+        return best_pod(options, default, True, 1.0, 0.0, 1.0e6, 1.54, rate)[1]
     short, long = pick(0.25), pick(12.0)
     assert long.length_m > short.length_m and long.width_m < short.width_m
 

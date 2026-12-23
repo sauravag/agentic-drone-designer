@@ -316,10 +316,12 @@ def test_round_parts_are_unchanged(g1_kit): ...                        # vertice
     sheet 3 + the deeper of the M5 nut 4 and its plate 3 + the bolt's end past the nut 2 = 9.0 mm;
     The constants live in the leaf module `src/tools/clearances.py` (M3): `formers` and `tubes` import build123d.
     `SHELL_FIT_FRACTION = 0.90` for designs without a kit (today's `RADIAL_FIT_MARGIN`)
-  - `pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple[Box, ...]`
+  - `pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple[Box, ...]`: only boxes the cells fit
+    in a plain grid; `NoPackArrangementError` when there is none
   - `pod_for(contents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0) -> PodShape`
-  - `best_pod(options: Sequence[PodContents], kit_built, length_factor, min_width_m, reynolds_per_m,
-    shell_kg_per_m2, drag_kg_per_m2) -> tuple[int, PodShape]`; the caller gets the two rates from
+  - `best_pod(options: Sequence[PodContents], default: Sequence[PodContents], kit_built, length_factor, min_width_m,
+    reynolds_per_m, shell_kg_per_m2, drag_kg_per_m2) -> tuple[int, PodShape]`; `default` is the default pack's contents,
+    one per bay layout, which set the width cap only; the caller gets the two rates from
     `mass_model.pod_shell_areal_kg_m2` and `mission_profile.drag_area_kg_per_m2`
 
 - [ ] **Step 1: Write the failing tests**
@@ -346,7 +348,8 @@ def test_placement_boxes_are_unchanged(designs): ...                # battery_gr
   - Arrangements: every (nx, ny, nz) grid holding S×P cells with less than one spare layer, the cell's long axis along x,
     y or z (pouches stack along their thickness only). Each grid scales uniformly to the volume `pack_envelope` gives, so
     the editable energy density still sets the volume. `PACK_ASPECT` (3 : 1.5 : 1, `seed_data.py:90`) stays the first
-    option. Basis for the uniform scaling: stand-in.
+    option where its cells fit it; where they do not it only sets the width cap (ruling 2026-12-23). Basis for the
+    uniform scaling: stand-in.
   - `best_pod` takes the lightest pod no wider than the default pack's narrowest one (ledger ruling 2026-12-23,
     reversible: the lightest of all is short and wide on the G1s). Weight is the shell plus the battery or fuel the pod's
     drag needs, before resizing (this reverses pre-flight L3); ties go to the shorter pod. The caller holds both rates
@@ -532,7 +535,8 @@ def test_a_round_sizing_still_searches_a_round_pod(kit_designs): ...         # s
 ```
 
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** One search variable at a time: step or bisect the axis the refusal
-  names, recompute the other from the contents, keep `POD_GROWTH_STEP`, `MAX_POD_GROWTH` and the 0.5 mm tolerance. The kit
+  names, recompute the other from the contents, keep `POD_GROWTH_STEP`, `MAX_POD_GROWTH` and the 0.5 mm tolerance. The
+  pack arrangement and the bay lanes are held during the search, so a widened pod cannot jump to another pick. The kit
   cache is keyed by all four pod numbers. Refusals that mean "too shallow" (boom mounts, crutch reach, firewall) get
   `grows="height"`.
 - [ ] **Step 4: Run** the new tests, `GOLDENS`, `HOST tests/test_kit_gate.py tests/test_pod_search_mt11.py tests/test_overwrap_pod_growth.py tests/test_payload_pod_closure.py` — PASS.
@@ -584,7 +588,7 @@ def test_the_flat_epp_kit_builds_its_blocks(): ...                 # FB-NOSE, FB
 
 ```python
 def test_a_tall_camera_hangs_below_a_runway_aircraft(): ...
-    # 85x85x129 camera, 122x97x686 pod: top inside the local section; bottom below -height/2
+    # 85x85x129 camera, 111x106x687 pod: top inside the local section; bottom below -height/2
 def test_a_hand_launched_camera_stays_flush_with_the_belly(): ...  # Review Focus 2: bottom == -height/2, no foam strike
 def test_the_battery_may_slide_under_the_wing(): ...               # wing-station slots include the saddle's x band
 @pytest.mark.parametrize("case", ["g1", "g1_vtail", "g2", "g3", "g1_epp_hand"])
@@ -648,7 +652,8 @@ def test_the_arm_key_is_not_an_agent_knob(): ...                      # not in a
 
 **Interfaces:**
 - Consumes: everything above.
-- Produces: every `SizingOutput` carries `pod`, `battery_box_m` and `tail_arm_chords`. The old `fuselage_diameter_m` and
+- Produces: every `SizingOutput` carries `pod`, `battery_box_m`, `avionics_lanes` (the packer builds the bay in the lanes
+  sizing chose) and `tail_arm_chords`. The old `fuselage_diameter_m` and
   `built_pod_diameter_m` hold the equivalent diameter, so older readers still get a number.
 
 - [ ] **Step 1: Write the failing tests**
@@ -667,12 +672,21 @@ def test_no_reader_uses_the_old_diameter(): ...                 # src/ has fusel
 
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement.**
-  - A pass without a pack takes its contents from `pack_envelope` of the last energy estimate; a pass with one takes the
-    booked pack's arrangements through `best_pod`. Fuel volume uses the pass's own fuel mass: the one content that follows
-    weight, and it sits inside the existing MTOW fixed point.
+  - The contents, the fuel volume, the group and `best_pod`'s two weight rates (shell and drag) are fields of the frozen
+    `_Design`: held through one `_converge` and updated outside it, by an outer loop with a pass limit and a tolerance, as
+    the airfoil loop does (pre-flight H4). Nothing inside the mass iteration changes the pod, so two equal calls give
+    equal results.
+  - A pass without a pack takes its contents from `pack_envelope` of the previous pass's energy; a pass with one takes the
+    booked pack's arrangements through `best_pod`, with the pack's own box as `default`. Fuel volume is the previous
+    pass's. `NoPackArrangementError` must reach the user as a design error (`pipeline.DESIGN_ERRORS`), not a traceback.
+  - The pack arrangement and the bay lanes are also held while a kit width search widens the pod (Task 9).
   - Group 1-2 designs use `KIT_MARGINS`, Group 3 uses `SHELL_FIT_FRACTION`. The group is the previous pass's, held once it
     has changed, so a design at the Group 2 line cannot alternate.
-  - `fuselage_length_factor` multiplies the contents' length. `min_pod_diameter_m` is the minimum width.
+  - `fuselage_length_factor` multiplies the contents' length. Below 1 it no longer shortens the pod, because the contents
+    would not fit (`pod_for`); it still lowers the weight-based reference that limits the propeller. The LLM's text for the
+    knob (`prompts.py:42`) must say so: Task 15 corrects it. `min_pod_diameter_m` is the minimum width.
+  - The longer-pod retry of Task 14 is built here (ruling 2026-12-23): the new pods have no spare length, so the battery
+    cannot slide and a design may not balance without it. Its files, tests and rules are listed under Task 14.
   - The closure's repeat key uses the pod's width, height and length. `CAD_POD_RERUN_TOL_M` applies to each.
   - Delete `FUSELAGE_LENGTH_COEFF`'s use for geometry (it stays in `prop_reference_diameter_m`) and `TAIL_ARM_FRACTION`.
 - [ ] **Step 4: Run** the new tests — PASS. Run the full host suite 7 files at a time. List each legitimately moved test in
@@ -682,6 +696,10 @@ def test_no_reader_uses_the_old_diameter(): ...                 # src/ has fusel
 - [ ] **Step 6: Commit** `feat: size every design with a flat-sided pod and a 4.5-chord tail arm`
 
 ### Task 14: Shorten the arm, lengthen the pod, and say why
+
+**Split (ruling 2026-12-23):** the longer-pod retry (`POD_LENGTH_RETRIES`, `POD_LENGTH_RETRY_CAP`, `pod_length_note`,
+`tests/test_pod_length_retry.py`, the `build.py` and `cad_packer.py` edits, and the last three tests of Step 1) is built in
+Task 13. Task 14 keeps the shorter arm.
 
 **Files:**
 - Create: `src/tools/as_built/tail_arm.py`
@@ -736,7 +754,7 @@ def test_the_longer_pod_is_what_sizing_flies_after_the_cad_rerun(): ...
 
 **Interfaces:**
 - Consumes: `sized_pod`, `built_pod`, `cad_pod`, `tail_arm_note`, `pod_length_note`, `Kit.saddle`.
-- Produces: `pod_size_text(pod: PodShape) -> str` in `pod_record.py`: `"122 × 97 × 686 mm (W × H × L)"`, or
+- Produces: `pod_size_text(pod: PodShape) -> str` in `pod_record.py`: `"111 × 106 × 687 mm (W × H × L)"`, or
   `"162 mm round × 809 mm"`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -755,8 +773,8 @@ def test_an_old_run_can_be_reflown(case): ...              # build_flight_model 
 def test_an_old_run_edited_and_rerun_gets_the_new_shape(): ...
 ```
 
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** The prompt line becomes "longer pod gives internal parts room" (it no
-  longer lengthens the tail arm). The viewer needs no code change: it draws the exported mesh, so check it by loading a new
+- [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** The prompt line (`prompts.py:42`) becomes "longer pod gives internal parts room;
+  below 1 the pod gets no shorter, since its contents would not fit" (it no longer lengthens the tail arm). The viewer needs no code change: it draws the exported mesh, so check it by loading a new
   and an old run in both UIs. Grep `src web/src docs/*.md README.md` for "diameter", "D x L" and "D × L" about the pod.
 - [ ] **Step 4: Run** the new tests, `HOST tests/test_history.py tests/test_run_folder.py tests/test_not_converged_wording.py`,
   and `npm --prefix web test` — PASS.

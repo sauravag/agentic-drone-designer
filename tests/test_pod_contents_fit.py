@@ -39,15 +39,24 @@ EPS_M: Final[float] = 1e-9
 FUEL_KG_M3: Final[float] = 720.0
 
 
-def _options(design: Design) -> tuple[PodOption, ...]:
+def _options(design: Design) -> tuple[tuple[PodOption, ...], tuple[PodOption, ...]]:
+    """(the ways to arrange the design's contents, those of its default pack box, which only set the width cap)."""
     sizing, bom = design
     pack, genset = bom.battery, bom.ice_generator
     cell = next(c for c in catalog_rows("cells") if c.name == pack.cell_name)
-    boxes = pack_arrangements(cell, pack.series, pack.parallel, (pack.length_m, pack.width_m, pack.height_m))
+    own: Box = (pack.length_m, pack.width_m, pack.height_m)
     payload = components.internal_payload_box(bom)
     generator = None if genset is None else (genset.length_m, genset.width_m, genset.height_m)
-    return pod_options(boxes, sizing.avionics_set, placement.pm_at_battery(sizing, bom),
-                       None if payload is None else payload.size_m, generator, sizing.fuel_mass_kg / FUEL_KG_M3)
+
+    def paired(boxes: Sequence[Box]) -> tuple[PodOption, ...]:
+        return pod_options(boxes, sizing.avionics_set, placement.pm_at_battery(sizing, bom),
+                           None if payload is None else payload.size_m, generator, sizing.fuel_mass_kg / FUEL_KG_M3)
+    return paired(pack_arrangements(cell, pack.series, pack.parallel, own)), paired((own,))
+
+
+def _contents(design: Design) -> tuple[list[PodContents], list[PodContents]]:
+    options, default = _options(design)
+    return [o.contents for o in options], [o.contents for o in default]
 
 
 def _on(g1_layout: AircraftLayout, pod: PodShape) -> AircraftLayout:
@@ -114,15 +123,15 @@ def _assert_kit_takes(g1_layout: AircraftLayout, contents: PodContents, pod: Pod
 def test_a_references_pod_takes_its_contents(g1_layout: AircraftLayout, designs: dict[str, Design], case: str) -> None:
     """The pod each reference would get, by the rule its own airframe is judged by; and the pod it would get as a
     kit, whatever its group."""
-    options = [o.contents for o in _options(designs[case])]
+    options, default = _contents(designs[case])
     is_kit = kit_eligible(designs[case][0])
-    index, pod = best_pod(options, is_kit, 1.0, 0.0, RE_PER_M, 1.54, 130.0)
+    index, pod = best_pod(options, default, is_kit, 1.0, 0.0, RE_PER_M, 1.54, 130.0)
     if not is_kit:
         row = _in_a_row(_placed(options[index], pod, False), pod)
         assert all(components.fits_section(part, _on(g1_layout, pod)) for part in row)
         spare = GAP_M if options[index].payload is not None else 0.0  # kept beside a payload
         assert row[-1].x_max + GAP_M + spare == pytest.approx(pod.constant_section_m[1], abs=1e-9)
-    index, pod = best_pod(options, True, 1.0, 0.0, RE_PER_M, 1.54, 130.0)
+    index, pod = best_pod(options, default, True, 1.0, 0.0, RE_PER_M, 1.54, 130.0)
     _assert_kit_takes(g1_layout, options[index], pod)
 
 
@@ -131,9 +140,9 @@ def test_a_references_contents_fit_in_every_order(g1_layout: AircraftLayout, des
                                                   case: str) -> None:
     """All of them in the constant section at once, as a kit: the battery ahead of the bay or behind it, for the first,
     the chosen and the longest arrangement."""
-    options = [o.contents for o in _options(designs[case])]
+    options, default = _contents(designs[case])
     pods = [pod_for(o, True) for o in options]
-    chosen = best_pod(options, True, 1.0, 0.0, RE_PER_M, 1.54, 130.0)[0]
+    chosen = best_pod(options, default, True, 1.0, 0.0, RE_PER_M, 1.54, 130.0)[0]
     for index in {0, chosen, max(range(len(pods)), key=lambda k: pods[k].length_m)}:
         pod = pods[index]
         layout, parts = _on(g1_layout, pod), _placed(options[index], pod, True)
@@ -146,10 +155,11 @@ def test_a_references_contents_fit_in_every_order(g1_layout: AircraftLayout, des
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_the_options_are_the_boxes_the_packer_builds(designs: dict[str, Design], case: str) -> None:
-    """Sizing's boxes and the packer's: the first pack box is the BOM's, and the packer takes either choice of lanes."""
+    """Sizing's boxes and the packer's: the default box is the BOM's, and the packer takes either choice of lanes."""
     sizing, bom = designs[case]
-    options = _options(designs[case])
-    for option in options[:2]:
+    options, default = _options(designs[case])
+    assert len(default) == 2
+    for option in default:
         chosen = sizing.model_copy(update={"avionics_lanes": option.avionics_lanes})
         assert placement.battery_group(chosen, bom).envelope.size_m == option.contents.battery_group
         assert placement.avionics_bay(chosen, bom).envelope.size_m == option.contents.bay

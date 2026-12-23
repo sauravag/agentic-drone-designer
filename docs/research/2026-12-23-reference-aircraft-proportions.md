@@ -19,7 +19,8 @@ Date of all web access: 2026-12-23. Research only; no repository file was change
 
 | Aircraft | Mass kg | Span m | AR | Taper | Arm / c | Arm / span | Vh | Vv | Pod L/D | Boom share | Boom / pod width | Source, error |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **Ours (new)** | 3-4 | 1.75 | 12 | 0.5 | **4.5** | 0.375 | 0.50 start | 0.04 start | 5.7 | 37 % | about 0.2 (read off our drawing) | spec, plan, knobs.py |
+| **Ours (the old 650 x 115 mm proposal)** | 3-4 | 1.75 | 12 | 0.5 | **4.5** | 0.375 | 0.50 start | 0.04 start | 5.7 | 37 % | about 0.2 (read off our drawing) | spec, plan, knobs.py |
+| **Ours (this design, g1: 111 x 106 x 687 mm)** | 3-4 | 1.75 | 12 | 0.5 | **4.5** | 0.375 | 0.50 start | 0.04 start | 5.6 (687 / 121.6 mm) | not drawn yet | not chosen yet | the pod sized from its contents (Task 5), before resizing |
 | Allegro-Lite | 0.51 | 2.00 | 11.6 | 0.50 | **3.84** | 0.33 | 0.35 | 0.023 | 7.3 | 66 % | 0.32 | designer's AVL file, +/-1 %; pod from the Airshow model, +/-5 % |
 | Bubble Dancer | n/a | 2.96 | 13.5 | 0.32 | **4.29** | 0.32 | 0.43 | 0.027 | 10.9 | 62 % | 0.36 | AVL and body file, +/-1 %; pod +/-3 % |
 | SuperGee | n/a | 1.50 | 10.3 | 0.31 | **4.71** | 0.46 | 0.45 | 0.042 | n/a | n/a | n/a | AVL file, +/-1 % |
@@ -61,7 +62,8 @@ Also opened: Skywalker X8 VTOL (flying wing, no tail to measure), UAV-RECON (no 
 
 | Aircraft | Pod length / span | Pod length / c | Pod width / span | Pod width / c |
 |---|---|---|---|---|
-| **Ours (650 x 115 mm, c 146 mm, span about 1.75 m)** | 0.37 | 4.5 | 0.066 | 0.79 |
+| **Ours (the old 650 x 115 mm proposal; c 146 mm, span about 1.75 m)** | 0.37 | 4.5 | 0.066 | 0.79 |
+| **Ours (this design, g1: 111 wide x 106 high x 687 mm long; same wing)** | 0.39 | 4.7 | 0.063 | 0.76 |
 | T2 Cruza | 0.47 | 2.4 | 0.11 | 0.58 |
 | Standard VTOL | 0.40 | 3.4 | 0.079 | 0.66 |
 | Aerosonde | 0.35 | 4.5 | 0.069 | 0.87 |
@@ -88,6 +90,8 @@ Our pod is sized like the payload-carrying drones, not the gliders. It is long i
 | Wing on top of the pod | **No measured evidence** | seat height was not measured |
 
 **Suggestion, a judgement and not a sourced rule:** keep 4.5 for AR about 12, and test 3.5-4.0 beside it, since the trial says a longer boom saves almost no weight. For lower AR, consider also capping the arm at about 0.4 of span.
+
+**The cap of 0.4 of span was not adopted** (ruling, 2026-12-23): two of the real aircraft above exceed it, the T2 Cruza at 0.52 and SuperGee at 0.46. The default stays 4.5 chords; the finished designs are compared at 3.5, 4.0, 4.5 and 5.0 chords.
 
 ## OpenVSP test cases
 

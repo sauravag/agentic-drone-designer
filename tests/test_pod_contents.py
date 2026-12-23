@@ -7,9 +7,10 @@ import dataclasses
 import inspect
 import json
 import math
+import random
 import subprocess
 import sys
-from typing import Final
+from typing import Final, Optional, Sequence
 
 import pytest
 
@@ -24,8 +25,9 @@ from src.tools.database.packs import PackBoxError, build_pack
 from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.aero_model import air_properties, fuselage_drag_area_m2
 from src.tools.sizing.matcher_needs import component_needs
-from src.tools.sizing.pod_contents import (KIT_MARGINS, SHELL_FIT_FRACTION, Box, PodContents, _grids, best_pod,
-                                           pack_arrangements, pod_for, pod_options)
+from src.tools.sizing.pod_contents import (ARRANGEMENT_BASIS, KIT_MARGINS, SHELL_FIT_FRACTION, Box,
+                                           NoPackArrangementError, PodContents, _grids, best_pod, pack_arrangements,
+                                           pod_for, pod_options)
 from src.tools.sizing.pod_shape import PodShape
 from src.units import WH_TO_J
 from tests.reference_designs import CASES
@@ -71,8 +73,8 @@ def test_the_pod_does_not_depend_on_the_aircrafts_weight() -> None:
     equal calls give equal pods (H4)."""
     for function in (pod_for, best_pod):
         names = set(inspect.signature(function).parameters)
-        assert names <= {"contents", "options", "kit_built", "length_factor", "min_width_m", "reynolds_per_m",
-                         "shell_kg_per_m2", "drag_kg_per_m2"}
+        assert names <= {"contents", "options", "default", "kit_built", "length_factor", "min_width_m",
+                         "reynolds_per_m", "shell_kg_per_m2", "drag_kg_per_m2"}
     assert not [f.name for f in dataclasses.fields(PodContents) if "mass" in f.name or f.name.endswith("_kg")]
     with pytest.raises(dataclasses.FrozenInstanceError):
         G1.fuel_m3 = 1.0  # type: ignore[misc]
@@ -175,8 +177,9 @@ def test_arrangements_keep_every_cell_and_the_packs_volume(name: str, series: in
     pack = build_pack(cell, series, series * parallel * cell.capacity_wh * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
     box = (pack.length_m, pack.width_m, pack.height_m)
     arranged = pack_arrangements(cell, series, parallel, box)
-    assert arranged[0] == box and len(arranged) > 3 and len(set(arranged)) == len(arranged)
-    for option in arranged[1:]:  # the first is the 3 : 1.5 : 1 stand-in, not a grid
+    assert (arranged[0] == box) == (_holds(cell, box) >= series * parallel)  # its own box only where the cells fit it
+    assert len(arranged) >= 3 and len(set(arranged)) == len(arranged)
+    for option in arranged:
         assert _holds(cell, option) >= series * parallel, option
         assert math.prod(option) == pytest.approx(math.prod(box), rel=0.01), option
 
@@ -186,14 +189,41 @@ def test_no_arrangement_is_thinner_than_its_cells() -> None:
         for series, parallel in ((3, 1), (6, 2), (14, 5)):
             pack = build_pack(cell, series, series * parallel * cell.capacity_wh * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
             box = (pack.length_m, pack.width_m, pack.height_m)
-            for option in pack_arrangements(cell, series, parallel, box)[1:]:
+            if (cell.name, series) == ("LiPo pouch 1.3Ah 50C", 3):  # its rated energy density is over its cells' own
+                with pytest.raises(NoPackArrangementError):
+                    pack_arrangements(cell, series, parallel, box)
+                continue
+            for option in pack_arrangements(cell, series, parallel, box):
                 assert min(option) >= min(cell.length_m, cell.width_m, cell.height_m)
 
 
-def test_a_volume_too_small_for_the_cells_keeps_only_the_packs_own_box() -> None:
-    """An energy density set above the cells' own leaves no grid that could be built."""
+@pytest.mark.parametrize(("series", "parallel", "box", "held"), [
+    (4, 8, (0.1905, 0.0952, 0.0635), 30),  # g1_hand's: 2 x 5 x 3 cells lying along the pod
+    (4, 5, (0.1629, 0.0814, 0.0543), 16),  # g1_epp_hand's
+    (3, 7, None, 16)])
+def test_a_default_box_that_cannot_hold_its_cells_is_no_arrangement(series: int, parallel: int, box: Optional[Box],
+                                                                    held: int) -> None:
+    """The 3 : 1.5 : 1 box has the pack's volume, not always room for its cells in a plain grid. Such a pack can't be
+    built, so it is never offered."""
+    cell = _cell("18650 high-drain")
+    if box is None:
+        pack = build_pack(cell, series, series * parallel * cell.capacity_wh * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
+        box = (pack.length_m, pack.width_m, pack.height_m)
+    assert _holds(cell, box) == held < series * parallel
+    arranged = pack_arrangements(cell, series, parallel, box)
+    assert box not in arranged and arranged
+
+
+def test_a_volume_too_small_for_the_cells_is_refused_in_words() -> None:
+    """An energy density set above the cells' own leaves no box that could be built."""
     tight = tuple(0.8 * side for side in PACK_BOX)
-    assert pack_arrangements(_cell("18650 high-drain"), 3, 8, tight) == (tight,)
+    with pytest.raises(NoPackArrangementError, match="3S8P.*energy density"):
+        pack_arrangements(_cell("18650 high-drain"), 3, 8, tight)
+
+
+def test_the_arrangements_basis_says_what_it_leaves_out() -> None:
+    for gap in ("parallel groups may not line up", "no limit here", "no battery tray"):
+        assert gap in ARRANGEMENT_BASIS
 
 
 def test_pouches_stack_along_their_thickness_only() -> None:
@@ -225,6 +255,9 @@ def _g1_options() -> list[PodContents]:
             for l, w, h in pack_arrangements(_cell("18650 high-drain"), 3, 8, PACK_BOX)]
 
 
+G1_DEFAULT: Final[PodContents] = dataclasses.replace(G1, battery_group=(PACK_BOX[0], PACK_BOX[1], PACK_BOX[2] + 0.015))
+
+
 def _weight_kg(pod: PodShape, drag_kg_per_m2: float) -> float:
     """Shell and stored energy by hand: sizing's wetted area is 0.75 of a straight tube of the section."""
     corner = CORNER * min(pod.width_m, pod.height_m)
@@ -236,7 +269,7 @@ def _weight_kg(pod: PodShape, drag_kg_per_m2: float) -> float:
 @pytest.mark.parametrize("drag_kg_per_m2", [0.0, 20.0, 130.0, 2000.0])
 def test_the_lightest_arrangement_no_wider_than_the_default_packs_is_chosen(drag_kg_per_m2: float) -> None:
     options = _g1_options()
-    index, pod = best_pod(options, True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, drag_kg_per_m2)
+    index, pod = best_pod(options, [G1_DEFAULT], True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, drag_kg_per_m2)
     pods = [pod_for(o, True) for o in options]
     allowed = [_weight_kg(p, drag_kg_per_m2) for p in pods if p.width_m <= 0.1215 + 1e-9]
     assert pod == pods[index] and 1 < len(allowed) < len(pods)
@@ -254,50 +287,72 @@ G1_KITS: Final[dict[str, tuple[str, int, int, Box, float, tuple[int, int, int]]]
 }
 
 
-def _with_both_bays(cell: str, series: int, parallel: int, box: Box, **more: object) -> list[PodContents]:
-    """Every pack box with its 5 mm power module on top, each with the G1's bay in one lane and in two."""
-    return [PodContents((l, w, h + 0.015), bay, more.get("payload"), None, 0.0)  # type: ignore[arg-type]
-            for l, w, h in pack_arrangements(_cell(cell), series, parallel, box) for bay in G1_BAYS]
+def _in_both_bays(boxes: Sequence[Box], payload: Optional[Box]) -> list[PodContents]:
+    """Each pack box with its 5 mm power module on top, with the G1's bay in one lane and in two."""
+    return [PodContents((l, w, h + 0.015), bay, payload, None, 0.0) for l, w, h in boxes for bay in G1_BAYS]
 
 
-def _pick(options: list[PodContents], case: str, min_width_m: float = 0.0) -> PodShape:
+def _options_of(case: str, payload: Optional[Box] = None) -> tuple[list[PodContents], list[PodContents]]:
+    """(the case's options, its default pack's)."""
+    cell, series, parallel, box, _, _ = G1_KITS[case]
+    return (_in_both_bays(pack_arrangements(_cell(cell), series, parallel, box), payload),
+            _in_both_bays([box], payload))
+
+
+def _pick(options: Sequence[PodContents], default: Sequence[PodContents], case: str,
+          min_width_m: float = 0.0) -> PodShape:
     req = CASES[case]
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
-    return best_pod(options, True, 1.0, min_width_m, rho * req.cruise_speed_ms / mu, KIT_KG_PER_M2,
+    return best_pod(options, default, True, 1.0, min_width_m, rho * req.cruise_speed_ms / mu, KIT_KG_PER_M2,
                     G1_KITS[case][4])[1]
 
 
 @pytest.mark.parametrize("case", sorted(G1_KITS))
 def test_a_g1_gets_a_slim_pod(case: str) -> None:
     """No wider than the default pack in one lane asks for, though two lanes in a shorter, wider pod are lighter."""
-    cell, series, parallel, box, _, expected = G1_KITS[case]
-    pod = _pick(_with_both_bays(cell, series, parallel, box), case)
+    _, _, _, box, _, expected = G1_KITS[case]
+    pod = _pick(*_options_of(case), case)
     assert tuple(round(1e3 * side) for side in (pod.width_m, pod.height_m, pod.length_m)) == expected
     assert pod.width_m <= box[1] + 0.010 + 2 * 0.0125 + 1e-9
 
 
-def test_two_lanes_do_not_raise_the_cap_whichever_comes_first() -> None:
-    cell, series, parallel, box, _, _ = G1_KITS["g1"]
-    options = _with_both_bays(cell, series, parallel, box)
-    swapped = [o for pair in zip(options[1::2], options[::2]) for o in pair]
-    assert _pick(swapped, "g1") == _pick(options, "g1")
+@pytest.mark.parametrize("case", sorted(G1_KITS))
+def test_the_order_of_the_options_does_not_change_the_pod(case: str) -> None:
+    """The cap comes from the default pack's own options, named as such, and two lanes there cannot raise it."""
+    options, default = _options_of(case)
+    expected, rnd = _pick(options, default, case), random.Random(6)
+    for _ in range(50):
+        assert _pick(rnd.sample(options, len(options)), rnd.sample(default, len(default)), case) == expected
+
+
+@pytest.mark.parametrize("drag_kg_per_m2", [0.0, 38.9, 2000.0])
+def test_a_default_pack_that_cannot_be_built_sets_the_cap_and_is_never_picked(drag_kg_per_m2: float) -> None:
+    options, default = _options_of("g1_hand")
+    index, pod = best_pod(options, default, True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, drag_kg_per_m2)
+    assert options[index].battery_group != default[0].battery_group
+    widths = [pod_for(o, True).width_m for o in options]
+    cap = 0.0952 + 0.010 + 2 * 0.0125
+    assert pod.width_m <= cap + 1e-9 < max(widths)
+
+
+def test_no_arrangement_as_slim_as_the_default_pack_is_refused_in_words() -> None:
+    wide = dataclasses.replace(G1, battery_group=(0.120, 0.150, 0.060))
+    with pytest.raises(NoPackArrangementError, match=r"185 mm.*121\.5 mm"):
+        best_pod([wide], [G1], True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, 100.0)
 
 
 def test_a_wide_payload_sets_the_cap_for_every_arrangement() -> None:
     """150 mm of payload makes every pod 185 mm wide, so the lightest of them all is allowed: the two-lane bay fits."""
-    cell, series, parallel, box, _, _ = G1_KITS["g1"]
-    options = _with_both_bays(cell, series, parallel, box, payload=(0.100, 0.150, 0.040))
-    pod = _pick(options, "g1")
-    narrow = _with_both_bays(cell, series, parallel, box)
+    options, default = _options_of("g1", payload=(0.100, 0.150, 0.040))
+    pod = _pick(options, default, "g1")
     assert pod.width_m == pytest.approx(0.185, abs=1e-9)
     assert pod.length_m < pod_for(options[0], True).length_m  # two lanes, shorter
-    assert _pick(narrow, "g1").width_m < 0.1215
+    assert _pick(*_options_of("g1"), "g1").width_m < 0.1215
 
 
 def test_a_minimum_width_above_the_cap_wins() -> None:
-    cell, series, parallel, box, _, _ = G1_KITS["g1"]
-    options = _with_both_bays(cell, series, parallel, box)
-    pod = _pick(options, "g1", min_width_m=0.160)
+    options, default = _options_of("g1")
+    pod = _pick(options, default, "g1", min_width_m=0.160)
     assert pod.width_m == 0.160
     assert pod.length_m < pod_for(options[0], True).length_m  # the two-lane bay fits it, so it is allowed again
 
@@ -305,7 +360,8 @@ def test_a_minimum_width_above_the_cap_wins() -> None:
 def test_more_drag_cost_makes_the_pod_slimmer_and_longer() -> None:
     """Where every gram of battery counts the shell's extra skin is worth it; where drag is free it is not."""
     options = _g1_options()
-    short, long = (best_pod(options, True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, k)[1] for k in (20.0, 2000.0))
+    short, long = (best_pod(options, [G1_DEFAULT], True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, k)[1]
+                   for k in (20.0, 2000.0))
     assert long.length_m > short.length_m and long.full_section.area_m2 < short.full_section.area_m2
     assert long.wetted_area_m2 > short.wetted_area_m2
 
@@ -313,18 +369,20 @@ def test_more_drag_cost_makes_the_pod_slimmer_and_longer() -> None:
 def test_equal_weight_goes_to_the_shorter_pod_and_then_to_the_first_option() -> None:
     long, short = dataclasses.replace(G1, bay=(0.300, 0.051, 0.040)), G1
     for options, expected in (([long, short, short], 1), ([short, long], 0)):
-        assert best_pod(options, True, 1.0, 0.0, RE_PER_M, 0.0, 0.0) == (expected, pod_for(short, True))
+        assert best_pod(options, [short], True, 1.0, 0.0, RE_PER_M, 0.0, 0.0) == (expected, pod_for(short, True))
 
 
-def test_best_pod_needs_an_option() -> None:
+@pytest.mark.parametrize(("options", "default"), [([], [G1]), ([G1], [])])
+def test_best_pod_needs_an_option_and_the_default_pack(options: list[PodContents],
+                                                       default: list[PodContents]) -> None:
     with pytest.raises(ValueError, match="no contents"):
-        best_pod([], True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, 100.0)
+        best_pod(options, default, True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, 100.0)
 
 
 @pytest.mark.parametrize("rates", [(-1.0, 1.0), (1.0, -1.0), (math.nan, 1.0), (1.0, math.inf)])
 def test_non_physical_weight_rates_are_refused(rates: tuple[float, float]) -> None:
     with pytest.raises(ValueError, match="weight rates"):
-        best_pod([G1], True, 1.0, 0.0, RE_PER_M, *rates)
+        best_pod([G1], [G1], True, 1.0, 0.0, RE_PER_M, *rates)
 
 
 # ------------------------------------------------------------------------------- the stored choices ---
