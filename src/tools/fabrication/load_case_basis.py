@@ -22,7 +22,7 @@ Sources read on 2026-12-03:
   (written for solid wood) do not.
 - SpanSet (UK) technical datasheet "Lashing Strap Cam Buckle 125/25" (spanset.com).
 - 14 CFR 23.349, 23.333(d) and 23.561, 1-1-11 edition, and ANC-18 tables 2-6 and 2-12, read on 2026-12-23 for the
-  wing saddle.
+  wing's joint to the pod (`wing_joint_loads`, `side_plate_tabs`).
 - DuPont "Properties of ZYTEL nylon resins" (Zytel 101 L), read on 2026-12-04 (Task 7, ruling K-47).
 """
 
@@ -45,9 +45,6 @@ __all__ = [
     "LANDING_SINK_RATE_FLOOR_MS", "LANDING_SINK_RATE_FLOOR_MS_BASIS", "LANDING_WING_LIFT_FRACTION",
     "LANDING_WING_LIFT_FRACTION_BASIS", "NYLON_BOLT_SHEAR_ALLOW_PA", "NYLON_BOLT_SHEAR_ALLOW_PA_BASIS", "N_PER_DAN",
     "PA66_COND_YIELD_PA", "PA_PER_PSF", "PIN_EDGE_DISTANCE_RATIO", "PIN_EDGE_DISTANCE_RATIO_BASIS",
-    "PLY_BENDING_PROPORTIONAL_ALONG_GRAIN_PA", "PLY_BENDING_PROPORTIONAL_ALONG_GRAIN_PA_BASIS",
-    "PLY_BENDING_RUPTURE_ALONG_GRAIN_PA", "PLY_BENDING_RUPTURE_ALONG_GRAIN_PA_BASIS", "PLY_COMPRESSION_ALLOW_PA",
-    "PLY_COMPRESSION_ALLOW_PA_BASIS", "PLY_FACE_CRUSH_ALLOW_PA", "PLY_FACE_CRUSH_ALLOW_PA_BASIS",
     "PLY_ROLLING_SHEAR_ALLOW_PA", "PLY_ROLLING_SHEAR_ALLOW_PA_BASIS", "PLY_TENSILE_ALLOW_PA",
     "PLY_TENSILE_ALLOW_PA_BASIS", "PLY_TENSILE_ALLOW_PSI", "PSI_TO_PA", "SPANSET_CAM_BUCKLE_LC_DAN",
     "UNSYMMETRICAL_WING_LOAD_FRACTION", "UNSYMMETRICAL_WING_LOAD_FRACTION_BASIS", "figures", "landing_load_factor",
@@ -95,9 +92,9 @@ GROUND_FRICTION_COEFFICIENT_BASIS: Final[str] = (
     "14 CFR 23.561(c)(3)(ii), 1-1-11 edition (historical; superseded by Amdt 23-64), read 2026-12-23 from "
     "https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-561.pdf: a wheels-up "
     "landing is designed 'Assuming, in the absence of a more rational analysis— (i) A downward ultimate inertia force "
-    "of 3 g; and (ii) A coefficient of friction of 0.5 at the ground.' Only the friction is used: for the wing "
-    "saddle's belly landing (EPP designs, the pad's own mean deceleration) and for a wingtip that touches first, a "
-    "stand-in (saddle_checks.WINGTIP_BASIS)."
+    "of 3 g; and (ii) A coefficient of friction of 0.5 at the ground.' Only the friction is used, for the load the "
+    "wing puts on the pod's side plates: in a belly landing (EPP designs, the pad's own mean deceleration) and when a "
+    "wingtip touches first, a stand-in (wing_joint_loads.WINGTIP_BASIS)."
 )
 
 GEAR_SHOCK_EFFICIENCY: Final[float] = 0.5
@@ -219,9 +216,10 @@ UNSYMMETRICAL_WING_LOAD_FRACTION_BASIS: Final[str] = (
     "utility, and commuter categories, in Condition A, assume that 100 percent of the semispan wing airload acts on "
     "one side of the airplane and 75 percent of this load acts on the other side.' (Acrobatic category: 60 percent, "
     "23.349(a)(1).) Condition A in the diagram of 23.333(d) is the positive manoeuvre at V_A, not the gust point. "
-    "Applied to the wing saddle: 25 percent of the wing's centre moment rolls it, the gust's moment included. The rule"
-    " does not ask for that. It is deliberately conservative (coordinator's ruling, 2026-12-23), because a bolted "
-    "saddle has no known example on a comparable aircraft. US rule text; the CS-VLA 349 text could not be retrieved. "
+    "Applied to the side plates that carry the wing in the pod: 25 percent of the wing's centre moment rolls them, "
+    "the gust's moment included. The rule does not ask for that. It is deliberately conservative (coordinator's "
+    "ruling, 2026-12-23), as no load test has proven this joint. US rule text; the CS-VLA 349 text could not be "
+    "retrieved. "
     "Not applied: 23.349(b), the aileron case at two thirds of the manoeuvring load factor."
 )
 
@@ -262,40 +260,6 @@ PLY_TENSILE_ALLOW_PA_BASIS: Final[str] = (
     "1951 AN-P-69a three-ply construction; the table is the nearest primary source found."
 )
 
-PLY_BENDING_RUPTURE_ALONG_GRAIN_PA: Final[float] = 11570.0 * PSI_TO_PA  # 79.8 MPa
-PLY_BENDING_RUPTURE_ALONG_GRAIN_PA_BASIS: Final[str] = (
-    "ANC-18 (June 1951, everyspec.com scan), read 2026-12-23. Table 2-13, page 49, three-ply birch-birch, nominal "
-    "0.125 in, 15 percent moisture, static bending, 'Moment for modulus of rupture', column (10), face grain parallel "
-    "to the span: 30.14 in-lb per inch of width (perpendicular: 11.015). On the full thickness 6 M / t^2 = 11,574 psi,"
-    " rounded down to 11,570 = 79.8 MPa. Applied to the wing saddle's deck, whose face grain runs along the pod. The "
-    "kit's 3 mm birch ply is not the 1951 construction; the table is the nearest primary source found."
-)
-PLY_BENDING_PROPORTIONAL_ALONG_GRAIN_PA: Final[float] = 5820.0 * PSI_TO_PA  # 40.1 MPa
-PLY_BENDING_PROPORTIONAL_ALONG_GRAIN_PA_BASIS: Final[str] = (
-    "ANC-18 (June 1951, everyspec.com scan), read 2026-12-23. Table 2-13, page 49, the same row, 'Moment for fiber "
-    "stress at proportional limit', column (8), face grain parallel to the span: 15.17 in-lb per inch of width; 6 M / "
-    "t^2 = 5,825 psi, rounded down to 5,820 = 40.1 MPa. Applied at the limit load without a factor, since 14 CFR "
-    "23.305(a) (1-1-11 edition, historical) wants no 'detrimental, permanent deformation' there. It governs while the "
-    "safety factor is under 1.99."
-)
-PLY_COMPRESSION_ALLOW_PA: Final[float] = 2860.0 * PSI_TO_PA  # 19.7 MPa, eq. 2:51's lowest over grain angle
-PLY_COMPRESSION_ALLOW_PA_BASIS: Final[str] = (
-    "ANC-18 (June 1951, everyspec.com scan), read 2026-12-23. Table 2-13, page 49, 0.125 in birch-birch, 'Maximum "
-    "crushing strength': 3,590 psi along the face grain, 3,200 across it; F_swx 1,800 psi. Section 2.610, eq. 2:51, "
-    "for narrow elements at any angle: 1 / sqrt((cos^2/F_cuw)^2 + (sin^2/F_cux)^2 + (sin cos/F_swx)^2), lowest 2,866 "
-    "psi at 49.3°, rounded down to 2,860 = 19.7 MPa. Applied to the wing saddle's end frames and to the formers over "
-    "the deck's tabs, which bend in their own plane with the grain at any angle: their compressed edge gives way "
-    "before the stretched one (PLY_TENSILE_ALLOW_PA)."
-)
-PLY_FACE_CRUSH_ALLOW_PA: Final[float] = 1380.0 * PSI_TO_PA  # 9.51 MPa
-PLY_FACE_CRUSH_ALLOW_PA_BASIS: Final[str] = (
-    "ANC-18 (June 1951, everyspec.com scan), read 2026-12-23. Table 2-12, page 46, 'Bearing at right angles to plane "
-    "of plywood': loaded area, 'Compression perpendicular to grain'. Table 2-6, page 21, birch (Betula spp.), column "
-    "(13): 1,380 psi = 9.51 MPa. Section 2.1000, page 20: the stress at the proportional limit, lowered for "
-    "variability, 'was increased by 50 percent to get design values comparable to those for bending, compression "
-    "parallel to grain, and shear', so it is used over the safety factor like them. Applied to the wing saddle's deck "
-    "under the nuts' steel washers."
-)
 PLY_ROLLING_SHEAR_ALLOW_PA: Final[float] = 540.0 * PSI_TO_PA  # 3.72 MPa, a third of 1,630 psi rounded down
 PLY_ROLLING_SHEAR_ALLOW_PA_BASIS: Final[str] = (
     "ANC-18 (June 1951, everyspec.com scan), read 2026-12-23. Table 2-12, page 46, 'Shear in plane of plies', any "
@@ -306,10 +270,10 @@ PLY_ROLLING_SHEAR_ALLOW_PA_BASIS: Final[str] = (
     " final design when the results obtained differ considerably from those obtained by the more accurate methods "
     "given in this bulletin.' The parts of ANC-18 read here (chapter 2's plywood sections and 2.9) give no more "
     "accurate figure for shear in the plane of the plies, so there is nothing to compare it with, and the condition "
-    "can be neither met nor ruled out. The wing saddle therefore puts the peak stress against it, not the average, "
-    "keeps 15 percent in hand and needs a load test. Applied to the wing saddle's deck, which is loaded across its "
-    "plies (nut-plate punch-through, the deck's tabs). There ply_shear_allow_pa (7 MPa) does not hold: it is panel "
-    "shear in the sheet's own plane, for which table 2-13 gives 1,800 psi (12.4 MPa)."
+    "can be neither met nor ruled out. Applied to plywood sheets glued face to face (a side plate's second tab sheet "
+    "and its sleeve boss): the glue line loads the face plies this way, and they give way before the epoxy, whose "
+    "epoxy_lap_shear_pa is for carbon. ply_shear_allow_pa (7 MPa) does not hold there: it is panel shear in the "
+    "sheet's own plane, for which table 2-13 gives 1,800 psi (12.4 MPa)."
 )
 
 # ------------------------------------------------------------------------------------------ nylon wing bolt ---
@@ -372,12 +336,6 @@ def figures() -> tuple[tuple[str, FigureValue, str], ...]:
         ("GUST_METHOD", GUST_METHOD, GUST_METHOD_BASIS),
         ("PIN_EDGE_DISTANCE_RATIO", PIN_EDGE_DISTANCE_RATIO, PIN_EDGE_DISTANCE_RATIO_BASIS),
         ("PLY_TENSILE_ALLOW_PA", PLY_TENSILE_ALLOW_PA, PLY_TENSILE_ALLOW_PA_BASIS),
-        ("PLY_BENDING_RUPTURE_ALONG_GRAIN_PA", PLY_BENDING_RUPTURE_ALONG_GRAIN_PA,
-         PLY_BENDING_RUPTURE_ALONG_GRAIN_PA_BASIS),
-        ("PLY_BENDING_PROPORTIONAL_ALONG_GRAIN_PA", PLY_BENDING_PROPORTIONAL_ALONG_GRAIN_PA,
-         PLY_BENDING_PROPORTIONAL_ALONG_GRAIN_PA_BASIS),
-        ("PLY_COMPRESSION_ALLOW_PA", PLY_COMPRESSION_ALLOW_PA, PLY_COMPRESSION_ALLOW_PA_BASIS),
-        ("PLY_FACE_CRUSH_ALLOW_PA", PLY_FACE_CRUSH_ALLOW_PA, PLY_FACE_CRUSH_ALLOW_PA_BASIS),
         ("PLY_ROLLING_SHEAR_ALLOW_PA", PLY_ROLLING_SHEAR_ALLOW_PA, PLY_ROLLING_SHEAR_ALLOW_PA_BASIS),
         ("UNSYMMETRICAL_WING_LOAD_FRACTION", UNSYMMETRICAL_WING_LOAD_FRACTION, UNSYMMETRICAL_WING_LOAD_FRACTION_BASIS),
         ("NYLON_BOLT_SHEAR_ALLOW_PA", NYLON_BOLT_SHEAR_ALLOW_PA, NYLON_BOLT_SHEAR_ALLOW_PA_BASIS),

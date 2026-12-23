@@ -1,4 +1,4 @@
-# Flat-sided pod and wing saddle: sourced figures
+# Flat-sided pod and the wing's joint to it: sourced figures
 
 ## Corner drag
 
@@ -39,12 +39,11 @@ The G1's 115.5 × 96.5 × 682 mm pod (fineness 5.76, corner 0.104 of the width) 
 3. The range of fineness the equation was fitted over is unknown here: the paper was not read, only aerosandbox's
    implementation, which states no range. Whether the pods above lie inside it has not been checked.
 
-## Saddle
+## The wing's loads on the pod
 
-Used by `src/tools/fabrication/saddle_checks.py`. All sources below were opened on 2026-12-23. 14 CFR Part 23 is the 1-1-11
+Used by `src/tools/fabrication/wing_joint_loads.py`, for the check of the side plates' tabs (`side_plate_tabs.py`). The loads
+were collected for a bolted saddle, which was dropped on 2026-12-23: the wing's tubes pass through the pod's sides. All sources below were opened on 2026-12-23. 14 CFR Part 23 is the 1-1-11
 edition: historical, replaced by performance rules in Amendment 23-64, and used here as a published engineering basis.
-
-### Loads
 
 **Unsymmetrical wing load, 75 %.** 14 CFR 23.349(a)(2),
 https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-349.pdf: "For normal, utility,
@@ -52,8 +51,8 @@ and commuter categories, in Condition A, assume that 100 percent of the semispan
 airplane and 75 percent of this load acts on the other side." The acrobatic category takes 60 percent (23.349(a)(1)). In the
 diagram of 23.333(d) (same volume, sec23-333, page 221) Condition A is the positive manoeuvre at V_A; the gust point is C.
 **The rule does not ask for the unsymmetrical load on top of the gust.** The kit applies it to the gust's moment all the
-same. That is deliberately conservative (coordinator's ruling, 2026-12-23), because a bolted saddle has no known example. The CS-VLA 349 text could not be retrieved (EASA's download links returned a web
-page). Not applied: 23.349(b), the aileron case at two thirds of the manoeuvring load factor.
+same. That is deliberately conservative (coordinator's ruling, 2026-12-23, made for the saddle and kept for the side plates'
+tabs, which no load test has proven). The CS-VLA 349 text could not be retrieved (EASA's download links returned a web page). Not applied: 23.349(b), the aileron case at two thirds of the manoeuvring load factor.
 
 **Factor of safety, 1.5.** 14 CFR 23.303 (same volume, sec23-301): "Unless otherwise provided, a factor of safety of 1.5
 must be used." The loads here are limit loads.
@@ -71,6 +70,17 @@ absence of a more rational analysis— (i) A downward ultimate inertia force of 
 - *Wingtip touching first:* a **stand-in**. The app has no such case and no source for one was found. A third of the weight
   rests on the tip, since 23.473(e) lets two thirds stay on the wing ("Wing lift not exceeding two-thirds of the weight
   of the airplane may be assumed to exist throughout the landing impact").
+
+### Plywood glued face to face
+
+Used for a side plate's second tab sheet and its sleeve boss. The glue loads the face plies in their own plane, and ANC-18
+gives birch 540 psi = 3.72 MPa there (the "shear across the plies" row and its footnote below). The kit's epoxy figure,
+6.89 MPa, is for carbon to carbon, so the check takes the lower one.
+
+## Not used: the bolted saddle, dropped 2026-12-23
+
+Kept as a record. Of the strengths below the code still uses the kit's own edge bearing, panel shear and tension, and the
+shear across the plies, above.
 
 ### Strengths
 
