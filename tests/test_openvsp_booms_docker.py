@@ -78,8 +78,8 @@ def test_booms_have_the_skin_sizing_books(built: dict[str, tuple[str, Boom]]) ->
     """Sizing's boom drag and tube mass use the open tube's pi d L (`aero_model.boom_drag_area_ratio`); the built body
     adds its two flat ends."""
     ob.vsp.SetAnalysisInputDefaults("CompGeom")
-    ob.vsp.SetIntAnalysisInput("CompGeom", "Set", [ob.OML_SET])
-    ob.vsp.SetIntAnalysisInput("CompGeom", "WriteCSVFlag", [0])
+    for key, value in (("Set", ob.OML_SET), ("WriteCSVFlag", 0), ("WriteTXTFlag", 0)):
+        ob.vsp.SetIntAnalysisInput("CompGeom", key, [value])
     result = ob.vsp.ExecAnalysis("CompGeom")
     skin = dict(zip(ob.vsp.GetStringResults(result, "Comp_Name"), ob.vsp.GetDoubleResults(result, "Theo_Area")))
     for name, (_, boom) in built.items():
