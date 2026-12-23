@@ -45,6 +45,7 @@ from src.tools.sizing.mass_model import SYSTEMS_FRACTION, booked_systems_kg
 AVIONICS_TRAY_DENSITY_KG_M3: Final[float] = 400.0  # the lumped tray of a pre-avionics BOM (`legacy_tray`)
 AVIONICS_TRAY_ASPECT: Final[Size3] = (2.0, 1.5, 1.0)  # lx : ly : lz
 
+Band = tuple[str, float, float]  # (what, x0, x1) along the pod
 BAY_NAME: Final[str] = "avionics_bay"
 BATTERY_NAME: Final[str] = "battery"
 BATTERY_GROUP_NAME: Final[str] = "battery_group"  # the battery slider with an in-line power module
@@ -221,12 +222,13 @@ def _reaches_the_mast(item: PlacedComponent, base_z_m: float) -> bool:
 
 
 def _blocked_bands(bom: SelectedBOM, layout: AircraftLayout, base_z_m: float,
-                   payload_item: Optional[PlacedComponent] = None) -> list[tuple[str, float, float]]:
+                   payload_item: Optional[PlacedComponent] = None,
+                   lids: Sequence[Band] = ()) -> list[Band]:
     """(what, x0, x1) bands of the pod top the GPS mast must stay clear of. `payload_item`: the payload where the
-    packer placed it (default `payload(bom, layout)`)."""
+    packer placed it (default `payload(bom, layout)`). `lids`: the kit's hatches (`fabrication.hatch.Hatch.lid_m`)."""
     wing = layout.wing
     item = payload(bom, layout) if payload_item is None else payload_item
-    bands = [("wing root", wing.x_le_root_m, wing.x_le_root_m + wing.root_chord_m)]
+    bands = [("wing root", wing.x_le_root_m, wing.x_le_root_m + wing.root_chord_m), *lids]
     if _reaches_the_mast(item, base_z_m):
         bands.append(("payload", item.x_min, item.x_max))
     bands += [(f"{t.name} root", t.planform.x_le_root_m, t.planform.x_le_root_m + t.planform.root_chord_m)
@@ -244,7 +246,7 @@ def gps_prop_clearance_m(propeller_diameter_m: float) -> float:
 
 
 def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: float,
-           payload_item: Optional[PlacedComponent] = None) -> float:
+           payload_item: Optional[PlacedComponent] = None, lids: Sequence[Band] = ()) -> float:
     """Mast centre x in the constant section clear of every blocked band, nearest the wing trailing edge."""
     start, end = layout.pod.constant_section_m
     lo, hi = start + half_m, end - half_m
@@ -252,7 +254,7 @@ def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: fl
         raise AvionicsPlacementError(
             f"no room on the pod top for the GPS mast: the constant section ({hi - lo + 2 * half_m:.3f} m) is shorter "
             f"than the {2 * half_m:.3f} m GPS footprint")
-    bands = _blocked_bands(bom, layout, base_z_m, payload_item)
+    bands = _blocked_bands(bom, layout, base_z_m, payload_item, lids)
     wing = layout.wing
     preferred: float = wing.x_le_root_m + wing.root_chord_m + COMPONENT_GAP_M + half_m
     gap = COMPONENT_GAP_M
@@ -267,15 +269,16 @@ def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: fl
 
 
 def gps_parts(bom: SelectedBOM, layout: AircraftLayout,
-              payload_item: Optional[PlacedComponent] = None) -> tuple[PlacedComponent, PlacedComponent]:
+              payload_item: Optional[PlacedComponent] = None,
+              lids: Sequence[Band] = ()) -> tuple[PlacedComponent, PlacedComponent]:
     """(mast, GPS): the mast on its foot on the pod top, the GPS puck on the mast (clear of `payload_item`, the
-    placed payload, when it reaches the mast; default `payload(bom, layout)`)."""
+    placed payload, when it reaches the mast; default `payload(bom, layout)`; and of the hatches' `lids`)."""
     gps = bom.gps
     if gps is None:
         raise ValueError("the BOM has no GPS to place")
     size = part_size(gps, "gps")
     base_z: float = layout.pod.height_m / 2.0 + GPS_MAST_FOOT_M  # the constant section's top
-    x: float = _gps_x(bom, layout, max(size[0], GPS_MAST_SIDE_M) / 2.0, base_z, payload_item)
+    x: float = _gps_x(bom, layout, max(size[0], GPS_MAST_SIDE_M) / 2.0, base_z, payload_item, lids)
     mast = PlacedComponent("gps_mast", "box", 0.0, (GPS_MAST_SIDE_M, GPS_MAST_SIDE_M, GPS_MAST_HEIGHT_M),
                            (x, 0.0, base_z + GPS_MAST_HEIGHT_M / 2.0), False)
     puck = PlacedComponent("gps", "box", gps.mass_kg, size, (x, 0.0, base_z + GPS_MAST_HEIGHT_M + size[2] / 2.0),
@@ -329,13 +332,15 @@ def leading_edge_x_m(layout: AircraftLayout, y_m: float) -> float:
 
 # ------------------------------------------------------------------------------------------ all ---
 def external_avionics(bom: SelectedBOM, layout: AircraftLayout,
-                      payload_item: Optional[PlacedComponent] = None) -> tuple[PlacedComponent, ...]:
+                      payload_item: Optional[PlacedComponent] = None,
+                      lids: Sequence[Band] = ()) -> tuple[PlacedComponent, ...]:
     """The fixed external parts: GPS mast, GPS and (when fitted) the pitot; none for a pre-avionics BOM.
-    `payload_item`: the payload where the caller placed it (default `payload(bom, layout)`)."""
+    `payload_item`: the payload where the caller placed it (default `payload(bom, layout)`). `lids`: the kit's hatches,
+    which the mast keeps off."""
     if not has_named_avionics(bom):
         return ()
     probe = pitot(bom, layout)
-    return (*gps_parts(bom, layout, payload_item), *(() if probe is None else (probe,)))
+    return (*gps_parts(bom, layout, payload_item, lids), *(() if probe is None else (probe,)))
 
 
 def external_interference(components: Sequence[PlacedComponent], oml: bd.Shape) -> int:

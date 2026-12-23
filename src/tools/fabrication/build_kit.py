@@ -33,6 +33,7 @@ Belly windows (`belly_window`, `Kit.windows`): under each payload that looks out
 window frame, a zero-mass view column below it joins the kit's components (so the lower half-formers are notched for
 it, and an EPP belly pad cut), the fuselage cover's area loses the window, the stringers crossing it are split
 (`ST-na`, `ST-nb`), and the build sheet gets a note.
+Hatches (`hatch`, `Kit.hatches`): a flat pod's top opens over the battery and the wing bolts by the same means.
 Boom-end pusher: the motor mount `MP-B` + `MC-B` replaces the nose `MP-C`, the tail boom check carries the motor's
 weight at n_limit g at the boom end (`BoomTipMass`), and the build sheet notes the motor wiring along the boom.
 Structural checks (R24-R35): the spar is sized against bending and torsion (`kit_spar_torsion`) and its pin for the
@@ -91,6 +92,8 @@ from src.tools.fabrication.flat_box import WingBox, stopped_at_the_box
 from src.tools.fabrication.flat_wing_box import choose_box, with_box_report
 from src.tools.fabrication.formers import STRINGER_COUNT, inner_section, seating_faces, stringer_points
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_mount
+from src.tools.fabrication.hatch import (cover_cuts, hatch_columns, hatch_notes, hatch_parts, hatches,
+                                         stringer_cuts)
 from src.tools.fabrication.kit import (
     BOOM_MOTOR_WIRING_NOTE,
     TAIL_CONE_SLOT_NOTE,
@@ -713,6 +716,8 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     tail = load_airfoil(TAIL_AIRFOIL_NAME)
     surfaces = kit_surfaces(sizing, layout, airfoil, tail, spar, settings)
     ribs = surfaces.parts
+    kit_components = (*kit_components, *hatch_columns(layout, spar, components, settings))  # the formers open upwards
+    top = hatches(layout, spar, components, settings)
     loads = plate_loads(sizing, settings)
     flat_box = None if layout.pod.is_round else choose_box(sizing, layout, spar, kit_components, settings, loads)
     box = WingBox() if flat_box is None else flat_box.box
@@ -728,7 +733,8 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         _check_tail_root_clear(_tail_root_items(layout, (*ribs, *blocks), tail_tubes, settings), fuselage, settings)
     booms = (*booms, *blocks)
     motor = cruise_motor_plate(kit_components, layout, settings, at_boom_end=boom_end)
-    parts = _split_all((*ribs, *fuselage, *trays, *booms, *motor), settings, is_flat=flat_box is not None)
+    parts = _split_all((*ribs, *fuselage, *trays, *booms, *motor, *hatch_parts(top, layout.pod, settings)), settings,
+                       is_flat=flat_box is not None)
     tubes = (*spar_tubes(layout, spar, settings), *_socket_and_pins(layout, spar, fuselage, settings),
              *boom_tubes, *tail_tubes)
     stations = former_stations(layout, spar, settings, kit_components, box)
@@ -736,12 +742,14 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     if flat_box is not None:
         mount = wing_box_mount(layout, spar, settings, box)
         next_former = min(x for x in stations if x > mount.body_x_m[0] - FIT_EPS_M)
-        stringers = stopped_at_the_box(stringers, mount, next_former)
+        stringers = split_stringers(stopped_at_the_box(stringers, mount, next_former), stringer_cuts(top),
+                                    settings.stringer_side_m, is_top=True)
     linear = (*split_stringers(stringers, windows, settings.stringer_side_m), *surfaces.edges)
     assert_unique_labels(parts, tubes)
     side_plates = None if flat_box else check_side_plates(sizing, layout, spar, settings, fuselage)
     notes = (*((report_note(side_plates),) if side_plates else ()), *((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()),
              *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()),
+             *hatch_notes(top, parts, layout.pod, settings),
              *(window_note(w, crossing_stringers(stringers, w, settings.stringer_side_m)) for w in windows))
     if epp_kit.is_epp(sizing):  # the foam needs the final parts and tubes; a moved spar joint gets a note
         notes = (*notes, *epp_kit.spar_note(sizing, spar, settings))
@@ -751,10 +759,11 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         bonding = epp_kit.insert_notes(spar, settings, insert_cut_lengths(spar, tubes))
     else:
         foam, bonding = (), insert_notes(spar, cut_lengths=insert_cut_lengths(spar, tubes))
-    kit = Kit(parts=parts, tubes=tubes, linear=linear, covering=cover_with_windows(surfaces.covering, windows),
+    covering = cover_with_windows(surfaces.covering, (*windows, *cover_cuts(top)))
+    kit = Kit(parts=parts, tubes=tubes, linear=linear, covering=covering,
               spar=spar, joins=join_notes(parts), overwrap=overwrap,
               wing_bolt=_wing_bolt(layout, spar, fuselage, settings), notes=(*notes, *bonding), foam=foam,
-              spar_insert_notes=bonding, windows=windows, side_plates=side_plates,
+              spar_insert_notes=bonding, windows=windows, hatches=top, side_plates=side_plates,
               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
     return kit if flat_box is None else with_box_report(kit, layout, flat_box, kit_components, loads, settings)
 

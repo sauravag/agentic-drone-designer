@@ -751,6 +751,19 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
 - [ ] **Step 4: Run** the new tests, `HOST tests/test_belly_window.py tests/test_fabrication_kit.py tests/test_avionics_placement.py tests/test_as_built_ledger.py`, `GOLDENS`, `SAMPLE` — PASS.
 - [ ] **Step 5: Commit** `feat: hatches over the battery and the wing bolts of a flat kit`
 
+**As built (2026-12-23), where it differs:**
+- The lids are `LID-1`, `LID-2`, not `HL-`: `HL-01` is the left tail half's root rib, and the ledger would book it to the
+  fuselage.
+- `Hatch` also has `strips_m`, `lid_half_width_m` and `lid_m`. `hatch_columns(layout, spar, components, settings)`: the
+  columns are needed before the wing box, and so the hatches' parts, are chosen.
+- A strip that finds a former at the opening's end goes behind it (g1_hand, g1_epp_hand: the lid reaches over the fore
+  former). The wing bolts' hatch cuts the pin former only where the bay is shorter than a hand (`joint_access.HAND_M`).
+- `placement.gps_parts(..., lids)` and `external_avionics(..., lids)` take the lids; Task 11 passes them.
+- New: `joint_access.py` and `joint_scene.py` (the battery's way out, a hand and a key to the wing bolts),
+  `wing_load_test.py` (the sandbags), `cover_doublers.py` and `cover_joint.py` (plywood beside the two tabbed formers,
+  and the checks on the balsa cover there), `wood_basis.py`; `tests/test_joint_access.py`, `test_cover_doublers.py`.
+- The wing box needs 6 mm more of the full section at each end, for those doublers (`WingBoxOffSection`).
+
 ### Task 9: The kit pod search in width and height
 
 **Files:**
@@ -778,7 +791,7 @@ def test_the_avionics_pass_under_the_tubes_at_every_station_that_builds(): ...  
 def test_the_battery_needs_a_place_beside_the_tubes_not_under_them(): ...       # no growth in height for it
 def test_a_wing_box_off_the_section_never_widens_the_pod(): ...                 # grows == "length": returned, not searched here
 def test_growth_stops_at_the_cap_with_the_kits_own_reason(): ...                # MAX_POD_GROWTH, each axis
-def test_the_closures_kit_books_the_hatches(): ...                              # its ledger has HL-1 before any battery is placed
+def test_the_closures_kit_books_the_hatches(): ...                              # its ledger has LID-1 before any battery is placed
 def test_a_round_sizing_still_searches_a_round_pod(kit_designs): ...            # same diameter as today to 1e-9
 ```
 

@@ -23,6 +23,7 @@ from src.tools.fabrication.flat_box_checks import (DOWN, FORMER_OPTIONS, UP, Sle
 from src.tools.fabrication.flat_box_geometry import flat_geometry
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.fuselage_parts import fuselage_parts, wing_box_mount
+from src.tools.fabrication.hatch import LID_PREFIX
 from src.tools.fabrication.joint_access import access_faults
 from src.tools.fabrication.joint_scene import Scene
 from src.tools.fabrication.kit import Kit, KitPart
@@ -44,12 +45,12 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "a wing's own hold on its root rib, which its bolt pulls at",
     "a wing pushed inwards: its spar's end on the other wing's, and its root rib on the pod's side",
     "the formers the plates only pass through, which get no load here but may crack first",
-    "bending of the formers in their own plane, also of a strip beside an opening",
+    "bending of the formers in their own plane, but for the pin former beside an opening",
     "the glue between a former's own sheets",
     "the formers' glue to the crutch, and to the pod's cover where they do not hold the side plates' tabs",
     "the balsa cover away from the formers that hold the side plates' tabs",
     "the pod's bending where its two upper side stringers stop at the wing box",
-    "the pod's shell round a hatch",
+    "the pod's shell round a hatch, and its lid's bolts",
     "fatigue",
     "the aileron case of 14 CFR 23.349(b)",
     "a nose-first crash")
@@ -144,11 +145,12 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
     checks = flat_checks(geometry, chosen.cases, settings)
     failing = [check for check in checks if not tabs.passes((check,))]
     mount = wing_box_mount(layout, kit.spar, settings, chosen.box)
-    moves = joint_assembly.steps(kit.parts, kit.tubes, mount, kit.wing_bolt, layout.pod.height_m)
+    moves = joint_assembly.steps(kit.parts, kit.tubes, mount, kit.wing_bolt, layout.pod.height_m,
+                                 [hatch.label for hatch in kit.hatches])
     scene = Scene(kit.parts, kit.tubes, kit.overwrap_halves(), kit.linear, settings)
     stuck = (*joint_assembly.blocked(moves, scene, kit.tubes, components),
-             *access_faults(scene, components, (), kit.tubes, mount, kit.wing_bolt, kit.spar.bolt.size,
-                            layout.pod.height_m))
+             *access_faults(scene, components, kit.hatches, kit.tubes, mount, kit.wing_bolt, kit.spar.bolt.size,
+                            layout.pod.height_m, (LID_PREFIX,)))
     faults = [*([_too_weak(failing, settings)] if failing else []),
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
     report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None)

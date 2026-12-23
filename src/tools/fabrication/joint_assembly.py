@@ -110,10 +110,10 @@ def _at_the_cover(parts: Sequence[KitPart]) -> list[Move]:
             for side, labels in found.items() if len(labels) > 1]
 
 
-def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bolt: WingBolt,
-          pod_height_m: float) -> tuple[Move, ...]:
+def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bolt: WingBolt, pod_height_m: float,
+          lids: Sequence[str] = ()) -> tuple[Move, ...]:
     """The order of assembly. The stringers and the cover, which no move here has to pass, go on between the box and
-    the wings."""
+    the wings. `lids`: the hatches'."""
     sleeve = {side: next(t for t in tubes if t.label == f"SK-{name}") for side, name in SIDE_NAMES.items()}
     bench = _on_the_bench(parts, mount, sleeve)
     moves = [*bench, *_in_the_pod(parts, pod_height_m, bench), *_at_the_cover(parts)]
@@ -124,10 +124,11 @@ def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bol
                        f"slide the {'right' if side > 0 else 'left'} wing on: its spar into SK-{name}, its pin "
                        f"PN-{name} into WM-{name}. Do not glue them in the pod", own,
                        scaled(sleeve[side].axis, reach))]
+    close, clear = (f", and bolt {_and(lids)} on", f"take off {', '.join(lids)}, take the battery out") if lids else (
+        "", "take the battery out")
     return (*moves, Move(f"from inside the pod put the {bolt.size_name} wing bolts with their washers through WM-R and "
                          "WM-L into the wings", ()),
-            Move("put the battery in last. To take the wings off, take the battery out, undo the two bolts and "
-                 "pull", ()))
+            Move(f"put the battery in last{close}. To take the wings off, {clear}, undo the two bolts and pull", ()))
 
 
 def order_note(moves: Sequence[Move]) -> str:

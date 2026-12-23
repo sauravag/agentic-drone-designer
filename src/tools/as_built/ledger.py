@@ -4,7 +4,8 @@ breakdown key (kit-fix spec 5.2; keys `built_mass.BUILT_KEYS`). An item the tabl
 
 The table (by kind, then part family / tube role / stock, cover or foam kind, then label):
 - parts: rib -> wing or tail by its panel prefix (`wing_parts.WING_LABEL_PREFIXES` / `TAIL_LABEL_PREFIXES`), or
-  fuselage for a flat pod's thin sheets (FUSELAGE_RIB_PREFIXES: the cover's doublers `CD-`); former,
+  fuselage for a flat pod's thin sheets (FUSELAGE_RIB_PREFIXES: the cover's doublers `CD-`, the hatches' lids
+  `LID-` and nut strips `HN-`); former,
   crutch and bulkhead -> fuselage; doubler -> wing (`WR-`/`WL-`, and the wing-bolt nut plates `NP-`, bonded inside the
   root rib) or fuselage (`WM-`); plate -> fuselage, except a plate carried by a surface or a boom, which goes with it:
   the wing servo plates (`WR-`/`WL-`) -> wing, the fin mount `TM-1` -> tail, the lift-motor plates `MP-<n>` ->
@@ -43,7 +44,7 @@ LIFT_MOTOR_PLATE: Final[re.Pattern[str]] = re.compile(r"^MP-\d+$")  # `boom_part
 LIFT_CLAMP_LABEL_SET: Final[frozenset[str]] = frozenset(CLAMP_LABELS)
 TAIL_BOOM_FITTINGS: Final[frozenset[str]] = frozenset({BOOM_MOTOR_PLATE_LABEL, BOOM_MOTOR_CLAMP_LABEL})
 FUSELAGE_FAMILIES: Final[frozenset[str]] = frozenset({"former", "crutch", "bulkhead"})
-FUSELAGE_RIB_PREFIXES: Final[tuple[str, ...]] = ("CD-",)  # `cover_doublers`
+FUSELAGE_RIB_PREFIXES: Final[tuple[str, ...]] = ("CD-", "LID-", "HN-")  # `cover_doublers`, `hatch`
 WING_FILM_LABEL: Final[str] = "film_wing"  # `build_kit`: "film_wing", then "film_<tail surface name>" per tail
 TAIL_FILM_LABELS: Final[frozenset[str]] = frozenset(f"film_{name}" for name in TAIL_SURFACE_NAMES)
 TUBE_KEYS: Final[dict[str, str]] = {"spar": "wing", "spar_insert": "wing", "spar_sleeve": "wing", "socket": "wing",

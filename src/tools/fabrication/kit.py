@@ -37,6 +37,7 @@ from src.tools.fabrication.wing_retention import WingBolt
 
 if TYPE_CHECKING:  # belly_window imports this module's CoverSurface and LinearStock
     from src.tools.fabrication.belly_window import BellyWindow
+    from src.tools.fabrication.hatch import Hatch
     from src.tools.fabrication.side_plate_tabs import TabGeometry, TabReport
 
 __all__ = ["BOOM_MOTOR_WIRING_NOTE", "Box2", "CoverSurface", "FOLDING_PROP_NOTE", "FoamKind", "FoamPart", "Kit",
@@ -172,6 +173,7 @@ class Kit:
     # Task 10): the CAD record copies it (`CADArtifacts.structure_checks`).
     structure: Optional[StructureChecks] = None
     windows: tuple["BellyWindow", ...] = ()  # belly windows under payloads that look out of the pod
+    hatches: tuple["Hatch", ...] = ()  # in a flat pod's top, fore to aft
     side_plates: Optional["TabReport"] = None  # the check of the plates that carry the wing (`side_plate_tabs`)
     tabs: Optional["TabGeometry"] = None  # a flat pod's wing box as cut (`flat_box_geometry`); None on a round pod
 
@@ -208,7 +210,7 @@ class Kit:
 
     @property
     def fuselage_cover_area_m2(self) -> float:
-        """Fuselage cover area: the pod's lateral area less the belly windows' flat areas."""
+        """Fuselage cover area: the pod's lateral area less the belly windows' and the hatches' flat areas."""
         return self._covered_m2("fuselage")
 
 

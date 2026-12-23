@@ -202,6 +202,17 @@ def _along_rows(place: str, tab: HeldTab, sheets: int, share: float, geometry: T
                    (tab.shoulder_m + 2.0 * tab.to_cover_m) * thickness**2, PLY_TENSILE_ALLOW_PA, settings))
 
 
+def _beside_an_opening(geometry: TabGeometry, tab: HeldTab, wood: FormerWood, cases: Sequence[JointCase],
+                       settings: FabricationSettings) -> TabCheck:
+    """What is left of the pin former on one side of the battery or a hatch, bent in its own plane. The tab pushes it
+    up or down no further from the cover than its slot reaches, and the cover's glue holds it; what an opening leaves
+    over the battery is not counted on."""
+    def push(case: JointCase) -> float:
+        return max(_tab_push_n(case, way, geometry, geometry.socket_m) for way in (UP, DOWN))
+    return _worst("pin former bent beside an opening", cases, push, tabs.BENDING_FACTOR * tab.to_cover_m,
+                  settings.sheet_for("former").thickness_m * wood.posts_m**2, PLY_TENSILE_ALLOW_PA, settings)
+
+
 def _pin_share(geometry: TabGeometry) -> float:
     """What the former behind the pin, one sheet, takes of the load along the pod (LONG_SHARE_BASIS)."""
     return 1.0 / (1.0 + geometry.former_sheets)
@@ -224,7 +235,8 @@ def flat_tab_checks(geometry: TabGeometry, cases: Sequence[JointCase],
                        settings),
             *tabs.ahead_of_the_sleeve(geometry, plate, cases, settings),
             *_along_rows("fore", box.fore, fore_sheets, 1.0, geometry, cases, settings),
-            *_tab_rows("pin", box.pin, pin_wood, (1, 1), geometry.socket_m, geometry, cases, settings))
+            *_tab_rows("pin", box.pin, pin_wood, (1, 1), geometry.socket_m, geometry, cases, settings),
+            _beside_an_opening(geometry, box.pin, pin_wood, cases, settings))
 
 
 # ----------------------------------------------------------------------------------------------- the plate ---

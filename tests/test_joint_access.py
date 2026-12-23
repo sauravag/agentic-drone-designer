@@ -51,7 +51,8 @@ def test_a_pod_without_an_opening_holds_its_battery_and_its_wings(case: str) -> 
 
 
 def _closed(built: FlatKit) -> Kit:
-    return _reported(built)
+    """The kit as it was before it had hatches."""
+    return _reported(built, hatches=())
 
 
 def test_the_banner_is_on_the_closed_pods_build_sheet(tmp_path: Path) -> None:
@@ -153,9 +154,7 @@ def test_a_crashed_check_keeps_the_flat_pods_wrap_order(monkeypatch: pytest.Monk
 
 
 def test_the_note_claims_no_more_than_was_checked() -> None:
-    report = flat_kit("g1").kit.side_plates
-    assert report is not None
-    said = flat_wing_box._result_note(dataclasses.replace(report, fault=None))
+    said = flat_kit("g1").kit.notes[0]
     assert "carries the wing" not in said
     assert "every check made here passes, the tightest at 0.91" in said
 

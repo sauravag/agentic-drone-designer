@@ -93,8 +93,8 @@ def check_on_section(pod: PodShape, fore_m: float, aft_m: float) -> None:
         return
     raise WingBoxOffSection(
         f"the wing box with its cover strips, x = {fore_m * MM_PER_M:.0f} to {aft_m * MM_PER_M:.0f} mm, does not stand "
-        f"on the pod's full section, x = {start_m * MM_PER_M:.0f} to {end_m * MM_PER_M:.0f} mm: its formers would be on "
-        "a taper", aft_m=aft_m, section_end_m=end_m)
+        f"on the pod's full section, x = {start_m * MM_PER_M:.0f} to {end_m * MM_PER_M:.0f} mm: its formers would be "
+        "on a taper", aft_m=aft_m, section_end_m=end_m)
 
 
 def _room(pod: PodShape, settings: FabricationSettings) -> PodSection:

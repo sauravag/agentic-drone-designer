@@ -110,9 +110,12 @@ def test_a_missing_doubler_is_noticed(gone: str) -> None:
     parts = tuple(p for p in built.kit.parts if p.label != gone)
     assert len(parts) == len(built.kit.parts) - 1
     bare: Kit = dataclasses.replace(built.kit, parts=parts, notes=(), side_plates=None, tabs=None)
-    report = with_box_report(bare, built.layout, chosen, (), loads, S).side_plates
+    again = with_box_report(bare, built.layout, chosen, (), loads, S)
+    report, place = again.side_plates, "pin" if gone[-1] == "3" else "fore"
+    laps = [getattr(kit.tabs.flat.cover, place).lap_m2 for kit in (built.kit, again)]
+    assert laps[0] - laps[1] == pytest.approx(_parts(built)[gone].outline.area, rel=1e-6)
     assert report is not None and "Do not build or fly this kit" in (report.fault or "")
-    assert f"{'pin' if gone[-1] == '3' else 'fore'} former's glue to" in (report.fault or "")
+    assert f"{place} former's glue to" in (report.fault or "")
 
 
 @pytest.mark.parametrize("case", CASES)

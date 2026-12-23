@@ -54,6 +54,7 @@ from src.tools.fabrication.bolt_stock import BOLT_SIZES, FALLBACK_BOLT_SIZES, M2
 from src.tools.fabrication.pin_holes import PA_TO_MPA, bolt_shear_allow_pa, bolt_shear_basis, bolt_shear_pa
 from src.tools.fabrication.tubes import FIT_EPS_M
 from src.tools.fabrication.flat_box import FORE_SHEET_LABELS
+from src.tools.fabrication.hatch import lid_hardware
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
 from src.tools.fabrication.wing_parts import ROOT_PIN_BOSS_LABEL
 from src.tools.fabrication.wing_stiffness import REVERSAL_MARGIN, TIP_DEFLECTION_LOAD_FACTOR
@@ -420,7 +421,8 @@ def _hardware(kit: Kit, settings: FabricationSettings) -> list[str]:
     steps = [f"{n}. {step.format(size=bolt.size_name)}" for n, step in enumerate(RETENTION_STEPS, 1)]
     nuts = WING_NUTS.format(size=bolt.size_name)
     fallbacks = fallback_stock_lines(kit, settings)
-    return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS)), "", where, "", *steps, "",
+    lids = lid_hardware(kit.hatches)
+    return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS, *lids)), "", where, "", *steps, "",
             _bolt_strength(kit, settings), *(["", *fallbacks] if fallbacks else [])]
 
 
