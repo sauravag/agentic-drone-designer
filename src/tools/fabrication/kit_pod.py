@@ -82,14 +82,16 @@ def seat_low(item: PlacedComponent, pod: PodShape, settings: FabricationSettings
     return dataclasses.replace(item, center_m=(x, y, seated_z_m(item, pod, settings)))
 
 
-def _smaller_end(item: PlacedComponent, pod: PodShape, settings: FabricationSettings, aft_m: float = 0.0) -> PodSection:
-    """The smaller of the pod's sections at the two ends of the item's opening. On a flat pod also where a former that
-    meets only the end of the opening takes its outline (`formers.seating_faces`): up to its thickness ahead of the
-    opening or behind it, there `aft_m` farther. A round pod keeps the opening's own ends, as its kits were sized."""
+def _smaller_end(item: PlacedComponent, pod: PodShape, settings: FabricationSettings, web_m: float = 0.0) -> PodSection:
+    """The smaller of the pod's sections at the two ends of the item's opening. On a flat pod also where a former beside
+    the opening takes its outline (`formers.seating_faces`): up to its thickness ahead of the opening or behind it for
+    one that meets only the opening's end, `web_m` farther for one that stands that far clear of it, and its aft face
+    takes the outline another `web_m` behind (`Frame.tab_half_width`). A round pod keeps the opening's own ends, as its
+    kits were sized."""
     gap = COMPONENT_GAP_M / 2.0
-    past = 0.0 if pod.is_round else settings.sheet_for("former").thickness_m
-    beyond = 0.0 if pod.is_round else past + aft_m
-    ends = (pod.section_at(item.x_min - gap - past), pod.section_at(item.x_max + gap + beyond))
+    beside = 0.0 if pod.is_round else settings.sheet_for("former").thickness_m + web_m
+    behind = 0.0 if pod.is_round else beside + web_m
+    ends = (pod.section_at(item.x_min - gap - beside), pod.section_at(item.x_max + gap + behind))
     return min(ends, key=lambda s: s.half_width_m)
 
 
@@ -104,9 +106,10 @@ def fits_kit_formers(item: PlacedComponent, layout: AircraftLayout, settings: Fa
 def crutch_rails_fit(item: PlacedComponent, layout: AircraftLayout, settings: FabricationSettings) -> bool:
     """The crutch opening of an internal item (its footprint + half the component gap each side) leaves side rails
     of at least crutch_rail_min_m to the crutch edge (the skin less the cover) at both ends of the opening (R28). On a
-    flat pod they also leave room for a former's tab (`TAB_ROOM_M`, at `Frame.tab_half_width`'s stations), which is
-    more; a round pod's formers narrow away from the axis, so there the former openings already ask for more."""
-    end = _smaller_end(item, layout.pod, settings, aft_m=MIN_WEB_M)
+    flat pod they also leave room for a former's tab (`TAB_ROOM_M`), which is more, for every former that stands within
+    a web of the opening; a round pod's formers narrow away from the axis, so there the former openings already ask
+    for more."""
+    end = _smaller_end(item, layout.pod, settings, web_m=MIN_WEB_M)
     edge = end.inset(settings.fuselage_cover_thickness_m).half_width_m
     half_width = (item.size_m[1] + COMPONENT_GAP_M) / 2.0
     least = settings.crutch_rail_min_m if layout.pod.is_round else max(settings.crutch_rail_min_m, TAB_ROOM_M)

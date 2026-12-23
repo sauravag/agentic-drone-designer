@@ -118,11 +118,40 @@ def test_an_oml_without_a_v_tail_panel_or_its_boom_is_refused(tmp_path: Path, lo
         load_aircraft_oml(step, layout)
 
 
+CLEAR_OF_THE_POD: float = 0.75  # of its width: past the square pod's corner, so a tail over the pod touches nothing
+
+
+def _whole_bodies(layout: AircraftLayout) -> tuple[list[bd.Shape], float]:
+    """The pod, both wing halves, every tail panel from clear of the pod to its tip and the boom, and the volume they
+    fill by hand: nothing overlaps but the boom's root in the pod."""
+    pod, wing, boom = layout.pod, layout.wing, layout.tail_boom
+    bodies, root = _halves(layout), CLEAR_OF_THE_POD * layout.pod.width_m
+    tails: list[bd.Shape] = []
+    volume = pod.length_m * pod.width_m**2 + 2 * 0.1 * wing.root_chord_m**2 * (wing.semi_span_m - pod.width_m / 2)
+    if boom is not None:
+        volume += math.pi * boom.diameter_m**2 / 4 * (boom.x_end_m - pod.length_m)
+    for surface in layout.tail_surfaces:
+        plan = surface.planform
+        size = (plan.root_chord_m, plan.semi_span_m - root, 0.1 * plan.root_chord_m)
+        slab = bd.Pos(plan.x_le_root_m + size[0] / 2, root + size[1] / 2, 0.0) * bd.Box(*size)
+        right = bd.Pos(0.0, 0.0, plan.z_root_m) * bd.Rot(surface.dihedral_deg, 0.0, 0.0) * slab
+        panels = [right, right.mirror(bd.Plane.XZ)] if plan.is_symmetric else [right]
+        tails += panels
+        volume += len(panels) * math.prod(size)
+    kept = [bodies[name] for name in ("pod", "right wing", "left wing", "tail boom") if name in bodies]
+    return [*kept, *tails], volume
+
+
 @pytest.mark.parametrize("station", [0.15, 0.30, 0.65])
 @pytest.mark.parametrize("case", ["g1", "g1_hand", "g2", "g2_vtail"])
-def test_an_oml_with_every_body_is_accepted(tmp_path: Path, case: str, station: float) -> None:
+def test_an_oml_with_every_whole_body_is_accepted_and_keeps_its_volume(tmp_path: Path, case: str,
+                                                                       station: float) -> None:
+    """Bodies made from the layout alone, not placed where the loader looks."""
     layout = layout_from_sizing(saved_kit_design(case)[1], station, propeller_diameter_m=0.5)
-    assert load_aircraft_oml(_synthetic_oml(layout, tmp_path / "oml.step"), layout).is_valid
+    bodies, volume = _whole_bodies(layout)
+    oml = load_aircraft_oml(_written(tmp_path / "oml.step", bodies), layout)
+    assert oml.is_valid
+    assert oml.volume == pytest.approx(volume, rel=1e-6)
 
 
 def test_a_tail_probe_stands_square_to_its_panel() -> None:

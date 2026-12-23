@@ -387,18 +387,23 @@ def _battery(size: tuple[float, float, float], x_m: float, pod: PodShape) -> Pla
     return seat_low(PlacedComponent("battery", "box", 0.9, size, (x_m, 0.0, 0.0)), pod, S)
 
 
-def _builds(layout: AircraftLayout, battery: PlacedComponent) -> bool:
-    """The formers and the crutch round `battery`, with a former at each place that is hardest on it: its aft edge just
-    past the opening's fore end, its front face just short of the aft end, and one between."""
-    edge = 1e-5
-    fore, aft = battery.x_min - 0.005 - FORMER_T_M + edge, battery.x_max + 0.005 - edge
-    frame = _frame(layout, (0.03 * layout.pod.length_m, fore, battery.center_m[0], aft), (battery,))
+def _builds_with(layout: AircraftLayout, battery: PlacedComponent, formers: Sequence[float]) -> bool:
+    """The formers and the crutch round `battery`, with a former at each of the stations."""
+    frame = _frame(layout, (0.03 * layout.pod.length_m, *formers), (battery,))
     try:
         half_formers(frame)
         crutch_part(frame)
     except KitUnavailable:
         return False
     return True
+
+
+def _builds(layout: AircraftLayout, battery: PlacedComponent) -> bool:
+    """With a former at each place that is hardest on the battery's opening: its aft edge just past the opening's fore
+    end, its front face just short of the aft end, and one between."""
+    edge = 1e-5
+    fore, aft = battery.x_min - 0.005 - FORMER_T_M + edge, battery.x_max + 0.005 - edge
+    return _builds_with(layout, battery, (fore, battery.center_m[0], aft))
 
 
 @pytest.mark.parametrize("size", BATTERIES)
@@ -414,6 +419,35 @@ def test_whatever_the_fit_check_accepts_builds(g1_layout: AircraftLayout, size: 
     assert accepted and accepted[0] < 0.5 * pod.length_m < accepted[-1]
     for x in (accepted[0], 0.5 * pod.length_m, accepted[-1]):
         assert _builds(layout, _battery(size, x, pod)), (pod, x)
+
+
+@pytest.mark.parametrize("size", BATTERIES)
+@pytest.mark.parametrize("room_m", [(0.035, 0.0235), (0.036, 0.030), (0.050, 0.050)])
+def test_a_former_standing_clear_of_the_opening_builds_too(g1_layout: AircraftLayout,
+                                                           size: tuple[float, float, float],
+                                                           room_m: tuple[float, float]) -> None:
+    """The crutch slot of a former beside the opening shares its web with the opening up to 2 mm off. Formers from
+    touching the opening to past that web, ahead of it and behind it, at the foremost and aftmost accepted stations."""
+    pod = PodShape.flat(size[1] + room_m[0], size[2] + room_m[1], 0.682)
+    layout = dataclasses.replace(g1_layout, pod=pod)
+    accepted = [x for x in (k * 1e-4 for k in range(900, 6400)) if fits_kit(_battery(size, x, pod), layout, S)]
+    for x in (accepted[0], 0.5 * pod.length_m, accepted[-1]):
+        battery = _battery(size, x, pod)
+        for off in (0.0, 1e-4, 5e-4, 1e-3, 1.9e-3, 2.1e-3):
+            fore, aft = battery.x_min - 0.005 - off - FORMER_T_M, battery.x_max + 0.005 + off
+            assert _builds_with(layout, battery, (fore, x, aft)), (pod, x, off)
+
+
+@pytest.mark.parametrize(("x_m", "side", "off_m"), [(0.4491, "aft", 1e-4), (0.4491, "aft", 1e-3),
+                                                    (0.265, "fore", 1e-4), (0.265, "fore", 2e-4)])
+def test_the_g1_batterys_known_slivers_are_refused_not_accepted(g1_layout: AircraftLayout, x_m: float, side: str,
+                                                                off_m: float) -> None:
+    """The reviewer's cases on the G1's 121.5 x 96.5 x 682 mm pod: the crutch cannot be cut, so the check says no."""
+    pod = PodShape.flat(0.1215, 0.0965, 0.682)
+    layout, battery = dataclasses.replace(g1_layout, pod=pod), _battery(G1_BATTERY, x_m, pod)
+    former = battery.x_max + 0.005 + off_m if side == "aft" else battery.x_min - 0.005 - off_m - FORMER_T_M
+    assert not _builds_with(layout, battery, (former,))
+    assert not fits_kit(battery, layout, S)
 
 
 @pytest.mark.parametrize("size", BATTERIES)
