@@ -52,7 +52,8 @@ JUMP_MIN_WIDTH: Final[float] = 0.01
 # cross-section (g1, Docker 2026-12-16: LE on the 0.15 L profile break gave 0 solids; 0.14, 0.155 and 0.16 gave 1; the
 # LE on the 0.25 L break trimmed). When a station's OML has no solid, the search retries once at the nearest station
 # whose root LE and TE keep this far (fraction of fuselage length) off every break: an estimate, the smallest step
-# tried.
+# tried. (Those trials had spindle booms of twice the diameter. With the tube booms no design-loop layout of the seven
+# references failed at a break in 1220 trials, 2026-12-23; the retry stays for layouts outside them.)
 SECTION_BREAK_CLEARANCE: Final[float] = 0.005
 RETRY_STATION_STEP: Final[float] = 0.001  # stations tried either side of an untrimmable one, nearest first
 SECTION_BREAKS: Final[tuple[float, ...]] = tuple(x for x, _ in FUSELAGE_PROFILE)
@@ -71,6 +72,7 @@ class OmlAnalysis:
     aero: AeroStabilityOutput
     vsp3_path: Path
     step_path: Path
+    fused_booms: str = ""  # the booms OpenVSP could not trim, put on by the CAD kernel (none: empty)
 
 
 @dataclass(frozen=True)
@@ -80,6 +82,7 @@ class BalancedDesign:
     packing: PackingResult
     iterations: int  # evaluation that produced this (best) design
     total_iterations: int
+    stations_without_oml: tuple[float, ...] = ()  # searched, but OpenVSP gave no solid there nor at the retry beside
 
     def score(self, kit_first: bool = False) -> tuple[float, ...]:
         """Lexicographic: fewest interferences first, then smallest static-margin error. With `kit_first` (a
@@ -115,6 +118,7 @@ class _Search:
         self.first_balanced: BalancedDesign | None = None  # kept apart from `best` (ruling T4-2)
         self.first_balanced_at: int = 0  # evaluations made when it was found
         self.reasons: dict[str, str] = {}  # last infeasibility message per exception type
+        self.without_oml: tuple[float, ...] = ()  # stations with no solid OML, the retry beside them included
 
     @property
     def budget_left(self) -> bool:
@@ -164,19 +168,29 @@ class _Search:
                     continue
         return None
 
+    def _no_oml(self, station: float, exc: OmlNotWatertightError) -> None:
+        """`station` stays unjudged for want of a solid OML: a modelling failure, not a property of the design, so it
+        is a warning, and the design's record names it."""
+        self.without_oml = (*self.without_oml, station)
+        logger.warning("build_aero_cad: wing station %.3f not judged, OpenVSP gave no solid model: %s", station, exc)
+
     def _retry_off_breaks(self, station: float, exc: OmlNotWatertightError) -> BalancedDesign | None:
         """`station`'s OML has no solid: book it unbuildable and evaluate, once, the nearest station whose wing root
         clears the section breaks (cached under the station built). A retry that fails too is booked, not raised."""
         retry = self._clear_station_near(station)
         if retry is None:
+            self._no_oml(station, exc)
             return self._infeasible(len(self.evaluated) + 1, station, exc)
         logger.info("[Tool] build_aero_cad: wing station %.3f -> %s; retrying at %.3f", station, exc, retry)
         self.evaluated[station] = None  # it cost a run; nothing to bracket with
         if retry in self.evaluated:
+            if self.evaluated[retry] is None:
+                self._no_oml(station, exc)
             return self.evaluated[retry]
         try:
             return self._build(retry)
         except OmlNotWatertightError as again:
+            self._no_oml(station, again)
             return self._infeasible(len(self.evaluated) + 1, retry, again)
 
     def evaluate(self, station: float) -> BalancedDesign | None:
@@ -203,9 +217,8 @@ class _Search:
         analysis = self.analyse(layout)
         try:
             packing = pack_layout(self.sizing, self.bom, analysis.aero, layout, analysis.step_path, self.settings)
-        except (PackingSlotError, AvionicsPlacementError, WiringError,
-                OmlNotWatertightError) as exc:  # the wing station decides each (an OML trim failure: Task 18)
-            return self._infeasible(n, station, exc)
+        except (PackingSlotError, AvionicsPlacementError, WiringError) as exc:  # the wing station decides each
+            return self._infeasible(n, station, exc)  # (a missing solid is `evaluate`'s to retry)
         logger.info("[Tool] build_aero_cad evaluation %d: wing station %.3f -> SM %.3f, %d interferences",
                     n, station, packing.static_margin, packing.interference_count)
         design = BalancedDesign(layout, analysis, packing, n, n)
@@ -309,8 +322,6 @@ def _infeasibility(search: _Search) -> str:
         causes.append(f"the OpenVSP OML is not watertight ({search.reasons[OmlNotWatertightError.__name__]})")
     if PusherBoomClearanceError.__name__ in search.reasons:
         causes.append(f"pusher boom clearance ({search.reasons[PusherBoomClearanceError.__name__]})")
-    if OmlNotWatertightError.__name__ in search.reasons:
-        causes.append(f"OML not trimmed ({search.reasons[OmlNotWatertightError.__name__]})")
     return "; ".join(causes) or "no station evaluated"
 
 
@@ -336,7 +347,7 @@ def balance_design(sizing: SizingOutput, bom: SelectedBOM, analyse: Analyser,
     if not best.packing.is_balanced:
         logger.warning("design not balanced after %d evaluation(s): SM %.3f, %d interferences at wing station %.3f",
                        total, best.packing.static_margin, best.packing.interference_count, best.layout.wing_station)
-    return replace(best, total_iterations=total)
+    return replace(best, total_iterations=total, stations_without_oml=tuple(sorted(search.without_oml)))
 
 
 def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: float, out_dir: Path,
@@ -346,13 +357,13 @@ def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: fl
     from src.tools.aero_cad import openvsp_builder  # needs the compiled OpenVSP API
 
     def analyse(layout: AircraftLayout) -> OmlAnalysis:
-        aero, vsp3, step = openvsp_builder.analyse_layout(layout, sizing, cruise_altitude_m, out_dir,
-                                                          temperature_offset_c)
-        return OmlAnalysis(aero, vsp3, step)
+        return OmlAnalysis(*openvsp_builder.analyse_layout(layout, sizing, cruise_altitude_m, out_dir,
+                                                           temperature_offset_c))
 
     design: BalancedDesign = balance_design(sizing, bom, analyse, settings=settings)
     if design.iterations != design.total_iterations:  # best attempt was not the last: rewrite its OML files
         design = replace(design, analysis=analyse(design.layout))
     artifacts: CADArtifacts = export_artifacts(design.packing, design.analysis.vsp3_path,
                                                design.analysis.step_path, out_dir)
-    return design.analysis.aero, artifacts
+    return design.analysis.aero, artifacts.model_copy(update={"stations_without_oml": design.stations_without_oml,
+                                                              "oml_fused_booms": design.analysis.fused_booms or None})

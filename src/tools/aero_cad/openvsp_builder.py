@@ -19,7 +19,7 @@ stability._check_control_conventions):
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Optional
+from typing import Final, Optional, Sequence
 
 import aerosandbox as asb
 import openvsp as vsp
@@ -27,6 +27,7 @@ import openvsp as vsp
 from src.schemas.requirements import BUILT_UP_WING
 from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.aero_cad.airfoil_geometry import load_airfoil, write_selig_dat
+from src.tools.aero_cad.cad_packer import OmlNotWatertightError
 from src.tools.aero_cad.layout import (
     AILERON_CHORD_FRACTION,
     AILERON_ETA,
@@ -37,6 +38,7 @@ from src.tools.aero_cad.layout import (
     Boom,
     SurfacePlanform,
 )
+from src.tools.aero_cad.oml_whole import check_oml_whole, fuse_booms
 from src.tools.aero_cad.root_blend import ROOT_FADE_END_ETA, ROOT_HOLD_ETA, check_root_scale, scaled_section
 from src.tools.aero_cad.stability import (
     AeroAnalysisError,
@@ -61,6 +63,10 @@ LEFT_PANEL_GAINS: Final[tuple[float, float]] = (0.0, 1.0)  # the mirrored (-y) p
 DEFAULT_GAIN: Final[float] = 1.0  # OpenVSP's auto-grouped gain, restored after a per-panel case
 
 ROTOR_AXIS_ROTATION_DEG: Final[float] = -90.0  # PROP disc normal from +x to +z (lift rotor)
+# OpenVSP splits a tube's skin along its sides, top and bottom. The layout puts a lift boom's top on the wing's chord
+# line, so the top split line would meet the wing's leading edge in one point, and the wing's faces there come out
+# invalid (g2 and g2_vtail, 2026-12-23). Rolling the round tube changes no geometry and moves the split lines away.
+LIFT_BOOM_ROLL_DEG: Final[float] = 45.0
 MAX_PLAUSIBLE_CD0: Final[float] = 0.2
 COMPONENT_SUM_TOLERANCE: Final[float] = 0.01  # ParasiteDrag component CD0 must add up to the total within 1 %
 PERCENT: Final[float] = 100.0  # OpenVSP's PercLam is a percentage
@@ -70,6 +76,7 @@ OML_SET: Final[int] = vsp.SET_FIRST_USER + 1
 SWEEP: Final[str] = "VSPAEROSweep"
 COMPUTE_GEOMETRY: Final[str] = "VSPAEROComputeGeometry"
 HISTORY: Final[str] = "VSPAERO_History"
+COMP_GEOM: Final[str] = "CompGeom"
 
 
 # Component names OpenVSP shows for the tail surfaces (kept stable for stored models).
@@ -84,6 +91,12 @@ class VspModel:
     wing: str
     tail_controls: tuple[tuple[str, str], ...]  # (control kind, OpenVSP component name) of each tail surface
     tail_ids: tuple[str, ...] = ()  # OpenVSP geom ID of each tail surface (ParasiteDrag rows are keyed by ID)
+    tail_boom_ids: tuple[str, ...] = ()  # OpenVSP geom ID of each tail boom
+    lift_boom_ids: tuple[str, ...] = ()  # and of each lift boom
+
+    @property
+    def boom_ids(self) -> tuple[str, ...]:
+        return (*self.tail_boom_ids, *self.lift_boom_ids)
 
     def tail_named(self, control: str) -> str:
         """The OpenVSP component carrying `control`."""
@@ -198,14 +211,29 @@ def _add_fuselage(layout: AircraftLayout) -> str:
     return fid
 
 
-def _add_boom(name: str, boom: Boom) -> str:
-    pid: str = vsp.AddGeom("POD")
-    vsp.SetGeomName(pid, name)
-    vsp.SetParmVal(pid, "Length", "Design", boom.length_m)
-    vsp.SetParmVal(pid, "FineRatio", "Design", boom.length_m / boom.diameter_m)
+def _add_boom(name: str, boom: Boom, roll_deg: float = 0.0) -> str:
+    """A boom as the constant-diameter tube sizing books: a FUSELAGE of two equal circles joined by straight lines, its
+    ends closed flat. (OpenVSP's POD is a spindle, pointed at both ends, with 0.72 of the tube's skin.) `roll_deg`
+    turns the tube about its axis (LIFT_BOOM_ROLL_DEG)."""
+    bid: str = vsp.AddGeom("FUSELAGE")
+    vsp.SetGeomName(bid, name)
+    vsp.SetParmVal(bid, "Length", "Design", boom.length_m)
+    surf = vsp.GetXSecSurf(bid, 0)
+    while vsp.GetNumXSec(surf) > 2:
+        vsp.CutXSec(bid, 1)
+    for i in range(2):
+        vsp.ChangeXSecShape(surf, i, vsp.XS_CIRCLE)
+        xsec = vsp.GetXSec(surf, i)
+        vsp.SetParmVal(vsp.GetXSecParm(xsec, "Circle_Diameter"), boom.diameter_m)
+        vsp.SetXSecContinuity(xsec, 0)
+        vsp.SetXSecTanAngles(xsec, vsp.XSEC_BOTH_SIDES, 0.0, 0.0, 0.0, 0.0)  # straight sides: no bulge between them
+    for cap in ("CapUMinOption", "CapUMaxOption"):
+        vsp.SetParmVal(bid, cap, "EndCap", float(vsp.FLAT_END_CAP))
     for axis, value in (("X", boom.x_start_m), ("Y", boom.y_m), ("Z", boom.z_m)):
-        vsp.SetParmVal(pid, f"{axis}_Rel_Location", "XForm", value)
-    return pid
+        vsp.SetParmVal(bid, f"{axis}_Rel_Location", "XForm", value)
+    vsp.SetParmVal(bid, "X_Rel_Rotation", "XForm", roll_deg)
+    vsp.Update()
+    return bid
 
 
 def _add_rotor(index: int, hub: tuple[float, float, float], diameter: float) -> str:
@@ -251,27 +279,32 @@ def build_model(layout: AircraftLayout, out_dir: Path, laminar_fraction: Optiona
     _add_control(wing, AILERON_ETA, AILERON_CHORD_FRACTION)
     for gid in tail.values():
         _add_control(gid, TAIL_CONTROL_ETA, TAIL_CONTROL_CHORD_FRACTION)
-    booms = [_add_boom("TailBoom" if i == 0 else f"TailBoom{i}", b) for i, b in enumerate(layout.tail_booms)]
-    booms += [_add_boom(f"VtolBoom{i}", b) for i, b in enumerate(layout.vtol_booms)]
+    tail_booms = [_add_boom("TailBoom" if i == 0 else f"TailBoom{i}", b) for i, b in enumerate(layout.tail_booms)]
+    lift_booms = [_add_boom(f"VtolBoom{i}", b, LIFT_BOOM_ROLL_DEG) for i, b in enumerate(layout.vtol_booms)]
     for i, hub in enumerate(layout.rotor_positions):
         _add_rotor(i, hub, layout.rotor_diameter_m)  # shown in the .vsp3; not part of the OML or VLM
     for gid in (wing, *tail.values()):
         vsp.SetSetFlag(gid, LIFT_SET, True)
-    for gid in (fuselage, wing, *tail.values(), *booms):
+    for gid in (fuselage, wing, *tail.values(), *tail_booms, *lift_booms):
         vsp.SetSetFlag(gid, OML_SET, True)
     _set_laminar_fraction((wing, *tail.values()), laminar_fraction)
     vsp.Update()
     vsp.AutoGroupVSPAEROControlSurfaces()
     return VspModel(wing=wing, tail_controls=tuple((t.control, VSP_TAIL_NAMES.get(t.name, t.name))
-                                                   for t in layout.tail_surfaces), tail_ids=tuple(tail.values()))
+                                                   for t in layout.tail_surfaces), tail_ids=tuple(tail.values()),
+                    tail_boom_ids=tuple(tail_booms), lift_boom_ids=tuple(lift_booms))
 
 
 def export_oml(out_dir: Path) -> tuple[Path, Path]:
     """Write `oml.vsp3` and the trimmed, watertight `oml.step` (metres)."""
     vsp3: Path = out_dir / "oml.vsp3"
-    step: Path = out_dir / "oml.step"
-    step.unlink(missing_ok=True)
     vsp.WriteVSPFile(str(vsp3))
+    return vsp3, _trim_oml(out_dir / "oml.step")
+
+
+def _trim_oml(step: Path) -> Path:
+    """Trim the OML set's surfaces against each other into `step` (metres)."""
+    step.unlink(missing_ok=True)
     si = "SurfaceIntersection"
     vsp.SetAnalysisInputDefaults(si)
     vsp.SetIntAnalysisInput(si, "SelectedSetIndex", [OML_SET])
@@ -282,8 +315,64 @@ def export_oml(out_dir: Path) -> tuple[Path, Path]:
     vsp.SetStringAnalysisInput(si, "STEPFileName", [str(step)])
     vsp.ExecAnalysis(si)
     if not step.is_file() or step.stat().st_size == 0:
-        raise AeroAnalysisError(f"OpenVSP SurfaceIntersection did not write {step}")
-    return vsp3, step
+        raise OmlNotWatertightError(f"OpenVSP SurfaceIntersection did not write {step}")
+    return step
+
+
+def oml_skin_m2() -> float:
+    """The OML's outer skin by OpenVSP's own mesh (CompGeom). It adds that mesh to the model, which changes a later
+    VSPAERO result, so it is measured last."""
+    vsp.SetAnalysisInputDefaults(COMP_GEOM)
+    for key, value in (("Set", OML_SET), ("WriteCSVFlag", 0), ("WriteTXTFlag", 0)):
+        vsp.SetIntAnalysisInput(COMP_GEOM, key, [value])
+    return float(vsp.GetDoubleResults(vsp.ExecAnalysis(COMP_GEOM), "Total_Wet_Area")[0])
+
+
+def _trim_without(geoms: Sequence[str], step: Path) -> None:
+    """Trim the aircraft without `geoms`, which stay in the OML set."""
+    for geom in geoms:
+        vsp.SetSetFlag(geom, OML_SET, False)
+    try:
+        _trim_oml(step)
+    finally:
+        for geom in geoms:
+            vsp.SetSetFlag(geom, OML_SET, True)
+
+
+def _boom_fallbacks(model: VspModel, layout: AircraftLayout) -> list[tuple[str, tuple[str, ...], tuple[Boom, ...]]]:
+    """(name, OpenVSP geoms, tubes) of the booms to leave out of the trim, in the order to try them."""
+    lift = ("lift booms", model.lift_boom_ids, layout.vtol_booms)
+    tail = ("tail boom", model.tail_boom_ids, layout.tail_booms)
+    if not (model.lift_boom_ids and model.tail_boom_ids):
+        return [boom_set for boom_set in (lift, tail) if boom_set[1]]
+    return [lift, ("tail and lift booms", (*tail[1], *lift[1]), (*tail[2], *lift[2]))]
+
+
+def ensure_whole_oml(model: VspModel, layout: AircraftLayout, step: Path) -> str:
+    """Make sure `step` holds the whole aircraft, or raise `cad_packer.OmlNotWatertightError`. Returns the booms the CAD
+    kernel had to fuse on ("" when OpenVSP trimmed them all). Call it last (`oml_skin_m2`).
+
+    OpenVSP cannot always trim a thin boom: where the H-tail and fin roots are together as wide as the boom, they pinch
+    off a patch of its bare skin behind the pod, OpenVSP takes the patch for a hole ("STEP cutout lies in no face") and
+    writes no solid (g1_hand's final layout, stations 0.32-0.36; 2026-12-23). It is then asked to trim the aircraft
+    without the booms at fault, and the CAD kernel fuses the same tubes on. The lift booms are tried first, by
+    themselves: a tail that stands clear of the pod is lost without its tail boom."""
+    skin: float = oml_skin_m2()
+    try:
+        check_oml_whole(step, skin, layout)
+        return ""
+    except OmlNotWatertightError as exc:
+        failure = exc
+    for name, geoms, booms in _boom_fallbacks(model, layout):
+        logger.info("[Tool] openvsp_builder: %s; trimming without the %s and fusing them on", failure, name)
+        try:
+            _trim_without(geoms, step)
+            fuse_booms(step, booms)
+            check_oml_whole(step, skin, layout)
+            return name
+        except OmlNotWatertightError as exc:
+            failure = exc
+    raise failure
 
 
 # ------------------------------------------------------------------------------------ analysis ---
@@ -443,8 +532,10 @@ def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = BU
 
 
 def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude_m: float,
-                   out_dir: Path, temperature_offset_c: float = 0.0) -> tuple[AeroStabilityOutput, Path, Path]:
-    """Build the OML, export vsp3/STEP, run VSPAERO + ParasiteDrag and derive the stability set."""
+                   out_dir: Path, temperature_offset_c: float = 0.0) -> tuple[AeroStabilityOutput, Path, Path, str]:
+    """Build the OML, export vsp3/STEP, run VSPAERO + ParasiteDrag and derive the stability set. The last
+    item names the booms the CAD kernel fused on (`ensure_whole_oml`). Raises
+    `cad_packer.OmlNotWatertightError` when the STEP does not hold the whole aircraft."""
     out_dir.mkdir(parents=True, exist_ok=True)
     logger.info("[Tool] openvsp_builder: wing station %.3f", layout.wing_station)
     model: VspModel = build_model(layout, out_dir, surface_laminar_fraction(sizing.launch_method))
@@ -452,6 +543,7 @@ def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude
     cond: FlightCondition = flight_condition(layout, sizing, cruise_altitude_m, temperature_offset_c)
     cases, ref = run_vspaero(model, cond, out_dir / "vspaero")
     cd0: float = parasite_cd0(model, cond, sizing.wing_material)
+    fused: str = ensure_whole_oml(model, layout, step)
     if sizing.cl_cruise is None:
         raise AeroAnalysisError("the sizing record predates the same-CL L/D check; re-run the sizing")
-    return derive_stability(cases, ref, layout, cd0, sizing.cl_cruise), vsp3, step  # L/D at the sizing CL
+    return derive_stability(cases, ref, layout, cd0, sizing.cl_cruise), vsp3, step, fused  # L/D at the sizing CL

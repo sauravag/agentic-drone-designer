@@ -154,9 +154,8 @@ alone stops the gain retries. Runs saved before this change show no offset rows.
 
 ![The As built section of the design report](docs/images/ui-as-built.png)
 
-*Report, "As built: sized vs built": the G1 V-tail example now sizes at 3.754 kg and builds at 3.755 kg, +0.2 % without
-the landing gear, inside the ±3 % tolerance (the screenshot shows the earlier 1 kg-payload run). The section also lists
-the load cases the kit is not checked for.*
+*Report, "As built: sized vs built": the G1 V-tail example with its earlier 1 kg payload, from before the
+gust loads. The section also lists the load cases the kit is not checked for.*
 
 ![The 3D viewer showing the outer shape of the aircraft with the replay controls](docs/images/ui-3d-viewer.png)
 
@@ -365,30 +364,25 @@ propeller tip would hit the ground in a belly landing, the build sheet calls for
 
 ## Reference designs
 
-The seven examples in the form are the reference designs the test suite uses. All seven carry no Jetson. The rows
-come from four runs:
-
-- G1 electric, G1 V-tail pusher and G1 hand-launched: the Task 11c runs (2026-12-17, Docker, aero/CAD on, SITL off),
-  after the G1 examples moved to the NextVision Raptor;
-- G2 electric and G2 V-tail pusher: the payload placement Phase A re-run (Docker, aero/CAD on, SITL off); their SITL
-  result is from the kit-fix review run;
-- G3 hybrid: the payload placement Task 12b run (2026-12-17, Docker, full pipeline, SITL off; it does not converge,
-  so none would fly);
-- G1 hand-launched EPP: the later-queue final re-baseline (2026-12-11; Docker, `python -m src.main --spec`, SITL on),
-  from [docs/superpowers/plans/2026-12-10-later-queue-rebaseline-notes.md](docs/superpowers/plans/2026-12-10-later-queue-rebaseline-notes.md).
+The seven examples in the form are the reference designs the test suite uses. All seven carry no Jetson. Six rows were
+run on 2026-12-23, after the gust and flutter checks (merged 2026-12-22) and with the tail and lift booms built at their
+true size in OpenVSP (Docker, `python -m src.main --spec`, aero/CAD on, SITL off; the EPP design with
+`--max-iterations 20`, because at the default 8 it stops before it sizes). **The G1 V-tail pusher row is out of date
+since 2026-12-22**: it is the run of 2026-12-17, before the gust checks, with which this example no longer converges.
+The two "SITL pass" results are older too, from the kit-fix review run; neither design was flown again.
 
 | Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
 |---|---|---|---|---|
-| G1 electric fixed-wing | 3.277 (G1) | built | 3.281, +0.1 % | NextVision Raptor (external chin gimbal). The CAD re-run (3.241 -> 3.277 kg) ends at static margin 0.113, inside the 0.08-0.14 band. Its shallow wing root takes the small-root fallbacks (an M2.5 wing bolt and a 2 mm pin rod). |
-| G1 V-tail pusher fixed-wing | 3.754 (G1) | built | 3.755, +0.2 % | NextVision Raptor. The CAD re-run (3.677 -> 3.754 kg) ends at static margin 0.112, inside the band. |
-| G1 hand-launched fixed-wing | 4.659 (G1) | built | 4.681, +0.5 % | NextVision Raptor. The CAD re-run (4.595 -> 4.659 kg) ends at static margin 0.111, inside the band; the build sheet calls for a folding propeller. |
-| G1 hand-launched EPP fixed-wing | 3.861 (G1) | built | 4.017, +4.0 % | **NOT CONVERGED** (an accepted, known result). It carries a NextVision NightHawk2-UZ and sizes on its own EPP kit. The tail-heavy design balances in CAD only with the wing further aft than sizing books it, where the kit builds heavier, so the as-built gate fails (+4.0 % against ±3 %). The other four gates pass; no SITL (it needs a converged design). |
-| G2 electric quadplane | 26.072 (**G3**) | refused (Group 3) | 26.080, not gated | converged; SITL pass. It sizes 1.122 kg over the Group 2 line, so it is reported as Group 3. Sizing flies and weighs the 271 × 1631 mm pod its pack needs (its sized pod is 233 mm across). |
-| G2 V-tail pusher quadplane | 28.001 (**G3**) | refused (Group 3) | 28.064, not gated | converged; SITL pass. Sizing flies and weighs a 280 × 1673 mm pod. Its pack is chosen on the pod's drag and cycles (on a 260 mm pod it takes a pack that needs 280 mm), so it settles on the larger pod though its final 16S2P pack needs 263 mm. |
-| G3 hybrid quadplane (experimental) | 364.36 at the last iteration (G3) | refused (Group 3) | 364.72, not gated | not converged: VSPAERO L/D 19.2 against sizing's 15.1 (+27 %), outside the ±15 % gate; static margin 0.110. Its 20 kg untyped Custom payload rides inside the pod behind a belly window and grows the pod to 716 × 4512 mm (diameter ×1.25 against the 574 × 4375 mm the other parts need); sizing flies and weighs that pod. No SITL. |
+| G1 electric fixed-wing | 3.181 (G1) | built | 3.274, +3.1 % | **NOT CONVERGED.** NextVision Raptor (external chin gimbal). As built it is just outside the ±3 % tolerance, and its pod grew 9.4 mm for the wing joint's carbon overwrap (the wing-capacity check). L/D 15.2 against sizing's 17.6 (−14 %); static margin 0.112. |
+| G1 V-tail pusher fixed-wing | 3.754 (G1) | built | 3.755, +0.2 % | **Out of date since 2026-12-22** (see above). NextVision Raptor. The CAD re-run (3.677 -> 3.754 kg) ended at static margin 0.112, inside the band. |
+| G1 hand-launched fixed-wing | 4.417 (G1) | built | 4.753, +7.6 % | **NOT CONVERGED.** NextVision Raptor. The kit has no self-consistent mass under the gust loads, and as built it is outside the ±3 % tolerance. L/D 10.3 against sizing's 10.7 (−4 %); static margin 0.110. The critic has no automatic fix for that gap. |
+| G1 hand-launched EPP fixed-wing | 3.796 (G1) | built | 4.065, +7.1 % | **NOT CONVERGED.** It carries a NextVision NightHawk2-UZ and sizes on its own EPP kit. The kit has no self-consistent mass under the gust loads, as built it is outside the ±3 % tolerance, and its pod grew 31 mm for the wing joint's carbon overwrap (the wing-capacity check). L/D 9.6 against sizing's 9.7; static margin 0.090. |
+| G2 electric quadplane | 26.072 (**G3**) | refused (Group 3) | 26.079, not gated | converged; SITL pass (earlier run). L/D 17.9 against sizing's 16.6 (+8 %); static margin 0.109. It sizes 1.122 kg over the Group 2 line, so it is reported as Group 3. Sizing flies and weighs the 271 × 1631 mm pod its pack needs (its sized pod is 233 mm across). |
+| G2 V-tail pusher quadplane | 28.001 (**G3**) | refused (Group 3) | 27.985, not gated | converged; SITL pass (earlier run). L/D 18.1 against sizing's 16.9 (+7 %); static margin 0.102. Sizing flies and weighs a 280 × 1673 mm pod. Its pack is chosen on the pod's drag and cycles (on a 260 mm pod it takes a pack that needs 280 mm), so it settles on the larger pod though its final 16S2P pack needs 263 mm. |
+| G3 hybrid quadplane (experimental) | 364.36 at the last iteration (G3) | refused (Group 3) | 364.72, not gated | not converged: VSPAERO L/D 19.6 against sizing's 15.1 (+30 %), outside the ±15 % gate; static margin 0.110. Its 20 kg untyped Custom payload rides inside the pod behind a belly window and grows the pod to 716 × 4512 mm (diameter ×1.25 against the 574 × 4375 mm the other parts need); sizing flies and weighs that pod. No SITL. |
 
-Each Docker re-run is one `run_design` call with aero/CAD on and SITL off
-([docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md](docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md)).
+The payload placement re-runs of 2026-12-15 to 17 are recorded in
+[docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md](docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md).
 Before payload placement, the same run reproduced the earlier figures exactly (G1 V-tail: 4.857 kg sized, 4.868 kg
 built, a +0.4 % gap). The G1 rows were sized for a 1.0 kg Custom payload until 2026-12-17, when the user moved the G1
 examples to the NextVision Raptor (0.64 kg, 7 W) and the LiDAR left the catalogue.
@@ -448,9 +442,14 @@ respond. It is measured, never proposed by the LLM.
 - A designer's change (Edit and re-run, a chat proposal) drops the correction, so the next run measures it again.
   Designs whose L/D gate already passes are unchanged.
 
+**The figures of this example are out of date since 2026-12-20**, when payload placement was merged: sizing now flies
+the pod the payload needs, so VSPAERO's L/D is within 4 % and no correction is booked (Docker, master of 2026-12-22,
+1 kg payload, SITL off). The mission no longer converges either: 9.05 kg sized, 9.12 kg as built, over the 9.07 kg
+Group 1 limit. The text and picture below show what the correction did then.
+
 The open case it was built for is a G1 mission at 4 h on auto propulsion, which sizes as a series hybrid. Its 326 mm
 generator-and-fuel pod gives VSPAERO a CD0 of 0.0266 against sizing's 0.0165, and before the correction it stopped at
-the L/D gate (−22 %). It now converges in 2 critic iterations: a correction of 0.00666 m² (+0.0100 CD0 on a 0.666 m²
+the L/D gate (−22 %). With it, it converged in 2 critic iterations: a correction of 0.00666 m² (+0.0100 CD0 on a 0.666 m²
 wing), MTOW 8.33 kg (Group 1), four gates passed (the as-built gate is not gated: no kit) and SITL passed. Figures from the Docker run recorded in
 [docs/superpowers/plans/2026-12-15-vspaero-drag-correction-notes.md](docs/superpowers/plans/2026-12-15-vspaero-drag-correction-notes.md);
 the design is in
@@ -677,8 +676,8 @@ built when you download and exists only inside the zip.
 
 - **Group 3 is experimental**, and the Group 3 reference does not converge (L/D gate). See "What it will and won't
   design".
-- **The EPP hand-launch kit does not agree.** It builds 4.0 % heavier than sized, which fails the run: the design
-  balances only with the wing further aft than sizing books it. The other G1 kits agree within +0.5 %.
+- **None of the three G1 designs run since the gust loads converges.** Their kits build 3.1 % (G1 electric), 7.6 %
+  (hand-launched) and 7.1 % (EPP) heavier than sized, over the ±3 % tolerance. See the table under "Reference designs".
 - **The drag correction is one-sided.** It closes a gap where VSPAERO's zero-lift drag is higher than sizing's. A
   VSPAERO L/D above sizing's (the G3 case) or an induced-drag gap is not corrected.
 - **Kit load cases are incomplete**: cruise-speed torsion, tail gust and landing loads are not checked.

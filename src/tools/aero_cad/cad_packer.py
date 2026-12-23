@@ -84,10 +84,6 @@ class CADPackingError(RuntimeError):
     """The aircraft cannot be packaged (e.g. no airframe mass left, or no collision-free slot)."""
 
 
-class OmlNotWatertightError(CADPackingError):
-    """OpenVSP's trimmed OML STEP holds no solid (it could not trim the surfaces into a closed shell)."""
-
-
 class PackingSlotError(CADPackingError):
     """No collision-free, skin-contained fuselage slot for the battery or avionics bay."""
 

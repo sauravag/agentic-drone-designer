@@ -279,7 +279,7 @@ def test_vtail_panel_derivatives_from_vspaero(vtail_g1, tmp_path: Path) -> None:
 
     sizing, bom = vtail_g1
     layout = layout_from_sizing(sizing, propeller_diameter_m=bom.cruise_propeller.diameter_m)
-    aero, vsp3, _ = analyse_layout(layout, sizing, CASES["g1"].service_ceiling_m, tmp_path)
+    aero, vsp3, *_ = analyse_layout(layout, sizing, CASES["g1"].service_ceiling_m, tmp_path)
     panels = {s.name: s for s in aero.control_surfaces}
     assert list(panels) == ["aileron", "ruddervator_left", "ruddervator_right"]
     left, right = panels["ruddervator_left"], panels["ruddervator_right"]
