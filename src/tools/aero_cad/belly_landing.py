@@ -137,18 +137,20 @@ def pad_contact_span_m(pad: Sequence[Point], stroke_m: float,
 
 
 PATCH_SAMPLES_PER_SEGMENT: Final[int] = 40  # midpoint strips along each segment of the pad line
+FLAT_PATCH_SAMPLES: Final[int] = 400  # on a flat belly, where a window's ends fall between strips
 CRUSH_SAMPLES: Final[int] = 40  # midpoint steps of the crush integral
 HALF_STRIP: Final[float] = 0.5  # a midpoint sits half a strip in
 
 
-def _pad_strips(pad: Sequence[Point], pitch_rad: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """The patch integral's midpoint strips over every segment of the pad line: each strip's section radius (-z),
-    its pitched height, its x-width and its station x."""
-    f = (np.arange(PATCH_SAMPLES_PER_SEGMENT) + HALF_STRIP) / PATCH_SAMPLES_PER_SEGMENT
+def _pad_strips(pad: Sequence[Point], pitch_rad: float,
+                samples: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """The patch integral's midpoint strips, `samples` over every segment of the pad line: each strip's section radius
+    (-z), its pitched height, its x-width and its station x."""
+    f = (np.arange(samples) + HALF_STRIP) / samples
     (x0, z0), (x1, z1) = (np.array(pad[:-1], dtype=float).T, np.array(pad[1:], dtype=float).T)
     x = x0[:, None] + f[None, :] * (x1 - x0)[:, None]
     z = z0[:, None] + f[None, :] * (z1 - z0)[:, None]
-    dx = np.broadcast_to(((x1 - x0) / PATCH_SAMPLES_PER_SEGMENT)[:, None], x.shape)
+    dx = np.broadcast_to(((x1 - x0) / samples)[:, None], x.shape)
     heights = z * math.cos(pitch_rad) - x * math.sin(pitch_rad)  # `pitched_height_m`, element by element
     return -z.ravel(), heights.ravel(), dx.ravel(), x.ravel()
 
@@ -176,7 +178,8 @@ def _patch_areas_m2(pad: Sequence[Point], width_m: float, crushes_m: np.ndarray,
     at that station) times its width, summed. With a flat `section` a touched strip has the pad's whole width, as far as
     the flat between the section's corners goes."""
     pitch = math.radians(attitude_deg)
-    radius, heights, dx, x = _pad_strips(pad, pitch)
+    samples = PATCH_SAMPLES_PER_SEGMENT if section is None else FLAT_PATCH_SAMPLES
+    radius, heights, dx, x = _pad_strips(pad, pitch, samples)
     limits = min(_heights(pad, pitch)) + crushes_m
     normal = (limits[:, None] - heights[None, :]) / math.cos(pitch)
     if section is None:

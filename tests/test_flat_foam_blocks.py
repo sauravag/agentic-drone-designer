@@ -100,8 +100,7 @@ def test_random_flat_pads_crush_what_their_solids_lose() -> None:
         # the crush is measured upright; a strip is as long as its stretch of the pod's axis
         by_hand = sum(max(0.0, low + 0.5 * t - height(x)) * c for x, c in zip(xs, cut)) * (x1 - x0) / n
         got = pad_crushed_volume_m3(line, w, 0.5 * t, math.degrees(pitch), holes, section=pod.full_section)
-        # the code takes 40 strips to a stretch of the pad, and a window's ends fall between two of them
-        assert got == pytest.approx(by_hand, rel=0.12 if holes else 0.05), (pod, t, pitch, holes)
+        assert got == pytest.approx(by_hand, rel=0.02), (pod, t, pitch, holes)
 
 
 def test_a_round_pad_is_unchanged() -> None:
@@ -333,7 +332,7 @@ def test_the_crush_check_leaves_the_window_out() -> None:
         left += slice_m2 * (0.5 * layout.pod.width_m - (2 * window.half_width_m if is_open else 0.0))
     assert left < 0.75 * whole
     stress = foam_checks.pad_result(sizing, layout, placed, t, S).energy.value_pa
-    assert stress == pytest.approx(0.5 * sizing.mtow_kg * 2.1336**2 / left, rel=0.05)
+    assert stress == pytest.approx(0.5 * sizing.mtow_kg * 2.1336**2 / left, rel=0.01)
 
 
 def test_a_pad_that_starts_on_the_nose_taper_is_no_wider_than_the_belly_there() -> None:
