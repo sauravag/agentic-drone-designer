@@ -14,6 +14,7 @@ import exploreResponseJson from "./explore_response.json";
 import jobEventsJson from "./job_events.json";
 import referencesJson from "./references.json";
 import rerunDraftJson from "./rerun_draft.json";
+import smallEditsJson from "./small_edits.json";
 import runDetailJson from "./run_detail.json";
 import sceneJson from "./scene.json";
 import schemaJson from "./schema.json";
@@ -217,6 +218,18 @@ export function rawManualDraft(): Record<string, any> {
 /** The same drafts after the guard, as the app sees them. */
 export const RERUN_DRAFT: RerunDraft = asRerunDraft(rawRerunDraft());
 export const MANUAL_DRAFT: RerunDraft = asRerunDraft(rawManualDraft());
+
+/** One value of `MANUAL_DRAFT`'s sheet changed a little, and the review's row for it (null: nothing changed). */
+export interface SmallEdit {
+  part: string;
+  /** A field, an assumption, a kit setting or list, or a kit cell as "table.row.column". */
+  key: string;
+  value: number | string;
+  row: string[] | null;
+}
+
+/** tests/test_web_small_edits.py keeps the rows the server's. */
+export const SMALL_EDITS: SmallEdit[] = smallEditsJson;
 
 /**
  * The scene JSON of a planted model (tests/test_web_scene_fixture.py keeps its keys the server's): a one-triangle skin,

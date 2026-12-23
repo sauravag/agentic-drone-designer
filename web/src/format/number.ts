@@ -14,13 +14,33 @@ const DECIMAL_TEXT = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
 const NEGATIVE_ZERO_TEXT = /^-0(?:\.0*)?$/;
 export const EMPTY_VALUE_TEXT = "—";
 
-/** `%.Nf` becomes `toFixed(N)`; any other format, or none, shows the number as JavaScript prints it. */
+/** For readings. `%.Nf` becomes `toFixed(N)`; any other format, or none, shows the number as JavaScript prints it. */
 export function formatNumber(value: number, format: string | null): string {
   const match = format === null ? null : FIXED_FORMAT.exec(format);
   const digits = match ? Number(match[1]) : Number.NaN;
   const text = !Number.isInteger(digits) || digits > MAX_FIXED_DIGITS ? String(value) : value.toFixed(digits);
   // Never show "-0.00": drop the sign once rounding has left nothing but zeros.
   return NEGATIVE_ZERO_TEXT.test(text) ? text.slice(1) : text;
+}
+
+/** The most decimals every browser's `toLocaleString` accepts. */
+const MAX_DECIMALS = 20;
+
+/** Every digit of `value`, in the plain decimals the boxes take (never "1e-7"). */
+function exactText(value: number): string {
+  const text = String(value);
+  return text.includes("e") ? value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: MAX_DECIMALS }) : text;
+}
+
+/**
+ * A number the person can edit, or could have: in the schema's format where that says all of it ("2.0"), else with
+ * every digit ("2.04"), so that what is shown is what is sent. The one exception is `roundedValue`, a field's own
+ * default that nobody typed (see `SheetField`).
+ */
+export function formatInputNumber(value: number, format: string | null, roundedValue: number | null = null): string {
+  const text = formatNumber(value, format);
+  if (value === roundedValue) return text;
+  return Number(text) === value && !text.includes("e") ? text : exactText(value);
 }
 
 /** A bound as people write it: the shortest form ("0.01", "200"). */
@@ -36,7 +56,7 @@ export function parseNumberText(text: string): number | null {
   const trimmed = text.trim();
   if (!DECIMAL_TEXT.test(trimmed)) return null;
   const value = Number(trimmed);
-  return Number.isFinite(value) ? value : null;
+  return Number.isFinite(value) ? value + 0 : null; // + 0 makes "-0" a plain 0, which is what is sent
 }
 
 function yesNo(value: boolean): string {
@@ -48,7 +68,7 @@ function asText(value: FieldValue): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-/** A sheet value as read-only text: option label, yes/no, formatted number, a dash for empty, or the text itself. */
+/** A sheet value as read-only text: option label, yes/no, the number as its box shows it, a dash for empty, or the text itself. */
 export function formatFieldValue(field: SheetField | undefined, value: FieldValue): string {
   if (value === null) return EMPTY_VALUE_TEXT;
   if (field?.kind === "choice") {
@@ -56,7 +76,10 @@ export function formatFieldValue(field: SheetField | undefined, value: FieldValu
     return field.options.find((option) => option.value === value)?.label ?? asText(value);
   }
   if (typeof value === "boolean") return yesNo(value);
-  if (typeof value === "number") return formatNumber(value, field?.kind === "number" ? field.format : null);
+  if (typeof value === "number") {
+    return field?.kind === "number" ? formatInputNumber(value, field.format, field.roundedDefault)
+      : formatInputNumber(value, null);
+  }
   // A list or object default is never on the sheet, so no note names it; should one, it shows as its JSON text.
   return asText(value);
 }

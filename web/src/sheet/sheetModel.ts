@@ -4,8 +4,21 @@
  */
 import type { ChoiceOption, FieldValue, NumberFieldSpec, Schema } from "../api/types";
 
+export interface NumberSheetField {
+  kind: "number";
+  key: string;
+  label: string;
+  min: number | null;
+  max: number | null;
+  format: string | null;
+  /** A value less than this from the run's is the run's, as on the server; left out where only the same value is. */
+  tolerance?: number;
+  /** The default, shown rounded by `format` (8.33 for 8.3333…): within the tolerance, so both are one value. */
+  roundedDefault?: number;
+}
+
 export type SheetField =
-  | { kind: "number"; key: string; label: string; min: number | null; max: number | null; format: string | null }
+  | NumberSheetField
   | { kind: "choice"; key: string; label: string; options: ChoiceOption[] }
   | { kind: "boolean"; key: string; label: string }
   | { kind: "text"; key: string; label: string; maxLength: number | null };
@@ -26,6 +39,17 @@ export const FALLBACK_SECTION = "More";
 export const fieldInputId = (key: string): string => `field-${key}`;
 /** The mission name: a text field on the sheet, and the title the top bar and the rail show. */
 export const MISSION_NAME_KEY = "mission_name";
+
+/** The server's rule for the hand-launch limits (HAND_LIMIT_FORM_TOLERANCE; see tests/test_web_small_edits.py). */
+const HAND_LIMIT_KEYS: ReadonlySet<string> = new Set(["hand_launch_max_mtow_kg", "hand_launch_max_stall_speed_ms"]);
+const HAND_LIMIT_TOLERANCE = 0.005;
+
+type HandLimit = Pick<NumberSheetField, "tolerance" | "roundedDefault">;
+
+function handLimit(key: string, fallback: FieldValue | undefined): HandLimit {
+  if (!HAND_LIMIT_KEYS.has(key)) return {};
+  return { tolerance: HAND_LIMIT_TOLERANCE, ...(typeof fallback === "number" && { roundedDefault: fallback }) };
+}
 
 function numberSpecsByKey(schema: Schema): Map<string, NumberFieldSpec> {
   return new Map(schema.sections.flatMap((section) => section.fields.map((spec) => [spec.key, spec] as const)));
@@ -52,9 +76,12 @@ function toField(schema: Schema, numberSpecs: ReadonlyMap<string, NumberFieldSpe
   const options = schema.choices[key];
   if (options !== undefined) return { kind: "choice", key, label, options };
   const spec = numberSpecs.get(key);
-  if (spec !== undefined) return { kind: "number", key, label, min: spec.min, max: spec.max, format: spec.format };
-
   const fallback: FieldValue | undefined = schema.defaults[key];
+  if (spec !== undefined) {
+    const { min, max, format } = spec;
+    return { kind: "number", key, label, min, max, format, ...handLimit(key, fallback) };
+  }
+
   if (typeof fallback === "boolean") return { kind: "boolean", key, label };
   if (typeof fallback === "string") {
     const maxLength = key === MISSION_NAME_KEY ? schema.limits.mission_name_max_chars : null;

@@ -17,9 +17,12 @@ test("the mark's words", () => {
 test.each<[string, FieldValue, FieldValue, boolean]>([
   ["endurance_hours", 3, 2, true],
   ["endurance_hours", 2, 2, false],
-  // Shown as "8.33" and "8.34".
+  ["combat_radius_km", 15.4, 15, true],
+  ["combat_radius_km", 15.0000001, 15, true],
+  ["design_wind_ms", -0, 0, false],
+  // The server's tolerance for the two hand limits: less than 0.005.
   ["hand_launch_max_stall_speed_ms", 8.33, 8.333333333333334, false],
-  ["hand_launch_max_stall_speed_ms", 8.34, 8.333333333333334, true],
+  ["hand_launch_max_stall_speed_ms", 8.339, 8.333333333333334, true],
   ["endurance_hours", null, 2, true], // a blank or unreadable box
   ["group_constraint", 2, "auto", true],
   ["group_constraint", "2", 2, true],

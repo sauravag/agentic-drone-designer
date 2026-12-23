@@ -127,8 +127,26 @@ describe("the marks", () => {
     expect(markOf("Runway available")).toBe("as in the run");
   });
 
-  test("a value that shows the same as the run's is not marked; one that shows another is", async () => {
+  test("any other value is marked, however small, and the box shows what is sent", async () => {
+    const { enter, state } = renderRerun();
+    await enter("Range: radius from base (km)", "15.4");
+    expect(markOf("Range: radius from base (km)")).toBe("changed, was 15 km");
+    expect(screen.getByLabelText("Range: radius from base (km)")).toHaveValue("15.4");
+    expect(state().values.combat_radius_km).toBe(15.4);
+    await enter("Range: radius from base (km)", "15");
+    expect(markOf("Range: radius from base (km)")).toBe("as in the run");
+  });
+
+  test("a run's own odd value is shown whole in the mark", async () => {
+    const { enter } = renderRerun(draftWith({ combat_radius_km: 15.4 }));
+    expect(screen.getByLabelText("Range: radius from base (km)")).toHaveValue("15.4");
+    await enter("Range: radius from base (km)", "15");
+    expect(markOf("Range: radius from base (km)")).toBe("changed, was 15.4 km");
+  });
+
+  test("a hand limit is the run's within the server's tolerance", async () => {
     const { enter } = renderRerun();
+    expect(screen.getByLabelText(HAND_STALL)).toHaveValue("8.33");
     expect(MANUAL_DRAFT.run.requirements.hand_launch_max_stall_speed_ms).toBe(8.333333333333334);
     await enter(HAND_STALL, "9");
     expect(markOf(HAND_STALL)).toBe("changed, was 8.33 m/s");

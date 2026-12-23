@@ -1,0 +1,306 @@
+[
+  {
+    "part": "requirements",
+    "key": "combat_radius_km",
+    "value": 15.0,
+    "row": null
+  },
+  {
+    "part": "requirements",
+    "key": "combat_radius_km",
+    "value": 15.4,
+    "row": [
+      "Range: radius from base (km)",
+      "15",
+      "15.4"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "combat_radius_km",
+    "value": 15.0000001,
+    "row": [
+      "Range: radius from base (km)",
+      "15",
+      "15.0000001"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "endurance_hours",
+    "value": 2.04,
+    "row": [
+      "Endurance (h)",
+      "2",
+      "2.04"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "service_ceiling_m",
+    "value": 500.4,
+    "row": [
+      "Service ceiling (m)",
+      "500",
+      "500.4"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "max_stall_speed_ms",
+    "value": 13.04,
+    "row": [
+      "Max stall speed at take-off (m/s)",
+      "13",
+      "13.04"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "design_wind_ms",
+    "value": 0.04,
+    "row": [
+      "Design headwind (m/s)",
+      "0",
+      "0.04"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "takeoff_altitude_m",
+    "value": 0.4,
+    "row": [
+      "Take-off altitude (m)",
+      "0",
+      "0.4"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "isa_temperature_offset_c",
+    "value": -0.4,
+    "row": [
+      "Day temperature vs standard (°C)",
+      "0",
+      "-0.4"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "ground_antenna_height_m",
+    "value": 2.04,
+    "row": [
+      "Ground antenna height (m)",
+      "2",
+      "2.04"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "payload_mass_kg",
+    "value": 0.64001,
+    "row": [
+      "Payload mass (kg)",
+      "0.64",
+      "0.64001"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "payload_power_w",
+    "value": 7.04,
+    "row": [
+      "Payload power (W)",
+      "7",
+      "7.04"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "cruise_speed_ms",
+    "value": 18.04,
+    "row": [
+      "Cruise speed (m/s)",
+      "18",
+      "18.04"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "hand_launch_max_mtow_kg",
+    "value": 9.066,
+    "row": null
+  },
+  {
+    "part": "requirements",
+    "key": "hand_launch_max_mtow_kg",
+    "value": 9.06,
+    "row": [
+      "Max take-off mass for a hand launch (kg)",
+      "9.07",
+      "9.06"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "hand_launch_max_stall_speed_ms",
+    "value": 8.33,
+    "row": null
+  },
+  {
+    "part": "requirements",
+    "key": "hand_launch_max_stall_speed_ms",
+    "value": 8.331,
+    "row": null
+  },
+  {
+    "part": "requirements",
+    "key": "hand_launch_max_stall_speed_ms",
+    "value": 8.3284,
+    "row": null
+  },
+  {
+    "part": "requirements",
+    "key": "hand_launch_max_stall_speed_ms",
+    "value": 8.338,
+    "row": null
+  },
+  {
+    "part": "requirements",
+    "key": "hand_launch_max_stall_speed_ms",
+    "value": 8.328,
+    "row": [
+      "Max stall speed for a hand launch (m/s)",
+      "8.33",
+      "8.328"
+    ]
+  },
+  {
+    "part": "requirements",
+    "key": "hand_launch_max_stall_speed_ms",
+    "value": 8.339,
+    "row": [
+      "Max stall speed for a hand launch (m/s)",
+      "8.33",
+      "8.339"
+    ]
+  },
+  {
+    "part": "design_assumptions",
+    "key": "battery_reserve_fraction",
+    "value": 0.2,
+    "row": null
+  },
+  {
+    "part": "design_assumptions",
+    "key": "battery_reserve_fraction",
+    "value": 0.2001,
+    "row": [
+      "Battery reserve",
+      "0.2",
+      "0.2001"
+    ]
+  },
+  {
+    "part": "design_assumptions",
+    "key": "jetson_power_w",
+    "value": 25.0001,
+    "row": [
+      "Jetson power (W)",
+      "25",
+      "25.0001"
+    ]
+  },
+  {
+    "part": "kit",
+    "key": "bed_width_m",
+    "value": 600.0,
+    "row": null
+  },
+  {
+    "part": "kit",
+    "key": "bed_width_m",
+    "value": 600.4,
+    "row": [
+      "Bed width (mm)",
+      "600",
+      "600.4"
+    ]
+  },
+  {
+    "part": "kit",
+    "key": "bed_width_m",
+    "value": 600.0000000001,
+    "row": null
+  },
+  {
+    "part": "kit",
+    "key": "kerf_m",
+    "value": 0.1501,
+    "row": [
+      "Kerf (mm)",
+      "0.15",
+      "0.1501"
+    ]
+  },
+  {
+    "part": "kit",
+    "key": "rods",
+    "value": "3,4,5,6,8",
+    "row": null
+  },
+  {
+    "part": "kit",
+    "key": "rods",
+    "value": "3.0 4 5 6 8",
+    "row": null
+  },
+  {
+    "part": "kit",
+    "key": "rods",
+    "value": "3, 4, 5, 6, 8.01",
+    "row": [
+      "Rods",
+      "5 entries",
+      "5 entries: added 8.01 mm; removed 8 mm"
+    ]
+  },
+  {
+    "part": "kit",
+    "key": "rods",
+    "value": "4, 3, 5, 6, 8",
+    "row": [
+      "Rods",
+      "5 entries",
+      "5 entries: reordered"
+    ]
+  },
+  {
+    "part": "kit",
+    "key": "dbox",
+    "value": "1.50, 2, 2.5, 3",
+    "row": null
+  },
+  {
+    "part": "kit",
+    "key": "tubes.0.OD (mm)",
+    "value": 6.01,
+    "row": [
+      "Tubes",
+      "16 entries",
+      "16 entries: added 6.01 × 4 mm; removed 6 × 4 mm"
+    ]
+  },
+  {
+    "part": "kit",
+    "key": "tubes.0.OD (mm)",
+    "value": 6.0000000000001,
+    "row": null
+  },
+  {
+    "part": "kit",
+    "key": "sheets.0.Name",
+    "value": " Birch ply 3 mm ",
+    "row": null
+  }
+]

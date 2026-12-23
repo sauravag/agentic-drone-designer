@@ -82,7 +82,7 @@ function Control({ field, value, onCommit, ...control }: ControlSwitchProps) {
         onCommit={onCommit} />;
     case "number":
       return <NumberInput {...control} value={typeof value === "number" ? value : null} format={field.format}
-        onCommit={onCommit} />;
+        roundedValue={field.roundedDefault} onCommit={onCommit} />;
   }
 }
 

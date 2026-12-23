@@ -1,7 +1,8 @@
 import type { KitFieldSpec, KitForm, KitFormSchema, KitListSpec, KitTableSpec } from "../api/types";
 import { KitTable } from "./KitTable";
 import {
-  changedKitCount, helpBeyondLabel, isSettingChanged, isTableChanged, KIT_SECTION_ERROR, kitField, kitInputId,
+  changedKitCount, helpBeyondLabel, isListChanged, isSettingChanged, isTableChanged, KIT_SECTION_ERROR, kitField,
+  kitInputId,
 } from "./kitModel";
 import { withUnit } from "./rowMarks";
 import { changedOrigin, DEFAULT_WORDS, NumberRow, SheetRow, type SectionWords } from "./SheetRow";
@@ -43,7 +44,7 @@ export function KitSection({ form, kit, base, errors, words = DEFAULT_WORDS, onC
   );
   const stockList = ({ key, label, help }: KitListSpec) => (
     <SheetRow key={key} inputId={kitInputId(key)} label={label}
-      {...changedOrigin(kit[key] !== base[key], words, withUnit(base[key], label))}
+      {...changedOrigin(isListChanged(kit[key], base[key]), words, withUnit(base[key], label))}
       help={helpBeyondLabel(label, help)} error={errors.get(key) ?? null}>
       {(control) => (
         <TextInput {...control} value={kit[key]} maxLength={form.limits.list_chars}

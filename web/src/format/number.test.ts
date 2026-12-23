@@ -2,13 +2,32 @@ import { expect, test } from "vitest";
 
 import { buildSheetModel } from "../sheet/sheetModel";
 import { SCHEMA } from "../test/fixtures";
-import { boundText, formatFieldValue, formatNumber, parseNumberText } from "./number";
+import { boundText, formatFieldValue, formatInputNumber, formatNumber, parseNumberText } from "./number";
 
 test("formats with the schema's printf format", () => {
   expect(formatNumber(1, "%.4f")).toBe("1.0000");
   expect(formatNumber(8.333333, "%.2f")).toBe("8.33");
   expect(formatNumber(15, "%.0f")).toBe("15");
   expect(formatNumber(0.5335, null)).toBe("0.5335");
+});
+
+test.each<[number, string | null, string]>([
+  [15, "%.0f", "15"], [2, "%.1f", "2.0"], [0.64, "%.4f", "0.6400"], [600, null, "600"], // as before
+  [15.4, "%.0f", "15.4"], [2.04, "%.1f", "2.04"], [0.64001, "%.4f", "0.64001"], [-0.4, "%.0f", "-0.4"],
+  [15.0000001, "%.0f", "15.0000001"], [27.77777777777778, "%.1f", "27.77777777777778"],
+  [0.0000001, "%.1f", "0.0000001"], [0.0000001, null, "0.0000001"], [-0, "%.1f", "0.0"],
+])("an input's %d in %s reads %s: never rounded", (value, format, text) => {
+  expect(formatInputNumber(value, format)).toBe(text);
+  expect(parseNumberText(text)).toBe(value + 0);
+});
+
+test("the one value an input may round is the field's own long default", () => {
+  expect(formatInputNumber(8.333333333333334, "%.2f", 8.333333333333334)).toBe("8.33");
+  expect(formatInputNumber(8.336, "%.2f", 8.333333333333334)).toBe("8.336");
+});
+
+test("a typed minus zero is zero", () => {
+  expect(parseNumberText("-0.0")).toBe(0);
 });
 
 test("a format that is not %.Nf falls back to the plain number", () => {
@@ -61,6 +80,8 @@ test("formatFieldValue shows a list or object value as its JSON text", () => {
 test("formatFieldValue formats numbers and text, and copes with an unknown field", () => {
   const model = buildSheetModel(SCHEMA);
   expect(formatFieldValue(model.byKey.get("payload_mass_kg"), 1)).toBe("1.0000");
+  expect(formatFieldValue(model.byKey.get("combat_radius_km"), 15.4)).toBe("15.4");
+  expect(formatFieldValue(model.byKey.get("hand_launch_max_stall_speed_ms"), 8.333333333333334)).toBe("8.33");
   expect(formatFieldValue(model.byKey.get("companion_computer"), false)).toBe("no");
   expect(formatFieldValue(model.byKey.get("mission_name"), "Recon")).toBe("Recon");
   expect(formatFieldValue(undefined, 3.25)).toBe("3.25");

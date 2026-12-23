@@ -50,10 +50,14 @@ export function runValueText(field: SheetField, value: FieldValue): string {
   return field.kind === "number" ? withUnit(text, field.label) : text;
 }
 
-/** Whether the field shows something else than the run's value. Two numbers that read the same are not a change. */
+/**
+ * Whether the field would be sent as a change of the run's value, however small. As the server judges it
+ * (`_is_edited` in src/ui/edit_change.py), so the marks and the review agree: a hand limit has a tolerance.
+ */
 export function isChangedFromRun(field: SheetField, value: FieldValue, run: FieldValue): boolean {
   if (typeof value === "number" && typeof run === "number") {
-    return formatFieldValue(field, value) !== formatFieldValue(field, run);
+    const tolerance = field.kind === "number" ? field.tolerance : undefined;
+    return tolerance === undefined ? value !== run : !(Math.abs(value - run) < tolerance);
   }
   return !Object.is(value, run);
 }

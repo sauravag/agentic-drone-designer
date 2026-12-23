@@ -2,6 +2,7 @@
 import type {
   KitCell, KitColumn, KitFieldSpec, KitForm, KitFormSchema, KitListSpec, KitRow, KitTableSpec,
 } from "../api/types";
+import { parseNumberText } from "../format/number";
 import { assumptionError, type AssumptionField } from "./assumptionModel";
 import { ENTER_A_NUMBER } from "./validate";
 
@@ -65,6 +66,28 @@ export function kitErrors(form: KitFormSchema, kit: KitForm): ReadonlyMap<string
     ...settingErrors(form.advanced, kit)]);
 }
 
+// What the server's review calls the same (src/ui/kit_diff.py): 12 digits of a number, a list's entries whatever is
+// between them, and a text without the spaces around it. Pinned by tests/test_web_small_edits.py.
+const SIGNIFICANT_DIGITS = 12;
+const LIST_SEPARATORS = /[,\s]+/;
+
+function isSameNumber(a: number, b: number): boolean {
+  return a === b || a.toPrecision(SIGNIFICANT_DIGITS) === b.toPrecision(SIGNIFICANT_DIGITS);
+}
+
+/** The list's numbers, or null when an entry is not one. */
+function listNumbers(text: string): number[] | null {
+  const numbers = text.split(LIST_SEPARATORS).filter((entry) => entry !== "").map(parseNumberText);
+  return numbers.every((entry) => entry !== null) ? numbers : null;
+}
+
+export function isListChanged(a: string, b: string): boolean {
+  if (a === b) return false;
+  const [left, right] = [listNumbers(a), listNumbers(b)];
+  if (left === null || right === null) return true;
+  return left.length !== right.length || left.some((entry, index) => !isSameNumber(entry, right[index]!));
+}
+
 const isBlankCell = (cell: KitCell | undefined): boolean => cell === undefined || cell === null || cell === "";
 
 /** A row with nothing in it: the server skips it, and does not count it when it names a row. */
@@ -72,9 +95,14 @@ export function isBlankRow(row: KitRow): boolean {
   return Object.values(row).every(isBlankCell);
 }
 
+function isSameCell(a: KitCell | undefined, b: KitCell | undefined): boolean {
+  if (typeof a === "number" && typeof b === "number") return isSameNumber(a, b);
+  if (typeof a === "string" && typeof b === "string") return a.trim() === b.trim();
+  return isBlankCell(a) && isBlankCell(b);
+}
+
 function isSameRow(a: KitRow, b: KitRow): boolean {
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])]
-    .every((column) => Object.is(a[column], b[column]) || (isBlankCell(a[column]) && isBlankCell(b[column])));
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((column) => isSameCell(a[column], b[column]));
 }
 
 export function isTableChanged(a: readonly KitRow[], b: readonly KitRow[]): boolean {
@@ -85,14 +113,15 @@ export function isTableChanged(a: readonly KitRow[], b: readonly KitRow[]): bool
 }
 
 export function isSettingChanged(a: KitForm, b: KitForm, key: string): boolean {
-  return !Object.is(a.values[key] ?? null, b.values[key] ?? null);
+  const [left, right] = [a.values[key] ?? null, b.values[key] ?? null];
+  return left === null || right === null ? left !== right : !isSameNumber(left, right);
 }
 
 /** How many settings, tables and lists differ; a table or a list counts once. */
 export function changedKitCount(a: KitForm, b: KitForm): number {
   const keys = [...new Set([...Object.keys(a.values), ...Object.keys(b.values)])];
-  const stock = [isTableChanged(a.sheets, b.sheets), isTableChanged(a.tubes, b.tubes), a.rods !== b.rods,
-    a.dbox !== b.dbox];
+  const stock = [isTableChanged(a.sheets, b.sheets), isTableChanged(a.tubes, b.tubes),
+    isListChanged(a.rods, b.rods), isListChanged(a.dbox, b.dbox)];
   return keys.filter((key) => isSettingChanged(a, b, key)).length + stock.filter(Boolean).length;
 }
 
