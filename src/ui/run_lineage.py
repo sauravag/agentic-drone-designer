@@ -46,16 +46,19 @@ def lineage_label_text(label: str, parent_run_id: str, change_source: Optional[s
     return f"{flat} (from run {parent_run_id}, {source})" if source else f"{flat} (from run {parent_run_id})"
 
 
-def lineage_text(lineage: RunLineage, parent: Optional[AgentRunView], parent_ref: str) -> str:
+def lineage_text(lineage: RunLineage, parent: Optional[AgentRunView], parent_ref: str,
+                 parent_knobs: Optional[Mapping[str, float]] = None) -> str:
     """The change worded against the parent run (and that the kit settings changed with it: a kit-only change's label
-    already says so); its stored label when the parent is not at hand. A knob is compared with the value approved on the
-    parent, so one that was kept is not worded as a change."""
+    already says so); its stored label when the parent is not at hand. A knob is compared with its value in
+    `parent_knobs`, else with its default. The web gives the knobs approved on the parent, which its re-runs keep;
+    Streamlit's start at the defaults, as its review panel says."""
     if parent is None:
         return lineage_label_text(lineage.change_set.label, lineage.parent_run_id, lineage.change_source)
     source = SOURCE_WORDS[lineage.change_source]
-    knobs = approved_knobs(parent)
-    kit = f"; {KIT_CHANGED}" if lineage.fabrication_changes and change_rows(lineage.change_set, parent, knobs) else ""
-    return f"{change_text(lineage.change_set, parent, plain=True, knobs=knobs)}{kit} (from {parent_ref}, {source})"
+    changes = change_rows(lineage.change_set, parent, parent_knobs)
+    kit = f"; {KIT_CHANGED}" if lineage.fabrication_changes and changes else ""
+    change = change_text(lineage.change_set, parent, plain=True, knobs=parent_knobs)
+    return f"{change}{kit} (from {parent_ref}, {source})"
 
 
 def other_input_changes(old: AgentRunView, new: AgentRunView) -> tuple[str, ...]:
@@ -125,7 +128,8 @@ def detail_change_text(view: AgentRunView, origin: Optional[OriginRecord],
                        parent: Optional[AgentRunView]) -> Optional[str]:
     """A run page's change, worded against the parent when it is loaded."""
     if view.lineage is not None:
-        return lineage_text(view.lineage, parent, run_ref(view.lineage.parent_run_id))
+        return lineage_text(view.lineage, parent, run_ref(view.lineage.parent_run_id),
+                            None if parent is None else approved_knobs(parent))
     if origin is not None and origin.kind == "form" and origin.parent_run_id is not None and parent is not None:
         return form_text(view, parent, run_ref(origin.parent_run_id))
     return _origin_text(origin)

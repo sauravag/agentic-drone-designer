@@ -154,3 +154,16 @@ def test_a_missing_depth_says_depth_not_recorded_rather_than_no_change(run_view:
     rows = history_rows([replace(run_view, run_stages=None), replace(run_view, run_id="b")],
                         {"b": RunOrigin("form", "r1")})
     assert rows[1]["Change (from run)"] == "form: depth not recorded (from #1)"
+
+
+def test_a_knob_is_worded_from_its_default_as_in_the_review_panel(run_view: AgentRunView) -> None:
+    """Streamlit's own re-run starts every knob at its default, and its panel says "12 → 16" too."""
+    def rerun(run_id: str, parent: str, value: float) -> AgentRunView:
+        change = ChangeSet.model_validate({"label": "x", "requirements": {}, "assumptions": {},
+                                           "knobs": {"aspect_ratio": value}})
+        return replace(run_view, run_id=run_id, lineage=RunLineage(parent_run_id=parent, change_set=change,
+                                                                   change_source="option"))
+
+    rows = history_rows([replace(run_view, run_id="a"), rerun("b", "a", 14.0), rerun("c", "b", 16.0)], {})
+    assert [row["Change (from run)"] for row in rows[1:]] == [
+        "Aspect ratio 12 → 14 (from #1, option)", "Aspect ratio 12 → 16 (from #2, option)"]

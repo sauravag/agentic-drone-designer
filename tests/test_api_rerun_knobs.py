@@ -8,9 +8,10 @@ import pytest
 
 from src.agent.evaluator import Evaluation
 from src.agent.explorer import MODEL_ESTIMATE_BASIS_NOTE, ExploreOption
-from src.schemas.changes import ChangeSet
-from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_DEFAULTS,
-                               ROOT_THICKNESS_SCALE_KEY)
+from src.api.rerun_knobs import RULE_KNOBS
+from src.schemas.changes import ChangeSet, KnobChanges
+from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS,
+                               OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY)
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.explore_store import write_explored
@@ -419,3 +420,9 @@ def test_a_chain_of_two_reruns_keeps_the_approved_knob_and_reads_sensibly(knob_c
     report = (_folder(client, second) / "design_report.md").read_text()
     assert f"Derived from run {first} (manual): Endurance (h) 2 → 1.5\n" in report
     assert [k["value"] for k in _draft(client, second)["knobs"]] == [13.0]  # and a third would keep it too
+
+
+def test_every_solver_adjustment_is_a_knob_or_named_in_the_caption():
+    """One that is neither would start again without a word: a new one needs its words in RULE_KNOBS."""
+    known = {*KnobChanges.model_fields, *RULE_KNOBS}
+    assert set(OVERRIDE_BOUNDS) | set(OVERRIDE_DEFAULTS) == known

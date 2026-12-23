@@ -7,7 +7,7 @@ import pytest
 from src.schemas.changes import ChangeSet
 from src.schemas.state import RunLineage
 from src.ui.agent_service import AgentRunView
-from src.ui.change_format import change_text
+from src.ui.change_format import approved_knobs, change_text
 from src.ui.run_folder import OriginRecord
 from src.ui.run_lineage import (FORM_FROM_RUN, FROM_EXAMPLE, INPUTS_NOT_RECORDED, KIT_CHANGED, RERUN_FROM_RUN,
                                 detail_change_text, form_diff, form_text, lineage_label_text, lineage_text,
@@ -79,11 +79,14 @@ def test_a_knob_kept_from_the_parent_is_not_worded_as_a_change(run_view: AgentRu
 
     parent = replace(run_view, lineage=rerun("Slimmer", {"aspect_ratio": 14.0}))
     kept = rerun("x", {"aspect_ratio": 14.0}, endurance_hours=8.0)
-    assert lineage_text(kept, parent, "#1") == "Endurance (h) 2 → 8 (from #1, edited)"
-    assert lineage_text(rerun("x", {"aspect_ratio": 12.0}), parent, "#1") == "Aspect ratio 14 → 12 (from #1, edited)"
+    ref, start = run_ref(PARENT), approved_knobs(parent)
+    assert lineage_text(kept, parent, ref, start) == f"Endurance (h) 2 → 8 (from {ref}, edited)"
+    back = rerun("x", {"aspect_ratio": 12.0})
+    assert lineage_text(back, parent, ref, start) == f"Aspect ratio 14 → 12 (from {ref}, edited)"
+    assert detail_change_text(_child(parent, lineage=back), None, parent) == lineage_text(back, parent, ref, start)
     kit_only = rerun("Kit settings: bed", {"aspect_ratio": 14.0}).model_copy(
         update={"fabrication_changes": ("bed_width_m",)})
-    assert lineage_text(kit_only, parent, "#1") == "Kit settings: bed (from #1, edited)"
+    assert lineage_text(kit_only, parent, ref, start) == f"Kit settings: bed (from {ref}, edited)"
 
 
 def test_lineage_says_the_kit_changed(run_view: AgentRunView) -> None:
