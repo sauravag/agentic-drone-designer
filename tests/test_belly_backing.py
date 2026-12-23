@@ -127,7 +127,7 @@ def test_the_panel_and_the_blocks_by_hand() -> None:
     bent = 6.0 * line * (block - middle) / 6.0**2
     assert _ratio(kit, "belly panel bent") == pytest.approx(1.5 * bent / 50.9, rel=1e-6)
     assert _ratio(kit, "belly panel sheared") == pytest.approx(1.5 * 1.5 * line / 6.0 / 3.20, rel=1e-6)
-    glue = line / 10.0 + 6.0 * line * 3.0 / 10.0**2
+    glue = line / 12.0 + 6.0 * line * 3.0 / 12.0**2
     assert _ratio(kit, "corner blocks' glue") == pytest.approx(1.5 * glue / 3.20, rel=1e-6)
     upper = max(1e3 * _box(p).max.Y for p in _own(kit, "BP-"))
     assert _ratio(kit, "corner blocks crushed") == pytest.approx(1.5 * line / (upper - (block - 3.0)) / 4.1, rel=1e-6)
