@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 
 import type { Suggestion } from "../api/types";
+import { changeKey, uniqueKeys } from "../rerun/changeKey";
 import { OpenRerunButton } from "../rerun/OpenRerunButton";
 import type { OpenRerun } from "../rerun/useOpenRerun";
 import { ExploreButton, type ExploreControl } from "./ExploreButton";
@@ -26,15 +27,21 @@ interface FollowUpsProps extends FollowUpActions {
   onAsk: (message: string) => void;
 }
 
+/** What a chip does, so that focus stays with it, or is let go, when an explore replaces the chips. */
+function chipKey(chip: Suggestion): string {
+  return chip.kind === "review" ? changeKey(chip.source, chip.change) : `${chip.kind}:${chip.text}`;
+}
+
 export function FollowUps({ suggestions, explore, rerun, chatOffId, closedId, onAsk }: FollowUpsProps): ReactNode {
   if (suggestions.length === 0) return null;
+  const keys = uniqueKeys(suggestions.map(chipKey));
 
   function chip(suggestion: Suggestion): ReactNode {
     const { text } = suggestion;
     switch (suggestion.kind) {
       case "chat":
         return (
-          <button type="button" aria-disabled={chatOffId === null ? undefined : true}
+          <button type="button" className="button" aria-disabled={chatOffId === null ? undefined : true}
             aria-describedby={chatOffId ?? undefined}
             onClick={() => { if (chatOffId === null) onAsk(suggestion.message); }}>
             {text}
@@ -49,9 +56,7 @@ export function FollowUps({ suggestions, explore, rerun, chatOffId, closedId, on
 
   return (
     <ul className="follow-ups" aria-label={FOLLOW_UPS_LABEL} aria-describedby={closedId ?? undefined}>
-      {/* Keyed by position: when an explore's result replaces the chips, one of another kind is a new button, so focus
-          never stays on a chip that now does something else. */}
-      {suggestions.map((suggestion, i) => <li key={i}>{chip(suggestion)}</li>)}
+      {suggestions.map((suggestion, i) => <li key={keys[i]}>{chip(suggestion)}</li>)}
     </ul>
   );
 }

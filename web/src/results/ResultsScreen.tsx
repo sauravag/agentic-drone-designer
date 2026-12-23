@@ -8,22 +8,19 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 
 import type { Meta, RerunDraft, RunDetail, Suggestion } from "../api/types";
 import { useOutcomeFocusOrAnnouncement } from "../progress/outcomeFocus";
-import { BACK_TO_SHEET } from "../progress/RunEnded";
 import type { ShownRun } from "../progress/RunScreen";
-import { OpenRerunButton } from "../rerun/OpenRerunButton";
 import { useOpenRerun } from "../rerun/useOpenRerun";
 import { endedHeading } from "../run/runOutcome";
 import {
   AeroCadPanel, ComponentsPanel, CriticPanel, FlightTestPanel, SizingPanel, ViewerPanel, type PanelProps,
 } from "./designPanels";
-import { ARCHIVE_LABEL } from "./download";
-import { DownloadButton, SpokenStatus } from "./DownloadButton";
+import { SpokenStatus } from "./DownloadButton";
 import { FilesPanel } from "./FilesPanel";
-import { EDIT_LABEL } from "./optionsCopy";
 import { OptionsPanel } from "./OptionsPanel";
 import { OverviewPanel } from "./OverviewPanel";
 import { ReportPanel } from "./ReportPanel";
 import { RESULTS_FAILED_PREFIX, RESULTS_LOADING_TEXT, RESULTS_STILL_WRITING_TEXT, TRY_AGAIN } from "./resultsCopy";
+import { ResultsHeader } from "./ResultsHeader";
 import { ResultsTabs, type ResultsTabId } from "./ResultsTabs";
 import { RunChat } from "./RunChat";
 import { RunDock } from "./RunDock";
@@ -69,6 +66,21 @@ function loadProblem(state: RunDetailState): string | null {
   return null;
 }
 
+/** How the load goes: loading, or why it failed with Try again. */
+function LoadStatus({ state, onRetry }: { state: RunDetailState; onRetry: () => void }) {
+  const problem = loadProblem(state);
+  return (
+    <>
+      {/* Always mounted, so a failure is spoken once as it appears; loading itself is never announced. */}
+      <div role="status" className="results-load-status">
+        {problem !== null && <p>{problem}</p>}
+      </div>
+      {problem !== null && <button type="button" className="button" onClick={onRetry}>{TRY_AGAIN}</button>}
+      {state.kind === "loading" && <p aria-busy="true" className="results-loading">{RESULTS_LOADING_TEXT}</p>}
+    </>
+  );
+}
+
 interface LoadedResultsProps {
   detail: RunDetail;
   missionName: string;
@@ -99,15 +111,6 @@ function LoadedResults({ detail, missionName, downloads, optionsPanel, active, o
   );
 }
 
-function ArchiveButton({ detail, downloads }: { detail: RunDetail; downloads: Downloads }) {
-  const url = detail.archive_url;
-  if (url === null) return null;
-  return (
-    <DownloadButton label={ARCHIVE_LABEL} state={downloads.stateOf(url)}
-      onClick={() => { downloads.start(url, `${detail.run_id}.zip`); }} />
-  );
-}
-
 export function ResultsScreen(props: ResultsScreenProps) {
   const { run, missionName, llm, chatMaxChars, onBackToSheet, onOpenRerun } = props;
   const runId = run.outcome.runId ?? "";
@@ -116,7 +119,6 @@ export function ResultsScreen(props: ResultsScreenProps) {
   const { headingRef, spoken: outcomeSpoken } = useOutcomeFocusOrAnnouncement(run.shouldTakeFocus, heading);
   const { state, retry } = useRunDetail(runId);
   const detail = state.kind === "loaded" ? state.detail : null;
-  const problem = loadProblem(state);
   // One set of downloads for the header and every tab: switching tabs never drops one. They abort only when the
   // results screen itself goes (Back or New design), when the user has chosen to leave.
   const downloads = useDownloads();
@@ -127,7 +129,7 @@ export function ResultsScreen(props: ResultsScreenProps) {
   const rerun = useOpenRerun(runId, onOpenRerun);
   const spoken = useLatestText([outcomeSpoken, explore.spoken, rerun.error ?? ""]);
   const optionsPanel = explore.options !== null && (
-    <OptionsPanel options={explore.options} warning={explore.warning} explore={controlFor("panel")} rerun={rerun}
+    <OptionsPanel options={explore.options} notices={explore.notices} explore={controlFor("panel")} rerun={rerun}
       alternativesRef={alternativesRef} />
   );
   const onRetry = (): void => {
@@ -141,23 +143,11 @@ export function ResultsScreen(props: ResultsScreenProps) {
     // the left on a wide screen.
     <div className="results-layout">
       <section aria-labelledby={headingId} className="results-main">
-        <header className="results-header">
-          <h2 id={headingId} ref={headingRef} tabIndex={-1}>{heading}</h2>
-          <div className="results-actions">
-            {detail !== null && <OpenRerunButton rerun={rerun} source="manual" change={null} label={EDIT_LABEL} />}
-            {state.kind === "loaded" && <ArchiveButton detail={state.detail} downloads={downloads} />}
-            <button type="button" onClick={onBackToSheet}>{BACK_TO_SHEET}</button>
-          </div>
-        </header>
-        {detail !== null && detail.lineage !== null && <p className="results-lineage">{detail.lineage.text}</p>}
+        <ResultsHeader heading={heading} headingId={headingId} headingRef={headingRef} detail={detail}
+          downloads={downloads} rerun={rerun} onBackToSheet={onBackToSheet} />
         <p className="visually-hidden" role="status">{spoken}</p>
         <SpokenStatus downloads={downloads} />
-        {/* Always mounted, so a failure is spoken once as it appears; loading itself is never announced. */}
-        <div role="status" className="results-load-status">
-          {problem !== null && <p>{problem}</p>}
-        </div>
-        {problem !== null && <button type="button" onClick={onRetry}>{TRY_AGAIN}</button>}
-        {state.kind === "loading" && <p aria-busy="true" className="results-loading">{RESULTS_LOADING_TEXT}</p>}
+        <LoadStatus state={state} onRetry={onRetry} />
         {state.kind === "loaded" && (
           <LoadedResults detail={state.detail} missionName={missionName} downloads={downloads}
             optionsPanel={optionsPanel} active={active} onSelect={setActive} />
@@ -166,8 +156,7 @@ export function ResultsScreen(props: ResultsScreenProps) {
       <RunDock run={run} chat={detail === null ? null : (
         // Keyed by run id: another run's chat starts over, never showing this one's messages or typed text.
         <RunChat key={detail.run_id} runId={detail.run_id} initial={detail.chat} info={detail.chat_info} llm={llm}
-          maxChars={chatMaxChars}
-          followUps={{ suggestions: explore.suggestions, explore: controlFor("chip"), rerun }} />
+          maxChars={chatMaxChars} followUps={{ suggestions: explore.suggestions, explore: controlFor("chip"), rerun }} />
       )} />
     </div>
   );

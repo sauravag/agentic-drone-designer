@@ -20,7 +20,7 @@ function ProposalNote({ proposal, rerun }: { proposal: ChatProposal; rerun: Open
       <p>{proposal.text}</p>
       {rerun !== undefined && (
         <OpenRerunButton rerun={rerun} source={PROPOSAL_SOURCE} change={proposal.change} label={REVIEW_CHANGE}
-          name={`${REVIEW_CHANGE}: ${proposal.label}`} />
+          name={`${REVIEW_CHANGE}: ${proposal.text}`} />
       )}
     </div>
   );

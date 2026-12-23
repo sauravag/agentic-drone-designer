@@ -15,8 +15,8 @@ export interface Explore {
   suggestions: Suggestion[];
   exploring: boolean;
   error: string | null;
-  /** Set when the alternatives shown were not saved. */
-  warning: string | null;
+  /** What the options panel says about the last explore: that nothing of it can be shown, or that it was not saved. */
+  notices: string[];
   /** For the status region: that it is checking, then the result with any warning, or the failure. */
   spoken: string;
   /** `onExplored` runs once the alternatives are in; not after a failure, or a press while one is in flight. */
@@ -25,6 +25,10 @@ export interface Explore {
 
 function spokenResult({ spoken, warning }: ExploreResponse): string {
   return warning === null ? spoken : `${spoken} ${warning}`;
+}
+
+function noticesOf({ options, spoken, warning }: ExploreResponse): string[] {
+  return [options.alternatives === null ? spoken : null, warning].filter((text) => text !== null);
 }
 
 /** For one run: the results screen is mounted afresh for another. */
@@ -40,7 +44,7 @@ export function useExplore(runId: string, options: RunOptions | null, suggestion
   const error = failure === null ? null : failureText(failure);
   return {
     options: found?.options ?? options, suggestions: found?.suggestions ?? suggestions,
-    exploring: pending, error, warning: pending ? null : found?.warning ?? null,
+    exploring: pending, error, notices: pending || found === null ? [] : noticesOf(found),
     spoken: pending ? EXPLORE_BUSY_TEXT : error ?? (found === null ? "" : spokenResult(found)), explore,
   };
 }

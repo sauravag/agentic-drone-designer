@@ -159,7 +159,87 @@ test("explore that ends while the user types in the chat leaves focus there", as
   expect(alternatives()).toBeInTheDocument();
 });
 
-test("alternatives that cannot be shown leave focus on the results, never on the page", async () => {
+test("alternatives that cannot be shown are explained on Overview in the server's words", async () => {
+  // The offer stays, as the server sends it for a result with nothing to show; no other option is left either.
+  const spoken = "Alternatives were found but cannot be shown; details are in the server log.";
+  const lost = { ...EXPLORED, options: { ...EXPLORED.options, alternatives: null, can_explore: false },
+    suggestions: [{ kind: "explore", text: CHIP }], spoken };
+  const { user } = await showResults({ raw: unexploredRun(),
+    routes: { [`POST ${EXPLORE_PATH}`]: { status: 200, json: lost } } });
+  await user.click(screen.getByRole("tab", { name: "Report" }));
+  await user.click(chip(CHIP));
+
+  await waitFor(() => expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true"));
+  expect(within(optionsPanel()).getByText(spoken)).toBeVisible();
+  expect(spokenText()).toBe(spoken);
+  expect(chip(CHIP)).toHaveFocus();
+});
+
+/** An explore's answer with these endurance alternatives, each with its review chip. */
+function exploredTo(...hours: number[]) {
+  const [card] = EXPLORED.options.alternatives.cards;
+  const change = (h: number) => ({ ...card.change, requirements: { endurance_hours: h } });
+  const cards = hours.map((h) => ({ ...card, title: `Endurance ${h}`, change: change(h) }));
+  return { ...EXPLORED, options: { ...EXPLORED.options, alternatives: { ...EXPLORED.options.alternatives, cards } },
+    suggestions: hours.map((h) => ({ kind: "review", text: `Review: ${h}`, source: "option", change: change(h) })) };
+}
+
+test.each([
+  ["a card", () => within(optionsPanel()), "Select: Endurance"],
+  ["a chip", () => within(document.body), "Review:"],
+])("after a second explore, focus on %s stays with its own option, or goes to the Alternatives",
+  async (_what, inside, name) => {
+    const button = (hours: number): HTMLElement => inside().getByRole("button", { name: `${name} ${hours}` });
+    let answer = exploredTo(1.5, 1.2);
+    let release = (): void => undefined;
+    const { user } = await showResults({ raw: unexploredRun(),
+      routes: { [`POST ${EXPLORE_PATH}`]: () => ({ status: 200, json: answer }) } });
+    await user.click(exploreButton());
+    await waitFor(() => expect(alternatives()).toHaveFocus());
+
+    // 1.2 moves to the first place: focus moves with it.
+    answer = exploredTo(1.2, 1);
+    release = holdRoute(EXPLORE_PATH);
+    await user.click(exploreButton());
+    button(1.2).focus();
+    act(release);
+    await waitFor(() => expect(button(1)).toBeInTheDocument());
+    expect(button(1.2)).toHaveFocus();
+
+    // 1.2 goes: focus is caught by the heading, not given to the option in its place.
+    answer = exploredTo(1, 0.5);
+    release = holdRoute(EXPLORE_PATH);
+    await user.click(exploreButton());
+    button(1.2).focus();
+    act(release);
+    await waitFor(() => expect(alternatives()).toHaveFocus());
+  });
+
+test("two options with the same change are both listed", async () => {
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const { user } = await showResults({ raw: unexploredRun(),
+    routes: { [`POST ${EXPLORE_PATH}`]: { status: 200, json: exploredTo(1.5, 1.5) } } });
+  await user.click(exploreButton());
+  await waitFor(() => expect(within(optionsPanel()).getAllByText("Endurance 1.5")).toHaveLength(2));
+  expect(error).not.toHaveBeenCalled(); // no duplicate keys
+  error.mockRestore();
+});
+
+test("a refused option keeps its reason when an explore sends the options again", async () => {
+  const refusal = "Not now.";
+  const { user } = await showResults({ raw: unexploredRun(), routes: { ...EXPLORES,
+    [`POST ${DRAFT_PATH}`]: { status: 409, json: { error: "busy", message: refusal } } } });
+  await user.click(exploreButton());
+  const select = await within(optionsPanel()).findByRole("button", { name: /^Select: / });
+  await user.click(select);
+  await waitFor(() => expect(select).toHaveAccessibleDescription(refusal));
+
+  await user.click(exploreButton());
+  await waitFor(() => expect(spokenText()).toBe(EXPLORED.spoken));
+  expect(within(optionsPanel()).getByRole("button", { name: /^Select: / })).toHaveAccessibleDescription(refusal);
+});
+
+test("alternatives the page cannot read leave focus on the results, never on the page", async () => {
   const lost = { ...EXPLORED, options: { ...EXPLORED.options, alternatives: { cards: 3 } }, suggestions: [],
     spoken: "Alternatives were found but cannot be shown; details are in the server log." };
   const { user } = await showResults({ raw: unexploredRun(),

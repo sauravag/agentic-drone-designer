@@ -26,8 +26,8 @@ export function ExploreButton({ control: { exploring, error, onPress }, label, h
     .filter((id) => id !== null).join(" ");
   return (
     <>
-      <button type="button" aria-disabled={exploring ? true : undefined} aria-describedby={describedBy || undefined}
-        onClick={(event) => { onPress(event.currentTarget); }}>
+      <button type="button" className="button" aria-disabled={exploring ? true : undefined}
+        aria-describedby={describedBy || undefined} onClick={(event) => { onPress(event.currentTarget); }}>
         {label}
       </button>
       {shownHelp !== undefined && <span id={helpId} className="action-state">{shownHelp}</span>}

@@ -36,8 +36,8 @@ export function useExploreFocus(explore: Explore, onShowOverview: () => void,
       return;
     }
     const isFree = hasNoFocus() || document.activeElement === pressedButton.current;
-    if (isFree && hasAlternatives) onShowOverview();
-    // Nothing to go to (the page could not read them): only a focus that was lost is caught.
+    if (isFree) onShowOverview(); // where the alternatives are, or the reason that none can be shown
+    // Without a heading to go to, only a focus that was lost is caught.
     if (!hasAlternatives && hasNoFocus()) fallbackRef.current?.focus();
     setStep(isFree && hasAlternatives ? "moving" : null);
   }, [step, hasAlternatives, onShowOverview, fallbackRef]);

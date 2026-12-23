@@ -6,6 +6,7 @@ import {
   CHAT_PATH, chip, DRAFT_PATH, EXPLORE_PATH, FINISHED_RUN, followUps, showResults, spokenText,
 } from "../test/resultsHarness";
 import { holdRoute } from "../test/shellHarness";
+import { OPENING_TEXT, OTHER_OPENING_TEXT } from "../rerun/OpenRerunButton";
 import { CHAT_BOX_LABEL, CHAT_SENDING, noLlmText, REVIEW_CHANGE } from "./chatCopy";
 import { EDIT_LABEL } from "./optionsCopy";
 
@@ -16,7 +17,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 const QUESTION = "What would close Energy reserve?";
 const EXPLORE = "Explore lighter alternatives";
 const REVIEW = "Review: Endurance (h) 2 → 1.5";
-const PROPOSAL = "Endurance (h) 2 → 3";
+const PROPOSAL = "Proposed: Endurance (h) 2 → 3";
 const CLOSED = "This run was interrupted, so the design chat is closed.";
 const answered = { chat: [{ role: "designer", text: QUESTION, what_ifs: null, stray_text: null, rounds_text: null,
   proposal: null }], warning: null };
@@ -94,9 +95,11 @@ test("a chat that is closed turns its chips off with the same reason as the box"
 });
 
 test("a proposal's Review this change opens the draft with source chat and its change", async () => {
-  // Arrange
+  // Arrange: the model's own label is not what the button is called by
   let release = (): void => undefined;
-  const { onOpenRerun, posts, user } = await showResults({ routes: DRAFTS,
+  const raw = rawRunDetail();
+  raw.chat.at(-1).proposal.label = "Trust me";
+  const { onOpenRerun, posts, user } = await showResults({ raw, routes: DRAFTS,
     beforeRender: () => { release = holdRoute(DRAFT_PATH); } });
   const review = within(screen.getByRole("log")).getByRole("button", { name: `${REVIEW_CHANGE}: ${PROPOSAL}` });
   expect(review).toHaveTextContent(new RegExp(`^${REVIEW_CHANGE}$`));
@@ -107,11 +110,15 @@ test("a proposal's Review this change opens the draft with source chat and its c
   // Assert: every opener waits for the one in flight
   expect(review).toHaveAttribute("aria-disabled", "true");
   expect(review).toHaveFocus();
-  expect(editButton()).toHaveAttribute("aria-disabled", "true");
+  expect(review).toHaveAccessibleDescription(OPENING_TEXT);
+  for (const other of [editButton(), chip(REVIEW)]) {
+    expect(other).toHaveAttribute("aria-disabled", "true");
+    expect(other).toHaveAccessibleDescription(OTHER_OPENING_TEXT);
+  }
   await user.click(editButton());
   await user.click(chip(REVIEW));
   // The log is a live region: what is added beside the button must not be read out by it too.
-  const opening = within(screen.getByRole("log")).getByText("Opening…");
+  const opening = within(screen.getByRole("log")).getByText(OPENING_TEXT);
   expect(opening.closest("[aria-live]")).toHaveAttribute("aria-live", "off");
 
   act(release);
@@ -159,6 +166,18 @@ test("a refused review is explained beside its own chip only", async () => {
   await user.click(chip(REVIEW));
   await waitFor(() => expect(chip(REVIEW)).toHaveAccessibleDescription(message));
   expect(editButton()).not.toHaveAccessibleDescription();
+});
+
+test("a refused proposal keeps its reason when a new answer replaces the chat", async () => {
+  const chat = rawRunDetail().chat;
+  const { user } = await showResults({ routes: { [`POST ${CHAT_PATH}`]: { status: 200, json: { chat, warning: null } },
+    [`POST ${DRAFT_PATH}`]: { status: 409, json: { error: "busy", message: "Not now." } } } });
+  const review = (): HTMLElement => screen.getByRole("button", { name: `${REVIEW_CHANGE}: ${PROPOSAL}` });
+  await user.click(review());
+  await waitFor(() => expect(review()).toHaveAccessibleDescription("Not now."));
+  await user.click(chip(QUESTION));
+  await waitFor(() => expect(chip(QUESTION)).not.toHaveAttribute("aria-disabled"));
+  expect(review()).toHaveAccessibleDescription("Not now.");
 });
 
 test("the outcome is not said again when a follow-up empties the status region", async () => {

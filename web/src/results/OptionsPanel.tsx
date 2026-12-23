@@ -5,6 +5,7 @@
 import { type ReactNode, type RefObject, useId } from "react";
 
 import type { OptionCards, RunOptions } from "../api/types";
+import { changeKey, uniqueKeys } from "../rerun/changeKey";
 import { OpenRerunButton } from "../rerun/OpenRerunButton";
 import type { OpenRerun } from "../rerun/useOpenRerun";
 import { TextList } from "./DataTableView";
@@ -21,6 +22,8 @@ interface CardsProps {
 
 function Cards({ panel, rerun, headingRef }: CardsProps) {
   const headingId = useId();
+  // By the change, so that focus on a card stays with its option when an explore replaces the list.
+  const keys = uniqueKeys(panel.cards.map(({ source, change }) => changeKey(source, change)));
   return (
     <div className="options-block">
       <h3 id={headingId} ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1}>{panel.heading}</h3>
@@ -28,7 +31,7 @@ function Cards({ panel, rerun, headingRef }: CardsProps) {
       {panel.cards.length > 0 && (
         <ul className="option-cards" aria-labelledby={headingId}>
           {panel.cards.map((card, i) => (
-            <li key={i} className="option-card">
+            <li key={keys[i]} className="option-card">
               <p className="option-title">{card.title}</p>
               <p className="panel-caption">{card.detail}</p>
               <div className="option-actions">
@@ -52,16 +55,17 @@ function Cards({ panel, rerun, headingRef }: CardsProps) {
 
 export interface OptionsPanelProps {
   options: RunOptions;
-  /** The alternatives shown were not saved, in the server's words. */
-  warning: string | null;
+  /** What the last explore could not do, in the server's words. */
+  notices: string[];
   explore: ExploreControl;
   rerun: OpenRerun;
   alternativesRef: RefObject<HTMLHeadingElement>;
 }
 
-export function OptionsPanel({ options, warning, explore, rerun, alternativesRef }: OptionsPanelProps): ReactNode {
+export function OptionsPanel({ options, notices, explore, rerun, alternativesRef }: OptionsPanelProps): ReactNode {
   const { note, explanation, closure, alternatives, can_explore: canExplore } = options;
-  if (note === null && explanation === null && closure === null && alternatives === null && !canExplore) return null;
+  const isEmpty = note === null && explanation === null && closure === null && alternatives === null && !canExplore;
+  if (isEmpty && notices.length === 0) return null;
   return (
     <section className="overview-panel options-panel" aria-label={OPTIONS_REGION}>
       {note !== null && <p>{note}</p>}
@@ -72,7 +76,7 @@ export function OptionsPanel({ options, warning, explore, rerun, alternativesRef
           <ExploreButton control={explore} label={EXPLORE_LABEL} help={EXPLORE_HELP} />
         </div>
       )}
-      {warning !== null && <p className="options-notice">{warning}</p>}
+      {notices.map((notice) => <p key={notice} className="options-notice">{notice}</p>)}
       {alternatives !== null && <Cards panel={alternatives} rerun={rerun} headingRef={alternativesRef} />}
     </section>
   );
