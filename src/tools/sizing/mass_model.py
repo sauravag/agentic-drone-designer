@@ -389,12 +389,16 @@ def _kit_items(geom: Geometry, booms: Sequence[BoomSet], epp: Optional[EppStruct
                                epp.tail_spar_kg, kit)
 
 
+def pod_shell_areal_kg_m2(mtow_kg: float, kit_built: bool) -> float:
+    """The pod shell's mass per wetted area: the kit's own (at any weight) or the generic model's."""
+    return (KIT_POD_AREAL_DENSITY_KG_M2 if kit_built
+            else FUSELAGE_AREAL_DENSITY_BASE + FUSELAGE_AREAL_DENSITY_PER_KG * mtow_kg)
+
+
 def pod_shell_kg(mtow_kg: float, pod: PodShape, kit_built: bool) -> float:
     """The pod shell's mass: the generic model's `fuselage` item, or the kit's pod areal density for a kit-built pod
     (`kit_structure_items`, before its pod-width adjustment)."""
-    areal: float = (KIT_POD_AREAL_DENSITY_KG_M2 if kit_built
-                    else FUSELAGE_AREAL_DENSITY_BASE + FUSELAGE_AREAL_DENSITY_PER_KG * mtow_kg)
-    return areal * pod.wetted_area_m2
+    return pod_shell_areal_kg_m2(mtow_kg, kit_built) * pod.wetted_area_m2
 
 
 def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],

@@ -31,6 +31,7 @@ from src.tools.aero_cad.layout import (
     AircraftLayout,
     layout_from_sizing,
 )
+from src.tools.clearances import former_reach_m
 from src.tools.fabrication.build_kit import kit_eligible
 from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
 from src.tools.fabrication.formers import TAB_ROOM_M
@@ -84,14 +85,11 @@ def seat_low(item: PlacedComponent, pod: PodShape, settings: FabricationSettings
 
 def _smaller_end(item: PlacedComponent, pod: PodShape, settings: FabricationSettings, web_m: float = 0.0) -> PodSection:
     """The smaller of the pod's sections at the two ends of the item's opening. On a flat pod also where a former beside
-    the opening takes its outline (`formers.seating_faces`): up to its thickness ahead of the opening or behind it for
-    one that meets only the opening's end, `web_m` farther for one that stands that far clear of it, and its aft face
-    takes the outline another `web_m` behind (`Frame.tab_half_width`). A round pod keeps the opening's own ends, as its
-    kits were sized."""
+    the opening, up to `web_m` clear of it, takes its outline (`clearances.former_reach_m`; the pod's length leaves room
+    for that). A round pod keeps the opening's own ends, as its kits were sized."""
     gap = COMPONENT_GAP_M / 2.0
-    beside = 0.0 if pod.is_round else settings.sheet_for("former").thickness_m + web_m
-    behind = 0.0 if pod.is_round else beside + web_m
-    ends = (pod.section_at(item.x_min - gap - beside), pod.section_at(item.x_max + gap + behind))
+    ahead, behind = (gap, gap) if pod.is_round else former_reach_m(settings.sheet_for("former").thickness_m, web_m)
+    ends = (pod.section_at(item.x_min - ahead), pod.section_at(item.x_max + behind))
     return min(ends, key=lambda s: s.half_width_m)
 
 

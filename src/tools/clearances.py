@@ -20,3 +20,11 @@ BOLT_THREAD_MARGIN_M: Final[float] = 0.002  # thread left beyond the nut
 FUEL_DENSITY_KG_M3: Final[float] = 720.0  # gasoline / avgas
 TANK_ULLAGE_FACTOR: Final[float] = 1.10
 TANK_SECTION_FRACTION: Final[float] = 0.80  # of the pod's diameter (a flat pod's width and height)
+
+
+def former_reach_m(former_m: float, web_m: float) -> tuple[float, float]:
+    """(ahead, behind) a part's box: how far from its ends a former of thickness `former_m` that stands up to `web_m`
+    clear of its opening takes its outline. The opening ends half a gap from the box. Ahead of it the former's front
+    face counts; behind it the outline is read `web_m` past the former's aft face (`Frame.tab_half_width`)."""
+    ahead: float = COMPONENT_GAP_M / 2.0 + web_m + former_m
+    return ahead, ahead + web_m

@@ -318,7 +318,9 @@ def test_round_parts_are_unchanged(g1_kit): ...                        # vertice
     `SHELL_FIT_FRACTION = 0.90` for designs without a kit (today's `RADIAL_FIT_MARGIN`)
   - `pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple[Box, ...]`
   - `pod_for(contents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0) -> PodShape`
-  - `best_pod(options: Sequence[PodContents], kit_built, length_factor, min_width_m, reynolds_per_m) -> tuple[int, PodShape]`
+  - `best_pod(options: Sequence[PodContents], kit_built, length_factor, min_width_m, reynolds_per_m,
+    shell_kg_per_m2, drag_kg_per_m2) -> tuple[int, PodShape]`; the caller gets the two rates from
+    `mass_model.pod_shell_areal_kg_m2` and `mission_profile.drag_area_kg_per_m2`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -329,13 +331,13 @@ def test_g1_pod_comes_from_its_contents():
     pod = pod_for(G1, kit_built=True)
     assert pod.width_m == pytest.approx(0.0865 + 0.010 + 2 * 0.0125, abs=1e-3)              # 121.5 mm
     assert pod.height_m == pytest.approx(0.0730 + 0.010 + 0.0065 + 0.0090, abs=2e-3)        # 98.5 mm
-    assert pod.length_m == pytest.approx((0.173 + 0.172 + 3 * 0.010) / 0.55, abs=1e-3)      # 682 mm
+    assert pod.length_m == pytest.approx((0.173 + 0.172 + 3 * 0.010 + 0.002) / 0.55, abs=1e-3)  # 685.5 mm
 
 def test_the_pod_does_not_depend_on_the_aircrafts_weight(): ...     # no mtow argument reaches pod_for (signature check)
 def test_a_wide_internal_payload_widens_only_the_pod(): ...         # Review Focus 3: payload 120 wide, 40 tall: height unchanged
 def test_arrangements_keep_every_cell_and_the_packs_volume(): ...   # 3S8P 18650: each box holds >= 24 cells; volume +-1 %
 def test_no_arrangement_is_thinner_than_its_cells(): ...            # smallest side >= the cell's smallest dimension
-def test_a_flatter_pack_is_chosen_when_it_cuts_the_pods_drag_area(): ...
+def test_a_flatter_pack_is_chosen_when_it_is_lighter(): ...
 def test_placement_boxes_are_unchanged(designs): ...                # battery_group / avionics_bay equal to the pinned sizes
 ```
 
@@ -345,8 +347,11 @@ def test_placement_boxes_are_unchanged(designs): ...                # battery_gr
     y or z (pouches stack along their thickness only). Each grid scales uniformly to the volume `pack_envelope` gives, so
     the editable energy density still sets the volume. `PACK_ASPECT` (3 : 1.5 : 1, `seed_data.py:90`) stays the first
     option. Basis for the uniform scaling: stand-in.
-  - `best_pod` takes the smallest `fuselage_drag_area_m2`; ties go to the shorter pod. (Found in Task 5: that is not the
-    smallest wetted area. On the G1s it gives a longer pod with less drag and a heavier shell.)
+  - `best_pod` takes the lightest pod: shell mass plus the battery or fuel its drag needs, before resizing (ledger ruling
+    2026-12-23, which reverses pre-flight L3); ties go to the shorter pod. The caller holds both rates through a mass
+    iteration.
+  - A kit pod's length leaves room for the battery ahead of the avionics bay or behind it: behind the last box the fit
+    check reads 12 mm (half a gap, a former, two webs), 2 mm more than the gap.
   - Height also grows until the boxes' corners fit the rounded corners (`PodSection.holds_box` on the inset section).
   - The arrangement is a pure function of the pack and the other contents, so `pack_loop` still compares pack names.
 - [ ] **Step 4: Run** `HOST tests/test_pod_contents.py tests/test_avionics_placement.py tests/test_propulsion_loop.py`, `GOLDENS` — PASS.
@@ -578,7 +583,7 @@ def test_the_flat_epp_kit_builds_its_blocks(): ...                 # FB-NOSE, FB
 
 ```python
 def test_a_tall_camera_hangs_below_a_runway_aircraft(): ...
-    # 85x85x129 camera, 122x97x682 pod: top inside the local section; bottom below -height/2
+    # 85x85x129 camera, 122x97x686 pod: top inside the local section; bottom below -height/2
 def test_a_hand_launched_camera_stays_flush_with_the_belly(): ...  # Review Focus 2: bottom == -height/2, no foam strike
 def test_the_battery_may_slide_under_the_wing(): ...               # wing-station slots include the saddle's x band
 @pytest.mark.parametrize("case", ["g1", "g1_vtail", "g2", "g3", "g1_epp_hand"])
@@ -730,7 +735,7 @@ def test_the_longer_pod_is_what_sizing_flies_after_the_cad_rerun(): ...
 
 **Interfaces:**
 - Consumes: `sized_pod`, `built_pod`, `cad_pod`, `tail_arm_note`, `pod_length_note`, `Kit.saddle`.
-- Produces: `pod_size_text(pod: PodShape) -> str` in `pod_record.py`: `"122 × 97 × 682 mm (W × H × L)"`, or
+- Produces: `pod_size_text(pod: PodShape) -> str` in `pod_record.py`: `"122 × 97 × 686 mm (W × H × L)"`, or
   `"162 mm round × 809 mm"`.
 
 - [ ] **Step 1: Write the failing tests**

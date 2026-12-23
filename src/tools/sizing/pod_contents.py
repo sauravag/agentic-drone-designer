@@ -11,8 +11,10 @@ Everything is a pure function of its arguments and the contents are frozen: sizi
 `kit_built` fixed through one mass iteration (ruling H4), so equal trial weights give equal pods.
 
 The battery pack may be arranged longer and narrower (`pack_arrangements`) and the bay in one or two lanes (M11).
-`best_pod` picks the options' pod with the least drag area, not the least mass (ruling L3). The two are not the same
-pick: a longer, slimmer pod can have less drag and yet more skin, so a heavier shell. The mass is not compared here.
+`best_pod` picks the options' pod that costs the aircraft the least weight: its shell, plus the battery or fuel its drag
+needs. A longer, slimmer pod can have less drag and yet more skin, so neither area alone decides. It is an estimate
+before resizing: a lighter pod's smaller wing and motor, and what a longer pod does to the tail's arm and size, are not
+in it.
 """
 
 import math
@@ -24,7 +26,7 @@ from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import Cell, PowerModule
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.tools.clearances import (BOLT_THREAD_MARGIN_M, COMPONENT_GAP_M, MIN_WEB_M, SHELL_FIT_FRACTION, TAB_ROOM_M,
-                                  TANK_SECTION_FRACTION, TANK_ULLAGE_FACTOR)
+                                  TANK_SECTION_FRACTION, TANK_ULLAGE_FACTOR, former_reach_m)
 from src.tools.electrical.avionics_boxes import battery_group_size, bay_boxes, bay_layouts
 from src.tools.fabrication.bolt_stock import M5
 from src.tools.sizing.aero_model import fuselage_drag_area_m2
@@ -143,15 +145,22 @@ def _shell_section_m(contents: PodContents, min_width_m: float) -> tuple[float, 
     return width, _settled_height_m(width, needed)
 
 
-def _length_m(contents: PodContents, width_m: float, height_m: float) -> float:
+# What a kit's fit check reads behind the last box beyond the gap kept there, so that any part may stand last: balance
+# needs the battery ahead of the avionics bay on one design and behind it on another.
+KIT_END_ROOM_M: Final[float] = max(0.0, max(former_reach_m(
+    DEFAULT_FABRICATION.sheet_for("former").thickness_m, MIN_WEB_M)) - COMPONENT_GAP_M)
+
+
+def _length_m(contents: PodContents, width_m: float, height_m: float, kit_built: bool) -> float:
     """Everything end to end in the constant section with a gap before, between and after, and a spare one beside a
-    payload, as `components.required_fuselage_length_m` counts them."""
+    payload, as `components.required_fuselage_length_m` counts them; in a kit also KIT_END_ROOM_M."""
     lengths: list[float] = [box[0] for box in contents.boxes]
     if contents.fuel_m3 > 0.0:
         section_m2: float = TANK_SECTION_FRACTION * width_m * TANK_SECTION_FRACTION * height_m
         lengths.append(contents.fuel_m3 * TANK_ULLAGE_FACTOR / section_m2)
     gaps: int = len(lengths) + 1 + (0 if contents.payload is None else PAYLOAD_SPARE_GAPS)
-    return (sum(lengths) + gaps * COMPONENT_GAP_M) / CONSTANT_SECTION_SHARE
+    end_room: float = KIT_END_ROOM_M if kit_built else 0.0
+    return (sum(lengths) + gaps * COMPONENT_GAP_M + end_room) / CONSTANT_SECTION_SHARE
 
 
 def pod_for(contents: PodContents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0) -> PodShape:
@@ -160,7 +169,7 @@ def pod_for(contents: PodContents, kit_built: bool, length_factor: float = 1.0, 
     if not (math.isfinite(length_factor) and length_factor > 0.0):
         raise ValueError(f"the pod's length factor must be positive and finite, got {length_factor!r}")
     width, height = (_kit_section_m if kit_built else _shell_section_m)(contents, min_width_m)
-    return PodShape.flat(width, height, max(1.0, length_factor) * _length_m(contents, width, height))
+    return PodShape.flat(width, height, max(1.0, length_factor) * _length_m(contents, width, height, kit_built))
 
 
 # ------------------------------------------------------------------------------------- arrangements ---
@@ -216,15 +225,23 @@ def pod_options(pack_boxes: Sequence[Box], avionics: AvionicsSet, module_in_line
 
 
 def best_pod(options: Sequence[PodContents], kit_built: bool, length_factor: float, min_width_m: float,
-             reynolds_per_m: float) -> tuple[int, PodShape]:
-    """(index, pod) of the option whose pod has the least drag area at `reynolds_per_m` (see the module's note on what
-    that says about mass); a tie goes to the shorter pod, then to the earlier option."""
+             reynolds_per_m: float, shell_kg_per_m2: float, drag_kg_per_m2: float) -> tuple[int, PodShape]:
+    """(index, pod) of the option whose pod costs the least weight before resizing (module docstring); a tie goes to the
+    shorter pod, then to the earlier option. The caller works the rates out once and holds them through a mass
+    iteration, as it holds the contents (H4):
+    - `shell_kg_per_m2`, of the pod's wetted area: `mass_model.pod_shell_areal_kg_m2`, the shell's own model in sizing;
+    - `drag_kg_per_m2`, battery or fuel per m2 of the pod's drag area at `reynolds_per_m`:
+      `mission_profile.drag_area_kg_per_m2`, which says what an electric and a hybrid design pass."""
     if not options:
         raise ValueError("no contents to size a pod for")
+    if not all(math.isfinite(rate) and rate >= 0.0 for rate in (shell_kg_per_m2, drag_kg_per_m2)):
+        raise ValueError(f"the weight rates must be finite and 0 or more, got {shell_kg_per_m2!r} and "
+                         f"{drag_kg_per_m2!r} kg/m2")
     pods = [pod_for(contents, kit_built, length_factor, min_width_m) for contents in options]
 
     def rank(index: int) -> tuple[float, float]:
         pod = pods[index]
-        return fuselage_drag_area_m2(pod, reynolds_per_m * pod.length_m), pod.length_m
+        drag_area_m2: float = fuselage_drag_area_m2(pod, reynolds_per_m * pod.length_m)
+        return shell_kg_per_m2 * pod.wetted_area_m2 + drag_kg_per_m2 * drag_area_m2, pod.length_m
     best: int = min(range(len(pods)), key=rank)
     return best, pods[best]

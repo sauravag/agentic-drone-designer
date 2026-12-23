@@ -1,5 +1,5 @@
 """The pod sized from what is inside it (pod and boom plan, Task 5): battery, avionics bay, internal payload, generator
-and fuel, with the battery pack and the bay arranged for the least drag. No design uses it before Task 13. Expected
+and fuel, with the battery pack and the bay arranged for the least weight. No design uses it before Task 13. Expected
 sizes are worked out here from the boxes and the kit's own margins; `test_pod_contents_fit.py` has the kit's fit check
 and parts judge the pods."""
 
@@ -17,6 +17,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.components import Cell, ComponentNeeds
 from src.schemas.state import SizingOutput
 from src.tools import clearances
+from src.tools.clearances import former_reach_m
 from src.tools.database.errors import ComponentNotFoundError
 from src.tools.database.matcher import match_battery
 from src.tools.database.packs import PackBoxError, build_pack
@@ -52,14 +53,26 @@ def test_g1_pod_comes_from_its_contents() -> None:
     assert not pod.is_round
     assert pod.width_m == pytest.approx(0.0865 + 0.010 + 2 * 0.0125, abs=1e-9)  # 121.5 mm
     assert pod.height_m == pytest.approx(0.0730 + 0.010 + 0.0065 + 0.0090, abs=1e-9)  # 98.5 mm
-    assert pod.length_m == pytest.approx((0.173 + 0.172 + 3 * 0.010) / 0.55, abs=1e-9)  # 682 mm
+    assert pod.length_m == pytest.approx((0.173 + 0.172 + 3 * 0.010 + 0.002) / 0.55, abs=1e-9)  # 685.5 mm
+
+
+def test_the_last_part_keeps_the_room_the_fit_check_reads() -> None:
+    """Behind a box the check reads half a gap, a former (3 mm) and a web on each side of it (2 mm): 12 mm, 2 more than
+    the gap. Ahead of it only one web counts, which is the gap itself. Without a kit there is no former."""
+    assert former_reach_m(0.003, 0.002) == pytest.approx((0.010, 0.012), abs=1e-12)
+    kit, shell = pod_for(G1, True), pod_for(G1, False)
+    row = 0.173 + 0.172 + 2 * 0.010  # a gap ahead and one between
+    assert 0.55 * kit.length_m - row == pytest.approx(0.012, abs=1e-9)
+    assert 0.55 * shell.length_m - row == pytest.approx(0.010, abs=1e-9)
 
 
 def test_the_pod_does_not_depend_on_the_aircrafts_weight() -> None:
-    """Nothing about mass reaches the pod, and the contents cannot change under it (H4: equal calls, equal pods)."""
+    """No mass reaches the pod (the two weight rates only rank the options), and the contents cannot change under it (H4:
+    equal calls, equal pods)."""
     for function in (pod_for, best_pod):
         names = set(inspect.signature(function).parameters)
-        assert names <= {"contents", "options", "kit_built", "length_factor", "min_width_m", "reynolds_per_m"}
+        assert names <= {"contents", "options", "kit_built", "length_factor", "min_width_m", "reynolds_per_m",
+                         "shell_kg_per_m2", "drag_kg_per_m2"}
     assert not [f.name for f in dataclasses.fields(PodContents) if "mass" in f.name or f.name.endswith("_kg")]
     with pytest.raises(dataclasses.FrozenInstanceError):
         G1.fuel_m3 = 1.0  # type: ignore[misc]
@@ -204,26 +217,54 @@ def test_no_grid_carries_a_spare_layer(count: int) -> None:
 
 
 # ---------------------------------------------------------------------------------------- the choice ---
-def test_a_flatter_pack_is_chosen_when_it_cuts_the_pods_drag_area() -> None:
-    options = [dataclasses.replace(G1, battery_group=(l, w, h + 0.015))
-               for l, w, h in pack_arrangements(_cell("18650 high-drain"), 3, 8, PACK_BOX)]
-    index, pod = best_pod(options, True, 1.0, 0.0, RE_PER_M)
-    drags = [fuselage_drag_area_m2(p, RE_PER_M * p.length_m) for p in (pod_for(o, True) for o in options)]
-    assert index != 0 and drags[index] == min(drags) < drags[0]
+KIT_KG_PER_M2: Final[float] = 1.54  # sizing's areal density of a kit pod (`mass_model.pod_shell_areal_kg_m2`)
+
+
+def _g1_options() -> list[PodContents]:
+    return [dataclasses.replace(G1, battery_group=(l, w, h + 0.015))
+            for l, w, h in pack_arrangements(_cell("18650 high-drain"), 3, 8, PACK_BOX)]
+
+
+def _weight_kg(pod: PodShape, drag_kg_per_m2: float) -> float:
+    """Shell and stored energy by hand: sizing's wetted area is 0.75 of a straight tube of the section."""
+    corner = CORNER * min(pod.width_m, pod.height_m)
+    perimeter = 2 * (pod.width_m + pod.height_m) - 8 * corner + 2 * math.pi * corner
+    drag = fuselage_drag_area_m2(pod, RE_PER_M * pod.length_m)
+    return KIT_KG_PER_M2 * 0.75 * perimeter * pod.length_m + drag_kg_per_m2 * drag
+
+
+@pytest.mark.parametrize("drag_kg_per_m2", [0.0, 20.0, 130.0, 2000.0])
+def test_the_lightest_arrangement_is_chosen(drag_kg_per_m2: float) -> None:
+    options = _g1_options()
+    index, pod = best_pod(options, True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, drag_kg_per_m2)
+    weights = [_weight_kg(pod_for(o, True), drag_kg_per_m2) for o in options]
     assert pod == pod_for(options[index], True)
-    assert options[index].battery_group[1] < options[0].battery_group[1]
-    assert pod.length_m > pod_for(options[0], True).length_m
+    assert weights[index] == pytest.approx(min(weights), abs=1e-12) and weights[index] < weights[0]
 
 
-def test_equal_drag_goes_to_the_shorter_pod_and_then_to_the_first_option(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_more_drag_cost_makes_the_pod_slimmer_and_longer() -> None:
+    """Where every gram of battery counts the shell's extra skin is worth it; where drag is free it is not."""
+    options = _g1_options()
+    short, long = (best_pod(options, True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, k)[1] for k in (20.0, 2000.0))
+    assert long.length_m > short.length_m and long.full_section.area_m2 < short.full_section.area_m2
+    assert long.wetted_area_m2 > short.wetted_area_m2
+
+
+def test_equal_weight_goes_to_the_shorter_pod_and_then_to_the_first_option() -> None:
     long, short = dataclasses.replace(G1, bay=(0.300, 0.051, 0.040)), G1
-    monkeypatch.setattr("src.tools.sizing.pod_contents.fuselage_drag_area_m2", lambda *_: 1.0)
-    assert best_pod([long, short, short], True, 1.0, 0.0, RE_PER_M) == (1, pod_for(short, True))
+    for options, expected in (([long, short, short], 1), ([short, long], 0)):
+        assert best_pod(options, True, 1.0, 0.0, RE_PER_M, 0.0, 0.0) == (expected, pod_for(short, True))
 
 
 def test_best_pod_needs_an_option() -> None:
     with pytest.raises(ValueError, match="no contents"):
-        best_pod([], True, 1.0, 0.0, RE_PER_M)
+        best_pod([], True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, 100.0)
+
+
+@pytest.mark.parametrize("rates", [(-1.0, 1.0), (1.0, -1.0), (math.nan, 1.0), (1.0, math.inf)])
+def test_non_physical_weight_rates_are_refused(rates: tuple[float, float]) -> None:
+    with pytest.raises(ValueError, match="weight rates"):
+        best_pod([G1], True, 1.0, 0.0, RE_PER_M, *rates)
 
 
 # ------------------------------------------------------------------------------- the stored choices ---

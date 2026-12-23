@@ -3,6 +3,7 @@ the packer's margin without a kit (`components.fits_section`) and the formers an
 contents of the seven reference designs and over random boxes."""
 
 import dataclasses
+import itertools
 import random
 from typing import Final, Sequence
 
@@ -69,10 +70,10 @@ def _placed(contents: PodContents, pod: PodShape, is_kit: bool) -> list[PlacedCo
     return [*(seat_low(p, pod, S) for p in low), *high] if is_kit else [*low, *high]
 
 
-def _end_to_end(parts: Sequence[PlacedComponent], pod: PodShape) -> list[PlacedComponent]:
-    """The parts in a row from the front of the constant section, a gap between, the widest first."""
+def _in_a_row(parts: Sequence[PlacedComponent], pod: PodShape) -> list[PlacedComponent]:
+    """The parts in this order from the front of the constant section, a gap ahead of each."""
     x, row = pod.constant_section_m[0], []
-    for part in sorted(parts, key=lambda p: -p.size_m[1]):
+    for part in parts:
         row.append(part.at_x(x + GAP_M + part.size_m[0] / 2))
         x = row[-1].x_max
     return row
@@ -115,26 +116,32 @@ def test_a_references_pod_takes_its_contents(g1_layout: AircraftLayout, designs:
     kit, whatever its group."""
     options = [o.contents for o in _options(designs[case])]
     is_kit = kit_eligible(designs[case][0])
-    index, pod = best_pod(options, is_kit, 1.0, 0.0, RE_PER_M)
+    index, pod = best_pod(options, is_kit, 1.0, 0.0, RE_PER_M, 1.54, 130.0)
     if not is_kit:
-        row = _end_to_end(_placed(options[index], pod, False), pod)
+        row = _in_a_row(_placed(options[index], pod, False), pod)
         assert all(components.fits_section(part, _on(g1_layout, pod)) for part in row)
         spare = GAP_M if options[index].payload is not None else 0.0  # kept beside a payload
         assert row[-1].x_max + GAP_M + spare == pytest.approx(pod.constant_section_m[1], abs=1e-9)
-    index, pod = best_pod(options, True, 1.0, 0.0, RE_PER_M)
+    index, pod = best_pod(options, True, 1.0, 0.0, RE_PER_M, 1.54, 130.0)
     _assert_kit_takes(g1_layout, options[index], pod)
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_a_references_contents_fit_together_end_to_end(g1_layout: AircraftLayout, designs: dict[str, Design],
-                                                       case: str) -> None:
-    """All of them in the constant section at once, as a kit."""
+def test_a_references_contents_fit_in_every_order(g1_layout: AircraftLayout, designs: dict[str, Design],
+                                                  case: str) -> None:
+    """All of them in the constant section at once, as a kit: the battery ahead of the bay or behind it, for the first,
+    the chosen and the longest arrangement."""
     options = [o.contents for o in _options(designs[case])]
-    index, pod = best_pod(options, True, 1.0, 0.0, RE_PER_M)
-    layout = _on(g1_layout, pod)
-    row = _end_to_end(_placed(options[index], pod, True), pod)
-    assert all(fits_kit(part, layout, S) for part in row)
-    _assert_builds(layout, row)
+    pods = [pod_for(o, True) for o in options]
+    chosen = best_pod(options, True, 1.0, 0.0, RE_PER_M, 1.54, 130.0)[0]
+    for index in {0, chosen, max(range(len(pods)), key=lambda k: pods[k].length_m)}:
+        pod = pods[index]
+        layout, parts = _on(g1_layout, pod), _placed(options[index], pod, True)
+        for order in itertools.permutations(parts):
+            row = _in_a_row(order, pod)
+            assert all(fits_kit(part, layout, S) for part in row), [part.name for part in row]
+            if len(parts) == 2:
+                _assert_builds(layout, row)
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
@@ -187,7 +194,7 @@ def test_any_boxes_pod_passes_the_fit_check_and_builds(g1_layout: AircraftLayout
     contents = _random_contents(random.Random(seed))
     _assert_kit_takes(g1_layout, contents, pod_for(contents, True))
     shell = pod_for(contents, False)
-    row = _end_to_end(_placed(contents, shell, False), shell)
+    row = _in_a_row(_placed(contents, shell, False), shell)
     assert all(components.fits_section(part, _on(g1_layout, shell)) for part in row)
 
 

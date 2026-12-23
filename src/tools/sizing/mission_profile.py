@@ -5,13 +5,13 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Final, Literal, Optional
+from typing import Final, Literal, Optional, Sequence
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import PhaseResult
-from src.tools.sizing.aero_model import AirfoilPolar, air_properties
+from src.tools.sizing.aero_model import MISC_DRAG_FACTOR, AirfoilPolar, air_properties
 from src.tools.sizing.layouts import LayoutSpec
 from src.tools.sizing.genset_mass import GENSET_MARGINAL_KG_PER_W
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, MATCH_MARGIN, Geometry
@@ -201,6 +201,30 @@ def hotel_energy_kg_per_w(req: OperationalRequirements, airframe: Airframe, prop
     slope: float = GENSET_MARGINAL_KG_PER_W if generator_power_w is None else 0.0
     genset_kg_per_w: float = MATCH_MARGIN * GENERATOR_MARGIN * slope
     return fuel_kg_per_w * (1.0 + reserve) * (1.0 + FUEL_SYSTEM_FRACTION) + genset_kg_per_w
+
+
+DRAG_AREA_KG_BASIS: Final[str] = (
+    "sizing's own mission arithmetic, no new figure: each forward phase's dynamic pressure x speed x time over its "
+    "propulsive efficiency, at MISC_DRAG_FACTOR, priced per joule as hotel_energy_kg_per_w prices a watt")
+
+
+def drag_area_kg_per_m2(req: OperationalRequirements, airframe: Airframe, propulsion: str, reserve: float,
+                        assumptions: DesignAssumptions, chemistry: Chemistry, plan: Sequence[PhaseSpec],
+                        efficiencies: PropulsionEfficiencies) -> float:
+    """The mass the mission stores per m2 of a body's drag area (as `aero_model.fuselage_drag_area_m2` gives it, before
+    MISC_DRAG_FACTOR): DRAG_AREA_KG_BASIS. The climb counts too; a hover costs a body no forward drag.
+    - Electric: pack mass, at the chemistry's specific energy and kept above `reserve`.
+    - Series hybrid: fuel, with its reserve (the caller passes the fuel reserve fraction) and its fuel system. The genset
+      is a catalogue part that a little drag does not grow, and the buffer pack is sized by the hover.
+    Left out: the speeds are the plan's, so a loiter speed does not move with the drag; fuel burn lightening a hybrid,
+    and its buffer pack covering part of the climb (together about 11 % less on the Group 3 reference); a pack sized by
+    its peak power, or by a whole string of cells, which a little drag may not grow at all."""
+    # any generator power marks a matched genset, priced at no growth (ruling L-17)
+    kg_per_j: float = hotel_energy_kg_per_w(req, airframe, propulsion, reserve, assumptions, chemistry,
+                                            generator_power_w=0.0) / mission_duration_s(req, airframe)
+    joules_per_m2: float = sum(0.5 * phase.rho * phase.speed_ms**3 * phase.duration_s
+                               / efficiencies.forward_for(phase.name) for phase in plan if not phase.is_hover)
+    return kg_per_j * MISC_DRAG_FACTOR * joules_per_m2
 
 
 def phase_plan(
