@@ -60,6 +60,7 @@ from src.tools.aero_cad.layout import (
 )
 from src.tools.aero_cad.root_blend import ROOT_FADE_END_ETA, ROOT_HOLD_ETA
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.fabrication.belly_window import VIEW_COLUMN_SUFFIX, BellyWindow, belly_windows
 from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
 from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
@@ -98,7 +99,6 @@ PLANE_TOL_M: Final[float] = 1e-7  # an end face lies on its section plane to thi
 # Tubes that run through the foam: an EPP root sleeve is the widest tube there (its inserts sit inside a host).
 CHANNEL_ROLES: Final[frozenset[str]] = frozenset({"spar", "spar_sleeve", "pin", "tail_spar"})
 ROOT_FITTING_LABELS: Final[frozenset[str]] = frozenset({ROOT_PIN_BOSS_LABEL, "WL-PD", *NUT_PLATE_LABELS.values()})
-PAYLOAD_NAME: Final[str] = "payload"
 NOSE_LABEL: Final[str] = "FB-NOSE"
 WING_PANEL_NAME: Final[str] = "WR"  # the right wing panel (its mirror is "WL")
 WING_MIRROR_NAME: Final[str] = "WL"

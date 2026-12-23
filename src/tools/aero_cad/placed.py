@@ -18,6 +18,7 @@ from src.tools.aero_cad.layout import (  # noqa: F401  (NOSE_BAY_START_FRACTION 
     AircraftLayout,
 )
 
+PAYLOAD_NAME: Final[str] = "payload"
 PAYLOAD_SCAN_POINTS: Final[int] = 200  # candidate internal-payload stations across the constant section
 # Float tolerance on the sliders' free run (Task 11c): required_fuselage_length_m sizes the section exactly, so the run
 # beside a payload at a section end equals the reserve and rounding left it 1e-16 short (g1 + SIGINT receiver).
@@ -83,7 +84,7 @@ def chin_payload(bom: SelectedBOM, layout: AircraftLayout) -> PlacedComponent:
     p = bom.built_payload
     x: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m + p.length_m / 2
     z: float = -layout.pod.height_m / 2 + p.height_m / 2  # chin turret: flush with the belly
-    return PlacedComponent("payload", "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)
+    return PlacedComponent(PAYLOAD_NAME, "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)
 
 
 Band = tuple[float, float]
@@ -141,7 +142,7 @@ def internal_payload_box(bom: SelectedBOM) -> Optional[PlacedComponent]:
     mount = mount_of(p)
     if not is_internal_mount(mount):
         return None
-    return PlacedComponent("payload", "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (0.0, 0.0, 0.0),
+    return PlacedComponent(PAYLOAD_NAME, "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (0.0, 0.0, 0.0),
                            is_internal=True, has_window=mount_has_window(mount))
 
 

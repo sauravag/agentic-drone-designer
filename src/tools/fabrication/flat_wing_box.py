@@ -29,6 +29,7 @@ from src.tools.fabrication.hatch import LID_PREFIX
 from src.tools.fabrication.joint_access import access_faults
 from src.tools.fabrication.joint_scene import Scene
 from src.tools.fabrication.kit import Kit, KitPart
+from src.tools.fabrication.motor_mount import mount_fault
 from src.tools.fabrication.side_plate_tabs import TabGeometry, TabReport
 from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, PlateLoads, SparPlan
 from src.tools.fabrication.wing_joint_loads import JointCase, joint_cases
@@ -54,6 +55,7 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the balsa cover away from the formers that hold the side plates' tabs",
     "the pod's bending where its two upper side stringers stop at the wing box",
     "the pod's shell round a hatch, and its lid's bolts",
+    "the tail boom's loads, and a pusher motor's: they reach the crutch through the cover alone",
     "fatigue",
     "the aileron case of 14 CFR 23.349(b)",
     "a nose-first crash")
@@ -154,15 +156,16 @@ def _load_test_notes(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geomet
 
 def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],
              loads: PlateLoads, settings: FabricationSettings) -> tuple[TabReport, TabGeometry, tuple[str, ...]]:
-    """Every check once more, on the kit's own parts, whether they can be put together, and whether the finished pod
-    lets the battery out and a hand in: (report, measures, the notes on the order of assembly and the load test)."""
+    """Every check once more, on the kit's own parts, whether they can be put together, whether the finished pod
+    lets the battery out and a hand in, and whether the nose holds its motor: (report, measures, the notes on the order
+    of assembly and the load test)."""
     geometry = flat_geometry(layout, kit.spar, settings, kit.parts, chosen.box)
     if geometry.flat is None or geometry.flat.nut is None:
         raise KitUnavailable("the kit has no root rib and nut plate for the wing bolts")
     checks = flat_checks(geometry, chosen.cases, settings)
     failing = [check for check in checks if not tabs.passes((check,))]
     mount = wing_box_mount(layout, kit.spar, settings, chosen.box)
-    moves = joint_assembly.steps(kit.parts, kit.tubes, mount, kit.wing_bolt, layout.pod.height_m,
+    moves = joint_assembly.steps(kit.parts, kit.tubes, mount, kit.wing_bolt, layout.pod.height_m, settings,
                                  [hatch.label for hatch in kit.hatches])
     scene = Scene(kit.parts, kit.tubes, kit.overwrap_halves(), kit.linear, settings)
     stuck = (*joint_assembly.blocked(moves, scene, kit.tubes, components),
@@ -170,7 +173,9 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
                             layout.pod.height_m, (LID_PREFIX,)))
     faults = [*([_too_weak(failing, settings)] if failing else []),
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
-    report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None)
+    mount_reason = mount_fault(kit.parts, settings)
+    faults += [mount_reason] if mount_reason else []
+    report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None, mount_reason)
     return report, geometry, (joint_assembly.order_note(moves),
                               *_load_test_notes(kit, layout, chosen, geometry, mount, loads, settings))
 

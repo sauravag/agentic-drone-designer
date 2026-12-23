@@ -120,7 +120,7 @@ CYCLE_SKIP_FLAG: Final[str] = ("CAD re-run skipped: the kit is cycle-resolved (n
                                "mass, so a re-size would re-enter the cycle); its sized vs built gap is left to the "
                                "agreement gate")
 
-StateKey = tuple[bool, Optional[str], Optional[float]]
+StateKey = tuple[bool, Optional[str], Optional[tuple[float, ...]]]
 T = TypeVar("T")
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -160,9 +160,12 @@ class ClosureState:
 
     @property
     def key(self) -> StateKey:
-        """(kit yes/no, pack, pod rounded to POD_KEY_DECIMALS)."""
-        pod = None if self.next_built is None else round(self.next_built.pod.width_m, POD_KEY_DECIMALS)
-        return self.next_built is not None, self.sizing.battery_pack_name, pod
+        """(kit yes/no, pack, pod rounded to POD_KEY_DECIMALS: a round one's diameter, a flat one's three sides)."""
+        pod = None if self.next_built is None else self.next_built.pod
+        if pod is None:
+            return False, self.sizing.battery_pack_name, None
+        sides = (pod.width_m,) if pod.is_round else (pod.width_m, pod.height_m, pod.length_m)
+        return True, self.sizing.battery_pack_name, tuple(round(side, POD_KEY_DECIMALS) for side in sides)
 
 
 @dataclass(frozen=True)
@@ -205,8 +208,11 @@ def _anchor_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
 
 def _kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float,
                settings: FabricationSettings) -> tuple[Optional[BuiltMass], Optional[str]]:
-    """(the built mass of the kit at the default station, None) or (None, the kit's refusal)."""
+    """(the built mass of the kit at the default station, None) or (None, why there is no kit). A flat pod's search
+    says so itself, also of a kit that is not ready to build."""
     found = kit_pod(sizing, bom, settings, anchor_m=anchor_m)
+    if found.refusal is not None:
+        return None, found.refusal.text
     try:
         kit = default_station_kit(sizing, bom, found.pod, settings)
     except (KitUnavailable, PusherBoomClearanceError) as exc:

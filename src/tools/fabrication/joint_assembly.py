@@ -17,18 +17,22 @@ the middle of the pod, and the ends of the wrap, which are trimmed parallel to t
 from dataclasses import dataclass
 from typing import Final, Iterable, Mapping, Sequence
 
+from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
 from src.tools.fabrication.flat_box import CLEAT_PREFIXES, FORE_SHEET_LABELS
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.joint_access import SIDE_NAMES
 from src.tools.fabrication.joint_scene import CLASH_M3, Scene, common_m3, scaled, way_in
-from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt
+from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt, part_solid
+from src.tools.fabrication.motor_mount import crutch_gap_m
 from src.tools.fabrication.tubes import FIT_EPS_M
 from src.tools.fabrication.wing_box_bosses import PIN_BOSS_LABELS
+from src.units import MM_PER_M
 
 CLEAR_M: Final[float] = 0.010  # a part starts this far clear of what it slides onto
 TRAY_PREFIX: Final[str] = "P-"  # `fittings._tray`
+BOOM_MOUNT_PREFIX: Final[str] = "BM-"
 
 
 @dataclass(frozen=True)
@@ -86,14 +90,32 @@ def _on_the_bench(parts: Sequence[KitPart], mount: Mount, sleeve: Mapping[int, T
     return moves
 
 
-def _in_the_pod(parts: Sequence[KitPart], pod_height_m: float, bench: Iterable[Move]) -> list[Move]:
+def _bulkheads_text(parts: Sequence[KitPart], settings: FabricationSettings) -> str:
+    """Where the firewall and the boom mounts go: on the crutch's ends only where they touch it."""
+    gap_m, texts = crutch_gap_m(parts, settings), []
+    if gap_m > 0.0:
+        texts += [f"FW-1a and FW-1b, glued face to face, stand {gap_m * MM_PER_M:.0f} mm ahead of the crutch, so they "
+                  "can only be glued into the nose of the cover when that goes on"]
+    else:
+        texts += ["glue FW-1a and FW-1b together and onto the crutch's front end"]
+    mounts = sorted((p for p in parts if p.label.startswith(BOOM_MOUNT_PREFIX)), key=_station)
+    if mounts:
+        end = max(part_solid(p, settings).bounding_box().max.X for p in parts if p.family == "crutch")
+        behind = f"{(_station(mounts[0]) - end) * MM_PER_M:.0f} mm and more"
+        texts += [f"{_and([p.label for p in mounts])} stand {behind} behind the crutch: thread them on the tail boom, "
+                  "and glue them to it and into the tail cone's cover when that goes on"]
+    return ". ".join(texts)
+
+
+def _in_the_pod(parts: Sequence[KitPart], pod_height_m: float, bench: Iterable[Move],
+                settings: FabricationSettings) -> list[Move]:
     joined = tuple(label for move in bench for label in move.labels)
     below = tuple(p.label for p in parts if p.family in ("crutch", "bulkhead") or
                   (p.family == "former" and not _is_upper(p)))
     trays = tuple(p.label for p in parts if p.label.startswith(TRAY_PREFIX))
     others = tuple(p.label for p in sorted(parts, key=_station) if _is_upper(p) and p.label not in joined)
     down = (0.0, 0.0, pod_height_m)
-    return [Move("glue the lower formers under the crutch and the bulkheads to its ends", below),
+    return [Move(f"glue the lower formers under the crutch. The bulkheads: {_bulkheads_text(parts, settings)}", below),
             *([Move(f"let {_and(trays)} down through the crutch's openings and glue them between the lower formers",
                     trays, down)] if trays else []),
             Move("let the box down onto the crutch, its formers' tabs into their slots, and glue it", joined, down),
@@ -111,12 +133,12 @@ def _at_the_cover(parts: Sequence[KitPart]) -> list[Move]:
 
 
 def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bolt: WingBolt, pod_height_m: float,
-          lids: Sequence[str] = ()) -> tuple[Move, ...]:
+          settings: FabricationSettings, lids: Sequence[str] = ()) -> tuple[Move, ...]:
     """The order of assembly. The stringers and the cover, which no move here has to pass, go on between the box and
     the wings. `lids`: the hatches'."""
     sleeve = {side: next(t for t in tubes if t.label == f"SK-{name}") for side, name in SIDE_NAMES.items()}
     bench = _on_the_bench(parts, mount, sleeve)
-    moves = [*bench, *_in_the_pod(parts, pod_height_m, bench), *_at_the_cover(parts)]
+    moves = [*bench, *_in_the_pod(parts, pod_height_m, bench, settings), *_at_the_cover(parts)]
     for side, name in SIDE_NAMES.items():
         own = tuple(t.label for t in tubes if t.label.startswith((f"SP-{name}", f"PN-{name}")))
         reach = sleeve[side].length_m + CLEAR_M

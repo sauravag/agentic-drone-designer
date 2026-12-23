@@ -392,10 +392,11 @@ def with_sheets(geometry: TabGeometry, tab_sheets: int, former_sheets: int,
 @dataclass(frozen=True)
 class TabReport:
     """What the kit says of its side plates: the worst ratio, and the reason not to build it when that is over 1 or
-    when the check could not run (`worst` is None then)."""
+    when the check could not run (`worst` is None then). A flat pod's also says whether the nose holds its motor."""
 
     worst: Optional[TabCheck]
     fault: Optional[str]  # None when every check passes
+    mount_fault: Optional[str] = None  # the share of `fault` that no other pod cures (`motor_mount`; flat pods only)
 
     @property
     def is_ready(self) -> bool:

@@ -38,7 +38,7 @@ from src.tools.fabrication.kit_structure import (STRUCTURE_CLEARANCE_M, Box3, cl
                                                  clear_payload_stations, component_box, structure_boxes)
 from src.tools.fabrication.refusals import PodSide
 from src.tools.fabrication.side_plate_tabs import passes
-from src.tools.fabrication.slider_fit import fits_kit, seat_low
+from src.tools.fabrication.slider_fit import fits_kit, seat_low, side_too_small
 from src.tools.fabrication.spar_choice import wing_box_overwrap
 from src.tools.fabrication.tubes import plate_loads
 from src.tools.fabrication.wing_joint import seated_layout, settled_joint
@@ -117,8 +117,9 @@ def default_station_layout(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape
 def stand_in_battery(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, settings: FabricationSettings,
                      others: Sequence[PlacedComponent] = (), *, fit_overwrap: bool = True) -> PlacedComponent:
     """The battery in a flat pod as low as the formers allow, at the first place beside the wing's tubes that holds it:
-    just ahead of the fore former, else just behind the tubes and their wrap, clear of the `others`. A longer pod is
-    asked for when neither does."""
+    just ahead of the fore former, else just behind the tubes and their wrap, clear of the `others`. When neither does
+    the refusal names the side of the pod that fails: the section, when it is too small for the battery anywhere, else
+    the length."""
     spar = stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), settings, fit_overwrap=fit_overwrap)
     wrap = wing_box_overwrap(layout, spar, plate_loads(sizing, settings), settings, fit=fit_overwrap)
     ahead_m, behind_m = battery_limits_m(wing_box_mount(layout, spar, settings), spar,
@@ -132,7 +133,8 @@ def stand_in_battery(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLay
         if fits_kit(placed, layout, settings) and clear_of_structure(placed, boxes):
             return placed
     raise KitUnavailable(f"the battery, {battery.size_m[0] * MM_PER_M:.0f} mm long, has no place beside the wing's "
-                         f"tubes in a pod {layout.pod.length_m * MM_PER_M:.0f} mm long", grows="length")
+                         f"tubes in a pod {layout.pod.length_m * MM_PER_M:.0f} mm long",
+                         grows=side_too_small(battery, layout, settings) or "length")
 
 
 def default_station_kit(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
@@ -148,11 +150,12 @@ def default_station_kit(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
 
 @dataclass(frozen=True)
 class PodRefusal:
-    """Why no kit builds on a pod: the kit's own text, the side of the pod that has to grow (`KitUnavailable.grows`),
-    the size it needs when that is known, and the refusal's `cause` (e.g. `overwrap_gap`; None for a plain one)."""
+    """Why no kit builds on a pod: the kit's own text, the side of the pod that has to grow (`KitUnavailable.grows`;
+    None when no pod cures it), the size it needs when that is known, and the refusal's `cause`
+    (e.g. `overwrap_gap`; None for a plain one)."""
 
     text: str
-    grows: PodSide = "width"
+    grows: Optional[PodSide] = "width"
     needed_m: Optional[float] = None
     cause: Optional[str] = None
 
@@ -165,10 +168,12 @@ def refusal_of(exc: Exception) -> PodRefusal:
 
 def _not_ready(kit: Kit) -> Optional[PodRefusal]:
     """A flat pod's kit that is not ready to build. A deeper wing box carries more; what is stuck needs room beside
-    it."""
+    it; no pod gives a motor in the nose the mount it lacks (`motor_mount`)."""
     report = kit.side_plates
     if report is None or report.is_ready:
         return None
+    if report.fault is not None and report.fault == report.mount_fault:
+        return PodRefusal(report.fault, None)
     is_weak = report.worst is not None and not passes((report.worst,))
     return PodRefusal(report.fault or "the kit is not ready to build", "height" if is_weak else "width")
 
@@ -187,12 +192,10 @@ def _refusal(sizing_json: str, bom_json: str, pod: PodShape, settings_json: str,
     return None if pod.is_round else _not_ready(kit)
 
 
-def _pod_key(pod: PodShape) -> PodShape:
-    """`pod` with its section rounded to POD_KEY_DECIMALS, so that two pods equal but for rounding share an answer."""
-    width, height = (round(side, POD_KEY_DECIMALS) for side in (pod.width_m, pod.height_m))
-    if pod.is_round:
-        return PodShape.round_pod(width, pod.length_m)
-    return PodShape(width, height, round(pod.corner_radius_m, POD_KEY_DECIMALS), pod.length_m)
+def _asked_pod(pod: PodShape) -> PodShape:
+    """The pod the kit is built on. A flat one as it is: rounded, it could be smaller than the battery it was sized for.
+    A round one's diameter is rounded to POD_KEY_DECIMALS, as its kits always were."""
+    return PodShape.round_pod(round(pod.width_m, POD_KEY_DECIMALS), pod.length_m) if pod.is_round else pod
 
 
 def pod_refusal(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: FabricationSettings, *,
@@ -200,7 +203,7 @@ def pod_refusal(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings:
     """None when the kit builds on `pod` at DEFAULT_WING_STATION around the fixed parts, else why not. Cached (the pod
     search asks the same pods over and over). `fit_overwrap` False: the overwrap's fit between the wing-box plates
     unchecked (`build_kit`)."""
-    return _refusal(_json(sizing), _json(bom), _pod_key(pod), _json(settings), fit_overwrap)
+    return _refusal(_json(sizing), _json(bom), _asked_pod(pod), _json(settings), fit_overwrap)
 
 
 def kit_refusal(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,

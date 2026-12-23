@@ -783,6 +783,11 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
 >   (`seat_low`, `fits_kit` and the rest, moved so that the gate can use them).
 > - The avionics' room under the box is looked at in one station. The tubes' height comes from the joint alone, and the
 >   floor was the same to 0.03 mm at every station that builds.
+> - `KitPod` has a third field, `refusal`: why no kit can be built on the pod found. The closure returns its text and books
+>   no kit, also for a kit that is not ready.
+> - **For Task 11:** a flat kit whose nose does not hold its motor is not ready (`motor_mount.py`). That is g1 and g1_hand:
+>   a firewall of 8 to 9 mm for a 32 mm motor plate, and 100 mm from there to the crutch. The pushers' boom mounts stand
+>   24 to 75 mm behind the crutch and join it through the cover alone; the build sheet lists that as not checked.
 > - For Task 13b: on its 687 mm pod g1_hand misses 0.1 mm of height at station 0.38. At 780 mm it builds there.
 
 **Files:**

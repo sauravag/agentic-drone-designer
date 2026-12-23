@@ -12,7 +12,8 @@ from typing import Sequence
 
 import build123d as bd
 
-from src.tools.aero_cad.components import COMPONENT_GAP_M
+from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
+from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.aero_cad.structure import STATION_EPS
 from src.tools.fabrication.cover_doublers import crutch_notches
 from src.tools.fabrication.crutch_rails import check_rails, plan_rails, tab_filled
@@ -43,15 +44,20 @@ def _crutch_outline(frame: Frame) -> bd.Face:
     return bd.Face(bd.Wire.make_polygon(upper + lower, close=True))
 
 
-def _crutch_openings(frame: Frame) -> list[tuple[str, Box2]]:
+def _is_nose_camera(component: PlacedComponent) -> bool:
+    """The camera under the nose (`placed.chin_payload`), not a payload inside the pod."""
+    return component.name == PAYLOAD_NAME and not component.is_internal
+
+
+def _crutch_openings(frame: Frame) -> list[tuple[PlacedComponent, Box2]]:
     """Footprint + COMPONENT_GAP_M (half each side) under each internal component and each component crossing
     the crutch plane, in aircraft x, y."""
     x0, x1 = frame.crutch_x
     gap, half_t = COMPONENT_GAP_M / 2.0, frame.crutch_t_m / 2.0
     hits = [c for c in frame.components if overlaps(c, 0, x0, x1, gap)
             and (c.is_internal or overlaps(c, 2, -half_t, half_t, gap))]
-    return [(c.name, (c.x_min - gap, c.center_m[1] - (c.size_m[1] + COMPONENT_GAP_M) / 2.0,
-                      c.x_max + gap, c.center_m[1] + (c.size_m[1] + COMPONENT_GAP_M) / 2.0)) for c in hits]
+    return [(c, (c.x_min - gap, c.center_m[1] - (c.size_m[1] + COMPONENT_GAP_M) / 2.0,
+                 c.x_max + gap, c.center_m[1] + (c.size_m[1] + COMPONENT_GAP_M) / 2.0)) for c in hits]
 
 
 def _crutch_slots(frame: Frame) -> list[Cut]:
@@ -91,8 +97,9 @@ def crutch_part(frame: Frame) -> KitPart:
     tips trimmed, inner ends shortened within the gap allowance, else refused: `crutch_rails`, ruling K-51)."""
     least, edge = frame.settings.crutch_rail_min_m, _crutch_edge(frame)
     is_flat = not frame.layout.pod.is_round
-    plans = [(name, plan_rails(name, box, edge, least, COMPONENT_GAP_M / 2.0, may_start_behind=is_flat))
-             for name, box in _crutch_openings(frame)]
+    plans = [(c.name, plan_rails(c.name, box, edge, least, COMPONENT_GAP_M / 2.0,
+                                 may_start_behind=is_flat and _is_nose_camera(c)))
+             for c, box in _crutch_openings(frame)]
     cuts = [(name, rect_face(*box)) for name, plan in plans for box in (plan.opening, *plan.trims)]
     body = _crutch_body(frame, _crutch_outline(frame), cuts)
     slots = _crutch_slots(frame)

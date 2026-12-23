@@ -6,6 +6,7 @@ import random
 from typing import Any, Final, Iterator, Optional
 from unittest import mock
 
+import build123d as bd
 import pytest
 
 pytest.importorskip("build123d")
@@ -17,12 +18,13 @@ from src.tools.aero_cad.layout import AILERON_ETA, DEFAULT_WING_STATION, layout_
 from src.tools.aero_cad.structure import RIB_PITCH_M  # noqa: E402
 from src.tools.as_built import closure, pod_growth  # noqa: E402
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
-from src.tools.fabrication import (crutch_rails, epp_kit, fuselage_parts, hatch, kit_gate, kit_pod,  # noqa: E402
-                                   wing_parts)
+from src.tools.fabrication import (crutch, crutch_rails, epp_kit, fuselage_parts, hatch, kit_gate,  # noqa: E402
+                                   kit_pod, wing_parts)
 from src.tools.fabrication.flat_box import WingBoxOffSection  # noqa: E402
 from src.tools.fabrication.flat_wing_box import choose_box  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitUnavailable, part_solid  # noqa: E402
 from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M  # noqa: E402
+from src.tools.fabrication.rib_outline import rect_face  # noqa: E402
 from src.tools.fabrication.side_plate_tabs import TabCheck, TabReport  # noqa: E402
 from src.tools.fabrication.spar_choice import wing_spar_choice  # noqa: E402
 from src.tools.fabrication.tubes import TubeStock, all_refused, plate_loads  # noqa: E402
@@ -31,10 +33,11 @@ from src.tools.sizing.pod_contents import PodContents, best_pod, pod_for  # noqa
 from src.tools.sizing.pod_record import joint_record_of, sized_pod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from src.tools.sizing.wing_seat import WingJoint, least_pod_width_m  # noqa: E402
-from tests.pod_fixtures import FLAT_CASES, S, closed_design, contents_design, on_pod  # noqa: E402
+from tests.pod_fixtures import FLAT_CASES, S, closed_design, contents_design, flat_kit, on_pod  # noqa: E402
 from tests.reference_designs import CASES as REQUIREMENTS  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = tuple(FLAT_CASES)
+MOTOR_IN_THE_NOSE: Final[tuple[str, ...]] = ("g1", "g1_hand")
 SEED: Final[int] = 9
 RANDOM_CASES: Final[int] = 300
 JOINT: Final[WingJoint] = WingJoint(socket_od_m=0.014, wrap_length_m=0.080, boss_m=0.003, wood_over_m=0.011)
@@ -71,23 +74,31 @@ def found() -> dict[str, Found]:
     return results
 
 
-def _refused(grows: str, text: str = "a check") -> Any:
+def _refused(grows: Optional[str], text: str = "a check") -> Any:
     return kit_gate.PodRefusal(text, grows)
 
 
 # ------------------------------------------------------------------------------------------- the four designs ---
 @pytest.mark.parametrize("case", CASES)
-def test_every_kit_found_is_ready_and_took_few_builds(found: dict[str, Found], case: str) -> None:
+def test_every_kit_found_is_ready_but_for_a_motor_in_the_nose(found: dict[str, Found], case: str) -> None:
+    """Both pushers are ready. The two with the motor on a firewall ahead of the camera pass every other check, and say
+    why they are not; the search carries the reason with the pod and builds no more kits for it."""
     f = found[case]
-    assert f.kit.side_plates is not None and f.kit.side_plates.is_ready, f.kit.side_plates
-    assert f.builds <= 3
+    report, refusal = f.kit.side_plates, f.kit_pod.refusal
+    assert report is not None and report.worst is not None and report.worst.ratio <= 1.0
+    assert f.builds == 1
+    if case in MOTOR_IN_THE_NOSE:
+        assert report.fault == report.mount_fault is not None
+        assert (refusal.text, refusal.grows) == (report.fault, None)
+    else:
+        assert report.is_ready and refusal is None
     assert not f.kit_pod.pod.is_round and f.kit_pod.pod.length_m == f.start.length_m
 
 
 @pytest.mark.parametrize("case", ["g1_vtail"])
 def test_the_search_keeps_the_contents_pod_when_the_kit_builds(found: dict[str, Found], case: str) -> None:
     f = found[case]
-    assert f.kit_pod.pod == f.start and f.builds == 1
+    assert f.kit_pod.pod == f.start
     assert (f.start.width_m, f.start.height_m) == (pytest.approx(0.1161, abs=1e-4), pytest.approx(0.1073, abs=1e-4))
     assert f.kit_pod.joint.socket_od_m == pytest.approx(0.016)
 
@@ -155,6 +166,176 @@ def test_the_battery_needs_a_place_beside_the_tubes_not_under_them(found: dict[s
     assert start < battery.x_min and battery.x_max < end
 
 
+def _mount_fault(nose: Any, kit: Kit, **changes: Any) -> Optional[str]:
+    parts = {p.label: p for p in kit.parts}
+    return nose.mount_fault([changes.get(label.replace("-", "_"), part) for label, part in parts.items()], S)
+
+
+@pytest.mark.parametrize(("case", "firewall_mm", "gap_mm"), [("g1", "8.2 x 7.3", "100"),
+                                                              ("g1_hand", "9.4 x 8.6", "100")])
+def test_a_motor_the_firewall_cannot_hold_is_said_in_plain_words(found: dict[str, Found], case: str,
+                                                                 firewall_mm: str, gap_mm: str) -> None:
+    fault = found[case].kit.side_plates.fault
+    assert fault.startswith("Do not build or fly this kit: ")
+    assert f"the firewall is only {firewall_mm} mm, and the plate MP-C that holds the motor is 32.2 mm across" in fault
+    assert f"the crutch starts {gap_mm} mm behind the firewall, so nothing carries the motor's pull" in fault
+    assert found[case].kit.notes[0].startswith(fault)
+
+
+def test_a_firewall_wide_enough_and_on_the_crutch_holds_the_motor() -> None:
+    """The fixtures' g1 has no camera: its firewall stands a tenth of the way back, on the crutch. Each half of the rule
+    is then broken by itself."""
+    from src.tools.fabrication import motor_mount  # noqa: PLC0415
+    kit = flat_kit("g1", None, True).kit
+    assert kit.side_plates.is_ready and _mount_fault(motor_mount, kit) is None
+    parts = {p.label: p for p in kit.parts}
+    small = [dataclasses.replace(parts[label], outline=rect_face(-0.015, -0.015, 0.015, 0.015))
+             for label in ("FW-1a", "FW-1b")]
+    said = _mount_fault(motor_mount, kit, FW_1a=small[0], FW_1b=small[1]) or ""
+    assert "the firewall is only 30.0 x 30.0 mm" in said and "the crutch starts" not in said
+    label = next(name for name in ("C-1", "C-1a") if name in parts)
+    back = dataclasses.replace(parts[label], location=bd.Location((0.004, 0.0, 0.0)) * parts[label].location)
+    said = _mount_fault(motor_mount, kit, **{label.replace("-", "_"): back}) or ""
+    assert "the crutch starts 4 mm behind the firewall" in said and "the firewall is only" not in said
+    without = [p for p in kit.parts if p.label != "MP-C"]
+    assert motor_mount.mount_fault(without, S) is None  # a motor on the tail boom
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_bulkheads_step_says_what_can_be_built(found: dict[str, Found], case: str) -> None:
+    note = next(n for n in found[case].kit.notes if n.startswith("Order of assembly"))
+    assert "bulkheads to its ends" not in note
+    box = {p.label: part_solid(p, S).bounding_box() for p in found[case].kit.parts}
+    ahead = box["C-1"].min.X - box["FW-1b"].max.X
+    behind = box["BM-1"].min.X - box["C-1"].max.X
+    assert f"FW-1a and FW-1b, glued face to face, stand {ahead * 1e3:.0f} mm ahead of the crutch" in note
+    assert f"BM-1 and BM-2 stand {behind * 1e3:.0f} mm and more behind the crutch" in note
+    fixture = next(n for n in flat_kit(case).kit.notes if n.startswith("Order of assembly"))
+    assert "glue FW-1a and FW-1b together and onto the crutch's front end" in fixture
+    assert "the tail boom's loads, and a pusher motor's: they reach the crutch through the cover alone" in \
+        found[case].kit.notes[0]
+
+
+# ----------------------------------------------------------------------------------- what the search hands on ---
+@pytest.mark.parametrize("seed", range(12))
+def test_a_battery_that_fits_its_pod_exactly_is_not_refused_for_a_rounding(monkeypatch: pytest.MonkeyPatch,
+                                                                           seed: int) -> None:
+    """Sizing's pod is smaller than the contents, whose own pod then holds the battery to the last digit."""
+    rng = random.Random(SEED + seed)
+    sizing, bom = contents_design("g1_vtail")
+    small = on_pod(sizing, PodShape.flat(0.09, 0.08, 0.5))
+    sizes = {side: getattr(bom.battery, side) + rng.uniform(-0.003, 0.003)
+             for side in ("length_m", "width_m", "height_m")}
+    changed = bom.model_copy(update={"battery": bom.battery.model_copy(update=sizes)})
+    ready = mock.Mock(side_plates=TabReport(None, None))
+    monkeypatch.setattr(kit_gate, "build_kit", lambda *_, **__: ready)
+    result = kit_pod.kit_pod(small, changed, S)
+    assert result.refusal is None, result.refusal
+
+
+def test_the_gate_builds_on_the_pod_it_is_asked_about(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[PodShape] = []
+    monkeypatch.setattr(kit_gate, "default_station_kit", lambda _s, _b, pod, *_, **__: seen.append(pod) or mock.Mock(
+        side_plates=TabReport(None, None)))
+    sizing, bom = contents_design("g1")
+    pods = [PodShape.flat(0.1234567891 + k * 1e-9, 0.1098765432, 0.7123456789) for k in range(2)]
+    assert [kit_gate.pod_refusal(sizing, bom, pod, S) for pod in pods] == [None, None] and seen == pods
+
+
+@pytest.mark.parametrize("grows", ["length", "width", "height", None])
+def test_the_search_and_the_closure_hand_on_why_no_kit_builds(monkeypatch: pytest.MonkeyPatch,
+                                                              grows: Optional[str]) -> None:
+    """Whatever the kind: also a kit that builds but is never ready."""
+    refusal = _refused(grows, "the kit's own reason")
+    _, result, asked = _search(monkeypatch, lambda _pod: refusal)
+    assert result.refusal == refusal
+    assert grows is not None or len(asked) == 1  # nothing grows for what no pod cures
+    monkeypatch.setattr(closure, "default_station_kit", lambda *_: pytest.fail("a refused kit is not built again"))
+    sizing, bom = contents_design("g1")
+    assert closure._kit_built(sizing, bom, 0.1113, S) == (None, "the kit's own reason")
+
+
+@pytest.mark.parametrize(("check", "said"), [(0, "no room for its rails"), (2, "the avionics have")])
+def test_sliders_that_never_fit_reach_the_closure(monkeypatch: pytest.MonkeyPatch, check: int, said: str) -> None:
+    sizing, bom = contents_design("g1")
+    monkeypatch.setattr(kit_pod, "_CHECKS", (kit_pod._CHECKS[check],))
+    if check == 0:
+        monkeypatch.setattr(kit_pod, "side_too_small", lambda *_: "width")
+    else:
+        monkeypatch.setattr(kit_pod, "wing_box_floor_m", lambda *_, **__: -0.050)
+    built, refusal = closure._kit_built(sizing, bom, 0.1113, S)
+    assert built is None and said in (refusal or "")
+
+
+def test_a_refusal_after_the_last_cure_is_not_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A new check refuses every pod a little wider: the search stops after MAX_CURES, a few millimetres on, with what
+    refuses the pod it ends on."""
+    def refusal(pod: PodShape) -> Any:
+        letters = "".join(chr(ord("a") + int(digit)) for digit in str(int(pod.width_m / 1e-4)))
+        return _refused("width", f"check {letters}")
+    start, result, _ = _search(monkeypatch, refusal)
+    assert result.refusal == refusal(result.pod)
+    grown = result.pod.width_m - start.width_m
+    assert 0.0 < grown <= kit_pod.MAX_CURES * (kit_pod.POD_DIAMETER_TOLERANCE_M + 1e-4)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_battery_and_the_bay_fit_end_to_end(found: dict[str, Found], case: str) -> None:
+    """The battery at the aft end of the full section, the bay a gap ahead of it: both pass the kit's own fit check. A
+    pod 5 mm shorter is refused, and asks for length."""
+    f = found[case]
+    pod, layout = f.kit_pod.pod, kit_gate.default_station_layout(f.sizing, f.bom, f.kit_pod.pod, S)
+    battery, bay = (kit_pod.seat_low(item, pod, S) for item in components.sliders(f.sizing, f.bom))
+    last = battery.at_x(pod.constant_section_m[1] - 0.012 - battery.size_m[0] / 2)
+    first = bay.at_x(last.x_min - 0.010 - bay.size_m[0] / 2)
+    assert kit_pod.fits_kit(last, layout, S) and kit_pod.fits_kit(first, layout, S)
+    bare = on_pod(f.sizing, PodShape.flat(0.09, 0.08, 0.5))
+    design = kit_pod._FlatDesign(bare, f.bom, S, True)
+    assert kit_pod._slider_refusal(design, pod) is None
+    shorter = kit_pod._slider_refusal(design, PodShape.flat(pod.width_m, pod.height_m, pod.length_m - 0.005))
+    assert shorter is not None and shorter.grows == "length" and "end to end" in shorter.text
+
+
+@pytest.mark.parametrize(("side", "more_m", "grows"), [("width_m", 0.010, "width"), ("height_m", 0.012, "height"),
+                                                       ("length_m", 0.130, "length")])
+def test_a_battery_without_a_place_names_the_side_that_fails(side: str, more_m: float, grows: str) -> None:
+    sizing, bom = contents_design("g1")
+    layout = kit_gate.default_station_layout(sizing, bom, sized_pod(sizing), S)
+    larger = bom.battery.model_copy(update={side: getattr(bom.battery, side) + more_m})
+    with pytest.raises(KitUnavailable, match="no place beside the wing's tubes") as refused:
+        kit_gate.stand_in_battery(sizing, bom.model_copy(update={"battery": larger}), layout, S)
+    assert refused.value.grows == grows
+
+
+def test_two_flat_pods_of_one_width_are_two_states_of_the_closure() -> None:
+    sizing, bom = contents_design("g1")
+
+    def key(pod: PodShape) -> Any:
+        return closure.ClosureState(sizing, bom, None, BuiltMass({}, pod, 0.11)).key
+    pod = PodShape.flat(0.112, 0.103, 0.687)
+    assert key(pod) == key(PodShape.flat(0.112, 0.103, 0.687))
+    assert len({key(pod), key(PodShape.flat(0.112, 0.105, 0.687)), key(PodShape.flat(0.112, 0.103, 0.70))}) == 3
+
+
+@pytest.mark.parametrize("is_internal", [True, False])
+def test_only_the_nose_cameras_opening_may_take_the_crutchs_front(monkeypatch: pytest.MonkeyPatch,
+                                                                  is_internal: bool) -> None:
+    f_sizing, bom = contents_design("g1")
+    pod = sized_pod(f_sizing).widened_to(0.1123)
+    layout = kit_gate.default_station_layout(f_sizing, bom, pod, S)
+    camera = dataclasses.replace(components.payload(bom, layout), is_internal=is_internal)
+    asked: dict[str, bool] = {}
+    real = crutch.plan_rails
+
+    def record(name: str, *args: Any, may_start_behind: bool = False) -> Any:
+        asked[name] = may_start_behind
+        return real(name, *args, may_start_behind=True)
+    monkeypatch.setattr(crutch, "plan_rails", record)
+    spar = wing_spar_choice(f_sizing, layout, load_airfoil(layout.airfoil), S)
+    fuselage_parts.fuselage_parts(layout, spar, (camera,), S, loads=plate_loads(f_sizing, S))
+    assert asked == {"payload": not is_internal}
+
+
 @pytest.mark.parametrize(("station", "is_ahead"), [(0.30, False), (0.50, True)])
 def test_the_stand_in_battery_takes_the_first_place_a_hatch_can_open_over(found: dict[str, Found], station: float,
                                                                           is_ahead: bool) -> None:
@@ -212,7 +393,7 @@ def test_a_pod_as_the_contents_leave_it_fits_the_kit_unless_the_wrap_does_not(fi
 
 
 def test_the_closure_books_a_flat_kit_with_its_joint(found: dict[str, Found]) -> None:
-    f = found["g1"]
+    f = found["g1_vtail"]
     built, refusal = closure._kit_built(f.sizing, f.bom, f.start.width_m, S)
     assert refusal is None and built is not None
     assert (built.pod, built.wing_joint) == (f.kit_pod.pod, f.kit_pod.joint)

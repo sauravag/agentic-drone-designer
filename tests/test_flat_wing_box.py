@@ -343,9 +343,10 @@ def test_every_link_of_the_load_path_has_a_check_or_a_line() -> None:
     for link in ("ribs where they bear on the spar", "glue of the sleeves", "formers the plates only pass through",
                  "bending of the formers", "between a former's own sheets", "the formers' glue to the crutch",
                  "the balsa cover away from",
-                 "tubes' extra bending fore and aft", "fatigue", "23.349(b)", "nose-first crash"):
+                 "tubes' extra bending fore and aft", "fatigue", "23.349(b)", "nose-first crash",
+                 "the tail boom's loads, and a pusher motor's"):
         assert link in said
-    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 15
+    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 16
     note = flat_kit("g1").kit.notes[0]
     assert all(line in note for line in flat_wing_box.NOT_CHECKED)
 
@@ -512,7 +513,8 @@ def test_one_more_sheet_is_the_cure_and_too_much_load_is_refused() -> None:
 def _moves(built: FlatKit) -> tuple[joint_assembly.Move, ...]:
     chosen, _ = _box_parts(built)
     mount = wing_box_mount(built.layout, built.kit.spar, S, chosen.box)
-    return joint_assembly.steps(built.kit.parts, built.kit.tubes, mount, built.kit.wing_bolt, built.layout.pod.height_m)
+    return joint_assembly.steps(built.kit.parts, built.kit.tubes, mount, built.kit.wing_bolt,
+                                built.layout.pod.height_m, S)
 
 
 @pytest.mark.parametrize(("case", "station"), [*EVERY_STATION, *((c, FLAT_CASES[c].balanced) for c in FLAT_CASES)])

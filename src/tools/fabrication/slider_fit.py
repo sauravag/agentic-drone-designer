@@ -3,12 +3,14 @@ low it can sit in them (SI, aircraft frame; moved out of `kit_pod`, unchanged). 
 battery and the packer share it."""
 
 import dataclasses
+from typing import Optional
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.clearances import former_reach_m
 from src.tools.fabrication.formers import TAB_ROOM_M
+from src.tools.fabrication.refusals import PodSide
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M
 from src.tools.sizing.pod_shape import PodSection, PodShape
 
@@ -73,3 +75,13 @@ def crutch_rails_fit(item: PlacedComponent, layout: AircraftLayout, settings: Fa
 def fits_kit(item: PlacedComponent, layout: AircraftLayout, settings: FabricationSettings) -> bool:
     """Both kit rules for a slider: its former openings keep their webs and its crutch rails keep their width."""
     return fits_kit_formers(item, layout, settings) and crutch_rails_fit(item, layout, settings)
+
+
+def side_too_small(item: PlacedComponent, layout: AircraftLayout, settings: FabricationSettings) -> Optional[PodSide]:
+    """The side of the full section that is too small for the seated item, wherever it stands along the pod: the width
+    when the crutch keeps no rail beside it, the height when the formers have no room for its opening; None when both
+    hold it."""
+    middle = item.at_x(0.5 * layout.pod.length_m)
+    if not crutch_rails_fit(middle, layout, settings):
+        return "width"
+    return None if fits_kit_formers(middle, layout, settings) else "height"

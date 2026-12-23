@@ -20,8 +20,9 @@ the pod that has to grow (`KitUnavailable.grows`). Only that side does, by as li
 to the size it needs when the check knows it, else in growing steps and back by halves. The other sides follow the
 contents. While a refusal is being cured only the check that made it is asked again, so the whole kit is seldom built
 more than once. The battery has no rule here: it stands beside the wing's tubes, never under them. A refusal that asks
-for length ends the search (the balance search tries longer pods). So does one that no pod up to MAX_POD_GROWTH cures:
-no side is grown in vain, and the kit refuses with that reason.
+for length ends the search (the balance search tries longer pods). So does one that no pod up to MAX_POD_GROWTH cures,
+and one that has nothing to do with the pod's size (a motor the nose cannot hold): no side is grown in vain. The pod
+found then carries the reason (`KitPod.refusal`), and the closure books no kit.
 """
 
 import logging
@@ -47,7 +48,7 @@ from src.tools.fabrication.kit_gate import (PodRefusal, default_station_layout, 
                                             settled_on)
 from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M
 from src.tools.fabrication.slider_fit import (  # noqa: F401  (re-exported: callers import these from here)
-    crutch_rails_fit, fits_kit, fits_kit_formers, seat_low)
+    crutch_rails_fit, fits_kit, fits_kit_formers, seat_low, side_too_small)
 from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
 from src.tools.fabrication.tubes import FIT_EPS_M, OTHER_ROOTS_REFUSED, KitUnavailable, SparPlan, plate_loads
 from src.tools.sizing.layouts import PusherBoomClearanceError
@@ -73,10 +74,13 @@ SIZING_STATIONS: Final[tuple[float, ...]] = (DEFAULT_WING_STATION, *WING_STATION
 
 @dataclass(frozen=True)
 class KitPod:
-    """The pod the kit needs, and in a flat one the wing's joint as the kit settles it there (None without a kit)."""
+    """The pod the kit needs, and in a flat one the wing's joint as the kit settles it there (None without a kit) and
+    why the kit cannot be built on it (None when it can). A round pod's search only logs its reason: its kit says it
+    when it is built."""
 
     pod: PodShape
     joint: Optional[WingJoint] = None
+    refusal: Optional[PodRefusal] = None
 
 
 # ----------------------------------------------------------------------------------------------- round pods ---
@@ -264,19 +268,23 @@ class _FlatDesign:
 
 
 def _slider_refusal(design: _FlatDesign, pod: PodShape) -> Optional[PodRefusal]:
-    """The battery's and the bay's openings in the crutch and the formers. The contents' pod has the default stock's
-    margins; other stock may need more."""
+    """The battery's and the bay's openings in the crutch and the formers, and the length of all the contents end to
+    end, in whatever order. The contents' pod has the default stock's margins; other stock may need more."""
     try:
         layout = layout_from_sizing(design.sizing, DEFAULT_WING_STATION, pod)
     except PusherBoomClearanceError as exc:
         return refusal_of(exc)
     for item in components.sliders(design.sizing, design.bom):
-        seated = seat_low(item, pod, design.settings).at_x(0.5 * pod.length_m)
-        if not crutch_rails_fit(seated, layout, design.settings):
-            return PodRefusal(f"the crutch has no room for its rails beside the {item.name}", "width")
-        if not fits_kit_formers(seated, layout, design.settings):
-            return PodRefusal(f"the formers have no room for the {item.name}'s opening", "height")
-    return None
+        side = side_too_small(seat_low(item, pod, design.settings), layout, design.settings)
+        if side == "width":
+            return PodRefusal(f"the crutch has no room for its rails beside the {item.name}", side)
+        if side is not None:
+            return PodRefusal(f"the formers have no room for the {item.name}'s opening", side)
+    row_m = pod_for(components.pod_contents(design.sizing, design.bom), True, min_width_m=pod.width_m).length_m
+    if layout.pod.length_m >= row_m - FIT_EPS_M:
+        return None
+    return PodRefusal(f"the battery, the avionics and what else rides in the pod need a pod {row_m * MM_PER_M:.0f} mm "
+                      f"long to stand end to end, and it is {layout.pod.length_m * MM_PER_M:.0f} mm", "length", row_m)
 
 
 def _joint_refusal(design: _FlatDesign, pod: PodShape) -> Optional[PodRefusal]:
@@ -340,8 +348,8 @@ def _cured_size_m(is_refused_at: Callable[[float], bool], size_m: float, cap_m: 
 def _cured(design: _FlatDesign, pod: PodShape, asked: tuple[float, float], check: _Check, refusal: PodRefusal,
            caps: tuple[float, float]) -> Optional[tuple[float, float]]:
     """The (width, height) to ask for next, so that `check` no longer refuses the pod for this reason; None when no pod
-    within the `caps` cures it, or when it asks for length."""
-    if refusal.grows == "length":
+    within the `caps` cures it, or when neither side has to do with it."""
+    if refusal.grows is None or refusal.grows == "length":
         return None
     is_width = refusal.grows == "width"
     cap_m, now_m = (caps[0], pod.width_m) if is_width else (caps[1], pod.height_m)
@@ -357,34 +365,32 @@ def _cured(design: _FlatDesign, pod: PodShape, asked: tuple[float, float], check
     return None if needed_m is None or needed_m > cap_m else sizes(needed_m)
 
 
-def _smallest_flat_pod(design: _FlatDesign, anchor_m: Optional[float]) -> PodShape:
-    """The search of a flat pod (module docstring)."""
+def _smallest_flat_pod(design: _FlatDesign, anchor_m: Optional[float]) -> tuple[PodShape, Optional[PodRefusal]]:
+    """The search of a flat pod (module docstring), and what still refuses the pod it ends on."""
     asked, pod = (0.0, 0.0), design.pod_at()
     contents_m = pod_for(components.pod_contents(design.sizing, design.bom), True).width_m
     caps = MAX_POD_GROWTH * max(contents_m, anchor_m or pod.width_m), MAX_POD_GROWTH * pod.height_m
-    for _ in range(MAX_CURES):
-        found = _first_refusal(design, pod, _CHECKS)
-        if found is None:
-            return pod
-        check, refusal = found
-        following = _cured(design, pod, asked, check, refusal, caps)
+    found, cures = _first_refusal(design, pod, _CHECKS), 0
+    while found is not None:
+        following = _cured(design, pod, asked, *found, caps) if cures < MAX_CURES else None
         if following is None:
-            break
-        asked, pod = following, design.pod_at(*following)
-    logger.warning("the pod search ends at %.1f x %.1f x %.1f mm, where growing did not help: %s",
-                   *(MM_PER_M * side for side in (pod.width_m, pod.height_m, pod.length_m)), refusal.text)
-    return pod
+            logger.warning("the pod search ends at %.1f x %.1f x %.1f mm, which is refused: %s",
+                           *(MM_PER_M * side for side in (pod.width_m, pod.height_m, pod.length_m)), found[1].text)
+            return pod, found[1]
+        asked, pod, cures = following, design.pod_at(*following), cures + 1
+        found = _first_refusal(design, pod, _CHECKS)
+    return pod, None
 
 
 def _flat_kit_pod(design: _FlatDesign, anchor_m: Optional[float]) -> KitPod:
     if not kit_eligible(design.sizing):
         return KitPod(design.pod_at())
-    pod = _smallest_flat_pod(design, anchor_m)
+    pod, refusal = _smallest_flat_pod(design, anchor_m)
     try:
-        return KitPod(pod, settled_on(design.sizing, design.bom, pod, design.settings))
-    except (KitUnavailable, PusherBoomClearanceError) as exc:  # the kit refuses this pod too, in the same words
+        return KitPod(pod, settled_on(design.sizing, design.bom, pod, design.settings), refusal)
+    except (KitUnavailable, PusherBoomClearanceError) as exc:
         logger.warning("the wing's joint does not settle on the pod found: %s", exc)
-        return KitPod(pod)
+        return KitPod(pod, None, refusal or refusal_of(exc))
 
 
 # ----------------------------------------------------------------------------------------------- either pod ---
