@@ -1,6 +1,6 @@
-"""The plywood tabs that carry the wing's side plates in the pod's formers, and the plates themselves. Expected values are
-worked by hand in the comments, not read back from the code. The round kits are the four Group 1 references as closed on
-2026-12-23 (tests/data/closed_designs/README.txt)."""
+"""The plywood tabs that carry the wing's side plates in the pod's formers, and the plates themselves. Expected values
+are worked by hand in the comments, not read back from the code. The round kits are the four Group 1 references as
+closed on 2026-12-23 (tests/data/closed_designs/README.txt)."""
 
 import dataclasses
 import json
@@ -18,6 +18,8 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad import cad_packer
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.fabrication import build_kit as build_kit_module
+from src.tools.fabrication import side_plate_geometry
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.fuselage_parts import wing_box_mount
@@ -26,10 +28,11 @@ from src.tools.fabrication.kit_export import NOT_READY_BANNER, build_sheet_text
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.schemas.kit_readiness import kit_fault
 from src.tools.fabrication.load_case_basis import PLY_ROLLING_SHEAR_ALLOW_PA
-from src.tools.fabrication.side_plate_tabs import (NOT_CHECKED, TAB_OPTIONS, FormerWood, PlateHole, SidePlate,
-                                                   TabGeometry, TabRefusal, choose_tabs, fore_tab_load_n,
-                                                   pin_tab_load_n, plate_checks, round_geometry, side_load_n,
-                                                   tab_checks, tab_note, tab_report, with_sheets)
+from src.tools.fabrication.side_plate_geometry import glue_patch, round_geometry
+from src.tools.fabrication.side_plate_tabs import (NOT_CHECKED, TAB_OPTIONS, FormerWood, GluePatch, PlateHole,
+                                                   SidePlate, TabGeometry, TabRefusal, choose_tabs, fore_tab_load_n,
+                                                   pin_tab_load_n, plate_checks, side_load_n, tab_checks, tab_note,
+                                                   tab_report, with_sheets)
 from src.tools.fabrication.wing_joint_loads import JointCase, joint_cases
 from tests.cad_helpers import fitted_layout, real_components
 from tests.gate_fixtures import cad_artifacts
@@ -43,9 +46,11 @@ CASE: Final[JointCase] = JointCase("unsymmetrical lift", lift_n=200.0, torque_nm
 # a 14 mm sleeve in an 18 mm deep plate, 2 mm of wood above and below its hole; a boss with 6 mm above and 8 below
 BOLT: Final[PlateHole] = PlateHole("the wing bolt's hole", from_pin_tab_m=0.040, diameter_m=0.003, over_m=0.008,
                                    under_m=0.007)
+# the second tab sheet's lap: 10 x 16 mm, its middle 5 mm behind the former. J = 160 x (100 + 256) / 12 = 4747 mm4
+LAP: Final[GluePatch] = GluePatch(area_m2=160e-6, polar_m4=4746.7e-12, reach_m=0.009434, arm_m=0.005)
 PLATE: Final[SidePlate] = SidePlate(
     depth_m=0.018, hole_m=0.0144, sleeve_od_m=0.014, over_m=0.002, under_m=0.002, boss_over_m=0.006, boss_under_m=0.008,
-    boss_glue_m2=280e-6, lap_m2=80e-6, pin_from_pin_tab_m=0.015, holes=(BOLT,))
+    boss_glue_m2=280e-6, lap=LAP, pin_from_pin_tab_m=0.015, bolt_from_pin_tab_m=0.040, holes=(BOLT,))
 WITH_PLATE: Final[TabGeometry] = dataclasses.replace(G, plate=PLATE)
 
 
@@ -124,8 +129,9 @@ def test_the_plate_ahead_of_the_sleeve_by_hand() -> None:
     assert r["plate ahead of the sleeve"] == pytest.approx(1.5 * 170 / (18 * 6) / (7 / 1.5), rel=1e-3)
     # 170 N x 20 mm over a lever of 14.4 + 2 = 16.4 mm: 207.3 N on (2 + 6) x 3 mm2
     assert r["plate across the sleeve's hole"] == pytest.approx(207.3 / 24 / (23.44 / 1.5), rel=1e-3)
-    # half the load on 80 mm2 of lap: the plies' 3.723 MPa give way before the epoxy's 6.89
-    assert r["second tab sheet's glue"] == pytest.approx(85 / 80 / (3.723 / 1.5), rel=1e-3)
+    # half the load, 85 N, on 160 mm2: 0.5313 MPa. It acts in the middle of the former, 1.5 + 5 mm from the lap's
+    # middle: 552.5 N mm x 9.434 / 4746.7 = 1.0981 MPa at the far corner. The plies' 3.723 MPa give way before the epoxy
+    assert r["second tab sheet's glue"] == pytest.approx((0.5313 + 1.0981) / (3.723 / 1.5), rel=1e-3)
     assert PLY_ROLLING_SHEAR_ALLOW_PA < S.epoxy_lap_shear_pa
     single = _ratios(tab_checks(dataclasses.replace(WITH_PLATE, tab_sheets=1), (CASE,), S))
     assert "second tab sheet's glue" not in single
@@ -134,27 +140,47 @@ def test_the_plate_ahead_of_the_sleeve_by_hand() -> None:
 
 # ----------------------------------------------------------------------------------- the plate at the sleeve ---
 def test_the_plate_at_the_sleeve_by_hand() -> None:
+    # 200 N of lift, and 1 N m a side of torque held between sleeve and pin, 65 mm apart: 15.38 N more on the sleeve
     r = _ratios(plate_checks(WITH_PLATE, (CASE,), S))
-    assert r["plate bearing under the sleeve"] == pytest.approx(200 / (14 * 6) / 10.0, rel=1e-3)
+    assert r["plate bearing under the sleeve"] == pytest.approx(215.38 / (14 * 6) / 10.0, rel=1e-3)
     # two planes of 2 mm of plate and 6 mm of boss, 3 mm thick each, at the average as R32 has it
-    assert r["plate over the sleeve"] == pytest.approx(200 / 48 / (7 / 1.5), rel=1e-3)
-    assert r["sleeve boss's glue"] == pytest.approx(0.75 * 200 / 280 / (3.723 / 1.5), rel=1e-3)  # 6 of the 8 mm
+    assert r["plate over the sleeve"] == pytest.approx(215.38 / 48 / (7 / 1.5), rel=1e-3)
+    assert r["sleeve boss's glue"] == pytest.approx(0.75 * 215.38 / 280 / (3.723 / 1.5), rel=1e-3)  # 6 of the 8 mm
 
 
 def test_without_a_boss_the_plate_stands_alone() -> None:
     bare = dataclasses.replace(PLATE, boss_over_m=0.0, boss_under_m=0.0, boss_glue_m2=0.0)
     r = _ratios(plate_checks(dataclasses.replace(G, plate=bare), (CASE,), S))
-    assert r["plate over the sleeve"] == pytest.approx(200 / 12 / (7 / 1.5), rel=1e-3)
-    assert r["plate bearing under the sleeve"] == pytest.approx(200 / 42 / 10.0, rel=1e-3)
+    assert r["plate over the sleeve"] == pytest.approx(215.38 / 12 / (7 / 1.5), rel=1e-3)
+    assert r["plate bearing under the sleeve"] == pytest.approx(215.38 / 42 / 10.0, rel=1e-3)
     assert "sleeve boss's glue" not in r
 
 
 def test_the_plate_across_the_bolts_hole_by_hand() -> None:
-    # torque 1 N m a side: 1/0.065 = 15.38 N at the pin, 25 mm behind the bolt. Pin tab 50 N: 50 x 40 - 15.38 x 25 =
-    # 1615 N mm; the other way round 30 x 40 + 385 = 1585. Section 8 and 7 mm of wood round a 3 mm hole, 3 mm thick:
-    # centre 9.1 mm up, I = 1448.6 mm4, Z = 159.2 mm3: 10.15 MPa
+    # Torque 1 N m a side. Held between sleeve and pin: 1/0.065 = 15.38 N at the pin, 25 mm behind the bolt; pin tab
+    # 50 N: 50 x 40 - 15.38 x 25 = 1615 N mm, the other way round 30 x 40 + 385 = 1585. Held between bolt and pin, as
+    # the kit's own rule has it (`pin_station`): the whole 1000 N mm acts behind the bolt: 50 x 40 - 1000 = 1000, the
+    # other way round 30 x 40 + 1000 = 2200, the worst. Section 8 and 7 mm of wood round a 3 mm hole, 3 mm thick:
+    # centre 9.1 mm up, I = 1448.6 mm4, Z = 159.2 mm3: 13.82 MPa
     r = _ratios(plate_checks(WITH_PLATE, (CASE,), S))
-    assert r["plate across the wing bolt's hole"] == pytest.approx(10.15 / (23.44 / 1.5), rel=1e-3)
+    assert r["plate across the wing bolt's hole"] == pytest.approx(13.82 / (23.44 / 1.5), rel=1e-3)
+
+
+def test_the_sleeves_pair_counts_where_it_is_the_worse() -> None:
+    # pin 65 mm and bolt 70 mm from the pin tab, the sleeve at 80. Sleeve and pin, 15 mm apart: 66.7 N, so at the bolt
+    # 50 x 70 - 66.7 x 5 = 3167 N mm; bolt and pin give 30 x 70 + 1000 = 3100 at most. 3167 / 159.2 mm3 = 19.90 MPa
+    hole = dataclasses.replace(BOLT, from_pin_tab_m=0.070)
+    plate = dataclasses.replace(PLATE, pin_from_pin_tab_m=0.065, bolt_from_pin_tab_m=0.070, holes=(hole,))
+    r = _ratios(plate_checks(dataclasses.replace(G, plate=plate), (CASE,), S))
+    assert r["plate across the wing bolt's hole"] == pytest.approx(19.90 / (23.44 / 1.5), rel=1e-3)
+
+
+def test_a_pin_ahead_of_the_bolt_bends_the_plate_at_its_own_hole() -> None:
+    # pin 40 mm and bolt 15 mm from the pin tab: the pair 25 mm apart, 40 N. At the pin's hole 30 x 40 + 40 x 25 = 2200
+    pin = dataclasses.replace(BOLT, name="the pin's hole")
+    plate = dataclasses.replace(PLATE, pin_from_pin_tab_m=0.040, bolt_from_pin_tab_m=0.015, holes=(pin,))
+    r = _ratios(plate_checks(dataclasses.replace(G, plate=plate), (CASE,), S))
+    assert r["plate across the pin's hole"] == pytest.approx(13.82 / (23.44 / 1.5), rel=1e-3)
 
 
 def test_more_tab_sheets_change_nothing_at_the_sleeve() -> None:
@@ -185,7 +211,7 @@ def test_a_joint_that_cannot_exist_is_refused(change: dict[str, Any]) -> None:
 
 # ------------------------------------------------------------------------------------------------- the cure ---
 def _cure(load_n: float) -> TabGeometry:
-    """The sheets for `load_n` on the fore tab, on a joint whose bearing decides: 90 N for each sheet through a sheet."""
+    """The sheets for `load_n` on the fore tab where bearing decides: 90 N for each tab sheet through a former sheet."""
     deep = dataclasses.replace(G, tab_height_m=0.030, wood_over_m=0.060, socket_m=0.0)  # all of it on the fore tab
     case = JointCase("unsymmetrical lift", 2.0 * load_n, 0.0, 0.0)
     return choose_tabs(lambda t, f: dataclasses.replace(deep, tab_sheets=t, former_sheets=f), (case,), S)
@@ -206,6 +232,26 @@ def test_extra_former_sheets_move_the_load_forward() -> None:
     thick = with_sheets(G, 2, 3, S)
     assert (thick.gap_m, thick.socket_m) == pytest.approx((0.103, 0.023))  # two 3 mm sheets on the front face
     assert with_sheets(thick, 2, 1, S) == G
+
+
+def test_a_wider_slot_takes_wood_from_the_former() -> None:
+    """A second tab sheet lies inboard, so the slot grows 3 mm that way: out of the post, and under another corner."""
+    single = dataclasses.replace(G, tab_sheets=1)
+    assert with_sheets(single, 2, 1, S).posts_m == pytest.approx(G.posts_m - 0.003)
+    wider = FormerWood(wood_over_m=0.015, posts_m=0.012)  # as measured round the wider slot
+    known = dataclasses.replace(single, fore_wood=(FormerWood(G.wood_over_m, G.posts_m), wider))
+    two = with_sheets(known, 2, 2, S)
+    assert (two.wood_over_m, two.posts_m) == (0.015, 0.012)
+    back = with_sheets(two, 1, 1, S)
+    assert (back.wood_over_m, back.posts_m) == (G.wood_over_m, G.posts_m)
+
+
+def test_a_glue_patch_is_measured_from_its_face() -> None:
+    # 10 x 16 mm, from 100 to 110 mm along the plate; the load line stands at 100
+    face = bd.Pos(0.105, 0.050) * bd.Rectangle(0.010, 0.016)
+    patch = glue_patch(face.faces(), 0.100)
+    assert (patch.area_m2, patch.polar_m4) == pytest.approx((LAP.area_m2, LAP.polar_m4), rel=1e-4)
+    assert (patch.reach_m, patch.arm_m) == pytest.approx((LAP.reach_m, LAP.arm_m), rel=1e-3)
 
 
 # ------------------------------------------------------------------------------------------- the round kits ---
@@ -268,13 +314,33 @@ def test_the_round_hand_launched_g1_has_no_cure_from_stock(round_kits: Any) -> N
     assert "No number of sheets" in note and "Do not fly this kit" in note
 
 
-@pytest.mark.parametrize(("case", "over"), [("g1", 0.79), ("g1_epp_hand", 1.23), ("g1_hand", 1.87)])
+@pytest.mark.parametrize(("case", "over"), [("g1", 0.84), ("g1_vtail", 1.10), ("g1_epp_hand", 1.33),
+                                              ("g1_hand", 1.98)])
 def test_the_wood_over_the_sleeve_is_checked_too(round_kits: Any, case: str, over: float) -> None:
     """The kit checks the wood under the sleeve (R32), for a load down. The lift pushes up, on the heavier side by
-    177, 276 and 419 N, against two planes of 8 x 3 mm."""
+    177, 218, 276 and 419 N, and the torque's pair with the pin adds 10, 29, 21 and 24 N; against two planes of
+    8 x 3 mm."""
     kit = round_kits(case)
     assert _ratios(plate_checks(kit.geometry, kit.cases, S))["plate over the sleeve"] == pytest.approx(over, abs=0.01)
     assert ("Do not fly this kit" in tab_note(kit.geometry, kit.cases, S)) == (over > 1.0)
+
+
+@pytest.mark.parametrize(("case", "ratio"), [("g1", 0.64), ("g1_hand", 1.08)])
+def test_the_plate_at_the_bolt_of_the_round_kits(round_kits: Any, case: str, ratio: float) -> None:
+    """The torque held between bolt and pin, by the independent recalculation of 2026-12-23."""
+    kit = round_kits(case)
+    assert _ratios(plate_checks(kit.geometry, kit.cases, S))["plate across the wing bolt's hole"] == pytest.approx(
+        ratio, abs=0.02)
+
+
+def test_the_second_tab_sheets_lap_reaches_round_the_sleeve(round_kits: Any) -> None:
+    """The sheet is as deep as the plate and one piece with the boss: its lap is all of both, less the sleeve's hole."""
+    kit = round_kits("g1")
+    lap = kit.geometry.plate.lap
+    # 7.3 mm from the former to the hole x 18.4 mm deep is 135 mm2; with the boss's 298 mm2, less what both have
+    assert 0.000298 < lap.area_m2 < 0.000298 + 0.000135
+    cured = _ratios(tab_checks(with_sheets(kit.geometry, 2, 2, S), kit.cases, S))["second tab sheet's glue"]
+    assert 0.2 < cured < 1.0
 
 
 def test_the_geometry_is_the_parts_as_cut(round_kits: Any) -> None:
@@ -320,7 +386,9 @@ def test_the_note_says_what_is_wrong_and_what_would_cure_it(round_kits: Any) -> 
     kit = round_kits("g1")
     note = tab_note(kit.geometry, kit.cases, S)
     for words in ("Do not build this kit as drawn", "WM-L and WM-R", "unsymmetrical lift", "155 N", "1.7 times",
-                  "fore tab bearing", "two sheets glued", "F-02U", "6 mm wide", "6 mm long"):
+                  "fore tab bearing", "6 mm long", "inner face", "as deep as the plate", "in place of the boss",
+                  "a second F-02U", "front face", "leave off its two bottom tabs", "crutch C-1 stays as it is",
+                  "from 3 to 6 mm", "towards the middle of the pod"):
         assert words in note, words
     assert all(item in note for item in NOT_CHECKED)
 
@@ -359,6 +427,24 @@ def test_a_round_kits_parts_and_mass_do_not_change(round_kits: Any, case: str) -
     assert len(kit.notes) == notes + 1
     fault = tab_report(round_kits(case).geometry, round_kits(case).cases, S).fault
     assert fault is not None and kit.side_plates.fault == fault and kit.notes[0].startswith(fault)
+
+
+@pytest.mark.parametrize("error", [KitUnavailable("no former at x = 0.272 m"), ValueError("positive distances"),
+                                   RuntimeError("kernel")])
+def test_a_check_that_fails_to_run_never_stops_the_kit(round_kits: Any, monkeypatch: pytest.MonkeyPatch,
+                                                       error: Exception) -> None:
+    """The check only reports: the kit still builds, and says that its tabs could not be checked."""
+    def broken(*_args: object) -> TabGeometry:
+        raise error
+    monkeypatch.setattr(side_plate_geometry, "round_geometry", broken)
+    good = round_kits("g1")
+    bom = SelectedBOM.model_validate(json.loads((DATA / "g1_bom.json").read_text()))
+    kit = build_kit_module.build_kit(good.sizing, good.layout, load_airfoil(good.layout.airfoil),
+                                     real_components({"g1": (good.sizing, bom)}, "g1", good.layout), S)
+    assert len(kit.parts) == len(good.kit.parts)
+    assert not kit.side_plates.is_ready and "could not be checked" in kit.side_plates.fault
+    assert str(error) in kit.notes[0] and all(item in kit.notes[0] for item in NOT_CHECKED)
+    assert kit_fault(cad_artifacts(kit_mass_kg=0.9, **cad_packer._side_plate_fields(kit))) == kit.side_plates.fault
 
 
 def test_the_build_sheet_opens_with_it(round_kits: Any) -> None:

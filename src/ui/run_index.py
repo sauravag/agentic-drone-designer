@@ -1,5 +1,6 @@
 """The history listing: one row per run folder, newest first, built from `requirements.json`, `run_summary.json` and
-`origin.json` (one small file per row, for where the run came from); nothing else in a folder is opened.
+`origin.json` (one small file per row, for where the run came from); nothing else in a folder is opened (an old run's
+build sheet is only looked for).
 
 Kept free of Streamlit. Folder names come from the disk, never from the browser; the page number does, so it is
 checked here as well as at the route. A folder that cannot be read or is not an operational design is skipped with a
@@ -15,6 +16,7 @@ from pydantic import ValidationError
 
 from src import pipeline
 from src.schemas.fpv_requirements import FpvRequirements, load_requirements
+from src.schemas.kit_files import BUILD_SHEET_FILE, KIT_SUBDIR
 from src.schemas.kit_readiness import KIT_NOT_READY_KEY
 from src.ui.depth_rules import RunDepth, depth_of_stages
 from src.ui.results_summary import VERDICT_LABELS
@@ -85,9 +87,17 @@ def _text(value: Any) -> Optional[str]:
     return value if isinstance(value, str) and value.strip() else None
 
 
-def _status_label(status: str, summary: dict[str, Any]) -> str:
+def _is_kit_blocked(run_dir: Path, summary: dict[str, Any]) -> bool:
+    """Whether the run's kit must not be built as drawn. A summary written before that check has no mark: a run with a
+    build sheet then has a kit that nobody checked, which the opened run says too (`kit_readiness`)."""
+    if KIT_NOT_READY_KEY in summary:
+        return summary[KIT_NOT_READY_KEY] is True
+    return is_regular_file(run_dir / KIT_SUBDIR / BUILD_SHEET_FILE)
+
+
+def _status_label(status: str, run_dir: Path, summary: dict[str, Any]) -> str:
     """The status in words; a converged run whose kit must not be built as drawn does not read as working."""
-    if STATUS_LABELS[status] == VERDICT_LABELS["works"] and summary.get(KIT_NOT_READY_KEY) is True:
+    if STATUS_LABELS[status] == VERDICT_LABELS["works"] and _is_kit_blocked(run_dir, summary):
         return VERDICT_LABELS["kit_not_ready"]
     return STATUS_LABELS[status]
 
@@ -117,7 +127,7 @@ def _item(run_dir: Path, active_run_id: Optional[str]) -> Optional[RunListItem]:
     origin = None if lineage_parent else read_origin(run_dir)
     return RunListItem(
         run_id=run_id, mission_name=name, created_utc=_created_utc(run_id), status=status,
-        status_label=_status_label(status, summary),
+        status_label=_status_label(status, run_dir, summary),
         depth=depth_of_stages(run_stages_of(summary)),
         iterations=iterations if isinstance(iterations, int) and not isinstance(iterations, bool) else None,
         parent_run_id=lineage_parent or (origin.parent_run_id if origin else None),

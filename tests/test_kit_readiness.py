@@ -21,8 +21,8 @@ from src.ui.run_index import list_runs
 from tests.gate_fixtures import cad_artifacts
 from tests.reference_designs import G1_ELECTRIC_FW
 
-FAULT: Final[str] = ("Do not build this kit as drawn: the side plates WM-L and WM-R, which carry the wing, are too weak. "
-                     "In unsymmetrical lift one tab carries 155 N, 1.7 times the limit")
+FAULT: Final[str] = ("Do not build this kit as drawn: the side plates WM-L and WM-R, which carry the wing, are too "
+                     "weak. In unsymmetrical lift one tab carries 155 N, 1.7 times the limit")
 WEAK: Final[dict[str, Any]] = {"kit_mass_kg": 0.9, "side_plates_checked": True, "side_plate_fault": FAULT}
 SOUND: Final[dict[str, Any]] = {"kit_mass_kg": 0.9, "side_plates_checked": True}
 RUN_ID: Final[str] = "20261223T120000Z-weak"
@@ -142,3 +142,17 @@ def test_the_history_row_says_it(tmp_path: Path, status: str, label: str) -> Non
     assert list_runs(tmp_path).items[0].status_label == label
     (folder / "run_summary.json").write_text(json.dumps({"status": "converged", "kit_not_ready": False}))
     assert list_runs(tmp_path).items[0].status_label == "Works"
+
+
+def test_a_history_row_saved_before_the_check_does_not_read_as_working(tmp_path: Path) -> None:
+    """Its summary has no mark. A build sheet in its folder means it has a kit, which nobody checked: the row says what
+    the opened run says."""
+    folder = tmp_path / RUN_ID
+    (folder / "kit").mkdir(parents=True)
+    (folder / "requirements.json").write_text(G1_ELECTRIC_FW.model_dump_json())
+    (folder / "run_summary.json").write_text(json.dumps({"status": "converged"}))
+    assert list_runs(tmp_path).items[0].status_label == "Works"  # an emptied kit folder: that run built no kit
+    (folder / "kit" / "build_sheet.md").write_text("# Laser-cut kit build sheet\n")
+    assert list_runs(tmp_path).items[0].status_label == "Kit not ready"
+    (folder / "run_summary.json").write_text(json.dumps({"status": "not_converged"}))
+    assert list_runs(tmp_path).items[0].status_label == "Does not close"

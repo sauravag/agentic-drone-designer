@@ -1,7 +1,7 @@
 """The strength of the side plates that carry the wing in the pod, above all of their plywood tabs (SI).
 
-The load path, from one wing to the pod: the spar's root sits in its sleeve, which crosses the pod. The sleeve bears on
-the side plate `WM-L` / `WM-R` just inboard of the skin; the anti-rotation pin holds the wing's torque on that plate too.
+The load path, from one wing to the pod: the spar's root sits in its sleeve, which crosses the pod. The sleeve bears
+on the side plate `WM-L` / `WM-R` just inboard of the skin; the anti-rotation pin holds the wing's torque on it.
 Each plate is a beam along the pod. Its fore tab goes through a slot in the former ahead of the sleeve, its aft tab
 through one in the former behind the pin, and those two formers hand the load to the pod's shell. The plate also crosses
 the former just behind the sleeve, but that one keeps as little as 2 mm of wood over the plate, so it is not counted.
@@ -23,34 +23,23 @@ The magnitudes are added, because each load can act either way.
 
 Every ratio is a stress over its allowable, the settings' safety factor included. A beam's shear is taken at its peak,
 1.5 times the average of a rectangle; the wood that a sleeve pushes out is taken at the average on two planes, as the
-kit's R32 rule does (`wing_box_bosses`). `round_geometry` reads the parts as cut, openings and holes included.
+kit's R32 rule does (`wing_box_bosses`). `side_plate_geometry` measures the parts as cut, openings and holes included.
 NOT_CHECKED lists what no check covers; `tab_note` puts the result and that list on the build sheet.
 """
 
 import dataclasses
 import math
 from dataclasses import dataclass
-from typing import Callable, Final, Iterable, Mapping, Optional, Sequence
-
-import build123d as bd
+from typing import Callable, Final, Iterable, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
-from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.fabrication.formers import Mount
-from src.tools.fabrication.fuselage_parts import wing_box_mount
-from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.load_case_basis import PLY_ROLLING_SHEAR_ALLOW_PA, PLY_TENSILE_ALLOW_PA
-from src.tools.fabrication.rib_outline import Hole, common, shape_area
-from src.tools.fabrication.tubes import FIT_EPS_M, RATIO_EPS, KitUnavailable, SparPlan
-from src.tools.fabrication.wing_box_bosses import BOSS_LABELS
+from src.tools.fabrication.tubes import RATIO_EPS, KitUnavailable
 from src.tools.fabrication.wing_joint_loads import WINGS, JointCase
 from src.units import MM_PER_M
 
 PEAK_SHEAR: Final[float] = 1.5  # a rectangle's greatest shear stress over its average, V Q / (I b)
 BENDING_FACTOR: Final[float] = 6.0  # a rectangle's outer fibre: sigma = 6 M / (b h^2)
-PLATE_LABELS: Final[dict[int, str]] = {1: "WM-R", -1: "WM-L"}
-EDGE_STEP_M: Final[float] = 1e-6  # a line that measures wood starts this far off the edge it starts at
-REACH_M: Final[float] = 2.0  # longer than any former or plate
 # (sheets in the fore tab, sheets in the fore former), lightest first
 TAB_OPTIONS: Final[tuple[tuple[int, int], ...]] = ((1, 1), (2, 1), (2, 2), (2, 3))
 SHEET_WORDS: Final[dict[int, str]] = {1: "one sheet", 2: "two sheets glued", 3: "three sheets glued"}
@@ -89,6 +78,16 @@ class PlateHole:
 
 
 @dataclass(frozen=True)
+class GluePatch:
+    """Where two sheets are glued face to face, loaded across the plate's length by a force ahead of it."""
+
+    area_m2: float
+    polar_m4: float  # its second moment about its own middle, in the plane of the sheets
+    reach_m: float  # from its middle to its farthest corner
+    arm_m: float  # from the fore former's aft face to its middle
+
+
+@dataclass(frozen=True)
 class SidePlate:
     """One side plate, a single sheet, and the sleeve's boss glued on it (zeros without one)."""
 
@@ -100,8 +99,9 @@ class SidePlate:
     boss_over_m: float  # the boss's
     boss_under_m: float
     boss_glue_m2: float  # where the boss lies on the plate
-    lap_m2: float  # where a second tab sheet can be glued to the plate, between the fore former and the sleeve
+    lap: GluePatch  # a second tab sheet's, as deep as the plate, reaching back to the sleeve and all over the boss
     pin_from_pin_tab_m: float
+    bolt_from_pin_tab_m: float
     holes: tuple[PlateHole, ...]
 
 
@@ -120,6 +120,7 @@ class TabGeometry:
     pin_former: Optional[FormerWood] = None  # None: as the fore former
     plate: Optional[SidePlate] = None  # None: the plate itself is left out
     fore_former: str = "the fore former"  # its label
+    fore_wood: Optional[tuple[FormerWood, FormerWood]] = None  # the fore former's round a slot one and two sheets wide
 
     def __post_init__(self) -> None:
         sizes = (self.tab_height_m, self.gap_m, self.plate_span_m)
@@ -160,15 +161,36 @@ def pin_tab_load_n(case: JointCase, geometry: TabGeometry) -> float:
     return (side_load_n(case, geometry) * geometry.socket_m + abs(case.torque_nm) / WINGS) / geometry.gap_m
 
 
-def _aft_moment_nm(case: JointCase, geometry: TabGeometry, plate: SidePlate, from_pin_tab_m: float) -> float:
-    """The plate's bending moment `from_pin_tab_m` ahead of the pin tab, behind the sleeve. The torque is a pair of
-    forces at the pin and at the sleeve; one way round it adds to the pin tab's load, the other to the pin's moment."""
-    side_nm = side_load_n(case, geometry) * geometry.socket_m
+def _torque_pair_n(case: JointCase, lever_m: float) -> float:
+    """The pair of forces, `lever_m` apart, that holds one side's torque."""
     torque_nm = abs(case.torque_nm) / WINGS
-    pin_n = torque_nm / (geometry.gap_m - geometry.socket_m - plate.pin_from_pin_tab_m)
-    pin_lever_m = max(0.0, from_pin_tab_m - plate.pin_from_pin_tab_m)
-    return max(abs((side_nm + sign * torque_nm) / geometry.gap_m * from_pin_tab_m - sign * pin_n * pin_lever_m)
-               for sign in (1.0, -1.0))
+    return 0.0 if torque_nm == 0.0 else math.inf if lever_m == 0.0 else torque_nm / lever_m
+
+
+def sleeve_load_n(case: JointCase, geometry: TabGeometry, plate: SidePlate) -> float:
+    """What the sleeve puts on the heavier side's plate at most: its lift, and the torque's force when sleeve and pin
+    hold the torque between them."""
+    lever_m = abs(geometry.gap_m - geometry.socket_m - plate.pin_from_pin_tab_m)
+    return side_load_n(case, geometry) + _torque_pair_n(case, lever_m)
+
+
+def _aft_moment_nm(case: JointCase, geometry: TabGeometry, plate: SidePlate, at_m: float) -> float:
+    """The plate's bending moment `at_m` ahead of the pin tab, behind the sleeve. The pin holds the torque against the
+    sleeve or, as the kit's own rule has it when that is nearer (`pin_station`), against the wing bolt. Nobody knows
+    how the two share it, so the worse of the two pairs counts, each both ways round."""
+    lift_nm = side_load_n(case, geometry) * geometry.socket_m
+    torque_nm = abs(case.torque_nm) / WINGS
+    pin_m = plate.pin_from_pin_tab_m
+
+    def moment(partner_m: float, way: float) -> float:
+        """With the pair's other force `partner_m` ahead of the pin tab."""
+        pair_n = _torque_pair_n(case, partner_m - pin_m)
+        if math.isinf(pair_n):
+            return math.inf
+        behind_nm = pair_n * (max(0.0, at_m - pin_m) - max(0.0, at_m - partner_m))
+        return abs((lift_nm + way * torque_nm) / geometry.gap_m * at_m - way * behind_nm)
+    partners = (geometry.gap_m - geometry.socket_m, plate.bolt_from_pin_tab_m)
+    return max(moment(partner, way) for partner in partners for way in (1.0, -1.0))
 
 
 # ----------------------------------------------------------------------------------------------- the checks ---
@@ -180,6 +202,15 @@ def _ratio(load_n: float, area_m2: float, allowable_pa: float, settings: Fabrica
 def _ply_glue_pa(settings: FabricationSettings) -> float:
     """Plywood glued face to face: the epoxy, or the face plies when they give way first (they do)."""
     return min(settings.epoxy_lap_shear_pa, PLY_ROLLING_SHEAR_ALLOW_PA)
+
+
+def _lap_ratio(load_n: float, lap: GluePatch, ahead_m: float, settings: FabricationSettings) -> float:
+    """A glued lap under a force `ahead_m` in front of the fore former's aft face: straight shear, and the shear of
+    turning about the lap's middle at its farthest corner, added as if they pointed the same way there."""
+    if min(lap.area_m2, lap.polar_m4) <= 0.0:
+        return math.inf
+    stress_pa = load_n * (1.0 / lap.area_m2 + (ahead_m + lap.arm_m) * lap.reach_m / lap.polar_m4)
+    return stress_pa * settings.safety_factor / _ply_glue_pa(settings)
 
 
 def _worst(name: str, cases: Sequence[JointCase], load_of: Callable[[JointCase], float],
@@ -213,6 +244,7 @@ def _ahead_of_the_sleeve(geometry: TabGeometry, plate: SidePlate, cases: Sequenc
                          settings: FabricationSettings) -> tuple[TabCheck, ...]:
     """The plate from the fore tab to the sleeve's hole, and the second tab sheet's glue on it."""
     t, n = settings.sheet_for("plate").thickness_m, geometry.tab_sheets
+    former_t = geometry.former_sheets * settings.sheet_for("former").thickness_m
 
     def load(case: JointCase) -> float:
         return fore_tab_load_n(case, geometry)
@@ -226,7 +258,7 @@ def _ahead_of_the_sleeve(geometry: TabGeometry, plate: SidePlate, cases: Sequenc
     if n == 1:
         return checks
     return (*checks, _worst("second tab sheet's glue", cases, load,
-                            lambda f: _ratio(f * (n - 1) / n, plate.lap_m2, _ply_glue_pa(settings), settings)))
+                            lambda f: _lap_ratio(f * (n - 1) / n, plate.lap, 0.5 * former_t, settings)))
 
 
 def tab_checks(geometry: TabGeometry, cases: Sequence[JointCase],
@@ -262,7 +294,7 @@ def plate_checks(geometry: TabGeometry, cases: Sequence[JointCase],
     t = settings.sheet_for("plate").thickness_m
 
     def load(case: JointCase) -> float:
-        return side_load_n(case, geometry)
+        return sleeve_load_n(case, geometry, plate)
 
     def pin_load(case: JointCase) -> float:
         return pin_tab_load_n(case, geometry)
@@ -309,134 +341,32 @@ def choose_tabs(geometry_of: Callable[[int, int], TabGeometry], cases: Sequence[
             return geometry
     worst = worst_check(checks)
     raise TabRefusal(f"the side plates' tabs: {worst.name} is {worst.ratio:.2f} times its limit in {worst.case} "
-                     f"({worst.load_n:.0f} N on one tab) even with a fore tab of {SHEET_WORDS[tab_sheets]} and a former "
-                     f"of {SHEET_WORDS[former_sheets]}")
+                     f"({worst.load_n:.0f} N on one tab) even with a fore tab of {SHEET_WORDS[tab_sheets]} and a "
+                     f"former of {SHEET_WORDS[former_sheets]}")
 
 
 def with_sheets(geometry: TabGeometry, tab_sheets: int, former_sheets: int,
                 settings: FabricationSettings) -> TabGeometry:
     """The same joint with other sheets. A former's extra sheets go on its front face, away from the sleeve, which moves
-    the middle of the fore tab's load forward by half of each. The corner of a second tab sheet, further inboard, stands
-    under a little more wood on a round pod; that is not counted."""
+    the middle of the fore tab's load forward by half of each. A second tab sheet widens the slot inboard: the former's
+    wood is what was measured round that slot (`fore_wood`); unmeasured, its post loses the sheet's thickness."""
     shift_m = 0.5 * (former_sheets - geometry.former_sheets) * settings.sheet_for("former").thickness_m
+    wider_m = (tab_sheets - geometry.tab_sheets) * settings.sheet_for("plate").thickness_m
+    wood = FormerWood(geometry.wood_over_m, max(0.0, geometry.posts_m - wider_m))
+    if geometry.fore_wood is not None:
+        wood = geometry.fore_wood[tab_sheets - 1]
     return dataclasses.replace(geometry, tab_sheets=tab_sheets, former_sheets=former_sheets,
+                               wood_over_m=wood.wood_over_m, posts_m=wood.posts_m,
                                gap_m=geometry.gap_m + shift_m, socket_m=geometry.socket_m + shift_m)
-
-
-# -------------------------------------------------------------------------------- the parts, as they are cut ---
-Point = tuple[float, float]
-
-
-def _run_m(faces: Sequence[bd.Face], start: Point, direction: Point) -> float:
-    """How far the wood goes on unbroken from `start` (an edge, in a part's local plane) along `direction`: 0 where it
-    does not begin there."""
-    end = (start[0] + REACH_M * direction[0], start[1] + REACH_M * direction[1])
-    line = bd.Edge.make_line((*start, 0.0), (*end, 0.0))
-    runs = [0.0]
-    for face in faces:
-        found = line.intersect(face)
-        pieces = found if isinstance(found, list) else ([] if found is None else [found])
-        for edge in (e for piece in pieces for e in piece.edges()):
-            near, far = sorted(math.dist(start, (p.X, p.Y)) for p in (edge @ 0.0, edge @ 1.0))
-            runs += [far] if near <= FIT_EPS_M else []
-    return max(runs)
-
-
-def _former_wood(formers: Sequence[bd.Face], mount: Mount, side: int) -> FormerWood:
-    """The wood round one plate's slot in a former (local X -> y, local Y -> z), on the right (1) or the left (-1)."""
-    low, high = mount.tab_z_m
-    inner, outer = side * (mount.y_inner_m - EDGE_STEP_M), side * (mount.y_outer_m + EDGE_STEP_M)
-    over = sum(_run_m(formers, (y, high), (0.0, 1.0)) for y in (inner, outer))
-    under = sum(_run_m(formers, (y, low), (0.0, -1.0)) for y in (inner, outer))
-    levels = (low + EDGE_STEP_M, 0.5 * (low + high), high - EDGE_STEP_M)
-    posts = min(_run_m(formers, (side * mount.y_outer_m, z), (side, 0.0))
-                + min(_run_m(formers, (side * mount.y_inner_m, z), (-side, 0.0)), mount.y_inner_m)  # to the middle
-                for z in levels)
-    return FormerWood(min(over, under), posts)
-
-
-def _weaker(woods: Sequence[FormerWood]) -> FormerWood:
-    return FormerWood(min(w.wood_over_m for w in woods), min(w.posts_m for w in woods))
-
-
-def _above_and_below(outline: bd.Face, hole: Hole) -> tuple[float, float]:
-    radius = 0.5 * hole.diameter_m + EDGE_STEP_M
-    return (_run_m([outline], (hole.x_m, hole.y_m + radius), (0.0, 1.0)),
-            _run_m([outline], (hole.x_m, hole.y_m - radius), (0.0, -1.0)))
-
-
-def _side_plate(plate: KitPart, boss: Optional[KitPart], mount: Mount, spar: SparPlan, pin_tab_x_m: float) -> SidePlate:
-    """One side plate as cut (local X -> x, local Y -> z), with the sleeve's boss."""
-    outline, sleeve = plate.outline, mount.holes.socket
-    hole_edge_m, tab_middle_m = sleeve.x_m - 0.5 * sleeve.diameter_m, 0.5 * sum(mount.tab_z_m)
-    middle = (0.5 * (mount.body_x_m[0] + hole_edge_m), tab_middle_m)
-    depth = _run_m([outline], middle, (0.0, 1.0)) + _run_m([outline], middle, (0.0, -1.0))
-    over, under = _above_and_below(outline, sleeve)
-    boss_over, boss_under = (0.0, 0.0) if boss is None else _above_and_below(boss.outline, _boss_hole(boss))
-
-    def small(name: str, hole: Hole) -> PlateHole:
-        above, below = _above_and_below(outline, hole)
-        return PlateHole(name, pin_tab_x_m - hole.x_m, hole.diameter_m, above, below)
-    return SidePlate(
-        depth_m=depth, hole_m=sleeve.diameter_m, sleeve_od_m=spar.socket.od_m, over_m=over, under_m=under,
-        boss_over_m=boss_over, boss_under_m=boss_under,
-        boss_glue_m2=0.0 if boss is None else shape_area(common(boss.outline, outline)),
-        lap_m2=max(0.0, hole_edge_m - mount.body_x_m[0]) * (mount.tab_z_m[1] - mount.tab_z_m[0]),
-        pin_from_pin_tab_m=pin_tab_x_m - mount.holes.pin.x_m,
-        holes=(small("the pin's hole", mount.holes.pin), small("the wing bolt's hole", mount.holes.bolt)))
-
-
-def _boss_hole(boss: KitPart) -> Hole:
-    """The sleeve's hole as the boss has it: its only round cut."""
-    box = boss.outline.inner_wires()[0].bounding_box()
-    return Hole(0.5 * (box.min.X + box.max.X), 0.5 * (box.min.Y + box.max.Y), box.max.Y - box.min.Y)
-
-
-def _weaker_plate(a: SidePlate, b: SidePlate) -> SidePlate:
-    """The smaller figure of the two sides wherever an opening may have cut one of them."""
-    holes = tuple(dataclasses.replace(p, over_m=min(p.over_m, q.over_m), under_m=min(p.under_m, q.under_m))
-                  for p, q in zip(a.holes, b.holes))
-    least = {name: min(getattr(a, name), getattr(b, name))
-             for name in ("depth_m", "over_m", "under_m", "boss_over_m", "boss_under_m", "boss_glue_m2", "lap_m2")}
-    return dataclasses.replace(a, **least, holes=holes)
-
-
-def round_geometry(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings,
-                   parts: Sequence[KitPart]) -> TabGeometry:
-    """The side plates and their two formers as the kit cuts them today: one sheet each. `parts` are the kit's fuselage
-    parts with every opening cut; the smaller figure of the left and the right side counts."""
-    mount = wing_box_mount(layout, spar, settings)
-    half_t = 0.5 * settings.sheet_for("former").thickness_m
-    fore_x, pin_x = mount.x_min_m + half_t, mount.x_max_m - half_t  # the middles of the two formers
-    by_label: Mapping[str, KitPart] = {part.label: part for part in parts}
-
-    def uppers(station_m: float) -> list[KitPart]:
-        found = [p for p in parts if p.family == "former" and abs(p.location.position.X - station_m) <= FIT_EPS_M
-                 and p.label.rstrip("abcdefgh").endswith("U")]
-        if not found:
-            raise KitUnavailable(f"the side plates' tabs have no former at x = {station_m:.3f} m")
-        return found
-
-    def wood(formers: Sequence[KitPart]) -> FormerWood:
-        faces = [p.outline for p in formers]
-        return _weaker([_former_wood(faces, mount, side) for side in PLATE_LABELS])
-    fore, pin = uppers(mount.x_min_m), uppers(mount.x_max_m - 2.0 * half_t)
-    plates = [_side_plate(by_label[label], by_label.get(BOSS_LABELS[side]), mount, spar, pin_x)
-              for side, label in PLATE_LABELS.items()]
-    held = wood(fore)
-    return TabGeometry(tab_sheets=1, former_sheets=1, tab_height_m=mount.tab_z_m[1] - mount.tab_z_m[0],
-                       wood_over_m=held.wood_over_m, posts_m=held.posts_m, gap_m=pin_x - fore_x,
-                       socket_m=mount.holes.socket.x_m - fore_x, plate_span_m=mount.y_inner_m + mount.y_outer_m,
-                       pin_former=wood(pin), plate=_weaker_plate(*plates),
-                       fore_former=" and ".join(p.label for p in fore))
 
 
 # ------------------------------------------------------------------------------------------ the build sheet ---
 @dataclass(frozen=True)
 class TabReport:
-    """What the kit says of its side plates: the worst ratio, and the reason not to build it when that is over 1."""
+    """What the kit says of its side plates: the worst ratio, and the reason not to build it when that is over 1 or
+    when the check could not run (`worst` is None then)."""
 
-    worst: TabCheck
+    worst: Optional[TabCheck]
     fault: Optional[str]  # None when every check passes
 
     @property
@@ -444,18 +374,41 @@ class TabReport:
         return self.fault is None
 
 
+def _cure_steps(cure: TabGeometry, settings: FabricationSettings) -> list[str]:
+    """How to make the parts of `cure`, for someone with a laser cutter and glue."""
+    plate_mm = settings.sheet_for("plate").thickness_m * MM_PER_M
+    former_mm = settings.sheet_for("former").thickness_m * MM_PER_M
+    tab_mm, former, extra = cure.former_sheets * former_mm, cure.fore_former, cure.former_sheets - 1
+    boss = ("Cut it in one piece with the boss WM-LD or WM-RD and fit it in place of the boss"
+            if cure.plate is not None and cure.plate.boss_glue_m2 > 0.0 else "End it at the sleeve's hole")
+    steps = []
+    if extra:
+        steps += [f"cut WM-L and WM-R again with the fore tab {tab_mm:g} mm long instead of {former_mm:g} mm, just as "
+                  "high"]
+    if cure.tab_sheets > 1:
+        copy = f" and in what step {len(steps) + 3} adds" if extra else ""
+        steps += [f"for each plate cut a second {plate_mm:g} mm sheet for its inner face, as deep as the plate, from "
+                  f"the plate's front edge back to the sleeve, with the same {tab_mm:g} mm long tab in front. {boss}. "
+                  "Glue it on all over",
+                  f"in {former}{copy}, widen both slots of the plates from {plate_mm:g} to "
+                  f"{cure.tab_sheets * plate_mm:g} mm, towards the middle of the pod, and leave their outer edges "
+                  "where they are"]
+    if extra:
+        copies, them, their = ((f"a second {former}", "it", "its") if extra == 1 else
+                               (f"{extra} more copies of {former}", "them", "their"))
+        steps += [f"cut {copies} and leave off {their} two bottom tabs, so that the crutch C-1 stays as it is. Glue "
+                  f"{them} to the front face of {former}, the slots in line"]
+    return steps
+
+
 def _cure_text(geometry: TabGeometry, cases: Sequence[JointCase], settings: FabricationSettings) -> Optional[str]:
-    """What would carry the tabs' load, in words the builder can follow; None when nothing in the kit's plywood does."""
+    """What would carry the tabs' load, step by step; None when nothing in the kit's plywood does."""
     try:
         cure = choose_tabs(lambda tab, former: with_sheets(geometry, tab, former, settings), cases, settings)
     except TabRefusal:
         return None
-    plate_mm = settings.sheet_for("plate").thickness_m * MM_PER_M
-    former_mm = settings.sheet_for("former").thickness_m * MM_PER_M
-    return (f"To carry that, cut both plates again with fore tabs of {SHEET_WORDS[cure.tab_sheets]}, the second one as "
-            f"deep as the plate and reaching back to the sleeve in one piece with its boss; cut {geometry.fore_former} "
-            f"as {SHEET_WORDS[cure.former_sheets]}, its slots {cure.tab_sheets * plate_mm:g} mm wide; and make the fore "
-            f"tabs {cure.former_sheets * former_mm:g} mm long, so that they go right through it")
+    steps = _cure_steps(cure, settings)
+    return "To carry that: " + "; ".join(f"({n}) {step}" for n, step in enumerate(steps, 1))
 
 
 def _over_text(check: TabCheck, load_on: str, settings: FabricationSettings) -> str:
@@ -484,9 +437,14 @@ def tab_report(geometry: TabGeometry, cases: Sequence[JointCase], settings: Fabr
                             f"too weak. {'. '.join(sentences)}")
 
 
-def tab_note(geometry: TabGeometry, cases: Sequence[JointCase], settings: FabricationSettings) -> str:
+def report_note(report: TabReport) -> str:
     """The build sheet's note on the side plates: the result, and everything on this load path that is not checked."""
-    report = tab_report(geometry, cases, settings)
-    result = report.fault or (f"Side plates WM-L and WM-R: every check passes, the tightest at "
-                              f"{report.worst.ratio:.2f} of its limit ({report.worst.name}, {report.worst.case})")
+    result = report.fault
+    if result is None and report.worst is not None:
+        result = (f"Side plates WM-L and WM-R: every check passes, the tightest at {report.worst.ratio:.2f} of its "
+                  f"limit ({report.worst.name}, {report.worst.case})")
     return f"{result}. Not checked where the wing joins the pod: {'; '.join(NOT_CHECKED)}"
+
+
+def tab_note(geometry: TabGeometry, cases: Sequence[JointCase], settings: FabricationSettings) -> str:
+    return report_note(tab_report(geometry, cases, settings))

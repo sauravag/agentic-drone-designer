@@ -1,5 +1,5 @@
-"""Whether a run's laser-cut kit may be built, from its CAD record: the one source for the run's warnings, the report and
-both UIs, so that none of them shows a kit as ready while the side plates that carry its wing are too weak
+"""Whether a run's laser-cut kit may be built, from its CAD record: the one source for the run's warnings, the report
+and both UIs, so that none of them shows a kit as ready while the side plates that carry its wing are too weak
 (`side_plate_tabs`). It imports no tool and no CAD kernel, so every page can load it."""
 
 from typing import Final, Optional
