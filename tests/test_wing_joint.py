@@ -89,13 +89,18 @@ def test_a_pod_too_narrow_for_the_wrap_still_learns_its_least_width() -> None:
     assert least_pod_width_m(settled_joint(narrow.sizing, narrow.layout, S)) == pytest.approx(0.1228, abs=1e-4)
 
 
-def test_a_joint_keeps_the_largest_sleeve_and_wrap_seen(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A lower wing may take a slimmer sleeve again; keeping the fatter one is what ends the loop."""
+def test_a_joint_keeps_the_largest_sizes_seen_but_the_last_rounds_boss(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A lower wing may take a slimmer sleeve again; keeping the fatter one is what ends the loop. A boss raises the
+    tubes by the wood it adds, so one that the last round's plates do not have may not count."""
     flat = _flat("g1")
     found = iter([WingJoint(0.020, 0.080, 0.003, 0.004), WingJoint(0.016, 0.095, 0.0, 0.012),
                   WingJoint(0.014, 0.090, 0.0, 0.004)])
     monkeypatch.setattr(wing_joint, "_kit_joint", lambda *_: next(found))
-    assert settled_joint(flat.sizing, flat.layout, S) == WingJoint(0.020, 0.095, 0.003, 0.012)
+    joint = settled_joint(flat.sizing, flat.layout, S)
+    assert joint == WingJoint(0.020, 0.095, 0.0, 0.012)
+    pod = flat.layout.pod  # so the plate alone has the 12 mm: the hole's top is that far under the plate's
+    plate_top = 0.0035 + pod.corner_radius_m - 0.0035
+    assert tube_depth_m(pod, 0.020, 0.0, joint.wood_over_m, joint.boss_m) == pytest.approx(plate_top + 0.012 + 0.01025)
 
 
 def test_a_joint_that_never_settles_is_refused_in_words(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -190,6 +195,35 @@ def test_a_fatter_sleeve_lowers_the_tubes_or_is_refused_by_the_crutch() -> None:
     assert settled_joint(low.sizing, low.layout, S).socket_od_m == pytest.approx(0.014)
     with pytest.raises(KitUnavailable, match="reach down to the crutch: .* 20 mm sleeve"):
         settled_joint(low.sizing, low.layout, fat)
+
+
+def test_the_bosss_skirt_reaches_the_crutch_before_the_plate_does() -> None:
+    """The plate keeps 2 mm under the hole, the boss at least 6: a pod between the two is refused for the boss."""
+    pod = FLAT_PODS["g1"]
+    joint = settled_joint(_flat("g1").sizing, _flat("g1").layout, S)
+    hole_bottom = tube_depth_m(pod, joint.socket_od_m, 0.0, joint.wood_over_m, joint.boss_m) + 0.00725
+    for under, is_refused in ((0.0059, True), (0.0061, False)):
+        # both halves of the pod count: the corner's radius follows its height, so the height is worked out by steps
+        height = 2.0 * (hole_bottom + under + 0.0015)
+        for _ in range(20):
+            low = PodShape.flat(pod.width_m, height, pod.length_m)
+            seat = tube_depth_m(low, joint.socket_od_m, 0.0, joint.wood_over_m, joint.boss_m) + 0.00725
+            height = 2.0 * (seat + under + 0.0015)
+        flat = closed_on("g1", PodShape.flat(pod.width_m, height, pod.length_m), STATIONS["g1"])
+        if is_refused:
+            with pytest.raises(KitUnavailable, match="boss.* reach down to the crutch"):
+                wing_joint._check_above_crutch(flat.layout, joint, S)
+            wing_joint._check_above_crutch(flat.layout, dataclasses.replace(joint, boss_m=0.0, wood_over_m=0.0), S)
+        else:
+            wing_joint._check_above_crutch(flat.layout, joint, S)
+
+
+def test_a_loose_fit_that_the_tubes_height_does_not_know_is_refused_in_words() -> None:
+    """The tubes' height counts 0.5 mm for the sleeve's hole over its tube. With a 0.3 mm fit it is more."""
+    flat = _flat("g1_hand")
+    loose = S.model_copy(update={"fit_clearance_m": 0.0003})
+    with pytest.raises(KitUnavailable, match="fit clearance of 0.3 mm drills the sleeve's hole 0.53 mm over"):
+        settled_joint(flat.sizing, flat.layout, loose)
 
 
 def test_a_wing_no_stock_carries_is_refused_in_words() -> None:

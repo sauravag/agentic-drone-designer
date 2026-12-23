@@ -27,7 +27,8 @@ from src.tools.sizing.pod_shape import EMPTY_SECTION, PodSection, PodShape
 HOLE_ALLOWANCE_M: Final[float] = 0.0005
 HOLE_ALLOWANCE_BASIS: Final[str] = (
     "the sleeve's hole over its outside diameter: the kit's 0.2 mm fit clearance, and the tube's lean (dihedral and "
-    "taper) through 3 mm of plywood; tests/test_wing_joint.py reads it from the plates")
+    "taper) through 3 mm of plywood; tests/test_wing_joint.py reads it from the plates. A run whose own fit drills more "
+    "is refused (`fabrication/wing_joint`)")
 SOCKET_OD_STEP_MAX_M: Final[float] = 0.004
 SOCKET_OD_STEP_BASIS: Final[str] = (
     "the default tube stock: the largest step in outside diameter from a root tube to a tube that sleeves it (2 mm "
