@@ -65,6 +65,8 @@ export interface Aircraft {
   entries: PartEntry[];
   /** Bounding radius in metres (at least MIN_RADIUS_M). */
   radius: number;
+  /** The farthest point from the CG, which the camera looks at, in metres (at least MIN_RADIUS_M). */
+  reach: number;
   /** Body z of the lowest point (body z is down), for resting the aircraft on the grid. */
   lowestBodyZ: number;
 }
@@ -115,7 +117,19 @@ export function buildAircraft(data: SceneData, colors: SceneColors): Aircraft {
   const box = new Box3().setFromObject(group);
   if (box.isEmpty()) box.setFromCenterAndSize(new Vector3(), new Vector3(1, 1, 1));
   const radius = Math.max(box.getBoundingSphere(new Sphere()).radius, MIN_RADIUS_M);
-  return { group, entries, radius, lowestBodyZ: box.max.z };
+  return { group, entries, radius, reach: Math.max(reachOf(entries), MIN_RADIUS_M), lowestBodyZ: box.max.z };
+}
+
+/** The distance from the CG, the origin of body coordinates, to the farthest vertex of the parts. */
+function reachOf(entries: readonly PartEntry[]): number {
+  return Math.sqrt(entries.reduce((farthest, { mesh }) => {
+    const { array } = mesh.geometry.getAttribute("position");
+    let squared = farthest;
+    for (let i = 0; i < array.length; i += 3) {
+      squared = Math.max(squared, array[i]! ** 2 + array[i + 1]! ** 2 + array[i + 2]! ** 2);
+    }
+    return squared;
+  }, 0));
 }
 
 /** Repaints the parts that take a theme colour. */

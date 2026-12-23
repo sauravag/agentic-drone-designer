@@ -3,7 +3,7 @@ import {
   Vector3,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { SCENE } from "../test/fixtures";
 import { readoutsAt } from "./replayClock";
 import { COMPONENT_PALETTE, KIT_STRUCTURE_COLORS } from "./sceneBuild";
@@ -469,4 +469,68 @@ test("the mouse orbit glides only without reduced motion", () => {
   start(SCENE, { reducedMotion: false });
   runFrames(0);
   expect((update.mock.contexts.at(-1) as OrbitControls).enableDamping).toBe(true);
+});
+
+// ---- the aircraft fits the panel ---
+type Points = [number, number, number][];
+/** A model of one skin with these corners (CAD frame: x aft, y right, z up). */
+function shaped(points: Points, cg: [number, number, number]): SceneData {
+  const part = { ...SCENE.parts[0]!, positions: new Float32Array(points.flat()),
+    indices: new Uint32Array(points.map((_, i) => i)) };
+  return { ...SCENE, parts: [part], cg_m: cg, replay: null };
+}
+const WIDE = shaped([[0.3, -2, 0], [0.3, 2, 0], [1.2, 0, 0.2]], [0.35, 0, 0]);
+const NARROW = shaped([[0, 0, 0], [3, -0.2, 0], [3, 0.2, 0.3]], [0.8, 0, 0]);
+
+/** The farthest any corner of the aircraft is from the middle of the picture: over 1 is out of sight. */
+function farthestOnScreen({ scene, camera }: ReturnType<typeof runFrames>): number {
+  scene.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  const mesh = byName(scene, SKIN_NAME) as Mesh;
+  const corners = mesh.geometry.getAttribute("position");
+  return Math.max(...Array.from({ length: corners.count }, (_, i) => {
+    const seen = new Vector3().fromBufferAttribute(corners, i).applyMatrix4(mesh.matrixWorld).project(camera);
+    return Math.max(Math.abs(seen.x), Math.abs(seen.y));
+  }));
+}
+
+describe.each([["wide", WIDE], ["narrow", NARROW]])("a %s aircraft is whole", (_name, data) => {
+  // The Overview beside the chat at 1280 px, a very narrow panel, a wide one, and the 3D tab.
+  test.each([[276, 418], [160, 418], [596, 418], [1200, 640]])("in a panel of %i x %i, from every side", (w, h) => {
+    const engine = start(data, { reducedMotion: true });
+    engine.resize(w, h);
+    expect(farthestOnScreen(runFrames(0))).toBeLessThan(1);
+    for (const preset of ["front", "side", "top", "three_quarter"] as const) {
+      engine.setPreset(preset);
+      expect(farthestOnScreen(runFrames(0)), preset).toBeLessThan(1);
+    }
+  });
+});
+
+test("the view fits the panel it opens in, and again when the panel gets narrower", () => {
+  Object.defineProperties(host, { clientWidth: { value: 276 }, clientHeight: { value: 418 } });
+  const engine = start(WIDE);
+  expect(farthestOnScreen(runFrames(0))).toBeLessThan(1);
+  engine.resize(160, 418);
+  expect(farthestOnScreen(runFrames(FRAME_MS))).toBeLessThan(1);
+});
+
+test("a distance the user chose stays when the panel changes, until the view is reset", () => {
+  const engine = start(WIDE, { reducedMotion: true });
+  engine.resize(276, 418);
+  engine.orbit("zoomIn");
+  const zoomed = runFrames(0).camera.position.clone();
+  engine.resize(160, 418);
+  expect(runFrames(FRAME_MS).camera.position.distanceTo(zoomed)).toBeLessThan(1e-9);
+  engine.orbit("reset");
+  expect(farthestOnScreen(runFrames(2 * FRAME_MS))).toBeLessThan(1);
+});
+
+test("dragging or the wheel is the user's own view too", () => {
+  const engine = start(WIDE, { reducedMotion: true });
+  engine.resize(596, 418);
+  fake.domElement.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
+  const own = runFrames(0).camera.position.clone();
+  engine.resize(160, 418);
+  expect(runFrames(FRAME_MS).camera.position.distanceTo(own)).toBeLessThan(0.5);
 });
