@@ -34,6 +34,7 @@ from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, ROOT_THICKNE
                                cd0_buildup)
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import DesignState, FailureKind, SizingOutput, StageError, WingCapacityFailure
+from src.tools.aero_cad.oml_failures import stations_without_oml_text
 from src.tools.cost.estimate import NO_CAD_REASON
 from src.tools.cost.snapshot import price_run
 from src.tools.as_built.closure import ClosedDesign, size_as_built
@@ -59,6 +60,7 @@ from src.viewer.build import viewer_warning
 logger = logging.getLogger(__name__)
 
 MAX_ITERATIONS: Final[int] = 8  # SRS hard cap on critic loops
+UNJUDGED_KEY: Final[str] = "stations_without_oml"  # a critic log entry: the stations OpenVSP gave no solid at
 ITERATION_CAP_SUMMARY: Final[str] = "iteration cap"  # the critic log's summary when the cap ends the run
 # Progress lines the UI maps onto its step list (src/ui/progress.py); the text is matched, so change it only here.
 EXPLORING_MESSAGE: Final[str] = "compile_report: exploring options that close the design"
@@ -442,6 +444,9 @@ def design_critic(state: DesignState, ctx: AgentContext) -> Update:
                              "failed": [g.name for g in failed], "changes": [], "summary": ""}
     if capacity is not None:
         entry["wing_capacity"] = capacity.record()
+    cad = state.get("cad_artifacts")
+    if cad is not None and not state.get("stage_error") and cad.stations_without_oml:
+        entry[UNJUDGED_KEY] = list(cad.stations_without_oml)
     update: Update = {"gate_results": critic.gates_as_dicts(gates), "validation_errors": [g.detail for g in failed]}
     if failed and state.get("converged"):  # re-entered after SITL (a failed flight gate): not converged (Task 15)
         update |= {"converged": False}
@@ -514,7 +519,7 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
                                                          show_blocking=False)) if sizing else [])
     if req is not None:
         warnings += pipeline.payload_warnings(req, bom, sizing=sizing)
-    warnings += _correction_warnings(state)
+    warnings += _earlier_oml_warnings(state) + _correction_warnings(state)
     # AEP-83 UL2.3: a warning only, never a gate, since the user sets the factor (gust-flutter spec, Task 11)
     fos = fos_warning((state.get("fabrication") or DEFAULT_FABRICATION).safety_factor)
     if fos is not None:
@@ -534,6 +539,14 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
 def correction_area(state: DesignState) -> float:
     """The run's booked VSPAERO drag correction (m^2 drag area); 0.0 when none is booked."""
     return (state.get("sizing_overrides") or {}).get(CD0_CORRECTION_KEY, 0.0)
+
+
+def _earlier_oml_warnings(state: DesignState) -> list[str]:
+    """OpenVSP's missing models in the critic passes before the last: that pass's own are a design warning, but an
+    earlier one's re-sized the aircraft the run ends on."""
+    last: int = state.get("iteration_count", 0)
+    return [f"At critic pass {entry['iteration']}: {stations_without_oml_text(entry[UNJUDGED_KEY])}."
+            for entry in state.get("critic_log") or [] if entry.get(UNJUDGED_KEY) and entry["iteration"] != last]
 
 
 def _correction_warnings(state: DesignState) -> list[str]:

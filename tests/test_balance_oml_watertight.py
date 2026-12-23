@@ -14,7 +14,7 @@ import build123d as bd  # noqa: E402
 
 from src.tools.aero_cad import build, cad_packer  # noqa: E402
 from src.tools.aero_cad.cad_packer import CADPackingError, OmlNotWatertightError  # noqa: E402
-from tests.test_balance_kit_search import BAND, FIRST_STATION, KIT_GROUP, _packing  # noqa: E402
+from tests.test_balance_kit_search import BAND, FIRST_STATION, KIT_GROUP, _layout, _packing  # noqa: E402
 
 
 def _balance(monkeypatch: pytest.MonkeyPatch, leaky: set[float] | None) -> build.BalancedDesign:
@@ -26,8 +26,7 @@ def _balance(monkeypatch: pytest.MonkeyPatch, leaky: set[float] | None) -> build
 
     monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
-    monkeypatch.setattr(build, "layout_from_sizing",
-                        lambda _s, station, *_a, **_k: SimpleNamespace(wing_station=round(station, 6)))
+    monkeypatch.setattr(build, "layout_from_sizing", lambda _s, station, *_a, **_k: _layout(station))
     monkeypatch.setattr(build, "pack_layout", pack)
     sizing = SimpleNamespace(dod_group=KIT_GROUP, fuselage_diameter_m=0.1, kit_pod_anchor_m=None)
     bom = SimpleNamespace(cruise_propeller=SimpleNamespace(diameter_m=0.3))
@@ -53,3 +52,25 @@ def test_a_step_without_a_solid_raises_the_watertight_error(tmp_path: Path) -> N
     bd.export_step(bd.Face.make_rect(1.0, 1.0), str(step))  # a surface, no solid: what a failed trim leaves
     with pytest.raises(OmlNotWatertightError, match="not watertight"):
         cad_packer._load_oml(step)
+
+
+# ------------------------------------------------- a missing solid is retried beside, and never silent (boom fix) ---
+def _near(station: float) -> set[float]:
+    """`station` and the retry station beside it: neither gives a solid."""
+    return {station, round(station + build.RETRY_STATION_STEP, build.STATION_DECIMALS)}
+
+
+def test_the_loaders_missing_solid_is_retried_beside_the_station(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The packer's STEP loader is what finds the missing solid in a real run; `_build` used to swallow its error, so
+    the retry never ran."""
+    design = _balance(monkeypatch, {FIRST_STATION})
+    assert design.layout.wing_station == pytest.approx(FIRST_STATION + build.RETRY_STATION_STEP)
+    assert design.stations_without_oml == ()  # the station beside it answered for it
+
+
+def test_a_station_no_solid_was_found_for_is_reported_and_logged(monkeypatch: pytest.MonkeyPatch,
+                                                                 caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING", logger=build.__name__):
+        design = _balance(monkeypatch, _near(FIRST_STATION))
+    assert design.stations_without_oml == (FIRST_STATION,)
+    assert any("no solid" in r.getMessage() and "0.300" in r.getMessage() for r in caplog.records)
