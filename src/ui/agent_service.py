@@ -62,6 +62,8 @@ class AgentRunView:
     report_path: Optional[Path] = None
     used_llm: bool = False
     design_assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS
+    # False when a reopened run has no readable assumptions.json: `design_assumptions` is then the default, not the run's
+    assumptions_recorded: bool = True
     fabrication: FabricationSettings = DEFAULT_FABRICATION
     # False when a reopened run has no readable fabrication.json, so `fabrication` is the default, not what it recorded
     fabrication_recorded: bool = True

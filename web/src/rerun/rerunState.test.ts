@@ -40,7 +40,7 @@ describe("where it starts", () => {
 });
 
 describe("editing", () => {
-  const kit: KitForm = { ...RERUN_DRAFT.run.kit, rods: "3" };
+  const kit: KitForm = { ...RERUN_DRAFT.run.kit!, rods: "3" };
   test.each<[string, RerunAction, Partial<RerunState>]>([
     ["edit", { type: "edit", changes: { endurance_hours: 4, payload_mass_kg: null } },
       { values: { ...RERUN_DRAFT.sheet.requirements, endurance_hours: 4, payload_mass_kg: null } }],

@@ -16,7 +16,7 @@ interface LabelledField {
 }
 
 export interface ProblemFields extends Record<FieldPart, readonly LabelledField[]> {
-  /** Null when the schema has no kit form: a kit problem is then only listed. */
+  /** Null when the schema has no kit form: a kit problem is then only listed, as it is when the sheet has no kit. */
   kitForm: KitFormSchema | null;
 }
 
@@ -34,7 +34,8 @@ const WHOLE_SHEET: Place = { kind: "sheet" };
 
 function placeOf(text: string, fields: ProblemFields, sent: RerunState): Place {
   if (text.startsWith(KIT_ERROR_PREFIX)) {
-    const [error] = fields.kitForm === null ? [] : splitKitErrors([text], fields.kitForm, sent.kit);
+    const { kitForm } = fields;
+    const [error] = kitForm === null || sent.kit === null ? [] : splitKitErrors([text], kitForm, sent.kit);
     return error === undefined ? WHOLE_SHEET : { kind: "kit", error };
   }
   const found = fieldFor(text, PARTS.flatMap((part) => fields[part].map(({ key, label }) => ({ part, key, label }))));
@@ -56,6 +57,7 @@ function followPlace(place: Place, before: RerunState, after: RerunState): Place
       return read.every((name) => Object.is(before[part][name], after[part][name])) ? place : null;
     }
     case "kit": {
+      if (before.kit === null || after.kit === null) return null;
       const [error] = followKit([place.error], before.kit, after.kit);
       return error === undefined ? null : { kind: "kit", error };
     }

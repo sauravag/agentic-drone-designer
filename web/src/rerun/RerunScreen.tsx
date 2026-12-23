@@ -56,7 +56,8 @@ function CancelButton({ onCancel }: { onCancel: () => void }) {
 function EditStep({ rerun, draft, knobErrors, reviewButton, onCancel }: RerunScreenProps) {
   return (
     <>
-      {/* The review's caption says it there. */}
+      {/* The review's caption says these there. */}
+      {draft.assumptions_note !== null && <p>{draft.assumptions_note}</p>}
       {draft.kit_note !== null && <p>{draft.kit_note}</p>}
       <p>{EDIT_POINTER}</p>
       <KnobBoxes fields={draft.knobs} values={rerun.state.knobs} errors={knobErrors}

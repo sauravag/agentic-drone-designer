@@ -9,7 +9,7 @@ import {
 import { holdRoute } from "../test/shellHarness";
 import { CHAT_BOX_LABEL } from "./chatCopy";
 import {
-  ALTERNATIVES_HEADING, droppedCardsText, EXPLORE_BUSY_TEXT, EXPLORE_HELP, EXPLORE_LABEL,
+  droppedCardsText, EXPLORE_BUSY_TEXT, EXPLORE_HELP, EXPLORE_LABEL,
 } from "./optionsCopy";
 
 vi.mock("./LazyAircraftView", () => ({ LazyAircraftView: () => null }));
@@ -22,7 +22,7 @@ const EXPLORES: FakeRoutes = { [`POST ${EXPLORE_PATH}`]: { status: 200, json: EX
 const FAILURE = "Exploring alternatives failed unexpectedly; details are in the server log.";
 const FAILS: FakeRoutes = { [`POST ${EXPLORE_PATH}`]: { status: 500, json: { error: "internal", message: FAILURE } } };
 const exploreButton = (): HTMLElement => within(optionsPanel()).getByRole("button", { name: EXPLORE_LABEL });
-const alternatives = (): HTMLElement => screen.getByRole("heading", { name: ALTERNATIVES_HEADING });
+const alternatives = (): HTMLElement => screen.getByRole("heading", { name: "Alternatives" });
 
 /** The planted run with these options; the rest of the block says nothing. */
 function withOptions(options: object) {

@@ -14,7 +14,6 @@ from src.ui.plain_labels import AIRFRAME_WORDS, FIELD_LABELS, LAUNCH_WORDS
 
 Words = Callable[[Mapping[str, Any], str], str]
 RULE_PREFIX: Final[str] = "Form: "  # how `presenters.parse_form` marks an error that belongs to no field
-PYDANTIC_PREFIX: Final[str] = "Value error, "
 HAND: Final[str] = LAUNCH_WORDS["hand"]
 EPP: Final[str] = WING_MATERIAL_LABELS[EPP_WING]
 _TOPOLOGIES: Final[re.Pattern[str]] = re.compile("|".join(AIRFRAME_WORDS))

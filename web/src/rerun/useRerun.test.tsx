@@ -36,7 +36,8 @@ test("the review gets the whole sheet as it stands, blanks, knobs and the propos
 });
 
 test("what runs is the review's change and kit, not the draft's, and no depth the run records itself", async () => {
-  const reviewed = { ...REVIEW, change: { ...REVIEW.change, label: "As reviewed" }, kit: { ...REVIEW.kit, rods: "3" } };
+  const reviewed = { ...REVIEW, change: { ...REVIEW.change, label: "As reviewed" },
+    kit: { ...REVIEW.kit!, rods: "3" } };
   const { result, bodyTo, onStarted } = setUp({ ...RERUN_DRAFT, review: reviewed });
   act(() => { result.current.start(); });
   await waitFor(() => expect(onStarted).toHaveBeenCalledWith("j1", signal));

@@ -8,6 +8,7 @@ from typing import Any, Optional
 import pytest
 
 from src.agent.design_chat import ChatMessage
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.state import CADArtifacts, FCSArtifacts
 from src.ui import agent_service
 from src.ui.agent_service import STATUS_ERROR, AgentRunView
@@ -274,3 +275,25 @@ def test_damaged_options_do_not_make_an_old_run_closure(tmp_path: Path) -> None:
     unreadable = _old_folder(tmp_path / "20261214T115305Z-d", "not_converged")
     (unreadable / "options.json").write_text("{not json")
     assert load_run_view(unreadable).explorer_mode == "none"
+
+
+@pytest.mark.parametrize("content, recorded", [
+    ({}, True), ({"liion_specific_energy_wh_kg": 250.0}, True), (None, False), ("{ damaged", False), ([], False),
+    ({"liion_specific_energy_wh_kg": -1}, False), ({"unknown": 1}, False)])
+def test_a_run_says_whether_its_assumptions_were_recorded(tmp_path: Path, content: Any, recorded: bool) -> None:
+    """The defaults stand in for a file that is missing, damaged or no longer valid, so the view must say so."""
+    folder = _folder(tmp_path / "20260101T000000Z-a")
+    if content is not None:
+        (folder / "assumptions.json").write_text(content if isinstance(content, str) else json.dumps(content))
+    view = load_run_view(folder)
+    assert view.assumptions_recorded is recorded
+    if not recorded:
+        assert view.design_assumptions == DEFAULT_ASSUMPTIONS
+
+
+@pytest.mark.parametrize("damaged", ["1" + "0" * 400, "1e999", "NaN"])
+def test_a_solver_setting_that_is_no_finite_number_is_left_out(tmp_path: Path, damaged: str) -> None:
+    folder = _folder(tmp_path / "20260101T000000Z-a")
+    (folder / "run_summary.json").write_text(
+        f'{{"status": "converged", "final_overrides": {{"aspect_ratio": {damaged}, "tail_volume_h": 0.6}}}}')
+    assert load_run_view(folder).sizing_overrides == {"tail_volume_h": 0.6}

@@ -38,7 +38,7 @@ export function AssumptionsSection(props: AssumptionsSectionProps) {
   const keys = groups.flatMap((group) => group.fields.map((field) => field.key));
   const changedCount = keys.filter((key) => isChanged(props, key)).length;
   const summary = changedCount === 0
-    ? `Design assumptions · ${keys.length} ${words.same === DEFAULT_WORDS.same ? "at default" : words.same}`
+    ? `Design assumptions · ${keys.length} ${words.sameCounted ?? words.same}`
     : `Design assumptions · ${changedCount} changed`;
 
   return (

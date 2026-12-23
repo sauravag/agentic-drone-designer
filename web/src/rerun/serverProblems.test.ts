@@ -35,7 +35,7 @@ test("a problem goes with the part it names; one that names none goes with any e
   expect(texts(edit({ type: "edit", changes: { endurance_hours: 4 } }))).toEqual(DETAILS.slice(2, 5));
   expect(texts(edit({ type: "setKnob", key: "aspect_ratio", value: 15 })))
     .toEqual([...DETAILS.slice(0, 3), DETAILS[4]]);
-  const { kit } = STATE;
+  const kit = STATE.kit!;
   expect(texts(edit({ type: "setKit", kit: { ...kit, values: { ...kit.values, bed_width_m: 500 } } })))
     .toEqual(DETAILS.slice(0, 4));
 });
@@ -56,4 +56,9 @@ test("without a kit form a kit problem is kept in words", () => {
   const placed = placeProblems([DETAILS[4]!], { ...FIELDS, kitForm: null }, initRerun(MANUAL_DRAFT, null));
   expect(placed.map(({ text }) => text)).toEqual([DETAILS[4]]);
   expect(kitProblems(placed)).toEqual([]);
+  // Nor is there a place for it when the run's kit is not on the sheet.
+  const noKit = { ...MANUAL_DRAFT.run, kit: null };
+  const kept = placeProblems([DETAILS[4]!], FIELDS, initRerun({ ...MANUAL_DRAFT, run: noKit, sheet: noKit }, null));
+  expect(kept.map(({ text }) => text)).toEqual([DETAILS[4]]);
+  expect(kitProblems(kept)).toEqual([]);
 });

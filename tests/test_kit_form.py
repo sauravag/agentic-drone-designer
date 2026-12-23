@@ -7,11 +7,11 @@ import pytest
 from pydantic import ValidationError
 
 from src.api.schema_payload import build_schema
-from src.schemas.fabrication import ALL_FAMILIES, DEFAULT_FABRICATION, FabricationSettings, changed_fields
+from src.schemas.fabrication import ALL_FAMILIES, DEFAULT_FABRICATION, FabricationSettings, TubeStock, changed_fields
 from src.ui import fabrication_panel, kit_form as kit
 from src.ui.kit_diff import kit_diff
-from src.ui.kit_form import (ADVANCED_CAPTION, KIT_CAPTION, SCALAR_FIELDS, KitForm, build_settings, kit_form,
-                             settings_from_form)
+from src.ui.kit_form import (ADVANCED_CAPTION, KIT_CAPTION, SCALAR_FIELDS, KitForm, TubeRow, build_settings,
+                             fitting_form, kit_form, settings_from_form)
 
 
 def _edit(settings: FabricationSettings, **values: Any) -> KitForm:
@@ -370,3 +370,36 @@ def test_a_long_table_cell_keeps_its_exact_value_when_another_cell_is_edited() -
         _differs_exactly_with_the_diff(result)
     other, _ = settings_from_form(_sheets_with(form, name="Renamed"), LONG_PARENT)
     assert other is not None and other.sheets[0].thickness_m == THIRD
+
+
+# ------------------------------------------------------------------------------- an inherited kit is not checked ---
+def _sheet_named(name: str) -> FabricationSettings:
+    first, *rest = DEFAULT_FABRICATION.sheets
+    return DEFAULT_FABRICATION.model_copy(update={"sheets": (first.model_copy(update={"name": name}), *rest)})
+
+
+@pytest.mark.parametrize("name", ["=cmd", " Birch", "a\nb", ""])
+def test_an_untouched_kit_is_inherited_even_when_the_form_refuses_a_name(name: str) -> None:
+    base = _sheet_named(name)
+    form = kit_form(base)
+    assert settings_from_form(form, base) == (base, [])
+    retyped = form.model_copy(update={"rods": form.rods.replace(", ", "  ") + ",",
+                                      "tubes": [*form.tubes, TubeRow()]})
+    assert settings_from_form(retyped, base) == (base, [])  # the page calls this "as in the run" too
+
+
+def test_the_forms_checks_apply_to_an_edited_kit() -> None:
+    base = _sheet_named("=cmd")
+    settings, errors = settings_from_form(_edit(base, bed_width_m=500), base)
+    assert settings is None and errors == ["Laser kit: Sheet row 1: Name must not start with '='"]
+
+
+TOO_MANY_TUBES = DEFAULT_FABRICATION.model_copy(update={
+    "tubes": tuple(TubeStock(od_m=(60 + i) / 1e4, id_m=0.004) for i in range(101))})
+TOO_MANY_RODS = DEFAULT_FABRICATION.model_copy(update={"rods_m": tuple(0.003 + i * 1e-6 for i in range(200))})
+
+
+@pytest.mark.parametrize("settings, fits", [(DEFAULT_FABRICATION, True), (TOO_MANY_TUBES, False),
+                                            (TOO_MANY_RODS, False), (_sheet_named("x" * 201), False)])
+def test_a_kit_the_form_cannot_hold_has_no_form(settings: FabricationSettings, fits: bool) -> None:
+    assert fitting_form(settings) == (kit_form(settings) if fits else None)

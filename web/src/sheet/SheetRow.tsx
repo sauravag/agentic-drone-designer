@@ -66,13 +66,17 @@ export function SheetRow(props: SheetRowProps) {
 /** What a section calls a value that is the base's, one that is not, and the button that puts them all back. */
 export interface SectionWords {
   same: string;
+  /** `same` after a count, in a summary ("16 at default"); left out when it reads the same. */
+  sameCounted?: string;
   changed: string;
   /** `changed` with the base's value, where that is worth saying: against a run, not against the defaults. */
   changedFrom?: (was: string) => string;
   reset: string;
 }
 
-export const DEFAULT_WORDS: SectionWords = { same: "default", changed: "edited", reset: "Reset to defaults" };
+export const DEFAULT_WORDS: SectionWords = {
+  same: "default", sameCounted: "at default", changed: "edited", reset: "Reset to defaults",
+};
 
 type OriginProps = Pick<SheetRowProps, "origin" | "originText" | "saysWas">;
 

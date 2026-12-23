@@ -526,7 +526,8 @@ export type ReviewedKit = KitForm & { readonly [stage]: "reviewed" };
 export interface RerunSheet {
   requirements: Record<string, FieldValue>;
   design_assumptions: Record<string, number>;
-  kit: KitForm;
+  /** Null when the form cannot hold the run's kit settings: the re-run then keeps them as they are. */
+  kit: KitForm | null;
 }
 
 export interface KnobField {
@@ -551,7 +552,7 @@ export interface RerunReview {
   rows: DataTable;
   caption: string;
   change: ReviewedChange;
-  kit: ReviewedKit;
+  kit: ReviewedKit | null;
 }
 
 export interface RerunDraft {
@@ -566,6 +567,9 @@ export interface RerunDraft {
   knobs: KnobField[];
   /** Field key -> why a re-run cannot change it. */
   locked: Record<string, string>;
+  /** Said when the run records no assumptions, so that the sheet shows the defaults; else null. */
+  assumptions_note: string | null;
+  /** The same for the kit settings, or why they are not on the sheet (`run.kit` is null); else null. */
   kit_note: string | null;
   depth: RerunDepth;
   /** The review of a proposal that can run as it stands; null for an edit, or when `problems` says why not. */
@@ -580,7 +584,7 @@ export interface EditedSheet {
   requirements: Record<string, FieldValue>;
   design_assumptions: Record<string, number | null>;
   knobs: Record<string, number | null>;
-  kit: KitForm;
+  kit: KitForm | null;
 }
 
 export interface ReviewBody extends EditedSheet {
@@ -591,7 +595,7 @@ export interface ReviewBody extends EditedSheet {
 export interface RerunBody {
   source: RerunSource;
   change: ReviewedChange;
-  kit: ReviewedKit;
+  kit: ReviewedKit | null;
   /** Only for a run that does not record its depth. */
   depth?: RunDepth;
 }

@@ -7,9 +7,9 @@ import re
 from typing import Final
 
 from src.schemas.fabrication import ALL_FAMILIES, FabricationSettings
+from src.ui.number_text import SIGNIFICANT_DIGITS, exact_text  # noqa: F401 (the digits are re-exported)
 
 ERROR_PREFIX: Final[str] = "Laser kit: "
-SIGNIFICANT_DIGITS: Final[int] = 12  # rounds away the float noise of mm <-> m and MPa <-> Pa conversions
 NAME_COLUMN: Final[str] = "Name"
 THICKNESS_COLUMN: Final[str] = "Thickness (mm)"
 DENSITY_COLUMN: Final[str] = "Density (kg/m3)"
@@ -65,7 +65,7 @@ def _unit(name: str) -> tuple[str, float]:
 
 
 def _round(value: float) -> float:
-    return float(f"{value:.{SIGNIFICANT_DIGITS}g}")
+    return float(exact_text(value))
 
 
 def is_whole(name: str) -> bool:

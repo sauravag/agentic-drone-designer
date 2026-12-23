@@ -20,9 +20,10 @@ from src.ui.kit_errors import describe_error, is_blank_row
 from src.ui.kit_labels import (ADVANCED_CAPTION, ADVANCED_TITLE, CORE_LABELS, DBOX_HELP, DBOX_LABEL, DENSITY_COLUMN,
                                ERROR_PREFIX, FAMILIES_COLUMN, FAMILY_SEPARATORS, ID_COLUMN, KIT_CAPTION, LIST_NAMES,
                                MAX_CELL_CHARS, MAX_LIST_CHARS, MAX_TABLE_ROWS, MM, NAME_COLUMN, OD_COLUMN, RODS_HELP,
-                               RODS_LABEL, SCALAR_FIELDS, SHEET_COLUMNS, SHEET_HELP, SHEETS_TITLE, SIGNIFICANT_DIGITS,
+                               RODS_LABEL, SCALAR_FIELDS, SHEET_COLUMNS, SHEET_HELP, SHEETS_TITLE,
                                TABLE_FIELDS, TABLE_NOUNS, THICKNESS_COLUMN, TUBE_COLUMNS, TUBE_HELP, TUBES_TITLE,
                                _label, _round, _to_display, _to_model, field_help, field_label, is_whole)
+from src.ui.number_text import exact_text
 
 DEFAULT_STEP: Final[float] = 0.1
 
@@ -42,7 +43,7 @@ def tube_rows(settings: FabricationSettings) -> list[dict[str, Any]]:
 
 
 def _mm_list_text(values_m: tuple[float, ...]) -> str:
-    return ", ".join(f"{_round(v / MM):.{SIGNIFICANT_DIGITS}g}" for v in values_m)
+    return ", ".join(exact_text(v / MM) for v in values_m)
 
 
 def rods_text(settings: FabricationSettings) -> str:
@@ -256,6 +257,15 @@ def kit_form(settings: FabricationSettings) -> KitForm:
                    dbox=dbox_text(settings))
 
 
+def fitting_form(settings: FabricationSettings) -> Optional[KitForm]:
+    """`kit_form`, or None for settings the form cannot hold: more stock than MAX_TABLE_ROWS, a name or list over its
+    limit, or a figure that is not finite in the form's units. A run made another way can have them."""
+    try:
+        return kit_form(settings)
+    except ValidationError:
+        return None
+
+
 def _row_dicts(rows: list[Any]) -> list[dict[str, Any]]:
     return [row.model_dump(by_alias=True) for row in rows]
 
@@ -272,17 +282,13 @@ def _scalars_as_base_shows(form: KitForm, base: FabricationSettings) -> dict[str
     return {name: getattr(base, name) for name in SCALAR_FIELDS if form.values.get(name) == shown[name]}
 
 
-def _shown_mm(value_m: float) -> str:
-    return f"{_round(value_m / MM):.{SIGNIFICANT_DIGITS}g}"
-
-
 def _exact(base_values: Iterable[float]) -> Callable[[float], float]:
     """Maps a length to the base entry that the panel shows the same, if any: the panel shows 12 digits, a base value
     may have more, and an entry the user did not touch must keep them."""
     by_shown: dict[str, float] = {}
     for value in base_values:
-        by_shown.setdefault(_shown_mm(value), value)
-    return lambda value_m: by_shown.get(_shown_mm(value_m), value_m)
+        by_shown.setdefault(exact_text(value / MM), value)
+    return lambda value_m: by_shown.get(exact_text(value_m / MM), value_m)
 
 
 def _stock_as_base_shows(built: FabricationSettings, base: FabricationSettings) -> dict[str, Any]:
@@ -296,9 +302,47 @@ def _stock_as_base_shows(built: FabricationSettings, base: FabricationSettings) 
             "dbox_sheet_thickness_m": tuple(ladder(v) for v in built.dbox_sheet_thickness_m)}
 
 
+def _entries(text: Text) -> list[str]:
+    return [part for part in re.split(FAMILY_SEPARATORS, text or "") if part]
+
+
+def _list_as_read(text: str) -> list[str]:
+    try:
+        return [exact_text(float(part)) for part in _entries(text)]
+    except ValueError:
+        return _entries(text)
+
+
+def _cell_as_read(column: str, cell: Any) -> Any:
+    if column == FAMILIES_COLUMN:
+        return _entries(cell)
+    return exact_text(cell) if isinstance(cell, (int, float)) else (cell or "").strip()
+
+
+def _as_read(form: KitForm) -> tuple[Any, ...]:
+    """What the form says, however it is typed: without the blank rows, the spaces around a text, what separates a
+    list's entries and the digits beyond the panel's. The page compares kits the same way (`isKitChanged` in
+    web/src/sheet/kitModel.ts)."""
+    def rows(table: list[Any]) -> list[dict[str, Any]]:
+        return [{column: _cell_as_read(column, cell) for column, cell in row.items()}
+                for row in _row_dicts(table) if not is_blank_row(row)]
+
+    values = {name: None if form.values.get(name) is None else exact_text(form.values[name])  # type: ignore[arg-type]
+              for name in SCALAR_FIELDS}
+    return values, rows(form.sheets), rows(form.tubes), _list_as_read(form.rods), _list_as_read(form.dbox)
+
+
+def _is_untouched(form: KitForm, base: FabricationSettings) -> bool:
+    shown = fitting_form(base)
+    return shown is not None and _as_read(form) == _as_read(shown)
+
+
 def settings_from_form(form: KitForm, base: FabricationSettings) -> tuple[Optional[FabricationSettings], list[str]]:
-    """Validated settings from the form, or (None, messages in the panel's words). What looks the same as `base` in
-    the panel keeps `base`'s exact value, so an untouched form gives back `base` itself."""
+    """Validated settings from the form, or (None, messages in the panel's words). An untouched form gives back `base`
+    itself, unchecked: an old kit may hold what the form now refuses, such as a stock name that starts with "=". In an
+    edited one, what looks the same as `base` in the panel keeps `base`'s exact value."""
+    if _is_untouched(form, base):
+        return base, []
     built, errors = build_settings(form.values, _row_dicts(form.sheets), _row_dicts(form.tubes), form.rods, form.dbox)
     errors = [*_fractions(form.values), *errors]
     if built is None or errors:

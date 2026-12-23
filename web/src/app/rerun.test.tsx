@@ -524,6 +524,43 @@ describe("the screen", () => {
     expect(main().queryByText(note)).toBeNull();
   });
 
+  test.each([
+    ["kit settings", "kit_note", /^Laser kit settings/, "Laser kit settings · default, not recorded", BED],
+    ["assumptions", "assumptions_note", /^Design assumptions/,
+      `Design assumptions · ${Object.keys(rawManualDraft().run.design_assumptions).length} at default, not recorded`,
+      "Jetson power (W)"],
+  ])("a run without recorded %s is never called 'as in the run'", async (_name, key, summary, title, label) => {
+    const note = "This run does not record them, so the defaults are shown.";
+    const { user } = await openEdit(rerunRoutes(null, {
+      [`POST ${DRAFT}`]: { status: 200, json: { ...rawManualDraft(), [key]: note } } }));
+    expect(main().getByText(note)).toBeVisible();
+    expect(within(sheet()).getByText(summary)).toHaveTextContent(title);
+    const section = within(sheet()).getByText(summary).closest("details")!;
+    for (const details of [section, ...section.querySelectorAll("details")]) details.open = true;
+    expect(markOf(label)).toBe("default, not recorded");
+    expect(section).not.toHaveTextContent(/in the run|the run's/);
+    await user.clear(within(section).getByLabelText(label));
+    await user.type(within(section).getByLabelText(label), "33{Tab}");
+    expect(markOf(label)).toMatch(/^changed, default was [\d.]+ (mm|W)$/);
+    expect(within(section).getByRole("button", { name: /^Back to the defaults/ })).toBeVisible();
+  });
+
+  test("a kit the form cannot hold is kept as it is: said in words, never edited, sent back as nothing", async () => {
+    const note = "This run's laser kit settings don't fit the form.";
+    const raw = rawManualDraft();
+    const draft = { ...raw, kit_note: note, run: { ...raw.run, kit: null }, sheet: { ...raw.sheet, kit: null } };
+    const { calls, user } = await openEdit(rerunRoutes(null, { [`POST ${DRAFT}`]: { status: 200, json: draft },
+      [`POST ${REVIEW}`]: { status: 200, json: { ...reviewAnswer(), kit: null } } }));
+    expect(within(sheet()).getByText(note)).toBeVisible();
+    expect(within(sheet()).queryByText(/^Laser kit settings ·/)).toBeNull();
+    await user.click(mainButton("Review changes"));
+    await heading(REVIEW_HEADING);
+    expect((postsTo(calls, REVIEW)[0]!.body as ReviewBody).kit).toBeNull();
+    await user.click(mainButton("Re-run"));
+    await waitFor(() => expect(postsTo(calls, RERUN)).toHaveLength(1));
+    expect((postsTo(calls, RERUN)[0]!.body as ReviewBody).kit).toBeNull();
+  });
+
   test("a kit form that cannot be read leaves the run's kit as it is, and says so", async () => {
     const schema = { ...SCHEMA, fabrication: { ...SCHEMA.fabrication, form: null, is_form_damaged: true } };
     const { calls, user } = await openEdit(rerunRoutes(), META_HOST, schema);

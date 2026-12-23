@@ -20,20 +20,21 @@ import { buildSheetModel, fieldInputId } from "./sheetModel";
 const MODEL = buildSheetModel(SCHEMA);
 const FORM = SCHEMA.fabrication.form!;
 const { run } = MANUAL_DRAFT;
+const RUN_KIT = run.kit!;
 const NO_ERRORS = new Map<string, string>();
 const JETSON = "Jetson companion computer";
 
 /** The run's kit with one value changed, and the id of the edited control. */
 function editedKit(key: string, value: FieldValue): { kit: KitForm; id: string } {
-  if (Object.hasOwn(run.kit.values, key)) {
-    return { kit: { ...run.kit, values: { ...run.kit.values, [key]: value as number | null } }, id: kitInputId(key) };
+  if (Object.hasOwn(RUN_KIT.values, key)) {
+    return { kit: { ...RUN_KIT, values: { ...RUN_KIT.values, [key]: value as number | null } }, id: kitInputId(key) };
   }
-  if (!key.includes(".")) return { kit: { ...run.kit, [key]: value }, id: kitInputId(key) };
+  if (!key.includes(".")) return { kit: { ...RUN_KIT, [key]: value }, id: kitInputId(key) };
   const [table, row, column] = key.split(".") as ["sheets" | "tubes", string, string];
   const columns = FORM.tables.find((spec) => spec.key === table)!.columns;
-  const rows = run.kit[table].map((cells, i) =>
+  const rows = RUN_KIT[table].map((cells, i) =>
     (i === Number(row) ? { ...cells, [column]: value as string | number } : cells));
-  return { kit: { ...run.kit, [table]: rows },
+  return { kit: { ...RUN_KIT, [table]: rows },
     id: kitInputId(kitErrorKey(table, Number(row), columns.findIndex(({ name }) => name === column))) };
 }
 
@@ -93,10 +94,10 @@ test.each(cases("design_assumptions"))("%s", (_name, edit) => {
 test.each(cases("kit"))("%s", (_name, edit) => {
   const [[key, value]] = Object.entries(edit.values) as [[string, FieldValue]];
   const { kit, id } = editedKit(key, value);
-  render(<KitSection form={FORM} kit={kit} base={run.kit} words={RUN_WORDS} errors={NO_ERRORS} onChange={vi.fn()}
+  render(<KitSection form={FORM} kit={kit} base={RUN_KIT} words={RUN_WORDS} errors={NO_ERRORS} onChange={vi.fn()}
     onReset={vi.fn()} />);
   const count = edit.refused === null ? edit.rows.length : 1;
-  expect(changedKitCount(kit, run.kit)).toBe(count);
+  expect(changedKitCount(kit, RUN_KIT)).toBe(count);
   expect(markedLabels()).toHaveLength(count);
   expectNumbers(edit, id);
 });

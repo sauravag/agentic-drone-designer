@@ -218,11 +218,9 @@ def reviewed_change(view: AgentRunView, source: Source, original: Optional[Chang
 
 
 # ---------------------------------------------------------------------------------------------------------- copy ---
-def inheritance_text(view: AgentRunView, based_on: str, kit_edited: bool = False) -> str:
-    """What a re-run of `view` inherits: its depth (when the run says) and its kit settings, unless the user edited
-    those. `based_on` names the run in the surface's own way ("#3", "run <id>"). Shared by the edit and the review
-    panels, so neither hides that choice (ruling U-17)."""
+def inheritance_text(view: AgentRunView, based_on: str) -> str:
+    """What Streamlit's re-run of `view` inherits: its depth (when the run says) and its kit settings. `based_on` names
+    the run ("#3", "run <id>"). Shared by the edit and the review panels, so neither hides that choice (ruling U-17)."""
     depth = run_depth_of(view)
     at_depth = "" if depth is None else f", at its depth ({RESULT_DEPTH_LABELS[depth]})"
-    kit = "the kit settings you edited" if kit_edited else "its kit settings"
-    return f"Applies to a new run based on {based_on}{at_depth} and with {kit}."
+    return f"Applies to a new run based on {based_on}{at_depth} and with its kit settings."

@@ -52,7 +52,7 @@ function Harness({ draft, onReview, onState }: HarnessProps) {
         errors={gate.assumptionErrors} words={RUN_WORDS} locked={locked}
         onChange={(key, value) => dispatch({ type: "setAssumption", key, value })}
         onReset={() => dispatch({ type: "resetAssumptions" })} />
-      <KitSection form={KIT_FORM} kit={state.kit} base={run.kit} errors={gate.kitErrors} words={RUN_WORDS}
+      <KitSection form={KIT_FORM} kit={state.kit!} base={run.kit!} errors={gate.kitErrors} words={RUN_WORDS}
         onChange={(kit) => dispatch({ type: "setKit", kit })} onReset={() => dispatch({ type: "resetKit" })} />
     </MissionSheet>
   );

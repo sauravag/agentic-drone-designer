@@ -16,7 +16,7 @@ from src.api.jobs import MAX_QUEUED_JOBS
 from src.api.routes_rerun import RERUN_NEEDS_DESIGN, RERUN_RUN_ACTIVE
 from src.api.routes_runs import QUEUE_FULL_MESSAGE, UNKNOWN_RUN_MESSAGE
 from src.api.run_service import INVALID_SHEET_MESSAGE, RunSpec
-from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, TubeStock
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.requirements import ARK_JETSON_PAB, HAND_LAUNCH_MTOW_CEILING_KG
 from src.ui.agent_service import AgentRunView
@@ -117,14 +117,15 @@ def _refused(response, *errors, message=INVALID_SHEET_MESSAGE):
 def test_a_manual_draft_holds_the_runs_own_values(rerun_client):
     client, run_id = rerun_client
     draft = _draft(client, run_id)
-    assert list(draft) == ["run_id", "source", "change", "run", "sheet", "knobs", "locked", "kit_note", "depth",
-                           "review", "problems"]
+    assert list(draft) == ["run_id", "source", "change", "run", "sheet", "knobs", "locked", "assumptions_note",
+                           "kit_note", "depth", "review", "problems"]
     assert (draft["run_id"], draft["source"], draft["change"]) == (run_id, "manual", None)
     assert draft["sheet"] == draft["run"] and set(draft["run"]) == {"requirements", "design_assumptions", "kit"}
     assert draft["run"]["requirements"]["endurance_hours"] == 2.0
     assert draft["run"]["requirements"]["group_constraint"] == "auto"
     assert draft["run"]["kit"] == client.get("/api/schema").json()["fabrication"]["form"]["defaults"]
-    assert (draft["knobs"], draft["review"], draft["problems"], draft["kit_note"]) == ([], None, [], None)
+    assert (draft["knobs"], draft["review"], draft["problems"]) == ([], None, [])
+    assert (draft["assumptions_note"], draft["kit_note"]) == (None, None)
     assert draft["locked"] == {name: LOCKED_REASON for name in LOCKED_FIELDS} and "mission_name" in draft["locked"]
     assert draft["depth"] == {"recorded": "quick", "text": "Quick", "problem": None}
 
@@ -206,8 +207,91 @@ def test_a_run_without_kit_settings_says_so(rerun_client):  # Review Focus 2
     unrecorded = ", as the original does not record its own."
     assert _review(client, run_id, requirements={"endurance_hours": 3}).json()["caption"] == (
         STARTS + AS_THOROUGH + " It uses the default laser kit settings" + unrecorded)
-    assert _review(client, run_id, kit={"bed_width_m": 500}).json()["caption"] == (
+    edited = _review(client, run_id, kit={"bed_width_m": 500}).json()
+    assert edited["caption"] == (
         STARTS + AS_THOROUGH + " It uses the default laser kit settings with your edits" + unrecorded)
+    assert edited["rows"]["rows"] == [["Bed width (mm)", "600 (default, not recorded)", "500"]]
+
+
+@pytest.mark.parametrize("content", [None, "{ damaged", '{"liion_specific_energy_wh_kg": -1}'])
+def test_a_run_without_assumptions_says_so(rerun_client, content):
+    """A 250 Wh/kg design must not be re-run at the default 200 without a word."""
+    client, run_id = rerun_client
+    path = _folder(client, run_id) / "assumptions.json"
+    path.unlink()
+    if content is not None:
+        path.write_text(content)
+    draft = _draft(client, run_id)
+    assert draft["assumptions_note"] == (
+        "This run does not record its design assumptions, so the defaults are shown.")
+    assert draft["kit_note"] is None
+    _refused(_review(client, run_id), message=NO_EDITS)
+    unrecorded = ", as the original does not record its own."
+    assert _review(client, run_id, requirements={"endurance_hours": 3}).json()["caption"] == (
+        STARTS + AS_THOROUGH + " It uses the default design assumptions" + unrecorded + SAME_KIT)
+    edited = _review(client, run_id, requirements={"endurance_hours": 3},
+                     assumptions={"battery_reserve_fraction": 0.25}).json()
+    assert edited["caption"] == (STARTS + AS_THOROUGH + " It uses the default design assumptions with the changes "
+                                 "listed here" + unrecorded + SAME_KIT)
+    assert edited["rows"]["rows"] == [["Endurance (h)", "2", "3"],
+                                      ["Battery reserve", "0.2 (default, not recorded)", "0.25"]]
+    assert client.get(f"/api/runs/{run_id}").json()["summary"]["assumptions_used"] == "Assumptions used: not recorded"
+
+
+# ----------------------------------------------------------------------- a kit the form refuses, inherited as it is ---
+def _record_kit(client, run_id, kit: FabricationSettings) -> None:
+    (_folder(client, run_id) / "fabrication.json").write_text(kit.model_dump_json())
+
+
+def _kit_with_name(name: str) -> FabricationSettings:
+    first, *rest = DEFAULT_FABRICATION.sheets
+    return DEFAULT_FABRICATION.model_copy(update={"sheets": (first.model_copy(update={"name": name}), *rest)})
+
+
+@pytest.mark.parametrize("big", [
+    DEFAULT_FABRICATION.model_copy(update={
+        "tubes": tuple(TubeStock(od_m=(60 + i) / 1e4, id_m=0.004) for i in range(101))}), _kit_with_name("x" * 201),
+    DEFAULT_FABRICATION.model_copy(update={"rods_m": tuple(0.003 + i * 1e-6 for i in range(200))})])
+def test_a_kit_too_big_for_the_form_is_inherited_as_it_is(rerun_client, big):
+    client, run_id = rerun_client
+    _record_kit(client, run_id, big)
+    draft = _draft(client, run_id, "chat", _change(endurance_hours=1.5))
+    assert (draft["run"]["kit"], draft["sheet"]["kit"], draft["problems"]) == (None, None, [])
+    assert draft["kit_note"] == ("This run's laser kit settings don't fit the form on this page, so they can't be "
+                                 "edited here. The re-run uses them exactly as they are.")
+    body = {"source": "chat", "original": draft["change"], "requirements": draft["sheet"]["requirements"],
+            "design_assumptions": draft["sheet"]["design_assumptions"], "knobs": {}, "kit": None}
+    review = _post(client, run_id, "rerun/review", body).json()
+    assert review == draft["review"] and review["kit"] is None
+    assert review["caption"] == STARTS + PROPOSED + AS_THOROUGH + SAME_KIT
+    seen = _recorder(client)
+    job_events(client, _start(client, run_id, review["change"], "chat", kit=review["kit"]).json()["job_id"])
+    assert [spec.fabrication for spec in seen] == [big]
+
+
+def test_an_old_stock_name_runs_untouched_and_is_checked_once_the_kit_is_edited(rerun_client):
+    """The draft, the review and the re-run agree on it."""
+    client, run_id = rerun_client
+    old = _kit_with_name("=old")
+    _record_kit(client, run_id, old)
+    draft = _draft(client, run_id, "chat", _change(endurance_hours=1.5))
+    assert draft["review"] is not None and draft["problems"] == []
+    assert _post(client, run_id, "rerun/review", _review_body(draft)).json() == draft["review"]
+    refused = "Laser kit: Sheet row 1: Name must not start with '='"
+    _refused(_post(client, run_id, "rerun/review", _review_body(draft, kit={"bed_width_m": 500})), refused)
+    seen = _recorder(client)
+    edited = _review_body(draft, kit={"bed_width_m": 500})["kit"]
+    _refused(_start(client, run_id, draft["review"]["change"], "chat", kit=edited), refused)
+    job_events(client, _start(client, run_id, draft["review"]["change"], "chat",
+                              kit=draft["review"]["kit"]).json()["job_id"])
+    assert [spec.fabrication for spec in seen] == [old]
+
+
+def test_a_review_without_a_kit_the_form_can_hold_is_refused_in_words(rerun_client):
+    client, run_id = rerun_client
+    body = {**_review_body(_draft(client, run_id), {"endurance_hours": 3}), "kit": None}
+    _refused(_post(client, run_id, "rerun/review", body),
+             message="The kit settings are missing: send the ones on the sheet.")
 
 
 @pytest.mark.parametrize("name", ["  ", 'The "big" <b>one</b>'])

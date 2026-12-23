@@ -28,6 +28,18 @@ export const RUN_WORDS: SectionWords = {
   same: AS_IN_RUN, changed: CHANGED, changedFrom: changedText, reset: "Back to the run's values",
 };
 
+/**
+ * The same for a part the run does not record: the sheet starts it at the defaults, which are not the run's values. The
+ * review's "This run" column says it in the same words (`NOT_RECORDED` in src/api/rerun_service.py).
+ */
+export const UNRECORDED_WORDS: SectionWords = {
+  same: "default, not recorded", sameCounted: "at default, not recorded", changed: CHANGED,
+  changedFrom: (was) => `${CHANGED}, default was ${was}`, reset: "Back to the defaults",
+};
+
+/** The words for a part of a run's sheet; `note` is the draft's, which is there when the run does not record it. */
+export const wordsFor = (note: string | null): SectionWords => (note === null ? RUN_WORDS : UNRECORDED_WORDS);
+
 /** "(m/s)", "(MPa), for boom stiffness": brackets around one word. "(skin to centreline)" is a remark, not a unit. */
 const BRACKETED_WORD = /\(([^()\s,]+)\)/g;
 /** Bracketed in a label but no unit: a possessive ("Young's"), and a share of one. */

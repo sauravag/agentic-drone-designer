@@ -54,9 +54,9 @@ describe("the review", () => {
     expect(reviewBody(RERUN_DRAFT, blank).requirements.endurance_hours).toBeNull();
     const { endurance_hours, ...requirements } = SHEET.requirements;
     const { battery_reserve_fraction, ...design_assumptions } = SHEET.design_assumptions;
-    const { kerf_m, ...values } = SHEET.kit.values;
+    const { kerf_m, ...values } = SHEET.kit!.values;
     expect([endurance_hours, battery_reserve_fraction, kerf_m]).not.toContain(undefined);
-    const short: EditedSheet = { requirements, design_assumptions, knobs: {}, kit: { ...SHEET.kit, values } };
+    const short: EditedSheet = { requirements, design_assumptions, knobs: {}, kit: { ...SHEET.kit!, values } };
     await expect(reviewRerun(RERUN_DRAFT, short)).rejects.toThrow(
       "The sheet left out: endurance_hours, battery_reserve_fraction, aspect_ratio, kerf_m");
     expect(calls).toEqual([]);

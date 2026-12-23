@@ -9,7 +9,8 @@ export interface RerunState {
   draft: RerunDraft;
   values: Record<string, FieldValue>;
   assumptions: Record<string, number | null>;
-  kit: KitForm;
+  /** Null when the form cannot hold the run's kit: it is not edited, and the re-run keeps it. */
+  kit: KitForm | null;
   /** The draft's knobs by key; null is a blank box. */
   knobs: Record<string, number | null>;
   /** The user's choice for a run that records none; null when the run records its own, or none can run here. */

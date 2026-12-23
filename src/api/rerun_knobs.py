@@ -11,6 +11,7 @@ from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAM
 from src.ui.agent_service import STATUS_CONVERGED, AgentRunView
 from src.ui.change_format import approved_knobs
 from src.ui.explore_store import read_explored
+from src.ui.number_text import exact_text
 from src.ui.option_guard import checked_change
 from src.ui.plain_labels import CHANGE_LABELS
 
@@ -34,10 +35,6 @@ RULE_KNOBS: Final[dict[str, tuple[str, str]]] = {
     GUST_RATING_KEY: ("Gust rating (m/s)", "none"),
     "reserve_fraction": ("Energy reserve", "the design assumptions"),
 }
-
-
-def exact(value: float) -> str:
-    return f"{value:.12g}"
 
 
 def _rounded(value: float) -> str:
@@ -97,7 +94,7 @@ def proposals_as_drafted(view: AgentRunView, source: str, proposal: ChangeSet) -
 
 def unstated_knobs(view: AgentRunView, change: ChangeSet) -> list[str]:
     """A problem for each approved knob the change leaves out: it would go back to its default without a word."""
-    return [f"{CHANGE_LABELS[name]}: {UNSTATED.format(value=exact(value))}"
+    return [f"{CHANGE_LABELS[name]}: {UNSTATED.format(value=exact_text(value))}"
             for name, value in approved_knobs(view).items() if name not in set_knobs(change)]
 
 
@@ -110,14 +107,14 @@ def _critic_moved(view: AgentRunView, starts: Mapping[str, float]) -> dict[str, 
 def moved_baselines(view: AgentRunView) -> dict[str, str]:
     """label -> the review's "This run" cell, for each knob the critic moved from where the run started."""
     starts, approved = starting_knobs(view), approved_knobs(view)
-    return {CHANGE_LABELS[name]: MOVED_BASELINE.format(start=exact(starts[name]), ended=_rounded(ended),
+    return {CHANGE_LABELS[name]: MOVED_BASELINE.format(start=exact_text(starts[name]), ended=_rounded(ended),
                                                        kind="approved" if name in approved else "default")
             for name, ended in _critic_moved(view, starts).items()}
 
 
 def _restarts(view: AgentRunView, new_starts: Mapping[str, float]) -> list[str]:
     knobs = [(RESTART_KNOB_SAME if _rounded(new_starts[name]) == _rounded(ended) else RESTART_KNOB).format(
-                 label=CHANGE_LABELS[name], start=exact(new_starts[name]), ended=_rounded(ended))
+                 label=CHANGE_LABELS[name], start=exact_text(new_starts[name]), ended=_rounded(ended))
              for name, ended in _critic_moved(view, starting_knobs(view)).items()]
     rules = [RESTART_KNOB.format(label=label, start=start, ended=_rounded(view.sizing_overrides[name]))
              for name, (label, start) in RULE_KNOBS.items() if name in view.sizing_overrides
@@ -129,8 +126,8 @@ def _reset_notes(view: AgentRunView, proposal: ChangeSet, source: str, new_start
     """A sentence for the approved knobs that go back to the default: one without a reason for those the proposal or
     the user set there, one with it for those the proposal was checked without."""
     without = _checked_without(view, source, proposal)
-    reset = {name: RESET_KNOB.format(label=CHANGE_LABELS[name], default=exact(OVERRIDE_DEFAULTS[name]),
-                                     approved=exact(value))
+    reset = {name: RESET_KNOB.format(label=CHANGE_LABELS[name], default=exact_text(OVERRIDE_DEFAULTS[name]),
+                                     approved=exact_text(value))
              for name, value in approved_knobs(view).items() if new_starts[name] == OVERRIDE_DEFAULTS[name]}
     chosen = [text for name, text in reset.items() if name not in without]
     unchecked = [text for name, text in reset.items() if name in without]
@@ -144,7 +141,7 @@ def knob_notes(view: AgentRunView, source: str, proposal: Optional[ChangeSet], c
     the default in the review of a `proposal` (None for the user's own edit, whose rows say it), and the critic's
     adjustments that start again."""
     new_starts = {**starting_knobs(view), **set_knobs(change)}  # the change states every approved knob
-    kept = [f"{CHANGE_LABELS[name]} {exact(value)}" for name, value in approved_knobs(view).items()
+    kept = [f"{CHANGE_LABELS[name]} {exact_text(value)}" for name, value in approved_knobs(view).items()
             if new_starts[name] == value]
     resets = [] if proposal is None else _reset_notes(view, proposal, source, new_starts)
     restarts = _restarts(view, new_starts)

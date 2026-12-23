@@ -10,6 +10,7 @@ logs a warning, because old folders predate some files. Only `requirements.json`
 
 import json
 import logging
+import math
 import os
 import re
 import stat
@@ -293,7 +294,21 @@ def _overrides(summary: Mapping[str, Any]) -> dict[str, float]:
     raw = summary.get("final_overrides")
     if not isinstance(raw, dict):
         return {}
-    return {str(k): float(v) for k, v in raw.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    numbers = {str(name): _finite(value) for name, value in raw.items()}
+    dropped = [name for name, value in numbers.items() if value is None]
+    if dropped:
+        logger.warning("the summary's final_overrides hold no usable number for %r; ignoring them", dropped)
+    return {name: value for name, value in numbers.items() if value is not None}
+
+
+def _finite(value: Any) -> Optional[float]:
+    """The number, or None: JSON can hold an integer too large for a float, and 1e999 reads as infinity."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        return float(value) if math.isfinite(value) else None
+    except OverflowError:
+        return None
 
 
 def _pinned_powertrain(summary: Mapping[str, Any]) -> Optional[str]:
@@ -334,6 +349,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
     facts: Mapping[str, Any] = summary or {}
     log, gates = _last_gates(run_dir)
     fcs = load_stage(run_dir, "fcs.json", FCSArtifacts, FCS_PATH_FIELDS)
+    assumptions = load_stage(run_dir, "assumptions.json", DesignAssumptions)
     fabrication = load_stage(run_dir, "fabrication.json", FabricationSettings)
     report_name = _optional_text(facts.get("report"))
     options = _closure_options(run_dir)
@@ -349,8 +365,7 @@ def load_run_view(run_dir: Path) -> AgentRunView:
         assumptions=(*_retired_payload_notes(run_dir), *_strings(facts.get("assumption_notes"))),
         gates=gates_with_flight_gust(gates, fcs), critic_log=log,  # a passing gust run's row too (Task 16)
         report_path=run_dir / report_name if report_name else None, used_llm=bool(facts.get("used_llm", False)),
-        design_assumptions=(load_stage(run_dir, "assumptions.json", DesignAssumptions)
-                            or DEFAULT_ASSUMPTIONS),
+        design_assumptions=assumptions or DEFAULT_ASSUMPTIONS, assumptions_recorded=assumptions is not None,
         fabrication=fabrication or DEFAULT_FABRICATION, fabrication_recorded=fabrication is not None,
         explorer_mode=_explorer_mode(facts, status, options),
         options=options,

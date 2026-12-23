@@ -38,7 +38,7 @@ export function reviewBody(draft: RerunDraft, sheet: EditedSheet): ReviewBody {
     ...leftOut(Object.keys(draft.sheet.requirements), requirements),
     ...leftOut(Object.keys(draft.sheet.design_assumptions), design_assumptions),
     ...leftOut(draft.knobs.map((knob) => knob.key), knobs),
-    ...leftOut(Object.keys(draft.sheet.kit.values), kit.values),
+    ...leftOut(Object.keys(draft.sheet.kit?.values ?? {}), kit?.values ?? {}),
   ];
   if (missing.length > 0) throw new Error(`The sheet left out: ${missing.join(", ")}`);
   return { source: draft.source, original: draft.change, requirements, design_assumptions, knobs, kit };

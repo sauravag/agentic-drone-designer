@@ -412,6 +412,7 @@
     "epp_panel_density_kg_m3": "Can be changed only in a new design.",
     "epp_block_density_kg_m3": "Can be changed only in a new design."
   },
+  "assumptions_note": null,
   "kit_note": null,
   "depth": {
     "recorded": "quick",

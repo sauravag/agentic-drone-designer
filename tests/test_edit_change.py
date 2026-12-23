@@ -277,7 +277,6 @@ def test_the_inheritance_line_names_the_run_its_depth_and_its_kit(tmp_path: Path
                         run_stages={"aero_cad": False, "sitl": False})
     start = "Applies to a new run based on run r1, at its depth (Quick) and with "
     assert inheritance_text(view, "run r1") == f"{start}its kit settings."
-    assert inheritance_text(view, "run r1", kit_edited=True) == f"{start}the kit settings you edited."
     assert edit_panel.inheritance_text(view, 3).startswith("Applies to a new run based on #3, at")
     assert edit_panel.inheritance_text(view, None).startswith("Applies to a new run based on `r1`, at")
 

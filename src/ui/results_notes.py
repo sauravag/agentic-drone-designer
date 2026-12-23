@@ -6,6 +6,7 @@ from src.ui.agent_service import AgentRunView
 from src.ui.plain_labels import CHANGE_LABELS
 
 ASSUMPTIONS_DEFAULT_TEXT: Final[str] = "Assumptions used: defaults"
+ASSUMPTIONS_NOT_RECORDED_TEXT: Final[str] = "Assumptions used: not recorded"
 CRITIC_NOTE_LLM: Final[str] = "the LLM proposes knob changes; "
 CRITIC_NOTE_RULES: Final[str] = "bounded rule-table steps are applied and always win on failed gates."
 
@@ -28,6 +29,8 @@ def technical_line_texts(view: AgentRunView) -> list[str]:
 
 def assumptions_used_text(view: AgentRunView) -> str:
     """The run's own design assumptions that differ from the defaults (not the panel's current values)."""
+    if not view.assumptions_recorded:
+        return ASSUMPTIONS_NOT_RECORDED_TEXT
     changed = view.design_assumptions.non_default()
     if not changed:
         return ASSUMPTIONS_DEFAULT_TEXT

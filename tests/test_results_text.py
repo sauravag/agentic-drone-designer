@@ -37,6 +37,7 @@ def test_assumptions_used_text_lists_changed_assumptions(quick_view):
         update={"liion_specific_energy_wh_kg": 250.0}))
     assert assumptions_used_text(changed) == (
         f"Assumptions used: {CHANGE_LABELS['liion_specific_energy_wh_kg']} 250 (default 200)")
+    assert assumptions_used_text(replace(quick_view, assumptions_recorded=False)) == "Assumptions used: not recorded"
 
 
 def test_critic_note_names_the_llm_only_when_used(quick_view):

@@ -6,15 +6,15 @@
 import { bad, isObject, listOf, nullable, num, obj, oneOf, orBadResponse, recordOf, str } from "./guardPrimitives";
 import { RUN_DEPTHS, defaultValue } from "./guards";
 import { kitForm } from "./kitGuards";
-import type { DataTable, DraftChange, KnobField, RerunDepth, RerunDraft, RerunReview, RerunSheet, RerunSource, ReviewedChange,
-  ReviewedKit } from "./types";
+import type { DataTable, DraftChange, KitForm, KnobField, RerunDepth, RerunDraft, RerunReview, RerunSheet, RerunSource,
+  ReviewedChange, ReviewedKit } from "./types";
 
 const rerunSource = oneOf<RerunSource>(["manual", "option", "chat"]);
 
 function sheetValues(raw: unknown): RerunSheet {
   const o = obj(raw);
   return { requirements: recordOf(defaultValue)(o.requirements), design_assumptions: recordOf(num)(o.design_assumptions),
-    kit: kitForm(o.kit) };
+    kit: nullable(kitForm)(o.kit) };
 }
 
 function hasSameKeys(a: object, b: object): boolean {
@@ -22,10 +22,14 @@ function hasSameKeys(a: object, b: object): boolean {
   return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key));
 }
 
+function hasSameSettings(a: KitForm | null, b: KitForm | null): boolean {
+  return a === null || b === null ? a === b : hasSameKeys(a.values, b.values);
+}
+
 /** The review reads a value the sheet left out as blank, so the draft's sheet must hold every key of the run's. */
 function isWhole(sheet: RerunSheet, run: RerunSheet): boolean {
   return hasSameKeys(sheet.requirements, run.requirements) && hasSameKeys(sheet.design_assumptions, run.design_assumptions)
-    && hasSameKeys(sheet.kit.values, run.kit.values);
+    && hasSameSettings(sheet.kit, run.kit);
 }
 
 function knob(raw: unknown): KnobField {
@@ -50,7 +54,7 @@ function reviewRows(raw: unknown): DataTable {
 function review(raw: unknown): RerunReview {
   const o = obj(raw);
   return { rows: reviewRows(o.rows), caption: str(o.caption), change: obj(o.change) as ReviewedChange,
-    kit: kitForm(o.kit) as ReviewedKit };
+    kit: nullable(kitForm)(o.kit) as ReviewedKit | null };
 }
 
 function draft(raw: unknown): RerunDraft {
@@ -62,7 +66,8 @@ function draft(raw: unknown): RerunDraft {
   if ((source === "manual") !== (o.change === null)) bad(); // an edit has no proposed change, a proposal has one
   if (o.change !== null && !isObject(o.change)) bad();
   return { run_id: str(o.run_id), source, change: o.change as DraftChange | null, run, sheet, knobs: listOf(knob)(o.knobs),
-    locked: recordOf(str)(o.locked), kit_note: nullable(str)(o.kit_note), depth: depth(o.depth),
+    locked: recordOf(str)(o.locked), assumptions_note: nullable(str)(o.assumptions_note),
+    kit_note: nullable(str)(o.kit_note), depth: depth(o.depth),
     review: nullable(review)(o.review), problems: listOf(str)(o.problems) };
 }
 

@@ -17,7 +17,7 @@ function firstChangedOnSheet({ draft: { run }, values, assumptions, kit }: Rerun
   const assumption = groups.flatMap((group) => group.fields)
     .find(({ key }) => !Object.is(assumptions[key], run.design_assumptions[key]));
   if (assumption !== undefined) return assumptionInputId(assumption.key);
-  return kitForm === null ? null : firstChangedKitId(kitForm, kit, run.kit);
+  return kitForm === null || kit === null || run.kit === null ? null : firstChangedKitId(kitForm, kit, run.kit);
 }
 
 /** The input id of the first value that differs from the run's: on the sheet, else a solver setting; or null. */

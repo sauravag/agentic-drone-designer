@@ -3,7 +3,9 @@ import { expect, test } from "vitest";
 import type { FieldValue } from "../api/types";
 import { SCHEMA } from "../test/fixtures";
 import { buildAssumptionGroups } from "./assumptionModel";
-import { AS_IN_RUN, changedText, isChangedFromRun, runValueText, unitOf, withUnit } from "./rowMarks";
+import {
+  AS_IN_RUN, changedText, isChangedFromRun, runValueText, UNRECORDED_WORDS, unitOf, withUnit,
+} from "./rowMarks";
 import { buildSheetModel } from "./sheetModel";
 
 const MODEL = buildSheetModel(SCHEMA);
@@ -12,6 +14,8 @@ const field = (key: string) => MODEL.byKey.get(key)!;
 test("the mark's words", () => {
   expect(AS_IN_RUN).toBe("as in the run");
   expect(changedText("2.0 h")).toBe("changed, was 2.0 h");
+  expect(UNRECORDED_WORDS.same).toBe("default, not recorded");
+  expect(UNRECORDED_WORDS.changedFrom!("600 mm")).toBe("changed, default was 600 mm");
 });
 
 test.each<[string, FieldValue, FieldValue, boolean]>([

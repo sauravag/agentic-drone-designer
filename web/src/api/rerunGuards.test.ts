@@ -57,16 +57,26 @@ describe("asRerunDraft", () => {
       kit_note: "Defaults.", depth: { recorded: null } });
   });
 
+  test("a run whose kit the form cannot hold reads: no kit on either sheet, nor in the review", () => {
+    const raw = rawRerunDraft();
+    raw.run.kit = null;
+    raw.sheet.kit = null;
+    raw.review.kit = null;
+    const read = asRerunDraft(raw);
+    expect([read.run.kit, read.sheet.kit, read.review!.kit]).toEqual([null, null, null]);
+  });
+
   test("a blank kit cell and a text cell read", () => {
     const raw = rawRerunDraft();
     raw.sheet.kit.sheets[0].Name = null;
     raw.sheet.kit.values.bed_width_m = null;
     const { kit } = asRerunDraft(raw).sheet;
-    expect(kit.sheets[0]!.Name).toBeNull();
-    expect(kit.values.bed_width_m).toBeNull();
+    expect(kit!.sheets[0]!.Name).toBeNull();
+    expect(kit!.values.bed_width_m).toBeNull();
   });
 
-  test.each(["run_id", "source", "change", "run", "sheet", "knobs", "locked", "kit_note", "depth", "review", "problems"])(
+  test.each(["run_id", "source", "change", "run", "sheet", "knobs", "locked", "assumptions_note", "kit_note", "depth",
+    "review", "problems"])(
     "a draft without %s is a bad response", (key) => {
       const raw = rawRerunDraft();
       delete raw[key];
@@ -94,6 +104,9 @@ describe("asRerunDraft", () => {
     ["a lock without its reason", (raw) => { raw.locked.mission_name = null; }],
     ["a kit note that is a number", (raw) => { raw.kit_note = 3; }],
     ["a kit note that is a list", (raw) => { raw.kit_note = ["Defaults."]; }],
+    ["an assumptions note that is a number", (raw) => { raw.assumptions_note = 3; }],
+    ["a kit on the sheet of a run without one", (raw) => { raw.run.kit = null; }],
+    ["a sheet without the run's kit", (raw) => { raw.sheet.kit = null; }],
     ["a problem that is not text", (raw) => { raw.problems = [1]; }],
     ["a damaged review", (raw) => { delete raw.review.kit; }],
   ];

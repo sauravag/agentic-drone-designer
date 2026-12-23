@@ -6,9 +6,11 @@ import math
 import re
 from typing import Any, Final, Mapping, Sequence
 
+from src.agent.parsing import issue_message
 from src.ui.kit_labels import (DENSITY_COLUMN, ERROR_PREFIX, FAMILIES_COLUMN, ID_COLUMN, LIST_NAMES, NAME_COLUMN,
                                OD_COLUMN, SCALAR_FIELDS, TABLE_FIELDS, TABLE_NOUNS, THICKNESS_COLUMN, _label,
                                _to_display, _words)
+from src.ui.number_text import exact_text
 
 # A stock row's field in the model -> its column
 _COLUMNS: Final[dict[str, str]] = {"name": NAME_COLUMN, "thickness_m": THICKNESS_COLUMN,
@@ -29,7 +31,7 @@ def _named(name: str, values: Mapping[str, Any]) -> str:
 
 
 def _shown(name: str, values: Mapping[str, Any]) -> str:
-    return f"{_to_display(name, values[name]):.12g}"
+    return exact_text(_to_display(name, values[name]))
 
 
 def _rule_across_settings(msg: str, values: Any) -> str | None:
@@ -50,7 +52,7 @@ def _rule_across_settings(msg: str, values: Any) -> str | None:
 def describe_error(error: Any) -> str:
     """One pydantic error of the model in user terms: the field's label for field errors, raw field names replaced
     otherwise."""
-    loc, msg = error["loc"], error["msg"].removeprefix("Value error, ")
+    loc, msg = error["loc"], issue_message(error["msg"])
     if "id_m" in msg and "od_m" in msg:  # the tube rule, worded by the model in metres
         msg = "inner diameter must be below outer diameter"
     if error["type"] == "too_short" and len(loc) == 1 and loc[0] in TABLE_FIELDS:
@@ -75,7 +77,7 @@ def _shape_words(error: Any) -> str:
         return f"Use at most {error['ctx']['max_length']} characters"
     if error["type"] in _NUMBER_ERRORS:
         return "Enter a number"
-    return error["msg"].removeprefix("Value error, ")
+    return issue_message(error["msg"])
 
 
 def _shape_place(loc: Sequence[Any], kit: Any) -> str:

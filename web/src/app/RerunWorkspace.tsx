@@ -22,11 +22,11 @@ import { focusFieldById } from "../run/focusField";
 import { useDesignGate } from "../run/useDesignGate";
 import type { AssumptionGroupModel } from "../sheet/assumptionModel";
 import { AssumptionsSection } from "../sheet/AssumptionsSection";
-import { KitDamagedNote } from "../sheet/KitDamagedNote";
+import { KitDamagedNote, KitNote } from "../sheet/KitDamagedNote";
 import { KitSection } from "../sheet/KitSection";
 import { MissionSheet } from "../sheet/MissionSheet";
 import { editsFor } from "../sheet/payloadFill";
-import { RUN_WORDS } from "../sheet/rowMarks";
+import { wordsFor } from "../sheet/rowMarks";
 import type { SheetModel } from "../sheet/sheetModel";
 import { withServerKitErrors } from "./serverKitErrors";
 import { TopBar } from "./TopBar";
@@ -124,13 +124,16 @@ export function RerunWorkspace(props: RerunWorkspaceProps): JSX.Element {
           </>
         )}>
         <AssumptionsSection groups={groups} values={state.assumptions} defaults={draft.run.design_assumptions}
-          start={draft.sheet.design_assumptions} errors={errors.assumptions} words={RUN_WORDS} locked={draft.locked}
+          start={draft.sheet.design_assumptions} errors={errors.assumptions}
+          words={wordsFor(draft.assumptions_note)} locked={draft.locked}
           onChange={(key, value) => { edit({ type: "setAssumption", key, value }); }}
           onReset={() => { edit({ type: "resetAssumptions" }); }} />
-        {kitForm !== null && (
-          <KitSection form={kitForm} kit={state.kit} base={draft.run.kit} errors={errors.kit} words={RUN_WORDS}
+        {kitForm !== null && state.kit !== null && draft.run.kit !== null && (
+          <KitSection form={kitForm} kit={state.kit} base={draft.run.kit} errors={errors.kit}
+            words={wordsFor(draft.kit_note)}
             onChange={(kit) => { edit({ type: "setKit", kit }); }} onReset={() => { edit({ type: "resetKit" }); }} />
         )}
+        {kitForm !== null && draft.run.kit === null && draft.kit_note !== null && <KitNote text={draft.kit_note} />}
         {schema.fabrication.is_form_damaged && <KitDamagedNote isRerun />}
       </MissionSheet>
     </div>

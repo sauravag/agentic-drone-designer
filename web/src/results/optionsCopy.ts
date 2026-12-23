@@ -8,7 +8,6 @@ import { countOf } from "../format/text";
 export const EXPLORE_LABEL = "Explore alternatives";
 export const EXPLORE_HELP = "What would make this design lighter (sizing + catalog checks, no full run)";
 export const EXPLORE_BUSY_TEXT = "Checking alternatives with sizing + catalog…";
-export const ALTERNATIVES_HEADING = "Alternatives";
 export const SELECT_LABEL = "Select";
 export const EDIT_LABEL = "Edit and re-run";
 

@@ -7,24 +7,21 @@ from collections import Counter
 from typing import Any
 
 from src.schemas.fabrication import FabricationSettings
-from src.ui.kit_form import MM, SIGNIFICANT_DIGITS, TABLE_FIELDS, display_values, field_label
-
-
-def _num(value: float) -> str:
-    return f"{value:.{SIGNIFICANT_DIGITS}g}"
+from src.ui.kit_form import MM, TABLE_FIELDS, display_values, field_label
+from src.ui.number_text import exact_text
 
 
 def _sheet_entry(sheet: Any) -> str:
-    return (f"{sheet.name} ({_num(sheet.thickness_m / MM)} mm, {_num(sheet.density_kg_m3)} kg/m3: "
+    return (f"{sheet.name} ({exact_text(sheet.thickness_m / MM)} mm, {exact_text(sheet.density_kg_m3)} kg/m3: "
             f"{', '.join(sheet.families)})")
 
 
 def _tube_entry(tube: Any) -> str:
-    return f"{_num(tube.od_m / MM)} × {_num(tube.id_m / MM)} mm"
+    return f"{exact_text(tube.od_m / MM)} × {exact_text(tube.id_m / MM)} mm"
 
 
 def _mm_entries(values_m: tuple[float, ...]) -> list[str]:
-    return [f"{_num(v / MM)} mm" for v in values_m]
+    return [f"{exact_text(v / MM)} mm" for v in values_m]
 
 
 def _entries(settings: FabricationSettings, name: str) -> list[str]:
@@ -57,5 +54,5 @@ def kit_diff(old: FabricationSettings, new: FabricationSettings) -> list[tuple[s
             if old_entries != new_entries:
                 rows.append(_table_diff(field_label(name), old_entries, new_entries))
         elif before[name] != after[name]:
-            rows.append((field_label(name), _num(before[name]), _num(after[name])))
+            rows.append((field_label(name), exact_text(before[name]), exact_text(after[name])))
     return rows
