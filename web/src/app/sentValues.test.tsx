@@ -59,3 +59,17 @@ test("a hand limit the server takes as its default goes back to it on leaving th
   const body = calls.find(({ method, path }) => method === "POST" && path === "/api/runs")!.body as RunRequestBody;
   expect(body.requirements).toEqual(SCHEMA.defaults);
 });
+
+test("a hand limit in a description that would run as the default reaches the sheet as the default", async () => {
+  const parsed = parseResponse({ fields: { hand_launch_max_stall_speed_ms: 8.338, hand_launch_max_mtow_kg: 9.06 } });
+  const { calls, user } = renderShell(META_DOCKER,
+    { "POST /api/parse": { status: 200, json: parsed }, ...STARTED });
+  await user.type(screen.getByLabelText("Describe the mission"), "Thrown by hand{Enter}");
+  await waitFor(() => expect(screen.getByLabelText("Max take-off mass for a hand launch (kg)")).toHaveValue("9.06"));
+  expect(screen.getByLabelText("Max stall speed for a hand launch (m/s)")).toHaveValue("8.33");
+
+  await user.click(sheetDesign());
+  const body = calls.find(({ method, path }) => method === "POST" && path === "/api/runs")!.body as RunRequestBody;
+  expect(body.requirements).toMatchObject({ hand_launch_max_mtow_kg: 9.06,
+    hand_launch_max_stall_speed_ms: SCHEMA.defaults.hand_launch_max_stall_speed_ms });
+});

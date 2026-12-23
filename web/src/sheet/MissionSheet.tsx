@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { FieldValue, Origin } from "../api/types";
+import { effectiveValues, overruledReason } from "./arkStack";
 import { ownValue } from "./assumptionModel";
 import "./MissionSheet.css";
 import { AS_IN_RUN, CHANGED, type RunMarks } from "./rowMarks";
@@ -63,11 +64,13 @@ interface SectionProps extends Pick<MissionSheetProps, "values" | "origins" | "e
 }
 
 function Section({ section, headingId, values, origins, errors, onEdit, runMarks }: SectionProps) {
+  const shown = effectiveValues(values);
   return (
     <section className="sheet-section" aria-labelledby={headingId}>
       <h3 id={headingId}>{section.title}</h3>
       {section.fields.map((field) => (
-        <SheetField key={field.key} field={field} value={values[field.key] ?? null}
+        <SheetField key={field.key} field={field} value={shown[field.key] ?? null}
+          overruled={overruledReason(field.key, values)}
           origin={origins[field.key] ?? "default"} error={errors.get(field.key) ?? null}
           run={runMarks === undefined ? null : { value: runMarks.values[field.key] ?? null,
             start: runMarks.start[field.key] ?? null,

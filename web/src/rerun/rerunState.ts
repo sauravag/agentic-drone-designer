@@ -92,6 +92,9 @@ export function knobField({ key, label, min, max }: KnobField): AssumptionField 
   return { key, label, min, max, minExclusive: false, maxExclusive: false };
 }
 
+/** Whether the review would list the knob: another value than the one the run started from. */
+export const isKnobChanged = (knob: KnobField, value: number | null): boolean => value !== knob.run_value;
+
 /** What is wrong with the knobs, by key: a blank one, or one out of its bounds. */
 export function knobErrors({ draft, knobs }: RerunState): ReadonlyMap<string, string> {
   return new Map(draft.knobs.flatMap((knob) => {

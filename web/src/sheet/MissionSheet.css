@@ -242,6 +242,11 @@
   transition: left 0.2s;
 }
 
+.sheet-switch[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .sheet-switch:checked {
   background: var(--accent);
 }

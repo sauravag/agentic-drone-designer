@@ -313,15 +313,35 @@ def test_only_the_proposals_own_knobs_can_be_set(rerun_client):  # L14
              "Aspect ratio: not part of this proposal")
 
 
-def test_a_proposal_run_as_proposed_is_checked_as_proposed(rerun_client):
-    """The sheet's hand limit is within the form's tolerance of the proposal's, so the proposal itself would run."""
+@pytest.mark.parametrize("limit, value", [
+    ("hand_launch_max_stall_speed_ms", 8.338),
+    ("hand_launch_max_mtow_kg", HAND_LAUNCH_MTOW_CEILING_KG + HAND_LIMIT_FORM_TOLERANCE / 2)])  # over the bound as sent
+def test_a_proposed_hand_limit_within_the_tolerance_is_the_runs_own(rerun_client, limit, value):
+    """Shown, reviewed and run as the run's, before and after another edit."""
     client, run_id = rerun_client
-    over = _change("Heavier", hand_launch_max_mtow_kg=HAND_LAUNCH_MTOW_CEILING_KG + HAND_LIMIT_FORM_TOLERANCE / 2,
-                   endurance_hours=1.5)
-    response = _review(client, run_id, "chat", over,
-                       requirements={"hand_launch_max_mtow_kg": HAND_LAUNCH_MTOW_CEILING_KG})
-    assert response.status_code == 422
-    assert [e.split(": ")[0] for e in response.json()["field_errors"]] == ["Max take-off mass for a hand launch (kg)"]
+    draft = _draft(client, run_id, "chat", _change(endurance_hours=1.5, **{limit: value}))
+    assert draft["problems"] == [] and draft["sheet"]["requirements"][limit] == draft["run"]["requirements"][limit]
+    assert draft["review"]["rows"]["rows"] == [["Endurance (h)", "2", "1.5"]]
+    assert draft["review"]["change"]["requirements"][limit] is None
+    unedited = _post(client, run_id, "rerun/review", _review_body(draft)).json()
+    assert unedited == draft["review"] and unedited["change"]["label"] == "Shorter"
+    edited = _post(client, run_id, "rerun/review", _review_body(draft, {"cruise_speed_ms": 19.0})).json()
+    assert [row[0] for row in edited["rows"]["rows"]] == ["Endurance (h)", "Cruise speed (m/s)"]
+    assert edited["change"]["requirements"][limit] is None
+
+
+def test_a_proposal_of_only_such_a_limit_changes_nothing(rerun_client):
+    client, run_id = rerun_client
+    draft = _draft(client, run_id, "chat", _change("Same", hand_launch_max_stall_speed_ms=8.338))
+    assert draft["review"] is None and draft["sheet"] == draft["run"]
+    assert draft["problems"] == ["'Same' does not change anything in this design"]
+
+
+def test_a_proposed_hand_limit_beyond_the_tolerance_is_a_change(rerun_client):
+    client, run_id = rerun_client
+    draft = _draft(client, run_id, "chat", _change(hand_launch_max_stall_speed_ms=8.339))
+    assert draft["sheet"]["requirements"]["hand_launch_max_stall_speed_ms"] == 8.339
+    assert [row[1:] for row in draft["review"]["rows"]["rows"]] == [["8.33", "8.339"]]
 
 
 def test_no_change_is_422_in_streamlits_words(rerun_client):

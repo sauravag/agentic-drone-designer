@@ -7,7 +7,9 @@ import { asReferences, asSchema } from "../../api/guards";
 import { toStreamItem } from "../../api/jobEventGuards";
 import { asRerunDraft } from "../../api/rerunGuards";
 import { asRunDetail } from "../../api/runDetailGuards";
-import type { JobEvent, Meta, ParseResponse, Reference, RerunDraft, RunDetail, RunPage, Schema } from "../../api/types";
+import type {
+  FieldValue, JobEvent, Meta, ParseResponse, Reference, RerunDraft, RunDetail, RunPage, Schema,
+} from "../../api/types";
 import { asSceneData } from "../../viewer3d/sceneGuards";
 import type { SceneData } from "../../viewer3d/sceneTypes";
 import exploreResponseJson from "./explore_response.json";
@@ -219,17 +221,27 @@ export function rawManualDraft(): Record<string, any> {
 export const RERUN_DRAFT: RerunDraft = asRerunDraft(rawRerunDraft());
 export const MANUAL_DRAFT: RerunDraft = asRerunDraft(rawManualDraft());
 
-/** One value of `MANUAL_DRAFT`'s sheet changed a little, and the review's row for it (null: nothing changed). */
+/** Some values of a run's sheet changed, and the review's answer. */
 export interface SmallEdit {
-  part: string;
-  /** A field, an assumption, a kit setting or list, or a kit cell as "table.row.column". */
-  key: string;
-  value: number | string;
-  row: string[] | null;
+  /** A key of `SMALL_EDITS.runs`. */
+  run: string;
+  part: "requirements" | "design_assumptions" | "kit" | "knobs";
+  /** By field, assumption, knob, kit setting or list; a kit cell's key is "table.row.column". */
+  values: Record<string, FieldValue>;
+  /** The review's rows; none where it says nothing changed. */
+  rows: string[][];
+  /** The field errors, when the review refuses the sheet. */
+  refused: string[] | null;
 }
 
-/** tests/test_web_small_edits.py keeps the rows the server's. */
-export const SMALL_EDITS: SmallEdit[] = smallEditsJson;
+export interface SmallEdits {
+  /** Each run's inputs, over those of `MANUAL_DRAFT`'s run. */
+  runs: Record<string, Record<string, FieldValue>>;
+  edits: SmallEdit[];
+}
+
+/** tests/test_web_small_edits.py keeps the answers the server's. */
+export const SMALL_EDITS = smallEditsJson as unknown as SmallEdits;
 
 /**
  * The scene JSON of a planted model (tests/test_web_scene_fixture.py keeps its keys the server's): a one-triangle skin,

@@ -27,6 +27,8 @@ export interface SheetFieldProps {
   error: string | null;
   /** In a re-run, what the row is marked against instead of showing its origin. */
   run?: RunFieldMark | null;
+  /** Why a switch does nothing beside the sheet's other values: it is then off, can be reached and says why. */
+  overruled?: string | null;
   onCommit: (value: FieldValue) => void;
 }
 
@@ -72,9 +74,10 @@ interface ControlSwitchProps extends ControlProps, Pick<SheetFieldProps, "field"
   text: string;
   /** The value that runs in place of one within the field's tolerance: the run's, or in a new design the default. */
   anchor: FieldValue | undefined;
+  isOverruled: boolean;
 }
 
-function Control({ field, value, text, anchor, onCommit, ...control }: ControlSwitchProps) {
+function Control({ field, value, text, anchor, isOverruled, onCommit, ...control }: ControlSwitchProps) {
   switch (field.kind) {
     case "choice":
       return <ChoiceControl {...control} options={field.options} value={value} onCommit={onCommit} />;
@@ -82,7 +85,8 @@ function Control({ field, value, text, anchor, onCommit, ...control }: ControlSw
       return (
         <input id={control.id} type="checkbox" role="switch" className="sheet-switch" checked={value === true}
           aria-invalid={control.invalid} aria-describedby={control.describedBy || undefined}
-          onChange={(event) => onCommit(event.target.checked)} />
+          aria-disabled={isOverruled ? true : undefined}
+          onChange={(event) => { if (!isOverruled) onCommit(event.target.checked); }} />
       );
     case "text":
       return <TextInput {...control} value={typeof value === "string" ? value : ""} maxLength={field.maxLength}
@@ -95,7 +99,7 @@ function Control({ field, value, text, anchor, onCommit, ...control }: ControlSw
 }
 
 /** One mission field's row, with its bounds when it is a number. */
-export function SheetField({ field, value, origin, error, run = null, onCommit }: SheetFieldProps) {
+export function SheetField({ field, value, origin, error, run = null, overruled = null, onCommit }: SheetFieldProps) {
   const bounds = field.kind === "number" ? boundsText(field.min, field.max) : null;
   const isTyped = run === null ? origin === "user" : value !== run.value && value !== run.start;
   const { text, was } = field.kind === "number" && run !== null ? numberTexts(field, value, run.value, isTyped)
@@ -106,10 +110,11 @@ export function SheetField({ field, value, origin, error, run = null, onCommit }
   const lockedReason = run?.lockedReason ?? null;
   return (
     <SheetRow inputId={fieldInputId(field.key)} label={field.label} {...mark} bounds={bounds} error={error}
-      lockedReason={lockedReason}>
+      help={overruled} lockedReason={lockedReason}>
       {(control) => (lockedReason !== null
         ? <LockedControl {...control} text={formatFieldValue(field, value)} />
-        : <Control {...control} field={field} value={value} text={text} anchor={anchor} onCommit={onCommit} />)}
+        : <Control {...control} field={field} value={value} text={text} anchor={anchor}
+          isOverruled={overruled !== null} onCommit={onCommit} />)}
     </SheetRow>
   );
 }

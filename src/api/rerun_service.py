@@ -21,12 +21,13 @@ from src.schemas.changes import (AssumptionChanges, ChangeSet, KnobChanges, Requ
 from src.schemas.fabrication import FabricationSettings, changed_fields
 from src.schemas.knobs import OVERRIDE_BOUNDS
 from src.schemas.payload_catalog import payload_booking_note
+from src.schemas.requirements import HAND_LAUNCH_DEFAULTS
 from src.ui.agent_service import NO_CHANGE, AgentRunView
 from src.ui.change_format import approved_knobs, change_rows
 from src.ui.depth_rules import (RESULT_DEPTH_LABELS, UNKNOWN_DEPTH_CAPTION, RunDepth, depth_flags, depth_options,
                                 run_depth_of)
-from src.ui.edit_change import (LOCKED_FIELDS, LOCKED_REASON, SHEET_LABELS, Source, inheritance_text, locked_errors,
-                                reviewed_change, same_effect, sheet_change, sheet_values)
+from src.ui.edit_change import (LOCKED_FIELDS, LOCKED_REASON, SHEET_LABELS, Source, edited_fields, inheritance_text,
+                                locked_errors, reviewed_change, same_effect, sheet_change, sheet_values)
 from src.ui.kit_diff import kit_diff
 from src.ui.kit_form import KitForm, kit_form, settings_from_form
 from src.ui.plain_labels import AUTO, CHANGE_LABELS
@@ -191,6 +192,16 @@ def _change_errors(view: AgentRunView, change: ChangeSet, with_rules: bool = Tru
     return errors
 
 
+def _with_the_runs_limits(view: AgentRunView, proposal: ChangeSet) -> ChangeSet:
+    """The proposal without a hand-launch limit so close to the run's that the sheet counts it as the run's: it is
+    shown, reviewed and run as the run's own value, whatever else is edited."""
+    same = {name: None for name in HAND_LAUNCH_DEFAULTS
+            if getattr(proposal.requirements, name) is not None
+            and not edited_fields(view, {name: getattr(proposal.requirements, name)})}
+    return proposal.model_copy(update={"requirements": proposal.requirements.model_copy(update=same)}) \
+        if same else proposal
+
+
 def change_problems(view: AgentRunView, change: ChangeSet) -> list[str]:
     """Why the change cannot be applied to the run, every problem in the sheet's labels; empty when it can."""
     return [_worded(field, message) for field, message in _change_errors(view, change)]
@@ -225,7 +236,8 @@ def draft_json(view: AgentRunView, request: DraftRequest, aero_available: bool, 
     the review's `original`; the review's own `change` is the one that also states every approved knob."""
     assert view.requirements is not None
     proposed = request.change
-    change = None if proposed is None else proposal_with_knobs(view, request.source, proposed)
+    change = None if proposed is None else \
+        _with_the_runs_limits(view, proposal_with_knobs(view, request.source, proposed))
     kit = kit_form(view.fabrication).model_dump(mode="json", by_alias=True)
     run = {"requirements": form_defaults(view.requirements), "design_assumptions": view.design_assumptions.model_dump(),
            "kit": kit}
@@ -331,7 +343,8 @@ def _review_json(view: AgentRunView, source: Source, proposal: Optional[ChangeSe
 def review(view: AgentRunView, request: ReviewRequest) -> dict[str, Any]:
     """The sheet's change as old -> new rows, and the change set and kit form to send back. Raises ApiError 422 with
     every problem at once, or in NO_CHANGE's words when the sheet matches the run."""
-    drafted = () if request.original is None else proposals_as_drafted(view, request.source, request.original)
+    drafted = () if request.original is None else tuple(
+        _with_the_runs_limits(view, form) for form in proposals_as_drafted(view, request.source, request.original))
     change, problems = _sheet_change(view, request, drafted[0] if drafted else None)  # each form sets the same knobs
     settings, kit_problems = settings_from_form(request.kit, view.fabrication)
     if problems or settings is None:

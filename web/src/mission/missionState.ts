@@ -1,4 +1,5 @@
 import type { FieldValue, KitForm, Origin, ParseChip, ParseResponse, Reference, Schema } from "../api/types";
+import { asItRuns } from "../sheet/sheetModel";
 
 /** One field's change in a hand edit, with everything Undo needs to put the field back exactly. */
 export interface EditChange {
@@ -158,7 +159,8 @@ function applyReference(state: MissionState, reference: Reference): MissionState
 
 function applyParse(state: MissionState, response: ParseResponse, knownKeys: ReadonlySet<string>): MissionState {
   const parseId = state.nextId;
-  const stated = Object.entries(response.fields).filter(([k]) => knownKeys.has(k));
+  const stated = Object.entries(response.fields).filter(([k]) => knownKeys.has(k))
+    .map(([k, value]): [string, FieldValue] => [k, asItRuns(k, value, state.defaults[k])]);
   const notes = response.notes.map((text, i) => ({ text, fields: [...(response.note_fields[i] ?? [])], parseId }));
   const filled: MissionState = {
     ...writeFields(state, stated, "chat", parseId),

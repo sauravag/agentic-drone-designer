@@ -56,6 +56,12 @@ export function isWithinTolerance(field: SheetField, value: number, anchor: numb
   return field.kind === "number" && field.tolerance !== undefined && Math.abs(value - anchor) < field.tolerance;
 }
 
+/** A value that arrives for `key` as it will run: a hand limit within the tolerance of its default is the default. */
+export function asItRuns(key: string, value: FieldValue, fallback: FieldValue | undefined): FieldValue {
+  const isLimit = HAND_LIMIT_KEYS.has(key) && typeof value === "number" && typeof fallback === "number";
+  return isLimit && Math.abs(value - fallback) < HAND_LIMIT_TOLERANCE ? fallback : value;
+}
+
 function numberSpecsByKey(schema: Schema): Map<string, NumberFieldSpec> {
   return new Map(schema.sections.flatMap((section) => section.fields.map((spec) => [spec.key, spec] as const)));
 }
