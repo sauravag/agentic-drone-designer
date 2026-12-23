@@ -1,16 +1,22 @@
 import type { AssumptionGroupModel } from "./assumptionModel";
 import { assumptionInputId, ownValue } from "./assumptionModel";
-import { DEFAULT_WORDS, NumberRow } from "./SheetRow";
+import { DEFAULT_WORDS, NumberRow, type SectionWords } from "./SheetRow";
 import { useOpenOnError } from "./useOpenOnError";
 
 export interface AssumptionsSectionProps {
   groups: AssumptionGroupModel[];
   values: Record<string, number | null>;
+  /** What the values are compared with: the defaults, or a run's values. */
   defaults: Record<string, number>;
   errors: ReadonlyMap<string, string>;
+  words?: SectionWords;
+  /** Assumption key -> why it cannot be changed here. */
+  locked?: Readonly<Record<string, string>>;
   onChange: (key: string, value: number | null) => void;
   onReset: () => void;
 }
+
+const NONE_LOCKED: Readonly<Record<string, string>> = {};
 
 function isChanged(props: AssumptionsSectionProps, key: string): boolean {
   return !Object.is(ownValue(props.values, key) ?? null, ownValue(props.defaults, key));
@@ -21,12 +27,12 @@ function isChanged(props: AssumptionsSectionProps, key: string): boolean {
  * The section opens itself whenever an assumption becomes invalid, so an error that blocks Design is never hidden.
  */
 export function AssumptionsSection(props: AssumptionsSectionProps) {
-  const { groups, values, errors, onChange, onReset } = props;
+  const { groups, values, defaults, errors, words = DEFAULT_WORDS, locked = NONE_LOCKED, onChange, onReset } = props;
   const detailsRef = useOpenOnError(errors.size > 0);
   const keys = groups.flatMap((group) => group.fields.map((field) => field.key));
   const changedCount = keys.filter((key) => isChanged(props, key)).length;
   const summary = changedCount === 0
-    ? `Design assumptions · ${keys.length} at default`
+    ? `Design assumptions · ${keys.length} ${words.same === DEFAULT_WORDS.same ? "at default" : words.same}`
     : `Design assumptions · ${changedCount} changed`;
 
   return (
@@ -39,13 +45,14 @@ export function AssumptionsSection(props: AssumptionsSectionProps) {
             <p className="assumptions-help">{group.help}</p>
             {group.fields.map((field) => (
               <NumberRow key={field.key} inputId={assumptionInputId(field.key)} field={field}
-                value={ownValue(values, field.key) ?? null} changed={isChanged(props, field.key)} words={DEFAULT_WORDS}
-                error={errors.get(field.key) ?? null}
+                value={ownValue(values, field.key) ?? null} changed={isChanged(props, field.key)}
+                base={ownValue(defaults, field.key) ?? null} words={words} error={errors.get(field.key) ?? null}
+                lockedReason={ownValue(locked, field.key) ?? null}
                 onChange={(value) => onChange(field.key, value)} />
             ))}
           </fieldset>
         ))}
-        <button type="button" className="assumptions-reset" onClick={onReset}>{DEFAULT_WORDS.reset}</button>
+        <button type="button" className="assumptions-reset" onClick={onReset}>{words.reset}</button>
       </details>
     </div>
   );

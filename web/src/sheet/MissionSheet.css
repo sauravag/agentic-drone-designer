@@ -166,6 +166,15 @@
   color: var(--origin-user);
 }
 
+/* What the value was can be long, so it takes lines of its own rather than squeezing the bounds. */
+.sheet-row[data-was] .sheet-row-meta {
+  flex-wrap: wrap;
+}
+
+.sheet-row[data-was] .sheet-origin {
+  overflow-wrap: anywhere;
+}
+
 .sheet-control {
   display: flex;
   justify-content: flex-end;
@@ -188,6 +197,21 @@
 .sheet-number {
   font-family: var(--font-mono);
   text-align: right;
+}
+
+/* A value that cannot be changed here: plain readable text in a dashed box, as tall as its text. */
+.sheet-control .sheet-locked {
+  height: auto;
+  min-height: 24px;
+  padding: 3px 6px;
+  border-style: dashed;
+  border-color: var(--line2);
+  background: transparent;
+  field-sizing: content;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  resize: none;
+  cursor: not-allowed;
 }
 
 .sheet-control [aria-invalid="true"] {

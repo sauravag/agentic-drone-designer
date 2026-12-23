@@ -3,6 +3,7 @@ import { KitTable } from "./KitTable";
 import {
   changedKitCount, helpBeyondLabel, isSettingChanged, isTableChanged, KIT_SECTION_ERROR, kitField, kitInputId,
 } from "./kitModel";
+import { withUnit } from "./rowMarks";
 import { changedOrigin, DEFAULT_WORDS, NumberRow, SheetRow, type SectionWords } from "./SheetRow";
 import { TextInput } from "./TextInput";
 import { useOpenOnError } from "./useOpenOnError";
@@ -31,8 +32,8 @@ export function KitSection({ form, kit, base, errors, words = DEFAULT_WORDS, onC
 
   const setting = (spec: KitFieldSpec) => (
     <NumberRow key={spec.key} inputId={kitInputId(spec.key)} field={kitField(spec)} value={kit.values[spec.key] ?? null}
-      changed={isSettingChanged(kit, base, spec.key)} words={words} help={helpBeyondLabel(spec.label, spec.help)}
-      error={errors.get(spec.key) ?? null}
+      changed={isSettingChanged(kit, base, spec.key)} base={base.values[spec.key] ?? null} words={words}
+      help={helpBeyondLabel(spec.label, spec.help)} error={errors.get(spec.key) ?? null}
       onChange={(value) => onChange({ ...kit, values: { ...kit.values, [spec.key]: value } })} />
   );
   const stockTable = (table: KitTableSpec) => (
@@ -41,7 +42,8 @@ export function KitSection({ form, kit, base, errors, words = DEFAULT_WORDS, onC
       onChange={(rows) => onChange({ ...kit, [table.key]: rows })} />
   );
   const stockList = ({ key, label, help }: KitListSpec) => (
-    <SheetRow key={key} inputId={kitInputId(key)} label={label} {...changedOrigin(kit[key] !== base[key], words)}
+    <SheetRow key={key} inputId={kitInputId(key)} label={label}
+      {...changedOrigin(kit[key] !== base[key], words, withUnit(base[key], label))}
       help={helpBeyondLabel(label, help)} error={errors.get(key) ?? null}>
       {(control) => (
         <TextInput {...control} value={kit[key]} maxLength={form.limits.list_chars}

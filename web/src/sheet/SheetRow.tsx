@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 
 import type { Origin } from "../api/types";
+import { formatFieldValue } from "../format/number";
 import { assumptionBoundsText, type AssumptionField } from "./assumptionModel";
+import { LockedControl } from "./LockedControl";
 import { NumberInput } from "./NumberInput";
+import { runValueText } from "./rowMarks";
+import type { SheetField } from "./sheetModel";
 
 /** Shared attributes every control gets: its id, invalid state and descriptions. */
 export interface ControlProps {
@@ -17,29 +21,36 @@ export interface SheetRowProps {
   origin: Origin;
   /** The origin in words, so it never rests on colour alone. */
   originText: string;
+  /** True when `originText` says what the run's value was: the control's description then says it too. */
+  saysWas?: boolean;
   bounds?: string | null;
   help?: string | null;
   error: string | null;
+  /** Why the value cannot be changed here; null, or left out, when it can. */
+  lockedReason?: string | null;
   children: (control: ControlProps) => ReactNode;
 }
 
-/** One sheet row: label, origin in words, bounds, the control, any help and any error. */
+/** One sheet row: label, origin in words, bounds, the control, any help, any error and any reason it is locked. */
 export function SheetRow(props: SheetRowProps) {
-  const { inputId, label, origin, originText, bounds = null, help = null, error, children } = props;
+  const { inputId, label, origin, originText, saysWas = false, bounds = null, help = null, error, lockedReason = null,
+    children } = props;
+  const originId = `${inputId}-origin`;
   const boundsId = `${inputId}-bounds`;
   const helpId = `${inputId}-help`;
   const errorId = `${inputId}-error`;
+  const lockedId = `${inputId}-locked`;
   // Only ids that exist on the page.
-  const describedBy = [bounds !== null ? boundsId : null, help !== null ? helpId : null,
-    error !== null ? errorId : null]
+  const describedBy = [saysWas ? originId : null, bounds !== null ? boundsId : null, help !== null ? helpId : null,
+    error !== null ? errorId : null, lockedReason !== null ? lockedId : null]
     .filter((id): id is string => id !== null)
     .join(" ");
   return (
-    <div className="sheet-row" data-origin={origin}>
+    <div className="sheet-row" data-origin={origin} data-was={saysWas ? "" : undefined}>
       <div className="sheet-row-text">
         <label htmlFor={inputId}>{label}</label>
         <span className="sheet-row-meta">
-          <span className="sheet-origin">{originText}</span>
+          <span id={saysWas ? originId : undefined} className="sheet-origin">{originText}</span>
           {bounds !== null && <span id={boundsId} className="sheet-bounds mono">{bounds}</span>}
         </span>
       </div>
@@ -48,6 +59,7 @@ export function SheetRow(props: SheetRowProps) {
       {/* Not an alert: the input's description carries it (aria-invalid + aria-describedby), and a server error is
           already announced by the thread's log, so one error is never read twice. */}
       {error !== null && <p id={errorId} className="sheet-error">{error}</p>}
+      {lockedReason !== null && <p id={lockedId} className="sheet-help">{lockedReason}</p>}
     </div>
   );
 }
@@ -56,14 +68,23 @@ export function SheetRow(props: SheetRowProps) {
 export interface SectionWords {
   same: string;
   changed: string;
+  /** `changed` with the base's value, where that is worth saying: against a run, not against the defaults. */
+  changedFrom?: (was: string) => string;
   reset: string;
 }
 
 export const DEFAULT_WORDS: SectionWords = { same: "default", changed: "edited", reset: "Reset to defaults" };
 
-/** The origin attributes of something that either is the base's or was changed by the person. */
-export function changedOrigin(changed: boolean, words: SectionWords): Pick<SheetRowProps, "origin" | "originText"> {
-  return changed ? { origin: "user", originText: words.changed } : { origin: "default", originText: words.same };
+type OriginProps = Pick<SheetRowProps, "origin" | "originText" | "saysWas">;
+
+/**
+ * The origin attributes of something that either is the base's or was changed. `was` is the base's value in words, for
+ * words that say it.
+ */
+export function changedOrigin(changed: boolean, words: SectionWords, was: string | null = null): OriginProps {
+  if (!changed) return { origin: "default", originText: words.same };
+  if (words.changedFrom === undefined || was === null) return { origin: "user", originText: words.changed };
+  return { origin: "user", originText: words.changedFrom(was), saysWas: true };
 }
 
 export interface NumberRowProps {
@@ -71,18 +92,25 @@ export interface NumberRowProps {
   field: AssumptionField;
   value: number | null;
   changed: boolean;
+  /** What `changed` compares with. */
+  base: number | null;
   words: SectionWords;
   help?: string | null;
   error: string | null;
+  lockedReason?: string | null;
   onChange: (value: number | null) => void;
 }
 
 /** A number with a default: the row of the design assumptions and of the laser kit's settings. */
-export function NumberRow({ inputId, field, value, changed, words, help, error, onChange }: NumberRowProps) {
+export function NumberRow(props: NumberRowProps) {
+  const { inputId, field, value, changed, base, words, help, error, lockedReason = null, onChange } = props;
+  const asField: SheetField = { ...field, kind: "number", format: null };
   return (
-    <SheetRow inputId={inputId} label={field.label} {...changedOrigin(changed, words)}
-      bounds={assumptionBoundsText(field)} help={help} error={error}>
-      {(control) => <NumberInput {...control} value={value} format={null} onCommit={onChange} />}
+    <SheetRow inputId={inputId} label={field.label} {...changedOrigin(changed, words, runValueText(asField, base))}
+      bounds={assumptionBoundsText(field)} help={help} error={error} lockedReason={lockedReason}>
+      {(control) => (lockedReason !== null
+        ? <LockedControl {...control} text={formatFieldValue(asField, value)} />
+        : <NumberInput {...control} value={value} format={null} onCommit={onChange} />)}
     </SheetRow>
   );
 }

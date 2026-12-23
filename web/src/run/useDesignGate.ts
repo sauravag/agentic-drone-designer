@@ -20,6 +20,8 @@ export interface DesignGateInput {
   /** The laser kit's form and settings; left out, or null, when the schema has none. */
   kitForm?: KitFormSchema | null;
   kit?: KitForm | null;
+  /** Key -> why a re-run cannot change it. The person could not fix such a value here, so it never blocks. */
+  locked?: Readonly<Record<string, string>>;
 }
 
 export interface DesignGate {
@@ -41,10 +43,16 @@ export interface DesignGate {
 
 const NO_ERRORS: ReadonlyMap<string, string> = new Map();
 
+function withoutLocked(errors: ReadonlyMap<string, string>,
+  locked: Readonly<Record<string, string>> | undefined): ReadonlyMap<string, string> {
+  return locked === undefined ? errors : new Map([...errors].filter(([key]) => !Object.hasOwn(locked, key)));
+}
+
 export function useDesignGate(input: DesignGateInput): DesignGate {
-  const { model, values, groups, assumptions, depth, parsePending = null, kitForm = null, kit = null } = input;
-  const sheet = useMemo(() => sheetErrors(model, values), [model, values]);
-  const assumption = useMemo(() => assumptionErrors(groups, assumptions), [groups, assumptions]);
+  const { model, values, groups, assumptions, depth, parsePending = null, kitForm = null, kit = null, locked } = input;
+  const sheet = useMemo(() => withoutLocked(sheetErrors(model, values), locked), [model, values, locked]);
+  const assumption = useMemo(() => withoutLocked(assumptionErrors(groups, assumptions), locked),
+    [groups, assumptions, locked]);
   const kitProblems = useMemo(() => (kitForm === null || kit === null ? NO_ERRORS : kitErrors(kitForm, kit)),
     [kitForm, kit]);
   const blocker = designBlocker(sheet.size + assumption.size + kitProblems.size, depth, parsePending);

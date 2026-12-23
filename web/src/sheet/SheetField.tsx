@@ -1,10 +1,12 @@
 import type { ChangeEvent } from "react";
 
 import type { ChoiceOption, FieldValue, Origin } from "../api/types";
-import { boundText } from "../format/number";
+import { boundText, formatFieldValue } from "../format/number";
+import { LockedControl } from "./LockedControl";
 import { NumberInput } from "./NumberInput";
+import { isChangedFromRun, RUN_WORDS, runValueText } from "./rowMarks";
 import { fieldInputId, type SheetField as SheetFieldModel } from "./sheetModel";
-import { SheetRow, type ControlProps } from "./SheetRow";
+import { changedOrigin, SheetRow, type ControlProps } from "./SheetRow";
 import { TextInput } from "./TextInput";
 
 /** Each origin in words, so it never rests on colour alone. */
@@ -23,7 +25,15 @@ export interface SheetFieldProps {
   value: FieldValue;
   origin: Origin;
   error: string | null;
+  /** In a re-run, what the row is marked against instead of showing its origin. */
+  run?: RunFieldMark | null;
   onCommit: (value: FieldValue) => void;
+}
+
+export interface RunFieldMark {
+  value: FieldValue;
+  /** Why the field cannot be changed here; null when it can. */
+  lockedReason: string | null;
 }
 
 function boundsText(min: number | null, max: number | null): string | null {
@@ -77,12 +87,17 @@ function Control({ field, value, onCommit, ...control }: ControlSwitchProps) {
 }
 
 /** One mission field's row, with its bounds when it is a number. */
-export function SheetField({ field, value, origin, error, onCommit }: SheetFieldProps) {
+export function SheetField({ field, value, origin, error, run = null, onCommit }: SheetFieldProps) {
   const bounds = field.kind === "number" ? boundsText(field.min, field.max) : null;
+  const mark = run === null ? { origin, originText: ORIGIN_WORDS[origin] }
+    : changedOrigin(isChangedFromRun(field, value, run.value), RUN_WORDS, runValueText(field, run.value));
+  const lockedReason = run?.lockedReason ?? null;
   return (
-    <SheetRow inputId={fieldInputId(field.key)} label={field.label} origin={origin} originText={ORIGIN_WORDS[origin]}
-      bounds={bounds} error={error}>
-      {(control) => <Control {...control} field={field} value={value} onCommit={onCommit} />}
+    <SheetRow inputId={fieldInputId(field.key)} label={field.label} {...mark} bounds={bounds} error={error}
+      lockedReason={lockedReason}>
+      {(control) => (lockedReason !== null
+        ? <LockedControl {...control} text={formatFieldValue(field, value)} />
+        : <Control {...control} field={field} value={value} onCommit={onCommit} />)}
     </SheetRow>
   );
 }
