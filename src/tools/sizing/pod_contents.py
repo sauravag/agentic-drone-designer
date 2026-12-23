@@ -1,0 +1,230 @@
+"""The flat pod sized from what is inside it: the battery group, the avionics bay, an internal payload, a generator and
+the fuel (SI; boxes are length x width x height along the pod). No CAD kernel is loaded here.
+
+`pod_for` is the smallest pod that holds the contents, by the same clearances the kit's fit check and parts use
+(`tools/clearances.py`): with a kit each box gets its opening (half a gap all round) plus the wood beside, below and
+above it (`KIT_MARGINS`); without one the boxes sit in SHELL_FIT_FRACTION of the section, as the packer checks them.
+The width comes from the widest box, the height then grows until the rounded corners clear every box, and the length
+puts everything end to end in the constant section, whose share of the pod is the profile's.
+
+Everything is a pure function of its arguments and the contents are frozen: sizing holds them, the fuel volume and
+`kit_built` fixed through one mass iteration (ruling H4), so equal trial weights give equal pods.
+
+The battery pack may be arranged longer and narrower (`pack_arrangements`) and the bay in one or two lanes (M11).
+`best_pod` picks the options' pod with the least drag area, not the least mass (ruling L3). The two are not the same
+pick: a longer, slimmer pod can have less drag and yet more skin, so a heavier shell. The mass is not compared here.
+"""
+
+import math
+from dataclasses import dataclass
+from itertools import permutations
+from typing import Callable, Final, Iterator, Optional, Sequence
+
+from src.schemas.avionics_set import AvionicsSet
+from src.schemas.components import Cell, PowerModule
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.tools.clearances import (BOLT_THREAD_MARGIN_M, COMPONENT_GAP_M, MIN_WEB_M, SHELL_FIT_FRACTION, TAB_ROOM_M,
+                                  TANK_SECTION_FRACTION, TANK_ULLAGE_FACTOR)
+from src.tools.electrical.avionics_boxes import battery_group_size, bay_boxes, bay_layouts
+from src.tools.fabrication.bolt_stock import M5
+from src.tools.sizing.aero_model import fuselage_drag_area_m2
+from src.tools.sizing.pod_shape import POD_PROFILE, PodSection, PodShape
+
+Box = tuple[float, float, float]  # (length, width, height)
+CONSTANT_SECTION_SHARE: Final[float] = POD_PROFILE[2][0] - POD_PROFILE[1][0]  # of the pod's length
+PAYLOAD_SPARE_GAPS: Final[int] = 1  # beyond the one every part brings: the sliders' run keeps its own end gap beside it
+CORNER_PASSES: Final[int] = 40  # each pass shrinks the height's error at least fourfold: far below a nanometre
+ARRANGEMENT_BASIS: Final[str] = (
+    "stand-in: a pack's cells stand in a plain grid scaled evenly to the volume the pack's energy density gives, so "
+    "the wrap, busbars and holders take the same share in every direction; no measured pack is behind it")
+PACK_SIZE_DECIMALS: Final[int] = 4  # as `pack_envelope` rounds a pack's sides
+
+
+@dataclass(frozen=True)
+class PodContents:
+    """What rides inside the pod. `fuel_m3` is the fuel's own volume; the tank's ullage is added here."""
+
+    battery_group: Box
+    bay: Box
+    payload: Optional[Box]
+    generator: Optional[Box]
+    fuel_m3: float
+
+    def __post_init__(self) -> None:
+        sides = [side for box in (self.battery_group, self.bay, self.payload, self.generator) if box for side in box]
+        if not all(math.isfinite(s) and s > 0.0 for s in sides) or not 0.0 <= self.fuel_m3 < math.inf:
+            raise ValueError(f"the pod's contents need positive, finite sizes and a fuel volume of 0 or more: {self}")
+
+    @property
+    def on_the_axis(self) -> tuple[Box, ...]:
+        """The boxes the packer keeps on the pod's axis (the battery and the bay sit as low as they can in a kit)."""
+        return tuple(box for box in (self.payload, self.generator) if box is not None)
+
+    @property
+    def boxes(self) -> tuple[Box, ...]:
+        return (self.battery_group, self.bay, *self.on_the_axis)
+
+
+@dataclass(frozen=True)
+class PodOption:
+    """One way to arrange the contents, with the choices to store when it wins (`SizingOutput.battery_box_m`,
+    `avionics_lanes`)."""
+
+    battery_box_m: Box
+    avionics_lanes: int
+    contents: PodContents
+
+
+@dataclass(frozen=True)
+class PodMargins:
+    """What a kit pod keeps between its skin and a part's opening: beside it, under it and over it."""
+
+    side_m: float
+    bottom_m: float
+    top_m: float
+
+
+def kit_margins(settings: FabricationSettings) -> PodMargins:
+    """From the parts' own sizes. Side: the cover, then a former's tab or the crutch rail, whichever is wider. Bottom:
+    the cover, a web and a stringer. Top: the wing saddle's deck and what hangs under it (ruling L4): the nut or the
+    plate that holds it captive, whichever is deeper, and the bolt's end past the nut."""
+    cover: float = settings.fuselage_cover_thickness_m
+    nut: float = max(M5.nut_height_m, settings.sheet_for("doubler").thickness_m)
+    return PodMargins(side_m=cover + max(TAB_ROOM_M, settings.crutch_rail_min_m),
+                      bottom_m=cover + MIN_WEB_M + settings.stringer_side_m,
+                      top_m=settings.sheet_for("plate").thickness_m + nut + BOLT_THREAD_MARGIN_M)
+
+
+KIT_MARGINS: Final[PodMargins] = kit_margins(DEFAULT_FABRICATION)
+
+
+# ----------------------------------------------------------------------------------------- the pod ---
+def _corner_drop_m(room: PodSection, half_width_m: float) -> float:
+    """How far the room's rounded corner comes in from its flat floor (or roof) at `half_width_m` from the middle."""
+    return room.half_height_m - room.half_height_at(min(half_width_m, room.half_width_m))
+
+
+def _settled_height_m(width_m: float, needed: Callable[[PodShape], float]) -> float:
+    """The least height that is enough for the corners it brings. It starts from the largest corners this width can have
+    and comes down: a lower pod has smaller corners, which ask for less height, a quarter of the step at most."""
+    height: float = needed(PodShape.flat(width_m, width_m, width_m))
+    for _ in range(CORNER_PASSES):
+        height = needed(PodShape.flat(width_m, height, width_m))
+    return height
+
+
+def _kit_section_m(contents: PodContents, min_width_m: float) -> tuple[float, float]:
+    """(width, height) of a kit pod."""
+    side, bottom, top = KIT_MARGINS.side_m, KIT_MARGINS.bottom_m, KIT_MARGINS.top_m
+    beside_tank: float = (1.0 - TANK_SECTION_FRACTION) if contents.fuel_m3 > 0.0 else math.inf
+    width: float = max(min_width_m, *(box[1] + COMPONENT_GAP_M + 2.0 * side for box in contents.boxes),
+                       (COMPONENT_GAP_M + 2.0 * side) / beside_tank)
+
+    def needed(pod: PodShape) -> float:
+        room = pod.full_section.inset(bottom)
+
+        def height_for(box: Box, is_low: bool) -> float:
+            foot: float = bottom + _corner_drop_m(room, 0.5 * (box[1] + COMPONENT_GAP_M))
+            head: float = max(top, foot)
+            return box[2] + COMPONENT_GAP_M + (foot + head if is_low else 2.0 * head)
+        low = (height_for(box, True) for box in (contents.battery_group, contents.bay))
+        return max(*low, (COMPONENT_GAP_M + 2.0 * max(top, bottom)) / beside_tank,
+                   *(height_for(box, False) for box in contents.on_the_axis))
+    return width, _settled_height_m(width, needed)
+
+
+def _shell_section_m(contents: PodContents, min_width_m: float) -> tuple[float, float]:
+    """(width, height) of a pod without a kit: every box on the axis (`components.fits_section`)."""
+    width: float = max(min_width_m, *(box[1] / SHELL_FIT_FRACTION for box in contents.boxes))
+
+    def needed(pod: PodShape) -> float:
+        room = pod.full_section.scaled(SHELL_FIT_FRACTION)
+        return max((box[2] + 2.0 * _corner_drop_m(room, 0.5 * box[1])) / SHELL_FIT_FRACTION for box in contents.boxes)
+    return width, _settled_height_m(width, needed)
+
+
+def _length_m(contents: PodContents, width_m: float, height_m: float) -> float:
+    """Everything end to end in the constant section with a gap before, between and after, and a spare one beside a
+    payload, as `components.required_fuselage_length_m` counts them."""
+    lengths: list[float] = [box[0] for box in contents.boxes]
+    if contents.fuel_m3 > 0.0:
+        section_m2: float = TANK_SECTION_FRACTION * width_m * TANK_SECTION_FRACTION * height_m
+        lengths.append(contents.fuel_m3 * TANK_ULLAGE_FACTOR / section_m2)
+    gaps: int = len(lengths) + 1 + (0 if contents.payload is None else PAYLOAD_SPARE_GAPS)
+    return (sum(lengths) + gaps * COMPONENT_GAP_M) / CONSTANT_SECTION_SHARE
+
+
+def pod_for(contents: PodContents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0) -> PodShape:
+    """The smallest flat pod that holds the contents, at least `min_width_m` wide. `length_factor` lengthens it; one
+    below 1 changes nothing, since the contents would no longer fit."""
+    if not (math.isfinite(length_factor) and length_factor > 0.0):
+        raise ValueError(f"the pod's length factor must be positive and finite, got {length_factor!r}")
+    width, height = (_kit_section_m if kit_built else _shell_section_m)(contents, min_width_m)
+    return PodShape.flat(width, height, max(1.0, length_factor) * _length_m(contents, width, height))
+
+
+# ------------------------------------------------------------------------------------- arrangements ---
+def _is_pouch(cell: Cell) -> bool:
+    return cell.height_m < cell.width_m
+
+
+def _grids(count: int) -> Iterator[tuple[int, int, int]]:
+    """Every (nx, ny, nz) that holds `count` cells with less than one spare layer in each direction."""
+    for nx in range(1, count + 1):
+        for ny in range(1, math.ceil(count / nx) + 1):
+            nz: int = math.ceil(count / (nx * ny))
+            if (nx - 1) * ny * nz < count and nx * (ny - 1) * nz < count:
+                yield nx, ny, nz
+
+
+def _raw_boxes(cell: Cell, count: int) -> Iterator[Box]:
+    """The unscaled cell grids: a round cell's long axis along x, y or z; pouches in one stack, turned every way."""
+    if _is_pouch(cell):
+        yield from permutations((cell.length_m, cell.width_m, count * cell.height_m))
+        return
+    long, across = cell.length_m, cell.width_m
+    for sides in ((long, across, across), (across, long, across), (across, across, long)):
+        for nx, ny, nz in _grids(count):
+            yield nx * sides[0], ny * sides[1], nz * sides[2]
+
+
+def pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple[Box, ...]:
+    """The boxes a pack of `series` x `parallel` cells may take: first its own (`pack_envelope`'s 3 : 1.5 : 1), then
+    every cell grid scaled evenly to the same volume (ARRANGEMENT_BASIS). A grid larger than that volume is left out:
+    the cells would not fit it."""
+    volume: float = math.prod(box)
+    found: dict[Box, None] = {box: None}  # keeps the order, drops repeats
+    for raw in _raw_boxes(cell, series * parallel):
+        scale: float = (volume / math.prod(raw)) ** (1.0 / 3.0)
+        if scale >= 1.0:
+            length, width, height = (round(scale * side, PACK_SIZE_DECIMALS) for side in raw)
+            found[(length, width, height)] = None
+    return tuple(found)
+
+
+# ---------------------------------------------------------------------------------------- the choice ---
+def pod_options(pack_boxes: Sequence[Box], avionics: AvionicsSet, module_in_line: bool, payload: Optional[Box],
+                generator: Optional[Box], fuel_m3: float) -> tuple[PodOption, ...]:
+    """Each pack box with the bay in one lane and in two. `module_in_line`: the power module rides on the battery
+    (`avionics_boxes.module_rides_in_line`), else in the bay."""
+    module: PowerModule = avionics.power_module
+    bays = bay_layouts(bay_boxes(avionics.flight_controller, avionics.companion_computer,
+                                 None if module_in_line else module, avionics.receiver, avionics.telemetry))
+    return tuple(PodOption(box, lanes, PodContents(battery_group_size(box, module if module_in_line else None),
+                                                   bay.size_m, payload, generator, fuel_m3))
+                 for box in pack_boxes for lanes, bay in enumerate(bays, start=1))
+
+
+def best_pod(options: Sequence[PodContents], kit_built: bool, length_factor: float, min_width_m: float,
+             reynolds_per_m: float) -> tuple[int, PodShape]:
+    """(index, pod) of the option whose pod has the least drag area at `reynolds_per_m` (see the module's note on what
+    that says about mass); a tie goes to the shorter pod, then to the earlier option."""
+    if not options:
+        raise ValueError("no contents to size a pod for")
+    pods = [pod_for(contents, kit_built, length_factor, min_width_m) for contents in options]
+
+    def rank(index: int) -> tuple[float, float]:
+        pod = pods[index]
+        return fuselage_drag_area_m2(pod, reynolds_per_m * pod.length_m), pod.length_m
+    best: int = min(range(len(pods)), key=rank)
+    return best, pods[best]

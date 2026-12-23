@@ -18,50 +18,33 @@ sizing chose (SelectedBOM, taken from SizingOutput.avionics_set), each a solid w
 - The external parts are also checked against the OML solid (wing, tails, pod) by overlap volume
   (`external_interference`), on top of the rule-based bands.
 
-A dimension the vendor does not publish (None in the catalogue) takes the role's ENVELOPE_M estimate (never written
-to the catalogue; the parts list does not mark which boxes are estimates); the flight controller and companion rows
-carry no dimensions at all. A BOM written before named avionics
-(none of GPS, power module, receiver, datalink) keeps the lumped tray (`legacy_tray`), so saved records still pack;
-a BOM with only some of them is refused readably (`IncompleteAvionicsError`).
+The boxes and their arithmetic are in `avionics_boxes`, which sizing shares. A dimension the vendor does not publish
+(None in the catalogue) takes the role's `ENVELOPE_M` estimate there (never written to the catalogue; the parts list
+does not mark which boxes are estimates); the flight controller and companion rows carry no dimensions at all. A BOM
+written before named avionics (none of GPS, power module, receiver, datalink) keeps the lumped tray (`legacy_tray`),
+so saved records still pack; a BOM with only some of them is refused readably (`IncompleteAvionicsError`).
 """
 
 import math
 from dataclasses import dataclass, replace
-from typing import Final, Optional, Protocol, Sequence
+from typing import Final, Optional, Sequence
 
 import build123d as bd
 import numpy as np
 
 from src.schemas.components import SelectedBOM
-from src.schemas.requirements import ARK_JETSON_PAB
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import FUSELAGE_CONSTANT_SECTION, AircraftLayout
 from src.tools.aero_cad.placed import COMPONENT_GAP_M, PlacedComponent, overlap_volume_m3, payload
-from src.tools.database.matcher import AVIONICS_REFERENCE
+from src.tools.electrical.avionics_boxes import (BAY_ROLES, BayLayout, NamedBox, Size3, battery_group_size, bay_boxes,
+                                                 bay_layouts, module_rides_in_line, part_size)
 from src.tools.electrical.avionics_set import airspeed_allowance_kg
-from src.tools.electrical.run_set import bus
 from src.tools.sizing.mass_model import SYSTEMS_FRACTION, booked_systems_kg
-
-Size3 = tuple[float, float, float]
-Box = tuple[str, float, Size3]  # (name, mass kg, (length, width, height))
 
 AVIONICS_TRAY_DENSITY_KG_M3: Final[float] = 400.0  # the lumped tray of a pre-avionics BOM (`legacy_tray`)
 AVIONICS_TRAY_ASPECT: Final[Size3] = (2.0, 1.5, 1.0)  # lx : ly : lz
 
-# Envelope estimates for a role whose row gives no size (never written to the catalogue).
-ARK_STACK_ROLE: Final[str] = "ark_stack"
-ENVELOPE_M: Final[dict[str, Size3]] = {
-    "flight_controller": (0.095, 0.045, 0.040),  # Cube Orange+ standing on its ADS-B carrier board
-    ARK_STACK_ROLE: (0.110, 0.080, 0.045),  # ARK Jetson PAB carrier + ARKV6X + Jetson Orin NX + heatsink
-    "companion_computer": (0.100, 0.080, 0.040),  # a separate Jetson Orin NX on its carrier with heatsink
-    "gps": (0.068, 0.068, 0.016),  # a round GNSS puck (the catalogue's Here3 size)
-    "power_module": (0.050, 0.035, 0.012),
-    "rc_receiver": (0.020, 0.015, 0.010),
-    "telemetry": (0.090, 0.090, 0.040),  # an amplifier-class air unit: e.g. a radio stacked on a Boost amplifier
-}
-BAY_ROLES: Final[tuple[str, ...]] = ("flight_controller", "companion_computer", "power_module", "rc_receiver",
-                                     "telemetry")
 BAY_NAME: Final[str] = "avionics_bay"
 BATTERY_NAME: Final[str] = "battery"
 BATTERY_GROUP_NAME: Final[str] = "battery_group"  # the battery slider with an in-line power module
@@ -99,19 +82,6 @@ PITOT_LE_STANDOFF_CHORDS: Final[float] = 1.0
 
 class IncompleteAvionicsError(ValueError):
     """A BOM with some, but not all, of the named avionics: neither a pre-avionics record nor a complete set."""
-
-
-class _Sized(Protocol):
-    """A catalogue row with optional published dimensions."""
-
-    @property
-    def length_m(self) -> Optional[float]: ...
-
-    @property
-    def width_m(self) -> Optional[float]: ...
-
-    @property
-    def height_m(self) -> Optional[float]: ...
 
 
 class AvionicsPlacementError(ValueError):
@@ -165,22 +135,12 @@ def has_named_avionics(bom: SelectedBOM) -> bool:
     return True
 
 
-def _dims(part: Optional[_Sized], role: str) -> Size3:
-    """(length, width, height): the row's own figures, a missing one (or a row with no dimensions) from the role's
-    envelope estimate."""
-    envelope: Size3 = ENVELOPE_M[role]
-    if part is None:
-        return envelope
-    given = (part.length_m, part.width_m, part.height_m)
-    return (given[0] or envelope[0], given[1] or envelope[1], given[2] or envelope[2])
-
-
 def pm_at_battery(sizing: SizingOutput, bom: SelectedBOM) -> bool:
     """Ruling T5-5: the power module rides in-line at the battery when the matched pack is within its rating (else it
     stays in the bay on the DC-DC's LV avionics bus)."""
     if sizing.propulsion_match is None or bom.power_module is None or not has_named_avionics(bom):
         return False
-    return bus(sizing.propulsion_match).charged_v <= bom.power_module.max_voltage_v
+    return module_rides_in_line(sizing.propulsion_match, bom.power_module)
 
 
 def battery_group(sizing: SizingOutput, bom: SelectedBOM) -> AvionicsBay:
@@ -194,9 +154,8 @@ def battery_group(sizing: SizingOutput, bom: SelectedBOM) -> AvionicsBay:
         alone = PlacedComponent(BATTERY_NAME, "box", b.mass_kg, size, (0.0, 0.0, 0.0))
         return AvionicsBay(alone, (alone,))
     pm = bom.power_module
-    pm_size: Size3 = _dims(pm, BAY_ROLES[2])
-    envelope_size: Size3 = (max(size[0], pm_size[0]), max(size[1], pm_size[1]),
-                            size[2] + COMPONENT_GAP_M + pm_size[2])
+    pm_size: Size3 = part_size(pm, BAY_ROLES[2])
+    envelope_size: Size3 = battery_group_size(size, pm)
     lx, _, lz = envelope_size
     members = (PlacedComponent(BAY_ROLES[2], "box", pm.mass_kg, pm_size,
                                (-lx / 2.0 + pm_size[0] / 2.0, 0.0, lz / 2.0 - pm_size[2] / 2.0)),
@@ -206,21 +165,10 @@ def battery_group(sizing: SizingOutput, bom: SelectedBOM) -> AvionicsBay:
     return AvionicsBay(envelope, members)
 
 
-def _bay_boxes(sizing: SizingOutput, bom: SelectedBOM) -> list[Box]:
-    """(name, mass, size) of each bay member present, fore to aft (the power module only when it is not in-line at
-    the battery). The flight controller and companion rows carry no dimensions (envelope estimates)."""
-    fc, companion = bom.flight_controller, bom.companion_computer
-    fc_role = ARK_STACK_ROLE if fc is not None and fc.name == AVIONICS_REFERENCE[ARK_JETSON_PAB] else BAY_ROLES[0]
-    boxes: list[Box] = []
-    if fc is not None:
-        boxes.append((BAY_ROLES[0], fc.mass_kg, _dims(None, fc_role)))
-    if companion is not None:
-        boxes.append((BAY_ROLES[1], companion.mass_kg, _dims(None, BAY_ROLES[1])))
-    in_line: bool = pm_at_battery(sizing, bom)
-    for name, part in zip(BAY_ROLES[2:], (bom.power_module, bom.rc_receiver, bom.telemetry_link)):
-        if part is not None and not (in_line and name == BAY_ROLES[2]):
-            boxes.append((name, part.mass_kg, _dims(part, name)))
-    return boxes
+def _bay_boxes(sizing: SizingOutput, bom: SelectedBOM) -> list[NamedBox]:
+    """The bay's boxes (`avionics_boxes.bay_boxes`), without the power module when it is in-line at the battery."""
+    module = None if pm_at_battery(sizing, bom) else bom.power_module
+    return bay_boxes(bom.flight_controller, bom.companion_computer, module, bom.rc_receiver, bom.telemetry_link)
 
 
 def legacy_tray(sizing: SizingOutput) -> PlacedComponent:
@@ -232,56 +180,35 @@ def legacy_tray(sizing: SizingOutput) -> PlacedComponent:
     return PlacedComponent(LEGACY_TRAY_NAME, "box", mass, (lx, ly, lz), (0.0, 0.0, 0.0))
 
 
-
-def _lanes(boxes: Sequence[Box]) -> list[list[Box]]:
-    """Two side-by-side lanes along x: longest box first, each into the lane that is shorter so far."""
-    lanes: list[list[Box]] = [[], []]
-    for box in sorted(boxes, key=lambda b: -b[2][0]):
-        min(lanes, key=lambda lane: sum(b[2][0] + COMPONENT_GAP_M for b in lane)).append(box)
-    return [lane for lane in lanes if lane]
-
-
-def _arrange(lanes: Sequence[Sequence[Box]]) -> tuple[tuple[PlacedComponent, ...], Size3]:
-    """Members laid in `lanes` (each end to end along x from the bay front, lanes side by side in y, all on the bay
-    floor) and the bay envelope's size."""
-    lane_lengths = [sum(b[2][0] for b in lane) + COMPONENT_GAP_M * (len(lane) - 1) for lane in lanes]
-    lane_widths = [max(b[2][1] for b in lane) for lane in lanes]
-    length, height = max(lane_lengths), max(b[2][2] for lane in lanes for b in lane)
-    width: float = sum(lane_widths) + COMPONENT_GAP_M * (len(lanes) - 1)
-    members: list[PlacedComponent] = []
-    y_edge: float = -width / 2.0
-    for lane, lane_width in zip(lanes, lane_widths):
-        x: float = -length / 2.0
-        for name, mass, size in lane:
-            center = (x + size[0] / 2.0, y_edge + lane_width / 2.0, (size[2] - height) / 2.0)
-            members.append(PlacedComponent(name, "box", mass, size, center))
-            x += size[0] + COMPONENT_GAP_M
-        y_edge += lane_width + COMPONENT_GAP_M
-    return tuple(members), (length, width, height)
-
-
 def _radial(size: Size3) -> float:
     """Radial extent of an envelope on the axis (as PlacedComponent.radial_extent_m for a box)."""
     return math.hypot(size[1], size[2]) / 2.0
 
 
+def _bay_layout(sizing: SizingOutput, bom: SelectedBOM) -> BayLayout:
+    """The lanes sizing chose for the bay (`SizingOutput.avionics_lanes`, a flat pod's choice); without one, two when
+    that bay is no wider (radially) than the battery or a single lane already is, else one."""
+    single, double = bay_layouts(_bay_boxes(sizing, bom))
+    if sizing.avionics_lanes is not None:
+        return single if sizing.avionics_lanes == 1 else double
+    b = bom.battery
+    allowed: float = max(_radial((b.length_m, b.width_m, b.height_m)), _radial(single.size_m))
+    return double if _radial(double.size_m) <= allowed and double.size_m[0] < single.size_m[0] else single
+
+
 def avionics_bay(sizing: SizingOutput, bom: SelectedBOM) -> AvionicsBay:
-    """The bay: the named boxes on a common floor, in two side-by-side lanes when that bay is no wider (radially)
-    than the battery or a single lane already is (a shorter bay leaves the battery more room to balance), else end to
-    end; plus the booked systems and wiring mass. A pre-avionics BOM gets its lumped tray as the only member."""
+    """The bay: the named boxes on a common floor, in the lanes `_bay_layout` gives (a shorter bay leaves the battery
+    more room to balance); plus the booked systems and wiring mass. A pre-avionics BOM gets its lumped tray as the only
+    member."""
     if not has_named_avionics(bom):
         tray = legacy_tray(sizing)
         return AvionicsBay(tray, (tray,))
-    boxes: list[Box] = _bay_boxes(sizing, bom)
-    single = _arrange([boxes])
-    double = _arrange(_lanes(boxes))
-    b = bom.battery
-    allowed: float = max(_radial((b.length_m, b.width_m, b.height_m)), _radial(single[1]))
-    members, size = double if _radial(double[1]) <= allowed and double[1][0] < single[1][0] else single
+    layout = _bay_layout(sizing, bom)
+    members = tuple(PlacedComponent(name, "box", mass, size, center) for (name, mass, size), center in layout.placed)
     breakdown = sizing.empty_mass_breakdown
     systems: float = breakdown.get("systems", SYSTEMS_FRACTION * sizing.mtow_kg)
     wiring: float = booked_systems_kg(breakdown, sizing.mtow_kg) - systems
-    envelope = PlacedComponent(BAY_NAME, "box", sum(m.mass_kg for m in members) + systems + wiring, size,
+    envelope = PlacedComponent(BAY_NAME, "box", sum(m.mass_kg for m in members) + systems + wiring, layout.size_m,
                                (0.0, 0.0, 0.0))
     return AvionicsBay(envelope, members, systems, wiring)
 
@@ -346,7 +273,7 @@ def gps_parts(bom: SelectedBOM, layout: AircraftLayout,
     gps = bom.gps
     if gps is None:
         raise ValueError("the BOM has no GPS to place")
-    size = _dims(gps, "gps")
+    size = part_size(gps, "gps")
     base_z: float = layout.pod.height_m / 2.0 + GPS_MAST_FOOT_M  # the constant section's top
     x: float = _gps_x(bom, layout, max(size[0], GPS_MAST_SIDE_M) / 2.0, base_z, payload_item)
     mast = PlacedComponent("gps_mast", "box", 0.0, (GPS_MAST_SIDE_M, GPS_MAST_SIDE_M, GPS_MAST_HEIGHT_M),

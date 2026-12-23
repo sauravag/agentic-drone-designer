@@ -43,7 +43,7 @@ from src.tools.cost.price_list import bundle_reference_text, catalogue_price_lis
 from src.tools.database.catalog_prices import priced_rows
 from src.tools.database.errors import ComponentNotFoundError  # re-exported: callers import it from here
 from src.tools.database.errors import GensetBookingMismatchError
-from src.tools.database.packs import PackLimitError, build_pack, bus_window_v
+from src.tools.database.packs import PackBoxError, PackLimitError, build_pack, bus_window_v
 from src.tools.database.seed_data import CATALOG_TABLES, SOURCED_GENSET_NAMES
 
 SAFETY_MARGIN: float = 1.15
@@ -166,14 +166,16 @@ def match_ice_generator(
 
 
 def match_battery(db_path: Path, cell_name: str, series: int, required_energy_j: float,
-                  required_peak_power_w: float, assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS) -> Battery:
+                  required_peak_power_w: float, assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS,
+                  box_m: Optional[tuple[float, float, float]] = None) -> Battery:
     """The pack of the matched cell and series count with the fewest parallel strings for the sized energy and peak
-    power (spec 6.3). No extra margin: sizing already holds the reserve, and rounding P up is the only step."""
+    power (spec 6.3). No extra margin: sizing already holds the reserve, and rounding P up is the only step.
+    `box_m`: the box sizing arranged the pack in (`build_pack`)."""
     cell: Cell = part_by_name(db_path, "cells", cell_name, Cell)
     try:
         return build_pack(cell, series, _require_positive(required_energy_j, "required_energy_j"),
-                          _require_positive(required_peak_power_w, "required_peak_power_w"), assumptions)
-    except PackLimitError as exc:  # a design error the pipeline reports, never a raw schema ValidationError
+                          _require_positive(required_peak_power_w, "required_peak_power_w"), assumptions, box_m)
+    except (PackLimitError, PackBoxError) as exc:  # a design error the pipeline reports, not a raw ValidationError
         raise ComponentNotFoundError(str(exc)) from exc
 
 
@@ -327,7 +329,7 @@ def _battery_and_generator(db_path: Path, needs: ComponentNeeds,
         raise ValueError(f"matched cell {cell.name} is {cell.chemistry}, the design needs {needs.battery_chemistry}")
     series: int = int(needs.battery_series or 0)
     battery: Battery = match_battery(db_path, cell.name, series, needs.battery_energy_j, needs.battery_peak_power_w,
-                                     assumptions)
+                                     assumptions, needs.battery_box_m)
     if needs.generator_power_w is None:
         return battery, None
     genset: IceGenerator = match_ice_generator(db_path, needs.generator_power_w, bus_window_v(cell, series))

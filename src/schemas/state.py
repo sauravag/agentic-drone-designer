@@ -237,6 +237,11 @@ class SizingOutput(_Frozen):
     # sized before it existed: their pod is round, of the diameters and lengths above (`tools/sizing/pod_record.py`).
     pod: Optional[PodRecord] = Field(None, exclude_if=lambda value: value is None)
     built_pod: Optional[PodRecord] = Field(None, exclude_if=lambda value: value is None)
+    # How a flat pod's contents were arranged for the least drag (`tools/sizing/pod_contents.py`): the battery pack's
+    # box (length, width, height) and the avionics bay's lanes. The BOM and the packer build the same ones. None, and
+    # left out of the record, before it: the pack's 3 : 1.5 : 1 box, and the lanes `placement.avionics_bay` picks.
+    battery_box_m: Optional[tuple[Positive, Positive, Positive]] = Field(None, exclude_if=lambda value: value is None)
+    avionics_lanes: Optional[Literal[1, 2]] = Field(None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":

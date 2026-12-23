@@ -313,8 +313,8 @@ def test_round_parts_are_unchanged(g1_kit): ...                        # vertice
   - `PodMargins(side_m, bottom_m, top_m)`; `KIT_MARGINS` from `DEFAULT_FABRICATION`: side = the larger of
     `formers.TAB_ROOM_M` and `crutch_rail_min_m`, + cover = 12.5 mm (a former's tab beside the opening: 3 inset + 6 tab +
     2 web = 11 mm, more than the 8 mm rail; + 1.5 cover); bottom = cover + `MIN_WEB_M` + stringer = 6.5 mm; top = deck
-    sheet + `M5.nut_height_m` = 7.0 mm;
-    The tab constants need a leaf module first, like `MIN_WEB_M` (M3): `formers` imports build123d.
+    sheet 3 + the deeper of the M5 nut 4 and its plate 3 + the bolt's end past the nut 2 = 9.0 mm;
+    The constants live in the leaf module `src/tools/clearances.py` (M3): `formers` and `tubes` import build123d.
     `SHELL_FIT_FRACTION = 0.90` for designs without a kit (today's `RADIAL_FIT_MARGIN`)
   - `pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple[Box, ...]`
   - `pod_for(contents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0) -> PodShape`
@@ -328,7 +328,7 @@ G1 = PodContents((0.1730, 0.0865, 0.0730), (0.172, 0.051, 0.040), None, None, 0.
 def test_g1_pod_comes_from_its_contents():
     pod = pod_for(G1, kit_built=True)
     assert pod.width_m == pytest.approx(0.0865 + 0.010 + 2 * 0.0125, abs=1e-3)              # 121.5 mm
-    assert pod.height_m == pytest.approx(0.0730 + 0.010 + 0.0065 + 0.0070, abs=2e-3)        # 96.5 mm
+    assert pod.height_m == pytest.approx(0.0730 + 0.010 + 0.0065 + 0.0090, abs=2e-3)        # 98.5 mm
     assert pod.length_m == pytest.approx((0.173 + 0.172 + 3 * 0.010) / 0.55, abs=1e-3)      # 682 mm
 
 def test_the_pod_does_not_depend_on_the_aircrafts_weight(): ...     # no mtow argument reaches pod_for (signature check)
@@ -345,8 +345,8 @@ def test_placement_boxes_are_unchanged(designs): ...                # battery_gr
     y or z (pouches stack along their thickness only). Each grid scales uniformly to the volume `pack_envelope` gives, so
     the editable energy density still sets the volume. `PACK_ASPECT` (3 : 1.5 : 1, `seed_data.py:90`) stays the first
     option. Basis for the uniform scaling: stand-in.
-  - `best_pod` takes the smallest `fuselage_drag_area_m2`, which follows wetted area and so shell mass too; ties go to the
-    shorter pod.
+  - `best_pod` takes the smallest `fuselage_drag_area_m2`; ties go to the shorter pod. (Found in Task 5: that is not the
+    smallest wetted area. On the G1s it gives a longer pod with less drag and a heavier shell.)
   - Height also grows until the boxes' corners fit the rounded corners (`PodSection.holds_box` on the inset section).
   - The arrangement is a pure function of the pack and the other contents, so `pack_loop` still compares pack names.
 - [ ] **Step 4: Run** `HOST tests/test_pod_contents.py tests/test_avionics_placement.py tests/test_propulsion_loop.py`, `GOLDENS` — PASS.

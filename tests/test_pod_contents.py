@@ -1,0 +1,305 @@
+"""The pod sized from what is inside it (pod and boom plan, Task 5): battery, avionics bay, internal payload, generator
+and fuel, with the battery pack and the bay arranged for the least drag. No design uses it before Task 13. Expected
+sizes are worked out here from the boxes and the kit's own margins; `test_pod_contents_fit.py` has the kit's fit check
+and parts judge the pods."""
+
+import dataclasses
+import inspect
+import json
+import math
+import subprocess
+import sys
+from typing import Final
+
+import pytest
+
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+from src.schemas.components import Cell, ComponentNeeds
+from src.schemas.state import SizingOutput
+from src.tools import clearances
+from src.tools.database.errors import ComponentNotFoundError
+from src.tools.database.matcher import match_battery
+from src.tools.database.packs import PackBoxError, build_pack
+from src.tools.database.seed_data import catalog_rows
+from src.tools.sizing.aero_model import fuselage_drag_area_m2
+from src.tools.sizing.matcher_needs import component_needs
+from src.tools.sizing.pod_contents import (KIT_MARGINS, SHELL_FIT_FRACTION, Box, PodContents, _grids, best_pod,
+                                           pack_arrangements, pod_for, pod_options)
+from src.tools.sizing.pod_shape import PodShape
+from src.units import WH_TO_J
+from tests.reference_designs import CASES
+
+G1: Final[PodContents] = PodContents((0.1730, 0.0865, 0.0730), (0.172, 0.051, 0.040), None, None, 0.0)
+RE_PER_M: Final[float] = 1.2e6  # about 18 m/s at sea level
+CORNER: Final[float] = 0.125  # of the smaller side
+
+
+def _cell(name: str) -> Cell:
+    return next(c for c in catalog_rows("cells") if name in c.name)
+
+
+# ----------------------------------------------------------------------------------------- the pod ---
+def test_the_margins_are_the_parts_own() -> None:
+    """Side: cover 1.5 and a former's tab beside the opening, 3 in + 6 wide + a 2 mm web. Bottom: cover, web, 3 mm
+    stringer. Top: the 3 mm deck, the M5 nut's 4 mm (deeper than the 3 mm plate that holds it) and 2 mm of bolt end."""
+    assert KIT_MARGINS.side_m == pytest.approx(0.0125, abs=1e-12)
+    assert KIT_MARGINS.bottom_m == pytest.approx(0.0065, abs=1e-12)
+    assert KIT_MARGINS.top_m == pytest.approx(0.0090, abs=1e-12)
+
+
+def test_g1_pod_comes_from_its_contents() -> None:
+    pod = pod_for(G1, kit_built=True)
+    assert not pod.is_round
+    assert pod.width_m == pytest.approx(0.0865 + 0.010 + 2 * 0.0125, abs=1e-9)  # 121.5 mm
+    assert pod.height_m == pytest.approx(0.0730 + 0.010 + 0.0065 + 0.0090, abs=1e-9)  # 98.5 mm
+    assert pod.length_m == pytest.approx((0.173 + 0.172 + 3 * 0.010) / 0.55, abs=1e-9)  # 682 mm
+
+
+def test_the_pod_does_not_depend_on_the_aircrafts_weight() -> None:
+    """Nothing about mass reaches the pod, and the contents cannot change under it (H4: equal calls, equal pods)."""
+    for function in (pod_for, best_pod):
+        names = set(inspect.signature(function).parameters)
+        assert names <= {"contents", "options", "kit_built", "length_factor", "min_width_m", "reynolds_per_m"}
+    assert not [f.name for f in dataclasses.fields(PodContents) if "mass" in f.name or f.name.endswith("_kg")]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        G1.fuel_m3 = 1.0  # type: ignore[misc]
+    assert pod_for(G1, True) == pod_for(G1, True)
+
+
+def test_a_wide_internal_payload_widens_only_the_pod() -> None:
+    """Review Focus 3. The payload also takes its own length and three gaps' worth of room: one between, two of its
+    own."""
+    wide = dataclasses.replace(G1, payload=(0.100, 0.120, 0.040))
+    base, pod = pod_for(G1, True), pod_for(wide, True)
+    assert pod.width_m == pytest.approx(0.120 + 0.010 + 2 * 0.0125, abs=1e-9)
+    assert pod.height_m == base.height_m
+    assert pod.length_m == pytest.approx(base.length_m + (0.100 + 2 * 0.010) / 0.55, abs=1e-9)
+
+
+def test_a_tall_internal_payload_makes_only_the_pod_taller() -> None:
+    """It rides on the pod's axis, so the deeper margin counts on both sides of it."""
+    pod = pod_for(dataclasses.replace(G1, payload=(0.100, 0.060, 0.110)), True)
+    assert pod.width_m == pod_for(G1, True).width_m
+    assert pod.height_m == pytest.approx(0.110 + 0.010 + 2 * 0.0090, abs=1e-9)
+
+
+def test_height_grows_until_the_corners_clear_the_boxes() -> None:
+    """A big pod's rounded corners reach past the side margin. By hand: the opening's corner touches the corner's arc
+    of what the kit leaves, 6 mm in from its side, at the bottom; the top corner has the same arc above it."""
+    pod = pod_for(dataclasses.replace(G1, battery_group=(0.379, 0.1895, 0.1534)), True)
+    radius = CORNER * pod.height_m - 0.0065
+    drop = radius - math.sqrt(radius**2 - (radius - 0.006) ** 2)
+    assert drop > 0.002
+    assert pod.height_m == pytest.approx(0.1534 + 0.010 + 2 * (0.0065 + drop), abs=1e-9)
+    assert pod.width_m == pytest.approx(0.1895 + 0.035, abs=1e-9)
+
+
+def test_a_shell_pod_keeps_todays_tenth() -> None:
+    """Without a kit the boxes sit on the axis inside 0.90 of the section, corners included, with no gap beside them."""
+    assert SHELL_FIT_FRACTION == 0.90
+    pod = pod_for(G1, kit_built=False)
+    assert pod.width_m == pytest.approx(0.0865 / 0.90, abs=1e-9)
+    corner = CORNER * min(pod.width_m, pod.height_m)
+    assert pod.height_m == pytest.approx(0.0730 / 0.90 + 2 * corner, abs=1e-9)  # the box is as wide as the room
+    assert pod.full_section.scaled(0.90).holds_box(0.0, 0.0, 0.0865 / 2, 0.0730 / 2, 1e-9)
+
+
+def test_fuel_and_generator_take_their_room_in_the_constant_section() -> None:
+    generator = (0.200, 0.150, 0.120)
+    pod = pod_for(dataclasses.replace(G1, generator=generator, fuel_m3=0.004), kit_built=False)
+    tank = 1.10 * 0.004 / (0.80 * pod.width_m * 0.80 * pod.height_m)
+    assert pod.width_m == pytest.approx(0.150 / 0.90, abs=1e-9)
+    assert pod.length_m == pytest.approx((0.173 + 0.172 + 0.200 + tank + 5 * 0.010) / 0.55, abs=1e-9)
+
+
+def test_a_kit_pod_leaves_the_tank_its_openings_too() -> None:
+    """The tank fills 0.80 of the pod, so a small pod has no room for a tab beside it."""
+    pod = pod_for(dataclasses.replace(G1, fuel_m3=0.001), kit_built=True)
+    assert (pod.width_m - 0.80 * pod.width_m - 0.010) / 2 == pytest.approx(0.0125, abs=1e-9)
+    assert (pod.height_m - 0.80 * pod.height_m - 0.010) / 2 >= 0.0090 - 1e-9
+
+
+def test_length_factor_and_minimum_width() -> None:
+    base = pod_for(G1, True)
+    assert pod_for(G1, True, length_factor=1.5).length_m == pytest.approx(1.5 * base.length_m)
+    assert pod_for(G1, True, length_factor=0.6) == base  # never shorter than what is inside
+    wider = pod_for(G1, True, min_width_m=0.160)
+    assert (wider.width_m, wider.height_m, wider.length_m) == (0.160, base.height_m, base.length_m)
+    assert pod_for(G1, True, min_width_m=0.05) == base
+    assert pod_for(G1, False, min_width_m=0.160).width_m == 0.160
+
+
+@pytest.mark.parametrize("change", [{"battery_group": (0.0, 0.1, 0.1)}, {"bay": (0.1, math.nan, 0.1)},
+                                    {"payload": (0.1, -0.1, 0.1)}, {"generator": (math.inf, 0.1, 0.1)},
+                                    {"fuel_m3": -1.0}, {"fuel_m3": math.nan}])
+def test_non_physical_contents_are_refused(change: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="pod's contents"):
+        dataclasses.replace(G1, **change)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, math.nan, math.inf])
+def test_a_non_physical_length_factor_is_refused(bad: float) -> None:
+    with pytest.raises(ValueError, match="length factor"):
+        pod_for(G1, True, length_factor=bad)
+
+
+# ------------------------------------------------------------------------------------ arrangements ---
+PACK_BOX: Final[Box] = (0.1731, 0.0865, 0.0577)  # the G1's 3S8P as `pack_envelope` gives it
+
+
+def _holds(cell: Cell, box: Box) -> int:
+    """The most cells a plain grid fits in the box, over the cell's orientations."""
+    sides = (cell.length_m, cell.width_m, cell.height_m)
+    turns = {(sides[a], sides[b], sides[c]) for a, b, c in ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1),
+                                                            (2, 1, 0))}
+    return max(math.prod(int(side / cell_side + 1e-3) for side, cell_side in zip(box, turn)) for turn in turns)
+
+
+@pytest.mark.parametrize(("name", "series", "parallel"), [("18650 high-drain", 3, 8), ("21700 power", 12, 7),
+                                                          ("4680", 16, 2), ("LiPo pouch 5Ah", 6, 1)])
+def test_arrangements_keep_every_cell_and_the_packs_volume(name: str, series: int, parallel: int) -> None:
+    cell = _cell(name)
+    pack = build_pack(cell, series, series * parallel * cell.capacity_wh * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
+    box = (pack.length_m, pack.width_m, pack.height_m)
+    arranged = pack_arrangements(cell, series, parallel, box)
+    assert arranged[0] == box and len(arranged) > 3 and len(set(arranged)) == len(arranged)
+    for option in arranged[1:]:  # the first is the 3 : 1.5 : 1 stand-in, not a grid
+        assert _holds(cell, option) >= series * parallel, option
+        assert math.prod(option) == pytest.approx(math.prod(box), rel=0.01), option
+
+
+def test_no_arrangement_is_thinner_than_its_cells() -> None:
+    for cell in catalog_rows("cells"):
+        for series, parallel in ((3, 1), (6, 2), (14, 5)):
+            pack = build_pack(cell, series, series * parallel * cell.capacity_wh * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
+            box = (pack.length_m, pack.width_m, pack.height_m)
+            for option in pack_arrangements(cell, series, parallel, box)[1:]:
+                assert min(option) >= min(cell.length_m, cell.width_m, cell.height_m)
+
+
+def test_a_volume_too_small_for_the_cells_keeps_only_the_packs_own_box() -> None:
+    """An energy density set above the cells' own leaves no grid that could be built."""
+    tight = tuple(0.8 * side for side in PACK_BOX)
+    assert pack_arrangements(_cell("18650 high-drain"), 3, 8, tight) == (tight,)
+
+
+def test_pouches_stack_along_their_thickness_only() -> None:
+    cell = _cell("LiPo pouch 5Ah")  # 140 x 45 x 7.5 mm
+    box = (0.150, 0.075, 0.050)
+    grown = (math.prod(box) / (6 * 0.140 * 0.045 * 0.0075)) ** (1 / 3)
+    stack = sorted(grown * side for side in (0.140, 0.045, 6 * 0.0075))
+    assert all(sorted(option) == pytest.approx(stack, abs=1e-4) for option in pack_arrangements(cell, 6, 1, box)[1:])
+
+
+@pytest.mark.parametrize("count", [1, 7, 24, 60])
+def test_no_grid_carries_a_spare_layer(count: int) -> None:
+    """Every grid that holds the cells and would not without any one of its layers: 24 cells fill 5 x 5 x 1, but in
+    5 x 6 x 1 a whole row is spare."""
+    def is_tight(n: tuple[int, int, int]) -> bool:
+        return math.prod(n) >= count and all(math.prod(n) * (k - 1) / k < count for k in n)
+    sides = range(1, count + 1)
+    expected = {(a, b, c) for a in sides for b in sides for c in sides if is_tight((a, b, c))}
+    assert set(_grids(count)) == expected and len(list(_grids(count))) == len(expected)
+    assert count != 24 or ((5, 5, 1) in expected and (5, 6, 1) not in expected)
+
+
+# ---------------------------------------------------------------------------------------- the choice ---
+def test_a_flatter_pack_is_chosen_when_it_cuts_the_pods_drag_area() -> None:
+    options = [dataclasses.replace(G1, battery_group=(l, w, h + 0.015))
+               for l, w, h in pack_arrangements(_cell("18650 high-drain"), 3, 8, PACK_BOX)]
+    index, pod = best_pod(options, True, 1.0, 0.0, RE_PER_M)
+    drags = [fuselage_drag_area_m2(p, RE_PER_M * p.length_m) for p in (pod_for(o, True) for o in options)]
+    assert index != 0 and drags[index] == min(drags) < drags[0]
+    assert pod == pod_for(options[index], True)
+    assert options[index].battery_group[1] < options[0].battery_group[1]
+    assert pod.length_m > pod_for(options[0], True).length_m
+
+
+def test_equal_drag_goes_to_the_shorter_pod_and_then_to_the_first_option(monkeypatch: pytest.MonkeyPatch) -> None:
+    long, short = dataclasses.replace(G1, bay=(0.300, 0.051, 0.040)), G1
+    monkeypatch.setattr("src.tools.sizing.pod_contents.fuselage_drag_area_m2", lambda *_: 1.0)
+    assert best_pod([long, short, short], True, 1.0, 0.0, RE_PER_M) == (1, pod_for(short, True))
+
+
+def test_best_pod_needs_an_option() -> None:
+    with pytest.raises(ValueError, match="no contents"):
+        best_pod([], True, 1.0, 0.0, RE_PER_M)
+
+
+# ------------------------------------------------------------------------------- the stored choices ---
+def test_the_choices_stay_out_of_records_that_lack_them(designs: dict) -> None:
+    sizing, _ = designs["g1"]
+    record = json.loads(sizing.model_dump_json())
+    assert "battery_box_m" not in record and "avionics_lanes" not in record
+    chosen = sizing.model_copy(update={"battery_box_m": (0.26, 0.075, 0.045), "avionics_lanes": 2})
+    assert SizingOutput.model_validate_json(chosen.model_dump_json()) == chosen
+    needs = component_needs(sizing, CASES["g1"])
+    assert needs.battery_box_m is None and "battery_box_m" not in needs.model_dump()
+    assert component_needs(chosen, CASES["g1"]).battery_box_m == (0.26, 0.075, 0.045)
+
+
+def test_the_bom_builds_the_pack_in_the_chosen_box(catalog, designs: dict) -> None:
+    from src.tools.database.matcher import select_bom  # noqa: PLC0415
+
+    sizing, bom = designs["g1"]
+    needs = component_needs(sizing, CASES["g1"])
+    plain = bom.battery
+    cell = next(c for c in catalog_rows("cells") if c.name == plain.cell_name)
+    box = pack_arrangements(cell, plain.series, plain.parallel, (plain.length_m, plain.width_m, plain.height_m))[3]
+    arranged = select_bom(catalog, needs.model_copy(update={"battery_box_m": box})).battery
+    assert (arranged.length_m, arranged.width_m, arranged.height_m) == box
+    assert arranged == plain.model_copy(update=dict(zip(("length_m", "width_m", "height_m"), box)))
+
+
+def test_a_box_of_another_pack_is_refused(catalog) -> None:
+    cell = _cell("18650 high-drain")
+    energy = 24 * cell.capacity_wh * WH_TO_J
+    with pytest.raises(PackBoxError, match="3S8P"):
+        build_pack(cell, 3, energy, 1.0, DEFAULT_ASSUMPTIONS, box_m=(0.3, 0.2, 0.1))
+    with pytest.raises(ComponentNotFoundError, match="3S8P"):
+        match_battery(catalog, cell.name, 3, energy, 1.0, box_m=(0.3, 0.2, 0.1))
+
+
+@pytest.mark.parametrize("bad", [(0.0, 0.1, 0.1), (0.1, -0.1, 0.1), (0.1, 0.1, math.nan)])
+def test_a_non_physical_battery_box_is_refused(designs: dict, bad: Box) -> None:
+    needs = component_needs(designs["g1"][0], CASES["g1"])
+    with pytest.raises(ValueError):
+        ComponentNeeds.model_validate({**needs.model_dump(), "battery_box_m": bad})
+
+
+# ---------------------------------------------------------------------------------- where it may live ---
+def test_sizing_does_not_load_the_cad_kernel() -> None:
+    """M3: the constants the pod is sized with live in a module without build123d, and their old homes give the same."""
+    code = ("import sys, src.tools.sizing.mission_solver, src.tools.sizing.pod_contents; "
+            "sys.exit('build123d' in sys.modules)")
+    assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0
+
+
+def test_the_fit_constants_have_one_home() -> None:
+    pytest.importorskip("build123d")
+    from src.tools.aero_cad import components, placed  # noqa: PLC0415
+    from src.tools.fabrication import formers, tubes, wing_retention  # noqa: PLC0415
+
+    assert placed.COMPONENT_GAP_M is clearances.COMPONENT_GAP_M
+    assert tubes.MIN_WEB_M is clearances.MIN_WEB_M
+    assert formers.TAB_ROOM_M is clearances.TAB_ROOM_M
+    assert wing_retention.BOLT_THREAD_MARGIN_M is clearances.BOLT_THREAD_MARGIN_M
+    assert components.RADIAL_FIT_MARGIN is clearances.SHELL_FIT_FRACTION is SHELL_FIT_FRACTION
+    assert components.TANK_DIAMETER_FRACTION is clearances.TANK_SECTION_FRACTION
+
+
+def test_options_pair_every_pack_with_both_bay_layouts(designs: dict) -> None:
+    sizing, _ = designs["g1"]
+    boxes = (PACK_BOX, (0.26, 0.075, 0.0443))
+    options = pod_options(boxes, sizing.avionics_set, True, None, None, 0.0)
+    assert [(o.battery_box_m, o.avionics_lanes) for o in options] == [(b, n) for b in boxes for n in (1, 2)]
+    one, two = options[0].contents, options[1].contents
+    assert one.battery_group == pytest.approx((0.1731, 0.0865, 0.0577 + 0.010 + 0.005), abs=1e-9)
+    assert one.bay == pytest.approx((0.172, 0.051, 0.040), abs=1e-9)
+    assert two.bay == pytest.approx((0.095, 0.106, 0.040), abs=1e-9)
+    bare = pod_options(boxes[:1], sizing.avionics_set, False, None, None, 0.0)[0].contents
+    assert bare.battery_group == PACK_BOX and bare.bay[0] > one.bay[0]  # the module then rides in the bay
+
+
+def test_pods_are_flat(designs: dict) -> None:
+    assert isinstance(pod_for(G1, True), PodShape) and not pod_for(G1, False).is_round

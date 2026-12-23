@@ -323,6 +323,8 @@ class ComponentNeeds(BaseModel):
     vtol_esc_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     cell_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     battery_series: Optional[int] = Field(default=None, ge=1, le=1_000)
+    # The box (length, width, height) sizing arranged the pack in; None, and left out of a dump, for its default one.
+    battery_box_m: Optional[tuple[Length, Length, Length]] = Field(default=None, exclude_if=lambda value: value is None)
     # The named avionics sizing chose (SizingOutput.avionics_set), taken by name. None for a record sized before
     # named avionics (or, for the airspeed sensor, when none is fitted).
     gps_name: Optional[str] = Field(default=None, min_length=1, max_length=120)

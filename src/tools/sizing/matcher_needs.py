@@ -22,6 +22,7 @@ def component_needs(sizing: SizingOutput, req: OperationalRequirements) -> Compo
         battery_energy_j=sizing.battery_energy_j,
         battery_peak_power_w=sizing.battery_peak_power_w,
         battery_chemistry="lipo" if is_hybrid else None,  # hybrid buffer needs 25C discharge
+        battery_box_m=sizing.battery_box_m,
         payload_mass_kg=sizing.payload_mass_kg,  # the booked mass, so a Custom re-match is idempotent
         vtol_thrust_per_motor_n=sizing.vtol_thrust_per_motor_n if is_quad else None,
         vtol_motor_count=VTOL_ROTOR_COUNT,

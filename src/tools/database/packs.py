@@ -7,7 +7,7 @@ editable C-rate for the chemistry (kit-fix ruling K-5), and the pack's C-rate fo
 """
 
 import math
-from typing import Final, Sequence
+from typing import Final, Optional, Sequence
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
 from src.schemas.components import Battery, Cell
@@ -23,6 +23,13 @@ PACK_MASS_LIMIT_KG: Final[float] = next(m.le for m in Battery.model_fields["mass
 
 class PackLimitError(ValueError):
     """The pack for this energy and power would break the Battery part's mass limit (the message says so)."""
+
+
+class PackBoxError(ValueError):
+    """The box asked for is not this pack's volume: it was arranged for another pack (the message says so)."""
+
+
+BOX_VOLUME_TOLERANCE: Final[float] = 0.01  # an arranged box's sides are rounded to 0.1 mm
 # Relative slack on the parallel-count ceiling: an exact fit must not round up on float noise.
 _CEIL_SLACK: Final[float] = 1e-9
 
@@ -66,10 +73,11 @@ def cell_current_a(cell: Cell, assumptions: DesignAssumptions) -> float:
 
 
 def build_pack(cell: Cell, series: int, energy_j: float, peak_power_w: float,
-               assumptions: DesignAssumptions) -> Battery:
+               assumptions: DesignAssumptions, box_m: Optional[tuple[float, float, float]] = None) -> Battery:
     """The pack of `series` cells per string with the fewest parallel strings that hold `energy_j` and supply
     `peak_power_w` at the nominal pack voltage, each cell at `cell_current_a`. No safety margin is added here (the
-    caller owns margins)."""
+    caller owns margins). `box_m`: another box of the same volume to arrange the cells in
+    (`pod_contents.pack_arrangements`); PackBoxError when it is not this pack's."""
     _require_series(series)
     energy_wh: float = _require_positive(energy_j, "energy_j") / WH_TO_J
     peak_w: float = _require_positive(peak_power_w, "peak_power_w")
@@ -84,6 +92,12 @@ def build_pack(cell: Cell, series: int, energy_j: float, peak_power_w: float,
     if mass > PACK_MASS_LIMIT_KG:
         raise PackLimitError(f"battery pack over the {PACK_MASS_LIMIT_KG:g} kg part limit: {cell.name} "
                              f"{series}S{parallel}P would weigh {mass:.1f} kg for {energy_wh:.0f} Wh")
+    if box_m is not None:
+        if not math.isclose(math.prod(box_m), length * width * height, rel_tol=BOX_VOLUME_TOLERANCE):
+            sides: str = " x ".join(f"{side * 1000:.0f}" for side in box_m)
+            raise PackBoxError(f"a {sides} mm box is not the volume of a {cell.name} {series}S{parallel}P pack: it was "
+                               "arranged for another pack")
+        length, width, height = box_m
     cell_capacity_ah: float = cell.capacity_wh / cell.nominal_voltage_v
     return Battery(
         name=f"{cell.name} {series}S{parallel}P", chemistry=chem, capacity_wh=capacity_wh,
