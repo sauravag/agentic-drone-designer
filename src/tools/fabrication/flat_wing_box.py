@@ -33,7 +33,7 @@ from src.tools.fabrication.motor_mount import mount_fault
 from src.tools.fabrication.side_plate_tabs import TabGeometry, TabReport
 from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, PlateLoads, SparPlan
 from src.tools.fabrication.wing_joint_loads import JointCase, joint_cases
-from src.tools.fabrication.wing_load_test import load_test, load_test_notes, stand
+from src.tools.fabrication.wing_load_test import NoBlock, load_test, load_test_notes, no_load_test_note, stand
 from src.units import G0, MM_PER_M
 
 logger = logging.getLogger(__name__)
@@ -150,7 +150,10 @@ def _result_note(report: TabReport) -> str:
 
 def _load_test_notes(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geometry: TabGeometry, mount: Mount,
                      loads: PlateLoads, settings: FabricationSettings) -> tuple[str, ...]:
-    held = stand(kit.parts, kit.hatches, kit.spar, layout, mount, loads.shear_n, chosen.weight_n, settings)
+    try:
+        held = stand(kit.parts, kit.hatches, kit.spar, layout, mount, loads.shear_n, chosen.weight_n, settings)
+    except NoBlock as exc:
+        return (no_load_test_note(exc),)
     return load_test_notes(load_test(loads, kit.spar, layout, geometry, chosen.cases, held, chosen.wings_kg))
 
 

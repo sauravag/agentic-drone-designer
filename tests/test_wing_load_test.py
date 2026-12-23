@@ -9,11 +9,12 @@ import re
 from dataclasses import dataclass
 from typing import Final, Iterator, Optional
 
+import build123d as bd
 import pytest
 
 from src.tools.fabrication.fuselage_parts import wing_box_mount
 from src.tools.fabrication.kit import part_solid
-from src.tools.fabrication.tubes import plate_loads
+from src.tools.fabrication.tubes import KitUnavailable, plate_loads
 from src.tools.fabrication.wing_joint_loads import joint_cases
 from src.tools.fabrication.wing_load_test import Stand, stand
 from tests.pod_fixtures import FLAT_CASES, FlatKit, S, flat_kit
@@ -147,16 +148,15 @@ def test_the_pod_rests_on_whole_formers_clear_of_every_hatch(case: str) -> None:
     opening is; boards stand clear of the wing's root; the battery is out."""
     built = flat_kit(case, None, True)
     text, kit, wing = _said(built), built.kit, built.layout.wing
-    stand = text.split("loading 1")[0]
-    named = re.findall(r"former (F-\d+)", stand)
-    assert len(named) == 2
-    is_block = "hardwood block" in stand
-    off = re.search(r"take off (LID-\d)", stand)
+    said = text.split("loading 1")[0]
+    is_block = "hardwood block" in said
+    named = [_block(said).fore, _block(said).last, *re.findall(r"Pack the former (F-\d+)", said)
+             ] if is_block else re.findall(r"former (F-\d+)", said)
+    assert len(named) == (3 if is_block else 2)
+    off = re.search(r"take off (LID-\d)", said)
     on = [h for h in kit.hatches if off is None or h.label != off[1]]
     parts = {p.label: part_solid(p, S).bounding_box() for p in kit.parts if p.family == "former"}
-    behind = min((b for k, b in parts.items() if "U" in k and b.min.X > parts[f"{named[0]}U"].max.X),
-                 key=lambda b: b.min.X)
-    held = [parts[f"{name}U"] for name in named] + ([behind] if is_block else [])  # a halved former has no such label
+    held = [parts[f"{name}U"] for name in named]  # a halved former has no such label
     for box in held:
         assert all(box.max.X <= h.lid_m[0] + 1e-9 or box.min.X >= h.lid_m[1] - 1e-9 for h in on)
         assert all(box.max.X <= h.x0_m or box.min.X >= h.x1_m for h in kit.hatches)
@@ -164,26 +164,132 @@ def test_the_pod_rests_on_whole_formers_clear_of_every_hatch(case: str) -> None:
             assert box.min.X - 0.0075 > wing.x_le_root_m + wing.root_chord_m or box.max.X + 0.0075 < wing.x_le_root_m
     assert is_block == (case in ("g1_epp_hand", "g1_hand"))
     spar_x = wing.x_le_root_m + 0.25 * wing.root_chord_m
-    assert held[0].min.X < spar_x < (behind if is_block else held[1]).max.X  # the load comes down between them
-    assert "Take the battery out" in stand
+    assert held[0].min.X < spar_x < held[1].max.X  # the load comes down between them
+    assert "Take the battery out" in said
+
+
+@dataclass(frozen=True)
+class Block:
+    fore: str
+    last: str
+
+
+def _block(text: str) -> Block:
+    """The formers the hardwood block starts under and ends at."""
+    said = re.search(r"starts under the front of the former (F-\d+) and ends flush with the back face of the former "
+                     r"(F-\d+)", text)
+    assert said is not None, text
+    return Block(said[1], said[2])
+
+
+def _solid_of(built: FlatKit, label: str) -> bd.Shape:
+    return part_solid(next(p for p in built.kit.parts if p.label == label), S)
+
+
+@pytest.mark.parametrize(("case", "fore", "last"), [("g1_epp_hand", "F-02", "F-03"), ("g1_hand", "F-03", "F-04")])
+def test_the_block_ends_at_its_last_former_ahead_of_the_lid(case: str, fore: str, last: str) -> None:
+    """The lid that stays on starts right behind that former and stands 1.5 mm proud of the pod's top, its bolts on it.
+    A block that ran on would lift the pod off the formers, on to the lid."""
+    built = flat_kit(case, None, True)
+    said = _said(built).split("loading 1")[0]
+    assert _block(said) == Block(fore, last)
+    end, lid = _solid_of(built, f"{last}U").bounding_box().max.X, _solid_of(built, "LID-2").bounding_box()
+    assert end <= lid.min.X + 1e-9 and lid.min.X - end < 0.004
+    assert lid.max.Z == pytest.approx(built.layout.pod.height_m / 2 + 0.0015, abs=1e-6)
+    assert "bolt LID-2 on" in said and "LID-2 stands proud of the top right behind it" in said
+    assert "ends behind" not in said
+
+
+@pytest.mark.parametrize(("case", "station"), [(case, at) for case, flat in FLAT_CASES.items() for at in
+                                               (None, *flat.stations)])
+def test_a_block_goes_from_one_whole_former_to_the_next(case: str, station: Optional[float]) -> None:
+    """At every wing station: nothing but the two formers it names is over it, and neither a lid that stays on nor an
+    opening."""
+    built = flat_kit(case, station, station is None)
+    said = _said(built).split("loading 1")[0]
+    if "hardwood block" not in said:
+        return
+    block = _block(said)
+    start, end = (_solid_of(built, f"{n}U").bounding_box() for n in (block.fore, block.last))
+    between = [p.label for p in built.kit.parts if p.family == "former" and "U" in p.label
+               and start.max.X < part_solid(p, S).center().X < end.min.X]
+    assert between == []
+    off = re.search(r"take off (LID-\d)", said)
+    for hatch in built.kit.hatches:
+        assert hatch.x1_m <= start.min.X or hatch.x0_m >= end.max.X
+        assert (off is not None and hatch.label == off[1]) or hatch.lid_m[0] >= end.max.X - 1e-9
+
+
+def test_a_kit_with_a_cut_former_where_the_block_would_end_gets_no_test() -> None:
+    """g1 with its battery behind the tubes and the wing at 0.43: the wing covers the whole formers, and the battery's
+    opening cuts the one behind the wing box. The sheet says so, and describes no test."""
+    built = flat_kit("g1", 0.43, True)
+    report = built.kit.side_plates
+    assert report is not None and report.is_ready
+    (note,) = [note for note in built.kit.notes if note.startswith("Load test")]
+    assert ("the load test has no whole former to rest the pod on next to F-02: the one behind it is cut open or lies "
+            "under a lid") in note
+    assert "do not fly before the joint has been tested in another way" in note
+    assert "hardwood block" not in " ".join(built.kit.notes)
+
+
+@pytest.mark.parametrize(("case", "station"), [(case, at) for case in ("g1_epp_hand", "g1_hand") for at in
+                                               (None, *FLAT_CASES[case].stations)])
+def test_the_stand_does_not_tip(case: str, station: Optional[float]) -> None:
+    """Narrow at the top only. By the weight on it alone, not counting its clamps, it stands at every step, 1.5 times
+    over, against the uneven bags and somebody's 40 N push at the pod."""
+    built = flat_kit(case, station, station is None)
+    text, joint = _said(built), Joint(built)
+    if "hardwood block" not in text:
+        return
+    base = re.search(r"base at least (\d+) mm square", text)
+    high = re.search(r"at least (\d+) mm above the base", text)
+    assert base is not None and high is not None
+    for words in ("a post no wider than the pod", "Only the post is narrow", "clamp the base down", "brace the post"):
+        assert words in text
+    read = _read(text)
+    for step in _steps(read):
+        weight = (sum(map(sum, step)) + 15.0) * G
+        tips = joint.of(step, read.marks_m)[2] + 40.0 * int(high[1]) / 1e3
+        assert weight * int(base[1]) / 2e3 >= 1.5 * tips
+    total = 15.0 + 6 * read.a_mark * read.bag_kg + built.sizing.mtow_kg
+    said = re.search(r"about (\d+) kg in all", text)
+    assert said is not None and int(said[1]) == pytest.approx(total, abs=0.6)
+
+
+@pytest.mark.parametrize("case", ["g1_epp_hand", "g1_hand"])
+def test_the_ballast_lies_on_the_formers_and_is_strapped(case: str) -> None:
+    built = flat_kit(case, None, True)
+    said = _said(built).split("loading 1")[0]
+    block = _block(said)
+    assert f"Lay a board on the belly across the formers {block.fore} and {block.last}" in said
+    assert "not on the 1.5 mm balsa between them" in said
+    assert "Put 15 kg of ballast on it" in said and "strap ballast, board and pod to the stand" in said
+    assert {f"{block.fore}L", f"{block.last}L"} <= {p.label.rstrip("23") for p in built.kit.parts}
 
 
 def test_a_lid_over_a_whole_former_rules_it_out() -> None:
-    """g1's boards stand at F-01 and F-06. A lid over either leaves only the block under the fore former."""
-    built = flat_kit("g1", None, True)
+    """g1's boards stand at F-01 and F-06 with the wing at 0.40. A lid over either leaves only the block, from the fore
+    former to the one behind it."""
+    built = flat_kit("g1", 0.40)
     kit, layout = built.kit, built.layout
     mount = wing_box_mount(layout, kit.spar, S)
     hatch = kit.hatches[0]
 
-    def stood(lid: tuple[float, float]) -> Stand:
-        moved = dataclasses.replace(hatch, label="LID-9", strips_m=((lid[0], lid[0] + 0.01), (lid[1] - 0.01, lid[1])))
-        return stand(kit.parts, (*kit.hatches, moved), kit.spar, layout, mount, 99.0, 31.2, S)
-    assert stand(kit.parts, kit.hatches, kit.spar, layout, mount, 99.0, 31.2, S).fore == "former F-01"
-    over_first, over_last, over_fore = stood((0.18, 0.21)), stood((0.54, 0.56)), stood((0.25, 0.29))
-    assert (over_first.fore, over_first.aft, over_first.lids_off) == ("former F-02", "former F-06", ())
-    assert (over_last.fore, over_last.aft) == ("former F-02", "bulkhead BM-1")
-    assert over_first.block_m is not None and over_last.block_m is not None
-    assert over_fore.fore == "former F-01" and over_fore.block_m is None
+    def stood(*lids: tuple[float, float]) -> Stand:
+        """With an opening under each of these lids too, 5 mm shorter at either end."""
+        more = [dataclasses.replace(hatch, label=f"LID-{9 - n}", x0_m=x0 + 0.005, x1_m=x1 - 0.005,
+                                    strips_m=((x0, x0 + 0.005), (x1 - 0.005, x1))) for n, (x0, x1) in enumerate(lids)]
+        return stand(kit.parts, (*kit.hatches, *more), kit.spar, layout, mount, 99.0, 31.2, S)
+    first, over_f01, over_f06 = stood(), (0.180, 0.200), (0.540, 0.560)
+    assert (first.fore, first.aft, first.block) == ("former F-01", "former F-06", None)
+    over_first, over_last = stood(over_f01), stood(over_f06)
+    assert over_first.block is not None and over_last.block is not None
+    assert (over_first.fore, over_first.block.last, over_first.aft) == ("former F-02", "F-03", "former F-06")
+    assert (over_last.fore, over_last.block.last, over_last.aft) == ("former F-02", "F-03", "bulkhead BM-1")
+    for where in ((0.334, 0.350), (0.312, 0.336)):  # over the former behind the fore one; in the bay between them
+        with pytest.raises(KitUnavailable, match="no whole former to rest the pod on next to F-02"):
+            stood(over_f01, where)
 
 
 @pytest.mark.parametrize(("case", "station"), [
@@ -195,7 +301,7 @@ def test_no_step_rolls_the_pod_off_its_stand(case: str, station: Optional[float]
     text, joint = _said(built), Joint(built)
     read = _read(text)
     wide = re.search(r"block (\d+) mm wide", text) or re.search(r"base at least (\d+) mm wide", text)
-    ballast = re.search(r"Lay (\d+) kg of ballast on the belly", text)
+    ballast = re.search(r"Put (\d+) kg of ballast on it", text)
     assert wide is not None
     if "block" in text:
         section = built.layout.pod.full_section
@@ -209,7 +315,7 @@ def test_no_step_rolls_the_pod_off_its_stand(case: str, station: Optional[float]
 def test_the_stand_is_high_enough(case: str) -> None:
     """Upside down the wing tips and the fin hang lower than the pod's top."""
     built = flat_kit(case, None, True)
-    high = re.search(r"at least (\d+) mm (?:above the base|high)", _said(built))
+    high = re.search(r"at least (\d+) mm above the base", _said(built))
     wing, top, stiffness = built.layout.wing, built.layout.pod.height_m / 2, built.kit.spar.stiffness
     assert high is not None and stiffness is not None
     g = 2 * plate_loads(built.sizing, S).shear_n / (built.sizing.mtow_kg * G)

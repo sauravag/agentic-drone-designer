@@ -13,16 +13,19 @@ through, a bag at a time, on and off, in both loadings; `load_test` takes the fe
 - rolls the pod by more than its stand holds, with STAND_FACTOR to spare.
 Loading 1 is the full load on both wings; loading 2 has one bag less at every place of one wing.
 
-**The stand** (`Stand`). Where a whole former clear of every hatch stands ahead of the wing and another behind it, the pod
-lies in two boards cut to its outline. Where the wing's root covers them, there is no room for such boards. The pod then
-rests with its flat top on a block under the fore former, which is always whole, and only its weight keeps it from rolling
-off: ballast on the belly helps, and loading 2 stays smaller.
+**The stand** (`Stand`). Where a whole former clear of every hatch stands ahead of the wing and another behind it, the
+pod lies in two boards cut to its outline. Where the wing's root covers them, there is no room for such boards. The pod
+then rests with its flat top on a block from the fore former, which is always whole, to the back face of the next one. A
+lid may start right there and stands proud of the top, so the block goes no further. Where that next former is cut open,
+or lies under a lid that stays on, the build sheet says that the kit has no load test (`NoBlock`). Only weight keeps the
+pod from rolling off the block: ballast on the belly helps, and loading 2 stays smaller. The post under the block passes
+between the wings, so it is narrow and stands on a wide base (`Stand.base_m`).
 """
 
 import math
 import re
 from dataclasses import dataclass
-from typing import Final, Optional, Sequence
+from typing import Final, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
@@ -41,11 +44,15 @@ MID_CHORD_ARM: Final[float] = 0.25  # of the chord, from the spar to the middle
 WHOLE_UPPER: Final[re.Pattern[str]] = re.compile(r"^F-\d+U$")
 STAND_BASIS: Final[str] = (
     "stand-ins, 2026-12-23: the boards' and the base's sizes, the ballast, 5 mm between a board and the wing, and the "
-    "factor of 1.5 against rolling, which is the kit's own safety factor")
+    "factor of 1.5 against rolling, which is the kit's own safety factor. 2026-12-24: a post's base also takes a push "
+    "of 40 N on the side of the pod, as from an elbow, by the weight on it alone; no source was looked up for that push")
 STAND_FACTOR: Final[float] = 1.5
 BOARD_M: Final[float] = 0.018
 BASE_WIDTH_M: Final[float] = 0.6  # holds the first bag, on the inner mark, by that bag's own weight
 BESIDE_WING_M: Final[float] = 0.005
+NO_FORMER: Final[str] = "the load test has no whole former to rest the pod on"
+BASE_STEP_M: Final[float] = 0.05
+PUSH_N: Final[float] = 40.0  # STAND_BASIS
 BALLAST_KG: Final[float] = 15.0
 HANGS_FREE_M: Final[float] = 0.1
 HEIGHT_STEP_M: Final[float] = 0.05
@@ -107,26 +114,50 @@ def states(a_place: int) -> tuple[State, ...]:
 
 
 # ---------------------------------------------------------------------------------------------- the stand ---
+class NoBlock(KitUnavailable):
+    """No two whole formers next to each other carry a block, so the kit has no load test."""
+
+
+@dataclass(frozen=True)
+class Block:
+    """The flat block under the pod's top: from the front of the former `fore` to the back face of `last`."""
+
+    fore: str
+    last: str
+    width_m: float
+    lid_behind: Optional[str]  # the first lid behind it that stays on
+
+
 @dataclass(frozen=True)
 class Stand:
-    """What holds the pod, upside down. `block_m`: how wide the flat block under its top is; None when it lies in two
-    boards cut to its outline."""
+    """What holds the pod, upside down. `block`: None when it lies in two boards cut to its outline."""
 
     fore: str
     aft: str
     lids_off: tuple[str, ...]
     lids_on: tuple[str, ...]
-    block_m: Optional[float]
+    block: Optional[Block]
     clear_m: float  # how much has to be free under the pod
     tips_bend_m: float
+    aircraft_kg: float
 
     @property
     def ballast_kg(self) -> float:
-        return 0.0 if self.block_m is None else BALLAST_KG
+        return 0.0 if self.block is None else BALLAST_KG
+
+    @property
+    def base_m(self) -> float:
+        """How wide the base is. Under a post, the weight W on it has to hold the bags' roll and PUSH_N at the pod, h
+        up, with STAND_FACTOR. The block, b wide, is known to hold the roll that way (`holds_nm`), so
+        b + 2 STAND_FACTOR PUSH_N h / W is enough. W is least with the ballast alone."""
+        if self.block is None:
+            return BASE_WIDTH_M
+        needed: float = self.block.width_m + 2.0 * STAND_FACTOR * PUSH_N * self.clear_m / (self.ballast_kg * G0)
+        return max(BASE_WIDTH_M, math.ceil(needed / BASE_STEP_M - FIT_EPS_M) * BASE_STEP_M)
 
     def holds_nm(self, bags_kg: float) -> float:
         """The roll it may get: its lever is half the block, or half the boards' base."""
-        lever = 0.5 * (BASE_WIDTH_M if self.block_m is None else self.block_m)
+        lever = 0.5 * (self.base_m if self.block is None else self.block.width_m)
         return (bags_kg + self.ballast_kg) * G0 * lever / STAND_FACTOR
 
 
@@ -140,10 +171,25 @@ def _hangs_m(spar: SparPlan, layout: AircraftLayout, wing_n: float, weight_n: fl
     return max(wing.z_at(wing.semi_span_m) - top + bend, *tails), bend
 
 
+def _block(at: Mapping[str, float], hatches: Sequence[Hatch], off: Sequence[str], fore: str, mount: Mount,
+           layout: AircraftLayout, former_t_m: float) -> Block:
+    """From the fore former to the next one, `at`: where each whole former stands. `NoBlock` where a hatch's opening, or
+    a lid that stays on, is over it."""
+    last = next((n for n, x in at.items() if x > at[fore]), None)
+    end = math.inf if last is None else at[last] + former_t_m
+    behind = [h for h in hatches if h.lid_m[0] >= end - FIT_EPS_M]
+    if last is None or any(h.x0_m < end and h.x1_m > at[fore] or h.label not in off and h not in behind
+                           for h in hatches if h.lid_m[1] > at[fore]):
+        raise NoBlock(f"{NO_FORMER} next to {fore}: the one behind it is cut open or lies under a lid")
+    section = layout.pod.section_at(mount.x_min_m)
+    return Block(fore, last, _down_to(2.0 * (section.half_width_m - section.corner_radius_m), PLACE_STEP_M),
+                 min(behind, key=lambda h: h.lid_m[0]).label if behind else None)
+
+
 def stand(parts: Sequence[KitPart], hatches: Sequence[Hatch], spar: SparPlan, layout: AircraftLayout, mount: Mount,
           wing_n: float, weight_n: float, settings: FabricationSettings) -> Stand:
     """Boards at the nearest whole formers, clear of every lid and of the wing's root, ahead of the wing box and behind
-    it; without such a pair a block from the fore former to the next one."""
+    it; without such a pair a block from the fore former to the next one (`_block`)."""
     t, wing = settings.sheet_for("former").thickness_m, layout.wing
     at = {p.label[:-1]: p.location.position.X for p in sorted(parts, key=lambda p: p.location.position.X)
           if WHOLE_UPPER.match(p.label)}
@@ -159,15 +205,14 @@ def stand(parts: Sequence[KitPart], hatches: Sequence[Hatch], spar: SparPlan, la
     clear = math.ceil((hangs + HANGS_FREE_M) / HEIGHT_STEP_M) * HEIGHT_STEP_M
     lids = tuple(h.label for h in hatches)
     if ahead and boards:
-        return Stand(f"former {ahead[-1]}", f"former {boards[0]}", (), lids, None, clear, bend)
+        return Stand(f"former {ahead[-1]}", f"former {boards[0]}", (), lids, None, clear, bend, weight_n / G0)
     fore = next((n for n, x in at.items() if abs(x + t - mount.body_x_m[0]) <= FIT_EPS_M), None)
     aft = f"former {behind[0]}" if behind else "bulkhead BM-1" if layout.tail_boom is not None else None
     if fore is None or aft is None:
-        raise KitUnavailable("the load test has no whole former to rest the pod on")
+        raise KitUnavailable(NO_FORMER)
     off = tuple(h.label for h in hatches if h.lid_m[0] < mount.body_x_m[0] and h.lid_m[1] > mount.x_min_m)
-    section = layout.pod.section_at(mount.x_min_m)
     return Stand(f"former {fore}", aft, off, tuple(label for label in lids if label not in off),
-                 _down_to(2.0 * (section.half_width_m - section.corner_radius_m), PLACE_STEP_M), clear, bend)
+                 _block(at, hatches, off, fore, mount, layout, t), clear, bend, weight_n / G0)
 
 
 # ----------------------------------------------------------------------------------------------- the test ---
@@ -252,25 +297,43 @@ def _and(words: Sequence[str]) -> str:
     return " and ".join(filter(None, (", ".join(words[:-1]), words[-1])))
 
 
-def _stand_note(held: Stand) -> str:
+def _boards_text(held: Stand, high: str) -> str:
+    return (f"Stand it in two upright boards, {BOARD_M * MM_PER_M:.0f} mm thick, one at the {held.fore} and "
+            f"one at the {held.aft}: both are whole, and clear of the hatch and of the wings. Cut each "
+            "board to the pod's outline there, as deep as half the pod, and line the cut with 3 mm of rubber, so "
+            "that the pod cannot turn in it. Strap the pod into both. Screw the boards to one base at least "
+            f"{held.base_m * MM_PER_M:.0f} mm wide across the pod and clamp that down. The pod has to lie at "
+            f"least {high} mm above the base")
+
+
+def _block_text(held: Stand, block: Block, high: str, bags_kg: float) -> str:
+    formers = f"the formers {block.fore} and {block.last}"
+    proud = ("" if block.lid_behind is None else
+             f" Neither block nor rubber may go further: {block.lid_behind} stands proud of the top right behind it, "
+             "with bolt heads on it.")
+    return (f"Rest the flat top on a hardwood block {block.width_m * MM_PER_M:.0f} mm wide, lined with 3 mm of rubber. "
+            f"It starts under the front of the former {block.fore} and ends flush with the back face of the former "
+            f"{block.last}: these two are whole.{proud} Put nothing under a hatch. Pack the {held.aft} up so that the "
+            "pod lies level. Clamp the block on a post no wider than the pod, its top at least "
+            f"{high} mm above the base. Only the post is narrow, because the wings hang down beside it: stand it on a "
+            f"base at least {held.base_m * MM_PER_M:.0f} mm square and long enough for the packing too, brace the post "
+            "to it lengthways, and clamp the base down. The base has to carry about "
+            f"{bags_kg + held.ballast_kg + held.aircraft_kg:.0f} kg in all; this wide, it does not tip when the bags "
+            f"are uneven and somebody pushes the pod with {PUSH_N:.0f} N. Lay a board on the belly across {formers}, so "
+            "that it rests on them and not on the 1.5 mm balsa between them. "
+            f"Put {held.ballast_kg:.0f} kg of ballast on it and strap ballast, board and pod to the stand before the "
+            "first bag. Leave them there until the last bag is off: their weight keeps the pod from rolling off the "
+            "block, so do not count on the strap for that. Tie the nose and the tail boom loosely to the stand, so "
+            "that it cannot fall")
+
+
+def _stand_note(test: LoadTest) -> str:
+    held = test.stand
     lids = "".join((f", take off {_and(held.lids_off)}" if held.lids_off else "",
                     f", bolt {_and(held.lids_on)} on" if held.lids_on else ""))
     high, tips = (f"{value * MM_PER_M:.0f}" for value in (held.clear_m, held.tips_bend_m))
-    if held.block_m is None:
-        hold = (f"Stand it in two upright boards, {BOARD_M * MM_PER_M:.0f} mm thick, one at the {held.fore} and "
-                f"one at the {held.aft}: both are whole, and clear of the hatch and of the wings. Cut each "
-                "board to the pod's outline there, as deep as half the pod, and line the cut with 3 mm of rubber, so "
-                "that the pod cannot turn in it. Strap the pod into both. Screw the boards to one base at least "
-                f"{BASE_WIDTH_M * MM_PER_M:.0f} mm wide across the pod and clamp that down. The pod has to lie at "
-                f"least {high} mm above the base")
-    else:
-        hold = (f"Rest the flat top on a hardwood block {held.block_m * MM_PER_M:.0f} mm wide, lined with 3 mm of "
-                f"rubber, that starts under the front of the {held.fore} and ends behind the next former: these "
-                f"are whole. Put nothing under a hatch. Pack the {held.aft} up so that the pod lies level. "
-                f"Clamp the block on a stand no wider than the pod and at least {high} mm high. Lay "
-                f"{held.ballast_kg:.0f} kg of ballast on the belly, right over the block, before the first bag, and "
-                "leave it there until the last one is off: only weight keeps the pod from rolling off the block. Tie "
-                "the nose and the tail boom loosely to the stand, so that it cannot fall")
+    bags_kg = WINGS * LOAD_PLACES * test.a_place * test.bag_kg
+    hold = _boards_text(held, high) if held.block is None else _block_text(held, held.block, high, bags_kg)
     return ("Load test, the stand. The makers of comparable aircraft use two tubes; this wing has one tube and a pin, "
             "and the pod's side of it is unproven. Test it with sandbags before the first flight. They give the limit "
             "load, the most the wing should see in flight, without the safety factor: a pass shows no reserve. Take "
@@ -299,7 +362,7 @@ def _both_note(test: LoadTest) -> str:
 
 def _one_sided_note(test: LoadTest) -> str:
     share = f"{test.most_share * PERCENT:.0f} %"
-    shown = ("" if test.stand.block_m is None else
+    shown = ("" if test.stand.block is None else
              " The block holds no greater difference between the wings, so on this pod the fore tab is not shown to "
              "its limit, and the balsa cover beside the former is not loaded, because the block stands right under it.")
     return ("Load test, loading 2: one wing loaded more. From the full loading 1 take one bag off each mark of the "
@@ -310,6 +373,12 @@ def _one_sided_note(test: LoadTest) -> str:
             "hard landing")
 
 
+def no_load_test_note(reason: NoBlock) -> str:
+    return ("Load test. This wing has one tube and a pin where the makers of comparable aircraft use two tubes, and the "
+            f"pod's side of it is unproven. This sheet has no sandbag test for this kit, because {reason}. Do not rest "
+            "the pod on a former that a hatch cuts open, and do not fly before the joint has been tested in another way")
+
+
 def load_test_notes(test: LoadTest) -> tuple[str, str, str]:
     """The stand, the loading of both wings, and the loading with one wing loaded more."""
-    return _stand_note(test.stand), _both_note(test), _one_sided_note(test)
+    return _stand_note(test), _both_note(test), _one_sided_note(test)
