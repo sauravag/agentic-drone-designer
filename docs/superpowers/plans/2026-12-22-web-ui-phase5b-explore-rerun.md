@@ -20,13 +20,13 @@
 
 **Branch:** `feat/web-ui-phase5b`, cut from `c122790`. Worktree: `.worktrees/web5b`.
 
-## Open question for the user
+## Decided: four inputs a re-run cannot change
 
-**Four inputs a re-run cannot change.** A re-run is recorded as a `ChangeSet`, which is also the list of fields the LLM may alter. It has no mission name, custom payload sensor type or EPP foam densities, and it cannot set the size class back to "auto". Streamlit's edit panel has the same gaps.
-- **(a) Recommended, and what the tasks build:** these fields show the run's value, are off, and say "Can be changed only in a new design." Choosing size class "auto" is refused at the review with the same reason.
-- (b) Extend `ChangeSet`. The LLM could then propose these fields too, unless a second, wider change type is added.
+(a) was chosen, as the tasks build it. A re-run is recorded as a `ChangeSet`, which is also the list of fields the LLM may alter. It has no mission name, custom payload sensor type or EPP foam densities, and it cannot set the size class back to "auto". Streamlit's edit panel has the same gaps.
+- **(a) Chosen:** these fields show the run's value, are off, and say "Can be changed only in a new design." Choosing size class "auto" is refused at the review with the same reason.
+- (b) Not done: extend `ChangeSet`. The LLM could then propose these fields too, unless a second, wider change type is added.
 
-Only `LOCKED_FIELDS` and its tests (Tasks 2 and 6) depend on the answer.
+Only `LOCKED_FIELDS` and its tests (Tasks 2 and 6) depend on this choice, so it can still be changed.
 
 ## Decisions made in this plan (check these)
 
@@ -84,7 +84,9 @@ Only `LOCKED_FIELDS` and its tests (Tasks 2 and 6) depend on the answer.
 |---|---|
 | `src/ui/option_text.py` (new) | option, savings and outcome texts, explore copy; from `design_loop.py` |
 | `src/ui/edit_change.py` (new) | edited fields → `ChangeSet`, inheritance text, review copy; from `edit_panel.py` and `design_loop.py`; the web's `sheet_change` |
-| `src/ui/kit_form.py` (new) | kit settings ↔ display units, labels, bounds, validation, diff rows; from `fabrication_panel.py` |
+| `src/ui/kit_form.py`, `kit_labels.py`, `kit_errors.py` (new) | kit settings ↔ display units, bounds and validation; labels and limits; error words; from `fabrication_panel.py` |
+| `src/ui/kit_diff.py` (new) | the old → new rows of two kits |
+| `src/ui/number_text.py` (new) | a number to 12 significant digits, as text |
 | `src/ui/explore_store.py` (new) | read and write `explore.json` |
 | `src/ui/agent_service.py`, `run_lineage.py`, `src/schemas/changes.py` | `rerun(on_artifact)`, kit-only re-runs, kit words in lineage, a public merge helper |
 | `src/api/run_gate.py`, `finished_run.py` (new) | one-at-a-time gate and its side-pool submit; loading a finished run or its error |
@@ -115,6 +117,7 @@ Only `LOCKED_FIELDS` and its tests (Tasks 2 and 6) depend on the answer.
   - `unevaluated(option) -> bool`, `outcome_text(result) -> str`, `options_heading(options) -> str`, unchanged.
   - `tried_text(change, view, escape=...)`, `not_checked_text(change, view, escape=...)`, `other_line(option, view, escape=...) -> str`. `other_line` has no leading `"- "`; Streamlit adds it.
   - `card_title(option, change_words: str, saving: bool) -> str`: `change_words`, plus `": {savings}{drop}"` when `saving` and the option has `mtow_saved_kg`.
+  - A saving that rounds to 0.0 kg reads "about the same weight", and an option that adds weight "0.1 kg heavier", in both UIs. Both sort after the real savings. The kit-closed saving counts when there is one, else the model estimate.
   - `card_detail(option) -> str`: `"{outcome} — {checked}"`.
 - `design_loop` re-imports every name its tests use, including `outcome_text as _outcome_text`. `_tried_text(change, view)` stays there as `tried_text(change, view, inline)`.
 
@@ -217,8 +220,11 @@ def test_lineage_says_the_kit_changed(run_view): ...   # tests/test_run_lineage.
   - `KIT_CAPTION`: the panel caption up to "birch ply". Streamlit adds "; they apply to both forms.", the web adds ".".
   - `class KitForm(BaseModel)`, frozen, `extra="forbid"`: `values: dict[str, Optional[FiniteFloat]]`; `sheets: list[SheetRow]`, `tubes: list[TubeRow]`, at most 100 rows each; `rods: str` and `dbox: str`, at most 500 characters. `SheetRow` and `TubeRow` use the table's column names as aliases, and their number cells are `Optional[FiniteFloat]`.
   - `kit_form(settings) -> KitForm`.
-  - `settings_from_form(form, base: FabricationSettings) -> tuple[Optional[FabricationSettings], list[str]]`. It validates through `build_settings`. A field that looks the same as `base` in the panel keeps `base`'s exact value, so untouched settings equal `base`. A fraction in a whole-number field is `"Laser kit: {label}: enter a whole number"`; `build_settings` alone would cut 12.5 to 12.
-  - `kit_diff(old, new) -> list[tuple[str, str, str]]`, in field order: scalars as `(label, old, new)` in display units with `:.12g`; tables as `("Sheets", "2 entries", "3 entries: added …; removed …")`, leaving out an empty part. Entries read `"Birch ply 3 mm (3 mm, 680 kg/m3: former, crutch)"`, `"20 × 18 mm"` or `"3 mm"`, so a changed density or family list shows.
+  - `settings_from_form(form, base: FabricationSettings) -> tuple[Optional[FabricationSettings], list[str]]`. It validates through `build_settings`. A field that looks the same as `base` in the panel keeps `base`'s exact value, so untouched settings equal `base`. A kit nobody edited gives back `base` unchecked, even with a stock name the form now refuses.
+  - `fitting_form(settings) -> Optional[KitForm]`: `None` for a kit over the form's limits. A re-run then inherits it as it is, and the page says so instead of showing it. A fraction in a whole-number field is `"Laser kit: {label}: enter a whole number"`; `build_settings` alone would cut 12.5 to 12.
+  - `overwrap_max_layers` is at most 1000 (`OVERWRAP_MAX_LAYERS_LIMIT` in `src/schemas/fabrication.py`): a sanity limit on input, because the layer search loops over it.
+- Produces in `src/ui/kit_diff.py`:
+  - `kit_diff(old, new) -> list[tuple[str, str, str]]`, in field order: scalars as `(label, old, new)` in display units with 12 significant digits; tables as `("Sheets", "2 entries", "3 entries: added …; removed …")`, leaving out an empty part. Entries read `"Birch ply 3 mm (3 mm, 680 kg/m3: former, crutch)"`, `"20 × 18 mm"` or `"3 mm"`, so a changed density or family list shows.
 - `GET /api/schema`: `fabrication` gains `"form"`:
   - `caption`, `advanced_title` ("Structural allowables (advanced)"), `advanced_caption`;
   - `core` and `advanced`: lists of `{key, label, help, min, max, min_exclusive, whole}`;
@@ -322,7 +328,7 @@ def test_a_real_explore_on_the_quick_run(explore_client): ...                # u
 - Produces `suggestions(view, options: Mapping) -> list[dict]`, in this order:
   1. for each failed gate, at most `MAX_GATE_CHIPS = 3`: `{"kind": "chat", "text": T, "message": T}` with `T = "What would close {title}?"`. The gate named `pipeline` reads "What would close this design?", because its title is "Design run";
   2. when `can_explore` and there are no saved alternatives: `{"kind": "explore", "text": "Explore lighter alternatives"}`;
-  3. for each card in `closure`, then in `alternatives`: `{"kind": "review", "text": f"Review: {change text}", "source": "option", "change": ...}`.
+  3. for each card in `closure`, then in `alternatives`, at most `MAX_REVIEW_CHIPS = 2` in all (the cards list the rest), and none for an alternative that is not lighter: `{"kind": "review", "text": f"Review: {change text}", "source": "option", "change": ...}`.
 
   The change text is `change_text(change, view, plain=True)`, so every number is the solver's. An unfinished or active run gives `[]`.
 - The run JSON and the explore response gain `"suggestions"`.
@@ -361,16 +367,17 @@ def test_an_unfinished_run_has_none(quick_view): ...
   - `Source = Literal["option", "chat", "manual"]`.
   - `DraftRequest {source, change: Optional[ChangeSet]}`: a change is required for `option` and `chat`, and refused for `manual`.
   - `ReviewRequest {source, original: Optional[ChangeSet], requirements: dict, design_assumptions: dict, knobs: dict[str, Optional[FiniteFloat]], kit: KitForm}`.
-  - `RerunRequest {source, change: ChangeSet, kit: KitForm, depth: Optional[RunDepth]}`. A missing `kit` is 422 "The kit settings are missing: send the ones the review returned." A change that leaves out a knob approved on the parent is 422 too.
+  - `RerunRequest {source, change: ChangeSet, kit: KitForm, depth: Optional[RunDepth]}`. A missing `kit` is 422 "The kit settings are missing: send the ones the review returned.", except for a run whose kit the form cannot hold: its review returns none. A change that leaves out a knob approved on the parent is 422 too.
   - `draft_json(view, request) -> dict`:
     - `run_id`, `source`, `change`;
     - `run` and `sheet`, each `{"requirements", "design_assumptions", "kit"}`: the run's own values, and the same with the change applied. Requirements are `form_defaults` with `merged_requirement_values` on top, so an out-of-range proposal still fills the sheet;
     - `knobs`: `[{"key", "label", "min", "max", "run_value", "value"}]` for the knobs the change sets and those approved on the parent (manual drafts too), with bounds from `OVERRIDE_BOUNDS`. `run_value` is the approved value, else the default. `change` states every approved knob (decision 5);
     - `locked`: `{field: LOCKED_REASON}`;
-    - `kit_note`: `"This run does not record its kit settings, so the defaults are shown."` when `fabrication_recorded` is false, else `None`;
+    - `assumptions_note`: `"This run does not record its design assumptions, so the defaults are shown."` when `assumptions_recorded` is false, else `None`;
+    - `kit_note`: `"This run does not record its kit settings, so the defaults are shown."` when `fabrication_recorded` is false, why the kit cannot be edited when the form cannot hold it (`run.kit` and `sheet.kit` are then `None`), else `None`;
     - `depth`: `{"recorded": RunDepth|None, "text": str, "problem": str|None}`. `text` is `RESULT_DEPTH_LABELS[...]` or `UNKNOWN_DEPTH_CAPTION`; `problem` is `DOCKER_HINT` or `NO_SITL_HINT` when the depth cannot run here;
     - `review`: the review for a change that validates, else `None`; `problems`: its field errors.
-  - `review(view, request) -> dict`: `{"rows": table with columns ("Input", "This run", "New run"), "caption", "change", "kit"}`; `kit` is the reviewed form, to send back. Rows are `change_rows` then `kit_diff`. The caption is `inheritance_text(view, run_ref(id), kit_edited)`, plus `" Source: {source}."` for option and chat. Errors are `ApiError` 422 with every problem at once: locked fields, types and bounds in form labels, a blank knob (`"{label}: enter a number"`), a knob outside its range, kit errors. A change of nothing is 422 with `NO_CHANGE`, the plain label and no field errors.
+  - `review(view, request) -> dict`: `{"rows": table with columns ("Input", "This run", "New run"), "caption", "change", "kit"}`; `kit` is the reviewed form, to send back. Rows are `change_rows` then `kit_diff`. The caption is plain sentences, each only when it applies: `This starts a new design from "{mission name}".`; who proposed the change ("You picked this from the options the app found." or "The design chat proposed this."); the depth; the design assumptions, when the run does not record them; which kit settings are used; a named payload's datasheet mass and power; and the solver settings kept, reset or started again. `inheritance_text` stays Streamlit's. Where the run records no assumptions or no kit, the "This run" cells read "200 (default, not recorded)". Errors are `ApiError` 422 with every problem at once: locked fields, types and bounds in form labels, a blank knob (`"{label}: enter a number"`), a knob outside its range, kit errors. A change of nothing is 422 with `NO_CHANGE`, the plain label and no field errors.
   - `rerun_spec(view, request, aero_available, sitl_available) -> RunSpec`: validates again, and uses the recorded depth. A missing depth on a run that records none is 422 `"Choose how thorough the re-run should be."`. A missing toolchain is `PipelineError` (409). The origin is `OriginRecord(kind="rerun", parent_run_id=view.run_id)`.
 - Routes: `POST /api/runs/{run_id}/rerun/draft`, `/rerun/review`, and `/rerun` → 202 `{"job_id", "clarification": null}`, the shape `asRunStart` already reads. All use `load_finished_run` with `RERUN_RUN_ACTIVE = "This run is still being designed; edit it once it finishes."` and `RERUN_NEEDS_DESIGN = "Only a finished design can be edited and re-run."`
 

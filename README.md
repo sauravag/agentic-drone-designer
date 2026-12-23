@@ -227,8 +227,11 @@ requirement filled in from that run. A changed field moves to the top and shows 
 rest stay in an **All inputs** list. The new run keeps the parent's depth and kit settings, whatever the start page
 is set to now, and the panel's caption says so. **Re-run** starts it; **Cancel** closes the panel.
 
-A re-run cannot change four things, in either UI: the mission name, the sensor type of a Custom payload, the EPP foam
-densities, and a chosen size class back to "auto". Those need a new design.
+This panel edits the mission inputs only. To change design assumptions or laser kit settings on a re-run, use the new
+web UI, whose sheet holds all of them.
+
+Four things need a new design in both UIs: the mission name, the sensor type of a Custom payload, the EPP foam
+densities, and a chosen size class back to "auto".
 
 ![The Edit and re-run panel with the endurance changed](docs/images/ui-edit-rerun.png)
 
@@ -486,9 +489,10 @@ the Group 2 line on the way is reported in its new group, without a kit.
 retention) are not checked, and every kit says so. Kits above the Group 2 line are not enabled.
 
 To change the bed, kerf, sheet and tube stock or the structural allowables, use the **Laser kit settings** tab under
-**Advanced** in the classic form or the **Laser kit settings** section of the new UI's mission sheet, or pass `--fabrication PATH` (a `FabricationSettings` JSON) on the command line. A
-Group 3 design, or one where no stock tube passes the checks or a part does not fit the bed, gets no kit; the run
-falls back to the model estimate and the report says why.
+**Advanced** in the classic form or the **Laser kit settings** section of the new UI's mission sheet, or pass
+`--fabrication PATH` (a `FabricationSettings` JSON) on the command line. A Group 3 design, or one where no stock tube
+passes the checks or a part does not fit the bed, gets no kit; the run falls back to the model estimate and the report
+says why.
 
 ## Cost estimate
 
@@ -604,7 +608,8 @@ the mission sheet.
    review says so and **Re-run** is off. For an older run that does not record its depth, the mission
    sheet shows the depth choices.
 6. **Laser kit settings** apply to a new design or a re-run. A re-run starts from the original's settings; an older run
-   that does not record them starts from the defaults, and the review says so.
+   that does not record them starts from the defaults, and the review says so. The same goes for the design
+   assumptions. Settings too large for the form (over 100 tubes, for example) can't be edited, but a re-run keeps them.
 
 Exploring, options and re-runs need no LLM key. Only the design chat does, and without a key its suggestions are off and
 say why. What a re-run cannot change is listed under "Designer in the loop".
