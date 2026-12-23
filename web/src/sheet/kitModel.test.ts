@@ -1,0 +1,79 @@
+import { describe, expect, test } from "vitest";
+
+import type { KitForm } from "../api/types";
+import { SCHEMA } from "../test/fixtures";
+import { assumptionBoundsText } from "./assumptionModel";
+import { changedKitCount, ENTER_A_WHOLE_NUMBER, helpBeyondLabel, isKitChanged, kitErrors, kitFields } from "./kitModel";
+
+const FORM = SCHEMA.fabrication.form!;
+const KIT = FORM.defaults;
+const withValues = (values: Record<string, number | null>): KitForm => ({ ...KIT, values: { ...KIT.values, ...values } });
+
+describe("kitFields", () => {
+  test("every number setting, core first, with the schema's bounds in the assumptions' words", () => {
+    const fields = kitFields(FORM);
+    expect(fields.map((f) => f.key)).toEqual([...FORM.core, ...FORM.advanced].map((f) => f.key));
+    const bounds = Object.fromEntries(fields.map((f) => [f.key, assumptionBoundsText(f)]));
+    expect(bounds).toMatchObject({ bed_width_m: "> 0", margin_m: "≥ 0", glue_fraction: "0–1", overwrap_max_layers: "1–1000" });
+  });
+});
+
+describe("kitErrors", () => {
+  test("the defaults have none", () => {
+    expect(kitErrors(FORM, KIT).size).toBe(0);
+  });
+
+  test("a blank, a value out of bounds and a fraction of a whole number, in the order shown", () => {
+    const kit = withValues({ overwrap_max_layers: 12.5, glue_fraction: 2, bed_width_m: null, bed_height_m: 0 });
+    expect([...kitErrors(FORM, kit)]).toEqual([
+      ["bed_width_m", "Enter a number."],
+      ["bed_height_m", "Enter a value above 0."],
+      ["glue_fraction", "Enter a value from 0 to 1."],
+      ["overwrap_max_layers", ENTER_A_WHOLE_NUMBER],
+    ]);
+    expect(ENTER_A_WHOLE_NUMBER).toBe("Enter a whole number.");
+  });
+
+  test("tables and lists are left to the server", () => {
+    expect(kitErrors(FORM, { ...KIT, sheets: [], tubes: [{ "OD (mm)": null, "ID (mm)": 3 }], rods: "x", dbox: "" }).size)
+      .toBe(0);
+  });
+});
+
+describe("isKitChanged", () => {
+  test("a copy with the same content is unchanged, whatever its key order", () => {
+    const copy = structuredClone(KIT);
+    copy.values = Object.fromEntries(Object.entries(copy.values).reverse());
+    copy.tubes = copy.tubes.map((row) => Object.fromEntries(Object.entries(row).reverse()));
+    expect(isKitChanged(copy, KIT)).toBe(false);
+  });
+
+  test.each<[string, KitForm]>([
+    ["a number", withValues({ bed_width_m: 500 })],
+    ["a blank number", withValues({ bed_width_m: null })],
+    ["a cell", { ...KIT, tubes: [{ ...KIT.tubes[0]!, "OD (mm)": 7 }, ...KIT.tubes.slice(1)] }],
+    ["a removed row", { ...KIT, sheets: KIT.sheets.slice(1) }],
+    ["the order of the rows", { ...KIT, sheets: [...KIT.sheets].reverse() }],
+    ["the rods", { ...KIT, rods: "3, 4" }],
+    ["the D-box sheets", { ...KIT, dbox: "" }],
+  ])("%s is a change, counted once", (_name, kit) => {
+    expect(isKitChanged(kit, KIT)).toBe(true);
+    expect(changedKitCount(kit, KIT)).toBe(1);
+  });
+
+  test("a wholly blank row is no change: the server skips it", () => {
+    const blank = { "OD (mm)": null, "ID (mm)": "" };
+    expect(isKitChanged({ ...KIT, tubes: [blank, ...KIT.tubes, blank] }, KIT)).toBe(false);
+  });
+
+  test("a table counts once however many of its cells changed", () => {
+    const tubes = KIT.tubes.map((row) => ({ ...row, "OD (mm)": 99 }));
+    expect(changedKitCount({ ...withValues({ kerf_m: 0.2, margin_m: 6 }), tubes }, KIT)).toBe(3);
+  });
+});
+
+test("help that only repeats the label is not shown twice", () => {
+  expect(helpBeyondLabel("Bed width (mm)", "Laser bed width (mm).")).toBe("Laser bed width (mm).");
+  expect(helpBeyondLabel("Stringer wood density (kg/m^3)", "Stringer wood density (kg/m^3).")).toBeNull();
+  expect(helpBeyondLabel("X", " ")).toBeNull();
+});

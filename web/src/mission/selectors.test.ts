@@ -5,7 +5,7 @@ import { parseResponse, REFERENCES, SCHEMA } from "../test/fixtures";
 import { buildSheetModel } from "../sheet/sheetModel";
 import { initMission, missionReducer, type MissionAction, type MissionState } from "./missionState";
 import {
-  buildRunRequest, changedAssumptions, fieldsSetCount, notesToSend, PARSE_NOTES_MAX, runSource,
+  buildRunRequest, changedAssumptions, fieldsSetCount, kitAtDefault, notesToSend, PARSE_NOTES_MAX, runSource,
 } from "./selectors";
 
 const keys: ReadonlySet<string> = new Set(buildSheetModel(SCHEMA).byKey.keys());
@@ -75,6 +75,20 @@ test("changedAssumptions is null at the defaults and refuses a blank value", () 
   expect(changedAssumptions(initMission(SCHEMA))).toBeNull();
   const blank = run({ type: "setAssumption", key: "liion_max_c_rate", value: null });
   expect(() => changedAssumptions(blank)).toThrow(/liion_max_c_rate/);
+});
+
+test("the kit is sent only when it differs from the defaults", () => {
+  const defaults = SCHEMA.fabrication.form!.defaults;
+  expect(kitAtDefault(initMission(SCHEMA))).toBe(true);
+  expect(buildRunRequest(initMission(SCHEMA), "quick")).not.toHaveProperty("kit");
+  const kit = { ...defaults, values: { ...defaults.values, bed_width_m: 500 } };
+  const s = run({ type: "setKit", kit });
+  expect(kitAtDefault(s)).toBe(false);
+  expect(buildRunRequest(s, "quick").kit).toBe(kit);
+  expect(buildRunRequest(run({ type: "setKit", kit: structuredClone(defaults) }), "quick")).not.toHaveProperty("kit");
+  const older = initMission({ ...SCHEMA, fabrication: { ...SCHEMA.fabrication, form: null } });
+  expect(kitAtDefault(older)).toBe(true);
+  expect(buildRunRequest(older, "quick")).not.toHaveProperty("kit");
 });
 
 test("fieldsSetCount counts every field not at its default origin", () => {

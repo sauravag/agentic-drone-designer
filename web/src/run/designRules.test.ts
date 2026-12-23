@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 
 import { buildAssumptionGroups } from "../sheet/assumptionModel";
+import { kitFields } from "../sheet/kitModel";
 import { buildSheetModel } from "../sheet/sheetModel";
 import { META_DOCKER, META_HOST, SCHEMA } from "../test/fixtures";
 import {
@@ -55,4 +56,13 @@ test("assumptions are searched in the order shown", () => {
   const keys = GROUPS.flatMap((group) => group.fields.map((field) => field.key));
   const errors = new Map([[keys[5]!, "bad"], [keys[2]!, "bad"]]);
   expect(firstInvalidFieldId(MODEL, NONE, GROUPS, errors)).toBe(`assumption-${keys[2]!}`);
+});
+
+test("a kit setting comes last: after the sheet and the assumptions, in the order shown", () => {
+  const kitFormFields = kitFields(SCHEMA.fabrication.form!);
+  const kit = new Map([["safety_factor", "bad"], ["kerf_m", "bad"]]);
+  const assumptions = new Map([["liion_max_c_rate", "bad"]]);
+  expect(firstInvalidFieldId(MODEL, NONE, GROUPS, assumptions, kitFormFields, kit)).toBe("assumption-liion_max_c_rate");
+  expect(firstInvalidFieldId(MODEL, NONE, GROUPS, NONE, kitFormFields, kit)).toBe("kit-kerf_m");
+  expect(firstInvalidFieldId(MODEL, NONE, GROUPS, NONE, kitFormFields, NONE)).toBeNull();
 });

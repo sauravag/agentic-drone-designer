@@ -1,4 +1,5 @@
-import type { RunDepth, RunRequestBody } from "../api/types";
+import type { KitForm, RunDepth, RunRequestBody } from "../api/types";
+import { isKitChanged } from "../sheet/kitModel";
 import type { MissionState, ParseNote } from "./missionState";
 
 /** Mirrors the API's `PARSE_NOTES_MAX` (`src/api/run_service.py`). */
@@ -49,6 +50,16 @@ export function changedAssumptions(state: MissionState): Record<string, number> 
   }));
 }
 
+/** The kit settings when they differ from the defaults, else `null` (also when the schema has no kit form). */
+export function changedKit(state: MissionState): KitForm | null {
+  const { kit, kitDefaults } = state;
+  return kit !== null && kitDefaults !== null && isKitChanged(kit, kitDefaults) ? kit : null;
+}
+
+export function kitAtDefault(state: MissionState): boolean {
+  return changedKit(state) === null;
+}
+
 /**
  * The sheet as it stands is what is sent, never a re-parse (spec decision 4).
  *
@@ -64,5 +75,6 @@ export function buildRunRequest(state: MissionState, depth: RunDepth): RunReques
     source: runSource(state),
   };
   const assumptions = changedAssumptions(state);
-  return assumptions === null ? body : { ...body, design_assumptions: assumptions };
+  const kit = changedKit(state);
+  return { ...body, ...(assumptions !== null && { design_assumptions: assumptions }), ...(kit !== null && { kit }) };
 }

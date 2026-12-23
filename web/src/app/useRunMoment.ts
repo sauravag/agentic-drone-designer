@@ -6,10 +6,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch } from "react";
 
-import type { ActiveJob, FieldValue, RunDepth, RunListItem } from "../api/types";
+import type { ActiveJob, FieldValue, KitFormSchema, RunDepth, RunListItem } from "../api/types";
 import type { MissionScope } from "../mission/missionScope";
 import type { MissionAction, MissionState } from "../mission/missionState";
-import { assumptionsAtDefault, buildRunRequest, fieldsSetCount } from "../mission/selectors";
+import { assumptionsAtDefault, buildRunRequest, fieldsSetCount, kitAtDefault } from "../mission/selectors";
 import type { EndedRun, ShownRun } from "../progress/RunScreen";
 import type { RunHistory } from "../rail/useRunHistory";
 import { outcomeOfListedRun } from "../run/runOutcome";
@@ -19,6 +19,7 @@ import { useStartRun } from "../run/useStartRun";
 import { focusFieldById } from "../run/focusField";
 import { fieldInputId, MISSION_NAME_KEY, type SheetModel } from "../sheet/sheetModel";
 import { splitFieldErrors, type ServerFieldErrors } from "./serverFieldErrors";
+import { splitKitErrors, type ServerKitError } from "./serverKitErrors";
 
 /** Phase 3 has no follow-ups to a running design (Phase 5 adds them), so the designing moment locks both inputs. */
 export const DESIGNING_COMPOSER_REASON =
@@ -40,6 +41,7 @@ export type Moment =
 
 const SETUP: Moment = { kind: "setup" };
 const NO_SERVER_ERRORS: ServerFieldErrors = new Map();
+const NO_KIT_ERRORS: readonly ServerKitError[] = [];
 
 export function missionNameOf(values: Record<string, FieldValue>): string {
   const name = values[MISSION_NAME_KEY];
@@ -104,6 +106,8 @@ export interface RunMomentInput {
   scope: MissionScope;
   activeJobs: ActiveJobs;
   history: RunHistory;
+  /** The laser kit's form, to find the setting a server error names; left out, or null, when the schema has none. */
+  kitForm?: KitFormSchema | null;
 }
 
 /** What to focus once the sheet has expanded: the first problem (a blocked Design) or the sheet's first field (Back). */
@@ -142,10 +146,11 @@ function useSheetCollapse(showFirstProblem: () => boolean, model: SheetModel) {
 }
 
 export function useRunMoment(input: RunMomentInput) {
-  const { state, dispatch, depth, model, gate, scope, activeJobs, history } = input;
+  const { state, dispatch, depth, model, gate, scope, activeJobs, history, kitForm = null } = input;
   const run = useStartRun();
   const [moment, setMoment] = useState<Moment>(SETUP);
   const [serverErrors, setServerErrors] = useState<ServerFieldErrors>(NO_SERVER_ERRORS);
+  const [serverKitErrors, setServerKitErrors] = useState<readonly ServerKitError[]>(NO_KIT_ERRORS);
   const sheet = useSheetCollapse(gate.showFirstProblem, model);
   const { setSheetCollapsed, openAtFirstField } = sheet;
   const { refresh: refreshJobs } = activeJobs;
@@ -161,10 +166,15 @@ export function useRunMoment(input: RunMomentInput) {
     designing(job.job_id, job.mission_name, scope.renew(), true);
   }, [designing, scope]);
 
-  // An assumptions-only edit adds no thread entry, so it is checked on its own. A design that is starting counts as
+  const clearServerErrors = (): void => {
+    setServerErrors(NO_SERVER_ERRORS);
+    setServerKitErrors(NO_KIT_ERRORS);
+  };
+
+  // An edit of the assumptions or the kit alone adds no thread entry, so each is checked on its own. A design that is starting counts as
   // touched: resuming would renew the scope and abort its accepted POST.
   const isUntouched = moment.kind === "setup" && state.thread.length === 0 && fieldsSetCount(state) === 0
-    && assumptionsAtDefault(state) && !run.busy && !run.isStarting();
+    && assumptionsAtDefault(state) && kitAtDefault(state) && !run.busy && !run.isStarting();
   useAutoResume({ activeJobs, isUntouched, watch: onWatch });
   useRefreshOnVisible(refreshJobs, refreshHistory);
 
@@ -174,7 +184,7 @@ export function useRunMoment(input: RunMomentInput) {
     if (run.isStarting()) return;
     const body = buildRunRequest(state, depth);
     const missionName = missionNameOf(state.values);
-    setServerErrors(NO_SERVER_ERRORS);
+    clearServerErrors();
     // The start's own signal: it travels into the designing moment and becomes the stream's.
     const signal = scope.renew();
     const outcome = await run.start(body, signal);
@@ -190,10 +200,14 @@ export function useRunMoment(input: RunMomentInput) {
     } else if (outcome.kind === "clarification") {
       dispatch({ type: "agentMessage", text: outcome.text });
     } else {
-      // Every field error is listed in the thread; those that name a sheet field are also marked on that field.
+      // Every field error is listed in the thread; those that name a sheet field or a part of the kit
+      // are also marked there.
       const { onFields } = splitFieldErrors(outcome.details, model, body.requirements);
+      const onKit = kitForm === null || state.kit === null ? NO_KIT_ERRORS
+        : splitKitErrors(outcome.details, kitForm, state.kit);
       setServerErrors(onFields);
-      if (onFields.size > 0) setSheetCollapsed(false);
+      setServerKitErrors(onKit);
+      if (onFields.size > 0 || onKit.length > 0) setSheetCollapsed(false);
       dispatch({ type: "error", message: outcome.message, details: outcome.details });
     }
   };
@@ -231,13 +245,13 @@ export function useRunMoment(input: RunMomentInput) {
     dispatch({ type: "newDesign" });
     setMoment(SETUP);
     setSheetCollapsed(false);
-    setServerErrors(NO_SERVER_ERRORS);
+    clearServerErrors();
     refreshHistory();
     refreshJobs();
   };
 
   return {
-    busy: run.busy, moment, serverErrors, sheetCollapsed: sheet.sheetCollapsed, onBlocked: sheet.onBlocked,
+    busy: run.busy, moment, serverErrors, serverKitErrors, sheetCollapsed: sheet.sheetCollapsed, onBlocked: sheet.onBlocked,
     toggleSheet: sheet.toggleSheet, onStart, newDesign, onWatch, onEnded, openRun, backToSheet,
   };
 }

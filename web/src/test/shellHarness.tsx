@@ -53,8 +53,10 @@ export function useShellTestSetup(): void {
   });
 }
 
-export function renderShell(meta: Meta, routes: FakeRoutes, schema: Schema = SCHEMA) {
+/** `beforeRender` runs once the routes are in place, to hold one of them (see `holdRoute`). */
+export function renderShell(meta: Meta, routes: FakeRoutes, schema: Schema = SCHEMA, beforeRender?: () => void) {
   const { calls } = fakeFetch({ ...HISTORY, ...routes });
+  beforeRender?.();
   const user = userEvent.setup();
   render(<Shell meta={meta} schema={schema} references={REFERENCES} />);
   return { calls, user };

@@ -1,13 +1,13 @@
 import { useState, type KeyboardEvent } from "react";
 
 import { formatNumber, parseNumberText } from "../format/number";
+import type { ControlProps } from "./SheetRow";
 
-export interface NumberInputProps {
-  id: string;
+export interface NumberInputProps extends ControlProps {
   value: number | null;
   format: string | null;
-  invalid: boolean;
-  describedBy: string;
+  /** The accessible name, for an input without a <label> (a table cell). */
+  label?: string;
   onCommit: (value: number | null) => void;
 }
 
@@ -19,7 +19,7 @@ function shownText(value: number | null, format: string | null): string {
  * A decimal text box that keeps what the person types locally and commits on blur or Enter.
  * Junk commits `null` (the sheet then shows the error); Escape puts the shown value back.
  */
-export function NumberInput({ id, value, format, invalid, describedBy, onCommit }: NumberInputProps) {
+export function NumberInput({ id, value, format, invalid, describedBy, label, onCommit }: NumberInputProps) {
   const [draft, setDraft] = useState<string>(() => shownText(value, format));
 
   // True from the person's first keystroke until they commit, leave or press Escape.
@@ -62,6 +62,7 @@ export function NumberInput({ id, value, format, invalid, describedBy, onCommit 
       inputMode="decimal"
       className="sheet-number mono"
       value={draft}
+      aria-label={label}
       aria-invalid={invalid}
       aria-describedby={describedBy || undefined}
       onChange={(event) => {

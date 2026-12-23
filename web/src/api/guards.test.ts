@@ -236,7 +236,7 @@ describe("asSchema: the laser kit form", () => {
 
   test("the real schema's form reads whole", () => {
     expect(form).toEqual(schemaJson.fabrication.form);
-    expect(form.core[0]).toEqual({ key: "bed_width_m", label: "Bed width (mm)", help: "Laser bed width (m).", min: 0,
+    expect(form.core[0]).toEqual({ key: "bed_width_m", label: "Bed width (mm)", help: "Laser bed width (mm).", min: 0,
       max: null, min_exclusive: true, whole: false });
     expect(form.tables.map((t) => t.key)).toEqual(["sheets", "tubes"]);
     expect(form.lists.map((l) => l.key)).toEqual(["rods", "dbox"]);

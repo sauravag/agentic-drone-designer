@@ -24,6 +24,7 @@ import { useActiveJobs } from "../run/useActiveJobs";
 import { useDesignGate } from "../run/useDesignGate";
 import { buildAssumptionGroups } from "../sheet/assumptionModel";
 import { KitDamagedNote } from "../sheet/KitDamagedNote";
+import { KitSection } from "../sheet/KitSection";
 import { MissionAssumptions } from "../sheet/MissionAssumptions";
 import { MissionSheet } from "../sheet/MissionSheet";
 import { editsFor } from "../sheet/payloadFill";
@@ -31,6 +32,7 @@ import { countOf } from "../format/text";
 import { buildSheetModel } from "../sheet/sheetModel";
 import { Thread } from "../thread/Thread";
 import { withServerErrors } from "./serverFieldErrors";
+import { withServerKitErrors } from "./serverKitErrors";
 import "./Shell.css";
 import { TopBar } from "./TopBar";
 import {
@@ -105,13 +107,16 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
   const [depth, setDepth] = useState<RunDepth | null>(() => defaultDepth(meta.depths));
   const scope = useMissionScope();
   const chat = useMissionChat(dispatch, knownKeys, scope);
+  const kitForm = schema.fabrication.form;
   const gate = useDesignGate({ model, values: state.values, groups, assumptions: state.assumptions, depth,
-    parsePending: chat.pending });
+    parsePending: chat.pending, kitForm, kit: state.kit });
   const history = useRunHistory();
   const activeJobs = useActiveJobs();
-  const design = useRunMoment({ state, dispatch, depth, model, gate, scope, activeJobs, history });
+  const design = useRunMoment({ state, dispatch, depth, model, gate, scope, activeJobs, history, kitForm });
   const sheetErrors = useMemo(() => withServerErrors(gate.sheetErrors, design.serverErrors, state.values),
     [gate.sheetErrors, design.serverErrors, state.values]);
+  const kitErrors = useMemo(() => (state.kit === null ? gate.kitErrors
+    : withServerKitErrors(gate.kitErrors, design.serverKitErrors, state.kit)), [gate.kitErrors, design.serverKitErrors, state.kit]);
 
   const { moment } = design;
   const isSetup = moment.kind === "setup";
@@ -177,6 +182,10 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
           </>
         )}>
         <MissionAssumptions groups={groups} state={state} dispatch={dispatch} errors={gate.assumptionErrors} />
+        {kitForm !== null && state.kit !== null && state.kitDefaults !== null && (
+          <KitSection form={kitForm} kit={state.kit} base={state.kitDefaults} errors={kitErrors}
+            onChange={(kit) => dispatch({ type: "setKit", kit })} onReset={() => dispatch({ type: "resetKit" })} />
+        )}
         {schema.fabrication.is_form_damaged && <KitDamagedNote />}
       </MissionSheet>
     </div>

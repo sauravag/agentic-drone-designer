@@ -1,7 +1,8 @@
 import { useCallback, useMemo } from "react";
 
-import type { FieldValue, RunDepth } from "../api/types";
+import type { FieldValue, KitForm, KitFormSchema, RunDepth } from "../api/types";
 import { assumptionErrors, type AssumptionGroupModel } from "../sheet/assumptionModel";
+import { kitErrors, kitFields } from "../sheet/kitModel";
 import type { SheetModel } from "../sheet/sheetModel";
 import { sheetErrors } from "../sheet/validate";
 import type { ParseKind } from "../composer/useMissionChat";
@@ -16,30 +17,42 @@ export interface DesignGateInput {
   depth: RunDepth | null;
   /** The parse in flight, if any: Design waits for its answer. */
   parsePending?: ParseKind | null;
+  /** The laser kit's form and settings; left out, or null, when the schema has none. */
+  kitForm?: KitFormSchema | null;
+  kit?: KitForm | null;
 }
 
 export interface DesignGate {
   sheetErrors: ReadonlyMap<string, string>;
   assumptionErrors: ReadonlyMap<string, string>;
-  /** Why Design is blocked, or null. Any invalid sheet field or assumption blocks it, so `buildRunRequest` never throws. */
+  kitErrors: ReadonlyMap<string, string>;
+  /**
+   * Why Design is blocked, or null. Any invalid sheet field, assumption or kit setting blocks it, so `buildRunRequest`
+   * never throws.
+   */
   blocker: string | null;
   /**
-   * For a press on a blocked Design: focuses the first invalid field, on the sheet or in the assumptions. False when
+   * For a press on a blocked Design: focuses the first invalid field, on the sheet, in the assumptions or in the
+   * kit. False when
    * nothing is invalid or the field is not on the page (a collapsed sheet): expand the sheet, then call it again.
    */
   showFirstProblem: () => boolean;
 }
 
-export function useDesignGate({ model, values, groups, assumptions, depth, parsePending = null }: DesignGateInput):
-  DesignGate {
+const NO_ERRORS: ReadonlyMap<string, string> = new Map();
+
+export function useDesignGate(input: DesignGateInput): DesignGate {
+  const { model, values, groups, assumptions, depth, parsePending = null, kitForm = null, kit = null } = input;
   const sheet = useMemo(() => sheetErrors(model, values), [model, values]);
   const assumption = useMemo(() => assumptionErrors(groups, assumptions), [groups, assumptions]);
-  const blocker = designBlocker(sheet.size + assumption.size, depth, parsePending);
+  const kitProblems = useMemo(() => (kitForm === null || kit === null ? NO_ERRORS : kitErrors(kitForm, kit)), [kitForm, kit]);
+  const blocker = designBlocker(sheet.size + assumption.size + kitProblems.size, depth, parsePending);
 
   const showFirstProblem = useCallback((): boolean => {
-    const id = firstInvalidFieldId(model, sheet, groups, assumption);
+    const id = firstInvalidFieldId(model, sheet, groups, assumption, kitForm === null ? [] : kitFields(kitForm),
+      kitProblems);
     return id !== null && focusFieldById(id);
-  }, [model, sheet, groups, assumption]);
+  }, [model, sheet, groups, assumption, kitForm, kitProblems]);
 
-  return { sheetErrors: sheet, assumptionErrors: assumption, blocker, showFirstProblem };
+  return { sheetErrors: sheet, assumptionErrors: assumption, kitErrors: kitProblems, blocker, showFirstProblem };
 }

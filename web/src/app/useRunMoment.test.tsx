@@ -81,7 +81,7 @@ function stubInput(scope: MissionScope): RunMomentInput {
     dispatch: vi.fn(),
     depth: null,
     model: buildSheetModel(SCHEMA),
-    gate: { sheetErrors: new Map(), assumptionErrors: new Map(), blocker: null, showFirstProblem: () => false },
+    gate: { sheetErrors: new Map(), assumptionErrors: new Map(), kitErrors: new Map(), blocker: null, showFirstProblem: () => false },
     scope,
     activeJobs: { jobs: [], isLoaded: false, error: null, refresh: vi.fn() },
     history: { items: RUN_PAGE.items, error: null, hasMore: false, total: RUN_PAGE.total, isLoadingMore: false,
