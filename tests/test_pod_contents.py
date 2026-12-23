@@ -240,6 +240,16 @@ def test_pouches_stack_along_their_thickness_only() -> None:
     assert all(sorted(option) == pytest.approx(stack, abs=1e-4) for option in pack_arrangements(cell, 6, 1, box)[1:])
 
 
+def test_a_pouch_packs_own_box_is_kept_only_where_one_stack_fits_it() -> None:
+    """The same rule as for the boxes offered beside it: one stack, never several side by side. Six 5 Ah pouches are a
+    45 mm stack; in 150 x 100 x 25 mm they fit only as two stacks of three."""
+    cell = _cell("LiPo pouch 5Ah")  # 140 x 45 x 7.5 mm
+    one_stack, two_stacks = (0.150, 0.050, 0.050), (0.150, 0.100, 0.025)
+    assert _holds(cell, two_stacks) == 6
+    assert pack_arrangements(cell, 6, 1, one_stack)[0] == one_stack
+    assert two_stacks not in pack_arrangements(cell, 6, 1, two_stacks)
+
+
 @pytest.mark.parametrize("count", [1, 7, 24, 60])
 def test_no_grid_carries_a_spare_layer(count: int) -> None:
     """Every grid that holds the cells and would not without any one of its layers: 24 cells fill 5 x 5 x 1, but in
@@ -341,10 +351,16 @@ def test_a_default_pack_that_cannot_be_built_sets_the_cap_and_is_never_picked(dr
     assert pod.width_m <= cap + 1e-9 < max(widths)
 
 
-def test_no_arrangement_as_slim_as_the_default_pack_is_refused_in_words() -> None:
-    wide = dataclasses.replace(G1, battery_group=(0.120, 0.150, 0.060))
-    with pytest.raises(NoPackArrangementError, match=r"185 mm.*121\.5 mm"):
-        best_pod([wide], [G1], True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, 100.0)
+def test_with_every_option_over_the_cap_the_narrowest_pod_is_taken() -> None:
+    """The cap is about looks, not feasibility. The narrowest wins here though a wider pod would weigh less; two of the
+    same width are ranked by weight as usual."""
+    slim, wide, longer = (dataclasses.replace(G1, battery_group=group) for group in (
+        (0.260, 0.130, 0.060), (0.120, 0.150, 0.060), (0.300, 0.130, 0.060)))
+    for options, best in (([wide, slim], 1), ([longer, slim, wide], 1), ([wide], 0)):
+        index, pod = best_pod(options, [G1], True, 1.0, 0.0, RE_PER_M, KIT_KG_PER_M2, 0.0)
+        assert index == best and pod == pod_for(options[best], True)
+        assert pod.width_m > pod_for(G1, True).width_m
+    assert pod_for(wide, True).wetted_area_m2 < pod_for(slim, True).wetted_area_m2
 
 
 def test_a_wide_payload_sets_the_cap_for_every_arrangement() -> None:

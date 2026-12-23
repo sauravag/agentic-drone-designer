@@ -31,7 +31,6 @@ from src.tools.electrical.avionics_boxes import battery_group_size, bay_boxes, b
 from src.tools.fabrication.bolt_stock import M5
 from src.tools.sizing.aero_model import fuselage_drag_area_m2
 from src.tools.sizing.pod_shape import POD_PROFILE, PodSection, PodShape
-from src.units import MM_PER_M
 
 Box = tuple[float, float, float]  # (length, width, height)
 CONSTANT_SECTION_SHARE: Final[float] = POD_PROFILE[2][0] - POD_PROFILE[1][0]  # of the pod's length
@@ -44,8 +43,8 @@ ARRANGEMENT_BASIS: Final[str] = (
     "has no limit here but the pod's; and the kit has no battery tray, so nothing holds a long pack straight")
 WIDTH_CAP_BASIS: Final[str] = (
     "controller's ruling, 2026-12-23, on the user's complaint that the pod is too fat: the lightest pod no wider than "
-    "the default 3 : 1.5 : 1 pack's own. Reversible: the user has seen a drawing of both and may still choose the "
-    "lightest of all. The cap is no invented margin but the "
+    "the default 3 : 1.5 : 1 pack's own (the narrowest pod there is, when every pack is wider). Reversible: "
+    "the user has seen a drawing of both and may still choose the lightest of all. The cap is no invented margin but the "
     "width the usual pack shape asks for. The lightest pod of all can be short and wide, and what the weight estimate "
     "leaves out (room to balance, the boom's root, the camera) favours the longer one")
 WIDTH_EPS_M: Final[float] = 1e-9  # two pods of the same width may differ by rounding
@@ -55,7 +54,7 @@ PACK_ROUNDING_M: Final[float] = 0.5 * 10**-PACK_SIZE_DECIMALS + 1e-9  # the most
 
 
 class NoPackArrangementError(ValueError):
-    """The pack's cells fit no box this design may use (the message says why); never a pack that can't be built."""
+    """The pack's cells fit in no box of its volume (the message says so): never a pack that can't be built."""
 
 
 @dataclass(frozen=True)
@@ -217,16 +216,14 @@ def _raw_boxes(cell: Cell, count: int) -> Iterator[Box]:
 
 
 def _holds_cells(cell: Cell, count: int, box: Box) -> bool:
-    """Whether a plain grid of `count` cells, all turned the same way, fits the box."""
-    def cells_along(side_m: float, cell_side_m: float) -> int:
-        return math.floor((side_m + PACK_ROUNDING_M) / cell_side_m)
-    return any(math.prod(map(cells_along, box, sides)) >= count
-               for sides in permutations((cell.length_m, cell.width_m, cell.height_m)))
+    """Whether one of the grids of `_raw_boxes` fits the box, so a pack's own box and the ones offered beside it follow
+    one rule: pouches stand in one stack in both."""
+    return any(all(need <= side + PACK_ROUNDING_M for need, side in zip(raw, box)) for raw in _raw_boxes(cell, count))
 
 
 def pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple[Box, ...]:
     """The boxes a pack of `series` x `parallel` cells can be built in: first its own (`pack_envelope`'s 3 : 1.5 : 1),
-    where a plain grid of its cells fits it, then every cell grid scaled evenly to the same volume (ARRANGEMENT_BASIS).
+    where one of its cell grids fits it, then every cell grid scaled evenly to the same volume (ARRANGEMENT_BASIS).
     A grid larger than that volume is left out: the cells would not fit it. The pack's own box often has the volume but
     not the room; it still sets the width cap (`best_pod`'s `default`). NoPackArrangementError when no box is left."""
     volume: float = math.prod(box)
@@ -258,11 +255,12 @@ def pod_options(pack_boxes: Sequence[Box], avionics: AvionicsSet, module_in_line
                  for box in pack_boxes for lanes, bay in enumerate(bays, start=1))
 
 
-def _width_cap_m(default: Sequence[PodShape]) -> float:
+def _width_cap_m(default: Sequence[PodShape], options: Sequence[PodShape]) -> float:
     """The widest a pod may be (WIDTH_CAP_BASIS): the default pack's own. Where that pack comes with several bay layouts
     its narrowest pod counts, so two lanes cannot raise the cap. A minimum width, or a payload, that makes the default's
-    pod wide raises it. To take the lightest pod of any width, return math.inf."""
-    return min(pod.width_m for pod in default) + WIDTH_EPS_M
+    pod wide raises it. With every option wider than that, the narrowest option's: the cap is about looks, not
+    feasibility. To take the lightest pod of any width, return math.inf."""
+    return max(min(pod.width_m for pod in pods) for pods in (default, options)) + WIDTH_EPS_M
 
 
 def best_pod(options: Sequence[PodContents], default: Sequence[PodContents], kit_built: bool, length_factor: float,
@@ -271,7 +269,7 @@ def best_pod(options: Sequence[PodContents], default: Sequence[PodContents], kit
     """(index, pod) of the option whose pod costs the least weight before resizing, among those no wider than the
     default pack's pod; a tie goes to the shorter pod, then to the earlier option. `default` holds the default pack's
     own contents, one for each bay layout. They set the width cap (`_width_cap_m`) and are never picked themselves: a
-    default pack that can be built is among the options too. NoPackArrangementError when every option is wider.
+    default pack that can be built is among the options too. When every option is wider, the narrowest is taken.
 
     The caller works the rates out once and holds them through a mass iteration, as it holds the contents (H4):
     - `shell_kg_per_m2`, of the pod's wetted area: `mass_model.pod_shell_areal_kg_m2`, the shell's own model in sizing;
@@ -286,12 +284,8 @@ def best_pod(options: Sequence[PodContents], default: Sequence[PodContents], kit
     def pod_of(contents: PodContents) -> PodShape:
         return pod_for(contents, kit_built, length_factor, min_width_m)
     pods = [pod_of(contents) for contents in options]
-    cap_m: float = _width_cap_m([pod_of(contents) for contents in default])
+    cap_m: float = _width_cap_m([pod_of(contents) for contents in default], pods)
     allowed = [index for index, pod in enumerate(pods) if pod.width_m <= cap_m]
-    if not allowed:
-        raise NoPackArrangementError(
-            f"no battery arrangement gives a pod as slim as the usual pack shape's: the narrowest is "
-            f"{min(pod.width_m for pod in pods) * MM_PER_M:.4g} mm wide, the limit {cap_m * MM_PER_M:.4g} mm")
 
     def rank(index: int) -> tuple[float, float]:
         pod = pods[index]

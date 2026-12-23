@@ -125,8 +125,8 @@ def test_a_flat_pod_with_a_raised_wing_trims_to_valid_solids(station: float, tmp
 
 GAP_TOL_M: Final[float] = 2e-4  # OpenVSP's spline through the section's points, against the straight lines between them
 # Two invalid faces on the tail boom beside the V-tail's roots. The wing has no part in it: they are there with the wing
-# 50 mm higher too, and on today's round g2_vtail. Empty this once the boom OpenVSP builds is mended
-# (fix/openvsp-boom-diameter).
+# 50 mm higher too, and on today's round g2_vtail. g1_vtail, which this test does not run, has the same fault from
+# station 0.45 aft. Empty this once the boom OpenVSP builds is mended (fix/openvsp-boom-diameter).
 BOOM_FAULTS: Final[frozenset[tuple[str, float]]] = frozenset({("g2_vtail", 0.65)})
 
 
@@ -145,7 +145,12 @@ def test_a_references_wing_stands_on_its_flat_pod(designs: dict, case: str, stat
     in_pod, in_wing = bd.Pos(0.5 * pod.length_m, 0.0, 0.0) * probe, _inside_wing(layout) * probe
     body = next(s for s in solids if overlap_volume_m3(in_pod, s) > 0.99 * probe.volume)
     wing = next(s for s in solids if overlap_volume_m3(in_wing, s) > 0.99 * probe.volume)
-    assert body is not wing and wing.is_valid and body.is_valid == ((case, station) not in BOOM_FAULTS)
+    assert body is not wing
+    assert wing.is_valid, "the wing's solid has an invalid face"
+    if (case, station) in BOOM_FAULTS:
+        assert not body.is_valid, "the boom's fault is cured: empty BOOM_FAULTS"
+    else:
+        assert body.is_valid, "the solid of pod, boom and tail has an invalid face"
     chord, x_mid = layout.wing.root_chord_m, layout.wing.x_le_root_m + 0.5 * layout.wing.root_chord_m
     over_pod = wing.intersect(bd.Pos(x_mid, 0.0, 0.0) * bd.Box(1.2 * chord, pod.width_m, 4.0 * pod.height_m))
     top = 0.5 * pod.height_m
@@ -155,8 +160,8 @@ def test_a_references_wing_stands_on_its_flat_pod(designs: dict, case: str, stat
 
 @pytest.mark.parametrize("station", [0.30, 0.40])
 def test_an_oml_that_lost_the_pod_and_the_wing_is_refused(station: float, tmp_path: Path) -> None:
-    """Saved g2 with the wing's chord line exactly at the pod's top and its lift booms below it: OpenVSP's trim drops the main body and writes the
-    two lift booms only, both valid solids."""
+    """Saved g2 with the wing's chord line exactly at the pod's top and its lift booms below it: OpenVSP's trim drops
+    the main body and writes the two lift booms only, both valid solids."""
     _, sizing, bom = saved_kit_design("g2")
     flat = _with_pod(sizing, PodShape.flat(0.233, 0.190, 1.400))
     seated = layout_from_sizing(flat, station, propeller_diameter_m=bom.cruise_propeller.diameter_m)
@@ -178,7 +183,8 @@ def test_a_solid_that_touches_only_the_wing_leaves_the_pod_as_written(tmp_path: 
     written = bd.import_step(str(ob.export_oml(tmp_path)[1])).solids()
     pod = min(written, key=lambda s: s.bounding_box().size.Y)
     wing = layout.wing
-    block = bd.Pos(1e3 * (wing.x_le_root_m + 0.4 * wing.root_chord_m), 0.0, 1e3 * wing.z_root_m + 20.0) * bd.Box(30, 30, 40)
+    above_mm = (1e3 * (wing.x_le_root_m + 0.4 * wing.root_chord_m), 0.0, 1e3 * wing.z_root_m + 20.0)
+    block = bd.Pos(*above_mm) * bd.Box(30, 30, 40)
     assert overlap_volume_m3(block, pod) == 0.0
     step = tmp_path / "with_block.step"
     bd.export_step(bd.Compound([*written, *block.solids()]), str(step))
@@ -198,7 +204,8 @@ def test_an_oml_that_lost_a_tail_surface_or_the_boom_is_refused(body: str, tmp_p
     layout = layout_from_sizing(saved_kit_design("g1")[1], 0.50)
     ob.build_model(layout, tmp_path)
     assert load_aircraft_oml(ob.export_oml(tmp_path)[1], layout).is_valid
-    geom = next(g for g in ob.vsp.FindGeoms() if ob.vsp.GetGeomName(g).lower().replace("_", "") == body.replace("_", ""))
+    geom = next(g for g in ob.vsp.FindGeoms()
+                if ob.vsp.GetGeomName(g).lower().replace("_", "") == body.replace("_", ""))
     ob.vsp.SetSetFlag(geom, ob.OML_SET, False)
     with pytest.raises(OmlNotWatertightError, match=f"lacks the .*{body.replace('_', ' ')}"):
         load_aircraft_oml(ob.export_oml(tmp_path)[1], layout)
