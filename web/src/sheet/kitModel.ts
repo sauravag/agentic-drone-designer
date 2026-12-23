@@ -70,6 +70,8 @@ export function kitErrors(form: KitFormSchema, kit: KitForm): ReadonlyMap<string
 // between them, and a text without the spaces around it. Pinned by tests/test_web_small_edits.py.
 const SIGNIFICANT_DIGITS = 12;
 const LIST_SEPARATORS = /[,\s]+/;
+/** The one text column that holds a list. */
+const FAMILIES_COLUMN = "Families";
 
 function isSameNumber(a: number, b: number): boolean {
   return a === b || a.toPrecision(SIGNIFICANT_DIGITS) === b.toPrecision(SIGNIFICANT_DIGITS);
@@ -77,7 +79,7 @@ function isSameNumber(a: number, b: number): boolean {
 
 /** The list's numbers, or null when an entry is not one. */
 function listNumbers(text: string): number[] | null {
-  const numbers = text.split(LIST_SEPARATORS).filter((entry) => entry !== "").map(parseNumberText);
+  const numbers = entriesOf(text).map(parseNumberText);
   return numbers.every((entry) => entry !== null) ? numbers : null;
 }
 
@@ -95,14 +97,21 @@ export function isBlankRow(row: KitRow): boolean {
   return Object.values(row).every(isBlankCell);
 }
 
-function isSameCell(a: KitCell | undefined, b: KitCell | undefined): boolean {
+const entriesOf = (text: string): string[] => text.split(LIST_SEPARATORS).filter((entry) => entry !== "");
+
+function isSameText(column: string, a: string, b: string): boolean {
+  return column === FAMILIES_COLUMN ? entriesOf(a).join() === entriesOf(b).join() : a.trim() === b.trim();
+}
+
+function isSameCell(column: string, a: KitCell | undefined, b: KitCell | undefined): boolean {
   if (typeof a === "number" && typeof b === "number") return isSameNumber(a, b);
-  if (typeof a === "string" && typeof b === "string") return a.trim() === b.trim();
+  if (typeof a === "string" && typeof b === "string") return isSameText(column, a, b);
   return isBlankCell(a) && isBlankCell(b);
 }
 
 function isSameRow(a: KitRow, b: KitRow): boolean {
-  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((column) => isSameCell(a[column], b[column]));
+  const columns = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  return columns.every((column) => isSameCell(column, a[column], b[column]));
 }
 
 export function isTableChanged(a: readonly KitRow[], b: readonly KitRow[]): boolean {

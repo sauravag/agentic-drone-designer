@@ -37,7 +37,7 @@ function renderEdited(edit: SmallEdit): string {
   const none = new Map<string, string>();
   if (part === "requirements") {
     render(<MissionSheet model={buildSheetModel(SCHEMA)} values={{ ...run.requirements, [key]: value }} origins={{}}
-      errors={none} runMarks={{ values: run.requirements, locked: {} }} onEdit={vi.fn()} collapsed={false}
+      errors={none} runMarks={{ values: run.requirements, start: run.requirements, locked: {} }} onEdit={vi.fn()} collapsed={false}
       onToggleCollapsed={vi.fn()} />);
     return fieldInputId(key);
   }

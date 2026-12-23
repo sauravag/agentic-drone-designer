@@ -302,5 +302,31 @@
     "key": "sheets.0.Name",
     "value": " Birch ply 3 mm ",
     "row": null
+  },
+  {
+    "part": "kit",
+    "key": "sheets.0.Families",
+    "value": "former,  crutch plate , doubler,clamp, bulkhead,",
+    "row": null
+  },
+  {
+    "part": "kit",
+    "key": "sheets.0.Families",
+    "value": "crutch, former, plate, doubler, clamp, bulkhead",
+    "row": [
+      "Sheets",
+      "2 entries",
+      "2 entries: added Birch ply 3 mm (3 mm, 680 kg/m3: crutch, former, plate, doubler, clamp, bulkhead); removed Birch ply 3 mm (3 mm, 680 kg/m3: former, crutch, plate, doubler, clamp, bulkhead)"
+    ]
+  },
+  {
+    "part": "kit",
+    "key": "sheets.0.Name",
+    "value": "Birch  ply 3 mm",
+    "row": [
+      "Sheets",
+      "2 entries",
+      "2 entries: added Birch  ply 3 mm (3 mm, 680 kg/m3: former, crutch, plate, doubler, clamp, bulkhead); removed Birch ply 3 mm (3 mm, 680 kg/m3: former, crutch, plate, doubler, clamp, bulkhead)"
+    ]
   }
 ]

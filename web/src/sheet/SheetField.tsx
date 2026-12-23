@@ -4,8 +4,8 @@ import type { ChoiceOption, FieldValue, Origin } from "../api/types";
 import { boundText, formatFieldValue } from "../format/number";
 import { LockedControl } from "./LockedControl";
 import { NumberInput } from "./NumberInput";
-import { isChangedFromRun, RUN_WORDS, runValueText } from "./rowMarks";
-import { fieldInputId, type SheetField as SheetFieldModel } from "./sheetModel";
+import { isChangedFromRun, numberTexts, RUN_WORDS, runValueText } from "./rowMarks";
+import { fieldInputId, isWithinTolerance, type SheetField as SheetFieldModel } from "./sheetModel";
 import { changedOrigin, SheetRow, type ControlProps } from "./SheetRow";
 import { TextInput } from "./TextInput";
 
@@ -32,6 +32,8 @@ export interface SheetFieldProps {
 
 export interface RunFieldMark {
   value: FieldValue;
+  /** Where the field started: any other value was typed. */
+  start: FieldValue;
   /** Why the field cannot be changed here; null when it can. */
   lockedReason: string | null;
 }
@@ -65,9 +67,14 @@ function ChoiceControl({ id, invalid, describedBy, options, value, onCommit }: C
   );
 }
 
-type ControlSwitchProps = ControlProps & Pick<SheetFieldProps, "field" | "value" | "onCommit">;
+interface ControlSwitchProps extends ControlProps, Pick<SheetFieldProps, "field" | "value" | "onCommit"> {
+  /** How a number reads. */
+  text: string;
+  /** The value that runs in place of one within the field's tolerance: the run's, or in a new design the default. */
+  anchor: FieldValue | undefined;
+}
 
-function Control({ field, value, onCommit, ...control }: ControlSwitchProps) {
+function Control({ field, value, text, anchor, onCommit, ...control }: ControlSwitchProps) {
   switch (field.kind) {
     case "choice":
       return <ChoiceControl {...control} options={field.options} value={value} onCommit={onCommit} />;
@@ -81,23 +88,28 @@ function Control({ field, value, onCommit, ...control }: ControlSwitchProps) {
       return <TextInput {...control} value={typeof value === "string" ? value : ""} maxLength={field.maxLength}
         onCommit={onCommit} />;
     case "number":
-      return <NumberInput {...control} value={typeof value === "number" ? value : null} format={field.format}
-        roundedValue={field.roundedDefault} onCommit={onCommit} />;
+      return <NumberInput {...control} value={typeof value === "number" ? value : null} text={text}
+        settle={(typed) => (typeof anchor === "number" && isWithinTolerance(field, typed, anchor) ? anchor : typed)}
+        onCommit={onCommit} />;
   }
 }
 
 /** One mission field's row, with its bounds when it is a number. */
 export function SheetField({ field, value, origin, error, run = null, onCommit }: SheetFieldProps) {
   const bounds = field.kind === "number" ? boundsText(field.min, field.max) : null;
+  const isTyped = run === null ? origin === "user" : value !== run.value && value !== run.start;
+  const { text, was } = field.kind === "number" && run !== null ? numberTexts(field, value, run.value, isTyped)
+    : { text: formatFieldValue(field, value, isTyped), was: run === null ? "" : runValueText(field, run.value) };
   const mark = run === null ? { origin, originText: ORIGIN_WORDS[origin] }
-    : changedOrigin(isChangedFromRun(field, value, run.value), RUN_WORDS, runValueText(field, run.value));
+    : changedOrigin(isChangedFromRun(field, value, run.value), RUN_WORDS, was);
+  const anchor = run !== null ? run.value : field.kind === "number" ? field.roundedDefault : undefined;
   const lockedReason = run?.lockedReason ?? null;
   return (
     <SheetRow inputId={fieldInputId(field.key)} label={field.label} {...mark} bounds={bounds} error={error}
       lockedReason={lockedReason}>
       {(control) => (lockedReason !== null
         ? <LockedControl {...control} text={formatFieldValue(field, value)} />
-        : <Control {...control} field={field} value={value} onCommit={onCommit} />)}
+        : <Control {...control} field={field} value={value} text={text} anchor={anchor} onCommit={onCommit} />)}
     </SheetRow>
   );
 }

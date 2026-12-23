@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { buildSheetModel } from "../sheet/sheetModel";
 import { SCHEMA } from "../test/fixtures";
-import { boundText, formatFieldValue, formatInputNumber, formatNumber, parseNumberText } from "./number";
+import { boundText, formatFieldValue, formatInputNumber, formatNumber, formatNumberChange, parseNumberText } from "./number";
 
 test("formats with the schema's printf format", () => {
   expect(formatNumber(1, "%.4f")).toBe("1.0000");
@@ -11,19 +11,34 @@ test("formats with the schema's printf format", () => {
   expect(formatNumber(0.5335, null)).toBe("0.5335");
 });
 
-test.each<[number, string | null, string]>([
-  [15, "%.0f", "15"], [2, "%.1f", "2.0"], [0.64, "%.4f", "0.6400"], [600, null, "600"], // as before
-  [15.4, "%.0f", "15.4"], [2.04, "%.1f", "2.04"], [0.64001, "%.4f", "0.64001"], [-0.4, "%.0f", "-0.4"],
-  [15.0000001, "%.0f", "15.0000001"], [27.77777777777778, "%.1f", "27.77777777777778"],
-  [0.0000001, "%.1f", "0.0000001"], [0.0000001, null, "0.0000001"], [-0, "%.1f", "0.0"],
-])("an input's %d in %s reads %s: never rounded", (value, format, text) => {
-  expect(formatInputNumber(value, format)).toBe(text);
-  expect(parseNumberText(text)).toBe(value + 0);
+const look = (format: string | null, roundedDefault?: number) => ({ format, roundedDefault });
+
+test.each<[number, string | null, string, string]>([
+  // value, format, as typed by the person, as it came from the server
+  [15, "%.0f", "15", "15"], [2, "%.1f", "2.0", "2.0"], [0.64, "%.4f", "0.6400", "0.6400"], [600, null, "600", "600"],
+  [15.4, "%.0f", "15.4", "15.4"], [0.64001, "%.4f", "0.64001", "0.64001"], [-0.4, "%.0f", "-0.4", "-0.4"],
+  [27.77777777777778, "%.1f", "27.77777777777778", "27.7778"], [1234.567, "%.0f", "1234.567", "1234.57"],
+  [15.0000001, "%.0f", "15.0000001", "15"], [2.0000001, "%.1f", "2.0000001", "2.0"],
+  [1234567.8, null, "1234567.8", "1234568"], // the whole part is never rounded
+  [0.000000123456789, null, "0.000000123456789", "0.000000123457"], [-0, "%.1f", "0.0", "0.0"],
+])("%d in %s reads %s when typed, else %s", (value, format, typed, given) => {
+  expect(formatInputNumber(value, look(format), true)).toBe(typed);
+  expect(parseNumberText(typed)).toBe(value + 0);
+  expect(formatInputNumber(value, look(format), false)).toBe(given);
 });
 
-test("the one value an input may round is the field's own long default", () => {
-  expect(formatInputNumber(8.333333333333334, "%.2f", 8.333333333333334)).toBe("8.33");
-  expect(formatInputNumber(8.336, "%.2f", 8.333333333333334)).toBe("8.336");
+test("a field's own long default keeps its short look", () => {
+  expect(formatInputNumber(8.333333333333334, look("%.2f", 8.333333333333334), true)).toBe("8.33");
+  expect(formatInputNumber(8.336, look("%.2f", 8.333333333333334), true)).toBe("8.336");
+});
+
+test.each<[number, boolean, number, string, string]>([
+  [27.7778, true, 27.77777777777778, "27.7778", "27.77778"],
+  [27.777779, false, 27.777778, "27.777779", "27.777778"],
+  [27.77777777777778, false, 27.77777777777779, "27.77777777777778", "27.77777777777779"],
+  [15.4, true, 15, "15.4", "15"],
+])("%d (typed: %s) beside %d never look equal", (value, isTyped, was, text, wasText) => {
+  expect(formatNumberChange(look("%.0f"), value, isTyped, was)).toEqual({ text, was: wasText });
 });
 
 test("a typed minus zero is zero", () => {

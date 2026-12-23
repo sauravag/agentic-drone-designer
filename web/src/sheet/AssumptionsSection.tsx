@@ -8,6 +8,8 @@ export interface AssumptionsSectionProps {
   values: Record<string, number | null>;
   /** What the values are compared with: the defaults, or a run's values. */
   defaults: Record<string, number>;
+  /** Where the values started, when not at `defaults` (a proposal's). Any other value was typed. */
+  start?: Record<string, number>;
   errors: ReadonlyMap<string, string>;
   words?: SectionWords;
   /** Assumption key -> why it cannot be changed here. */
@@ -20,6 +22,10 @@ const NONE_LOCKED: Readonly<Record<string, string>> = {};
 
 function isChanged(props: AssumptionsSectionProps, key: string): boolean {
   return !Object.is(ownValue(props.values, key) ?? null, ownValue(props.defaults, key));
+}
+
+function isTyped({ start, values }: AssumptionsSectionProps, key: string): boolean {
+  return start === undefined || !Object.is(ownValue(values, key), ownValue(start, key));
 }
 
 /**
@@ -46,7 +52,9 @@ export function AssumptionsSection(props: AssumptionsSectionProps) {
             {group.fields.map((field) => (
               <NumberRow key={field.key} inputId={assumptionInputId(field.key)} field={field}
                 value={ownValue(values, field.key) ?? null} changed={isChanged(props, field.key)}
-                base={ownValue(defaults, field.key) ?? null} words={words} error={errors.get(field.key) ?? null}
+                base={ownValue(defaults, field.key) ?? null} words={words}
+                isExact={isChanged(props, field.key) && isTyped(props, field.key)}
+                error={errors.get(field.key) ?? null}
                 lockedReason={ownValue(locked, field.key) ?? null}
                 onChange={(value) => onChange(field.key, value)} />
             ))}

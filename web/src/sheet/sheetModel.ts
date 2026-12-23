@@ -51,6 +51,11 @@ function handLimit(key: string, fallback: FieldValue | undefined): HandLimit {
   return { tolerance: HAND_LIMIT_TOLERANCE, ...(typeof fallback === "number" && { roundedDefault: fallback }) };
 }
 
+/** Whether the server runs `value` as `anchor`: the field has a tolerance and they are closer than that. */
+export function isWithinTolerance(field: SheetField, value: number, anchor: number): boolean {
+  return field.kind === "number" && field.tolerance !== undefined && Math.abs(value - anchor) < field.tolerance;
+}
+
 function numberSpecsByKey(schema: Schema): Map<string, NumberFieldSpec> {
   return new Map(schema.sections.flatMap((section) => section.fields.map((spec) => [spec.key, spec] as const)));
 }

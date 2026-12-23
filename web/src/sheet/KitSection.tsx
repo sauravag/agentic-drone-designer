@@ -33,7 +33,7 @@ export function KitSection({ form, kit, base, errors, words = DEFAULT_WORDS, onC
 
   const setting = (spec: KitFieldSpec) => (
     <NumberRow key={spec.key} inputId={kitInputId(spec.key)} field={kitField(spec)} value={kit.values[spec.key] ?? null}
-      changed={isSettingChanged(kit, base, spec.key)} base={base.values[spec.key] ?? null} words={words}
+      changed={isSettingChanged(kit, base, spec.key)} base={base.values[spec.key] ?? null} isExact words={words}
       help={helpBeyondLabel(spec.label, spec.help)} error={errors.get(spec.key) ?? null}
       onChange={(value) => onChange({ ...kit, values: { ...kit.values, [spec.key]: value } })} />
   );

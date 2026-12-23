@@ -10,7 +10,7 @@ from typing import Any, Final, Optional
 
 from scripts.dump_web_fixtures import WEB_FIXTURES_DIR, fixture_text
 from src.schemas.requirements import HAND_LAUNCH_DEFAULTS
-from src.ui.kit_labels import FAMILY_SEPARATORS, SIGNIFICANT_DIGITS
+from src.ui.kit_labels import FAMILIES_COLUMN, FAMILY_SEPARATORS, SIGNIFICANT_DIGITS
 from src.ui.presenters import HAND_LIMIT_FORM_TOLERANCE
 from tests.test_web_rerun_fixture import coast  # noqa: F401  (a fixture)
 
@@ -63,4 +63,4 @@ def test_the_web_knows_the_servers_tolerances():
     kit = (WEB_SHEET / "kitModel.ts").read_text(encoding="utf-8")
     digits = re.search(r"SIGNIFICANT_DIGITS = (\d+);", kit)
     assert digits and int(digits.group(1)) == SIGNIFICANT_DIGITS
-    assert f"LIST_SEPARATORS = /{FAMILY_SEPARATORS}/" in kit
+    assert f"LIST_SEPARATORS = /{FAMILY_SEPARATORS}/" in kit and f'FAMILIES_COLUMN = "{FAMILIES_COLUMN}"' in kit

@@ -29,18 +29,50 @@ const MAX_DECIMALS = 20;
 /** Every digit of `value`, in the plain decimals the boxes take (never "1e-7"). */
 function exactText(value: number): string {
   const text = String(value);
-  return text.includes("e") ? value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: MAX_DECIMALS }) : text;
+  if (!text.includes("e")) return text;
+  return value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: MAX_DECIMALS });
+}
+
+/** How a field shows its numbers. */
+export interface NumberLook {
+  format: string | null;
+  /** The field's long default, which `format` rounds (see `NumberSheetField`). */
+  roundedDefault?: number;
+}
+
+/** The significant digits of a number nobody typed, as in the server's own text ("27.7778"). */
+const SHOWN_DIGITS = 6;
+/** Enough to tell any two different numbers apart. */
+const ALL_DIGITS = 17;
+
+/** `value` to `digits` significant digits, but never rounded in its whole part. */
+function toDigits(value: number, digits: number): number {
+  const wholeDigits = Math.trunc(Math.abs(value)).toFixed(0).length;
+  return digits >= ALL_DIGITS ? value : Number(value.toPrecision(Math.max(digits, wholeDigits)));
+}
+
+/** In the field's format where that says all of the digits asked for ("2.0"), else with those digits ("2.04"). */
+function inputText(value: number, { format, roundedDefault }: NumberLook, digits: number): string {
+  if (value === roundedDefault) return formatNumber(value, format);
+  const shown = toDigits(value, digits);
+  const text = formatNumber(shown, format);
+  return Number(text) === shown && !text.includes("e") ? text : exactText(shown);
 }
 
 /**
- * A number the person can edit, or could have: in the schema's format where that says all of it ("2.0"), else with
- * every digit ("2.04"), so that what is shown is what is sent. The one exception is `roundedValue`, a field's own
- * default that nobody typed (see `SheetField`).
+ * A number of the sheet as its box shows it. One the person typed (`isTyped`) shows every digit; a long one from a
+ * description, a run or a proposal shows six. The box still holds, and sends, the exact value.
  */
-export function formatInputNumber(value: number, format: string | null, roundedValue: number | null = null): string {
-  const text = formatNumber(value, format);
-  if (value === roundedValue) return text;
-  return Number(text) === value && !text.includes("e") ? text : exactText(value);
+export function formatInputNumber(value: number, look: NumberLook, isTyped: boolean): string {
+  return inputText(value, look, isTyped ? ALL_DIGITS : SHOWN_DIGITS);
+}
+
+/** A changed number and what it was, with enough digits that the two never look the same. */
+export function formatNumberChange(look: NumberLook, value: number, isTyped: boolean,
+  was: number): { text: string; was: string } {
+  const pairs = Array.from({ length: ALL_DIGITS - SHOWN_DIGITS + 1 }, (_, i) => SHOWN_DIGITS + i).map((digits) => ({
+    text: inputText(value, look, isTyped ? ALL_DIGITS : digits), was: inputText(was, look, digits) }));
+  return pairs.find((pair) => pair.text !== pair.was) ?? pairs[0]!;
 }
 
 /** A bound as people write it: the shortest form ("0.01", "200"). */
@@ -68,18 +100,23 @@ function asText(value: FieldValue): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-/** A sheet value as read-only text: option label, yes/no, the number as its box shows it, a dash for empty, or the text itself. */
-export function formatFieldValue(field: SheetField | undefined, value: FieldValue): string {
+/** The look of a number in no field, or in a field that is not a number's. */
+const PLAIN_LOOK: NumberLook = { format: null };
+
+export const lookOf = (field: SheetField | undefined): NumberLook => (field?.kind === "number" ? field : PLAIN_LOOK);
+
+/**
+ * A sheet value as read-only text: option label, yes/no, the number as its box shows it, a dash for empty, or the text
+ * itself.
+ */
+export function formatFieldValue(field: SheetField | undefined, value: FieldValue, isTyped = false): string {
   if (value === null) return EMPTY_VALUE_TEXT;
   if (field?.kind === "choice") {
     // An unknown value stays visible as itself, never swapped for an option.
     return field.options.find((option) => option.value === value)?.label ?? asText(value);
   }
   if (typeof value === "boolean") return yesNo(value);
-  if (typeof value === "number") {
-    return field?.kind === "number" ? formatInputNumber(value, field.format, field.roundedDefault)
-      : formatInputNumber(value, null);
-  }
+  if (typeof value === "number") return formatInputNumber(value, lookOf(field), isTyped);
   // A list or object default is never on the sheet, so no note names it; should one, it shows as its JSON text.
   return asText(value);
 }

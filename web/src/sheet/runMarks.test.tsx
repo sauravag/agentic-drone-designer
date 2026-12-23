@@ -44,10 +44,11 @@ function Harness({ draft, onReview, onState }: HarnessProps) {
   );
   return (
     <MissionSheet model={MODEL} values={state.values} origins={{}} errors={gate.sheetErrors} footer={footer}
-      runMarks={{ values: run.requirements, locked }}
+      runMarks={{ values: run.requirements, start: draft.sheet.requirements, locked }}
       onEdit={(key, value) => dispatch({ type: "edit", changes: { [key]: value } })}
       collapsed={false} onToggleCollapsed={vi.fn()}>
       <AssumptionsSection groups={GROUPS} values={state.assumptions} defaults={run.design_assumptions}
+        start={draft.sheet.design_assumptions}
         errors={gate.assumptionErrors} words={RUN_WORDS} locked={locked}
         onChange={(key, value) => dispatch({ type: "setAssumption", key, value })}
         onReset={() => dispatch({ type: "resetAssumptions" })} />
@@ -135,6 +136,49 @@ describe("the marks", () => {
     expect(state().values.combat_radius_km).toBe(15.4);
     await enter("Range: radius from base (km)", "15");
     expect(markOf("Range: radius from base (km)")).toBe("as in the run");
+  });
+
+  test("a long number of the run shows six digits, is sent whole, and can be told from a near one", async () => {
+    const { enter, state, user } = renderRerun(draftWith({ cruise_speed_ms: 27.77777777777778 }));
+    expect(screen.getByLabelText(SPEED)).toHaveValue("27.7778");
+    await user.click(screen.getByLabelText(SPEED));
+    await user.tab();
+    expect(state().values.cruise_speed_ms).toBe(27.77777777777778);
+    expect(markOf(SPEED)).toBe("as in the run");
+    await enter(SPEED, "27.77780");
+    expect(screen.getByLabelText(SPEED)).toHaveValue("27.7778");
+    expect(markOf(SPEED)).toBe("changed, was 27.77778 m/s");
+    await enter(SPEED, "27.77777778");
+    expect(screen.getByLabelText(SPEED)).toHaveValue("27.77777778"); // as typed
+    expect(markOf(SPEED)).toBe("changed, was 27.7778 m/s");
+  });
+
+  test("a proposal's long numbers show six digits too, or enough to tell them from the run's", () => {
+    const { run } = MANUAL_DRAFT;
+    const sheetOf = (cruise: number, reserve: number) => ({ ...run,
+      requirements: { ...run.requirements, cruise_speed_ms: cruise },
+      design_assumptions: { ...run.design_assumptions, battery_reserve_fraction: reserve } });
+    renderRerun({ ...MANUAL_DRAFT, run: sheetOf(18, 0.2), sheet: sheetOf(27.77777777777778, 0.2000001234) });
+    expect(screen.getByLabelText(SPEED)).toHaveValue("27.7778");
+    expect(markOf(SPEED)).toBe("changed, was 18.0 m/s");
+    expect(screen.getByLabelText("Battery reserve (fraction)")).toHaveValue("0.2000001");
+    expect(markOf("Battery reserve (fraction)")).toBe("changed, was 0.2");
+  });
+
+  test("a hand limit that will run as the run's goes back to it when the person leaves the box", async () => {
+    const { enter, state } = renderRerun(draftWith({ hand_launch_max_stall_speed_ms: 10.123 }));
+    const box = screen.getByLabelText(HAND_STALL);
+    await enter(HAND_STALL, "10.126");
+    expect(box).toHaveValue("10.123");
+    await enter(HAND_STALL, "9");
+    await enter(HAND_STALL, "10.12");
+    expect(box).toHaveValue("10.123");
+    expect(state().values.hand_launch_max_stall_speed_ms).toBe(10.123);
+    expect(markOf(HAND_STALL)).toBe("as in the run");
+    // The default means nothing special here: this value runs as it is.
+    await enter(HAND_STALL, "8.338");
+    expect(box).toHaveValue("8.338");
+    expect(markOf(HAND_STALL)).toBe("changed, was 10.123 m/s");
   });
 
   test("a run's own odd value is shown whole in the mark", async () => {

@@ -70,6 +70,7 @@ function Section({ section, headingId, values, origins, errors, onEdit, runMarks
         <SheetField key={field.key} field={field} value={values[field.key] ?? null}
           origin={origins[field.key] ?? "default"} error={errors.get(field.key) ?? null}
           run={runMarks === undefined ? null : { value: runMarks.values[field.key] ?? null,
+            start: runMarks.start[field.key] ?? null,
             lockedReason: ownValue(runMarks.locked, field.key) ?? null }}
           onCommit={(value) => onEdit(field.key, value)} />
       ))}

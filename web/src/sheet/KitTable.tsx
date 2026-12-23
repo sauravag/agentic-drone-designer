@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { KitCell, KitColumn, KitLimits, KitRow, KitTableSpec } from "../api/types";
+import { formatInputNumber } from "../format/number";
 import { KIT_NOUNS, kitErrorId, kitErrorKey, kitInputId, type KitTableKey } from "./kitModel";
 import { NumberInput } from "./NumberInput";
 import { changedOrigin, DEFAULT_WORDS, type ControlProps, type SectionWords } from "./SheetRow";
@@ -50,7 +51,9 @@ interface CellProps extends ControlProps {
 function Cell({ column, value, maxLength, ...input }: CellProps) {
   // A blank cell is allowed, so text that is no number is kept as text: a blank row is skipped, a bad one must not be.
   if (column.kind === "number") {
-    return <NumberInput {...input} value={value === "" ? null : value} format={null} onUnreadable={input.onCommit} />;
+    return <NumberInput {...input} value={value === "" ? null : value}
+      text={typeof value === "number" ? formatInputNumber(value, { format: null }, true) : ""}
+      onUnreadable={input.onCommit} />;
   }
   return <TextInput {...input} value={typeof value === "string" ? value : ""} maxLength={maxLength} wraps />;
 }

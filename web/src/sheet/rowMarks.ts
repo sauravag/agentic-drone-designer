@@ -3,14 +3,16 @@
  * only: the run's values come from the server, and a unit is the one the server's label names.
  */
 import type { FieldValue } from "../api/types";
-import { formatFieldValue } from "../format/number";
-import type { SheetField } from "./sheetModel";
+import { formatFieldValue, formatNumberChange } from "../format/number";
+import { isWithinTolerance, type NumberSheetField, type SheetField } from "./sheetModel";
 import type { SectionWords } from "./SheetRow";
 
 /** What a re-run's sheet is compared with. */
 export interface RunMarks {
   /** The run's own value of every field. */
   values: Record<string, FieldValue>;
+  /** Where the sheet started: the run's values with the proposal in them. Any other value was typed. */
+  start: Record<string, FieldValue>;
   /** Field key -> why it cannot be changed here. */
   locked: Record<string, string>;
 }
@@ -56,8 +58,18 @@ export function runValueText(field: SheetField, value: FieldValue): string {
  */
 export function isChangedFromRun(field: SheetField, value: FieldValue, run: FieldValue): boolean {
   if (typeof value === "number" && typeof run === "number") {
-    const tolerance = field.kind === "number" ? field.tolerance : undefined;
-    return tolerance === undefined ? value !== run : !(Math.abs(value - run) < tolerance);
+    return value !== run && !isWithinTolerance(field, value, run);
   }
   return !Object.is(value, run);
+}
+
+/** What a number's box and its mark say: `was` with its unit, and with digits enough to tell it from the box's. */
+export function numberTexts(field: NumberSheetField, value: FieldValue, run: FieldValue,
+  isTyped: boolean): { text: string; was: string } {
+  if (typeof value === "number" && typeof run === "number" && isChangedFromRun(field, value, run)) {
+    const { text, was } = formatNumberChange(field, value, isTyped, run);
+    return { text, was: withUnit(was, field.label) };
+  }
+  const text = typeof value === "number" ? formatFieldValue(field, value, isTyped) : "";
+  return { text, was: runValueText(field, run) };
 }

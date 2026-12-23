@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
 
 import type { Origin } from "../api/types";
-import { formatFieldValue } from "../format/number";
 import { assumptionBoundsText, type AssumptionField } from "./assumptionModel";
 import { LockedControl } from "./LockedControl";
 import { NumberInput } from "./NumberInput";
-import { runValueText } from "./rowMarks";
-import type { SheetField } from "./sheetModel";
+import { numberTexts } from "./rowMarks";
+import type { NumberSheetField } from "./sheetModel";
 
 /** Shared attributes every control gets: its id, invalid state and descriptions. */
 export interface ControlProps {
@@ -94,6 +93,8 @@ export interface NumberRowProps {
   changed: boolean;
   /** What `changed` compares with. */
   base: number | null;
+  /** Shows every digit; else a long number that nobody typed shows six. */
+  isExact: boolean;
   words: SectionWords;
   help?: string | null;
   error: string | null;
@@ -103,14 +104,15 @@ export interface NumberRowProps {
 
 /** A number with a default: the row of the design assumptions and of the laser kit's settings. */
 export function NumberRow(props: NumberRowProps) {
-  const { inputId, field, value, changed, base, words, help, error, lockedReason = null, onChange } = props;
-  const asField: SheetField = { ...field, kind: "number", format: null };
+  const { inputId, field, value, changed, base, isExact, words, help, error, lockedReason = null, onChange } = props;
+  const asField: NumberSheetField = { ...field, kind: "number", format: null };
+  const { text, was } = numberTexts(asField, value, base, isExact);
   return (
-    <SheetRow inputId={inputId} label={field.label} {...changedOrigin(changed, words, runValueText(asField, base))}
+    <SheetRow inputId={inputId} label={field.label} {...changedOrigin(changed, words, was)}
       bounds={assumptionBoundsText(field)} help={help} error={error} lockedReason={lockedReason}>
       {(control) => (lockedReason !== null
-        ? <LockedControl {...control} text={formatFieldValue(asField, value)} />
-        : <NumberInput {...control} value={value} format={null} onCommit={onChange} />)}
+        ? <LockedControl {...control} text={text} />
+        : <NumberInput {...control} value={value} text={text} onCommit={onChange} />)}
     </SheetRow>
   );
 }
