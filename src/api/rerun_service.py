@@ -10,8 +10,8 @@ from typing import Annotated, Any, Final, Iterable, Mapping, Optional
 from pydantic import AfterValidator, BaseModel, ConfigDict, ValidationError, field_validator, model_validator
 
 from src.api.errors import HTTP_UNPROCESSABLE, ApiError
-from src.api.rerun_knobs import (MANUAL, exact, knob_notes, moved_baselines, proposal_with_knobs, set_knobs,
-                                 starting_knobs, unstated_knobs)
+from src.api.rerun_knobs import (MANUAL, exact, knob_notes, moved_baselines, proposal_with_knobs, proposals_as_drafted,
+                                 set_knobs, starting_knobs, unstated_knobs)
 from src.api.rule_words import PYDANTIC_PREFIX, worded_rule
 from src.api.run_service import INVALID_SHEET_MESSAGE, RerunPlan, RunSpec, check_toolchain
 from src.api.tables import table
@@ -26,7 +26,7 @@ from src.ui.change_format import approved_knobs, change_rows
 from src.ui.depth_rules import (RESULT_DEPTH_LABELS, UNKNOWN_DEPTH_CAPTION, RunDepth, depth_flags, depth_options,
                                 run_depth_of)
 from src.ui.edit_change import (LOCKED_FIELDS, LOCKED_REASON, SHEET_LABELS, Source, inheritance_text, locked_errors,
-                                reviewed_change, sheet_change, sheet_values)
+                                reviewed_change, same_effect, sheet_change, sheet_values)
 from src.ui.kit_diff import kit_diff
 from src.ui.kit_form import KitForm, kit_form, settings_from_form
 from src.ui.plain_labels import AUTO, CHANGE_LABELS
@@ -331,11 +331,12 @@ def _review_json(view: AgentRunView, source: Source, proposal: Optional[ChangeSe
 def review(view: AgentRunView, request: ReviewRequest) -> dict[str, Any]:
     """The sheet's change as old -> new rows, and the change set and kit form to send back. Raises ApiError 422 with
     every problem at once, or in NO_CHANGE's words when the sheet matches the run."""
-    original = None if request.original is None else proposal_with_knobs(view, request.source, request.original)
-    change, problems = _sheet_change(view, request, original)
+    drafted = () if request.original is None else proposals_as_drafted(view, request.source, request.original)
+    change, problems = _sheet_change(view, request, drafted[0] if drafted else None)  # each form sets the same knobs
     settings, kit_problems = settings_from_form(request.kit, view.fabrication)
     if problems or settings is None:
         raise _invalid([*problems, *kit_problems])
+    original = next((form for form in drafted if same_effect(view, form, change)), drafted[0] if drafted else None)
     kit_words = [f"{label} {old} → {new}" for label, old, new in kit_diff(view.fabrication, settings)]
     reviewed = reviewed_change(view, request.source, original, change, kit_words)
     if not kit_words and not change_rows(reviewed, view, approved_knobs(view)):

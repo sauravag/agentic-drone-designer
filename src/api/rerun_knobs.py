@@ -24,7 +24,8 @@ RESTART_NOTE: Final[str] = " Automatic adjustments start again: {knobs}."
 RESTART_KNOB: Final[str] = "{label} from {start} (this run ended at {ended})"
 RESTART_KNOB_SAME: Final[str] = "{label} from {start}"  # the new run starts where this one ended
 MOVED_BASELINE: Final[str] = "{start} ({kind}; this run ended at {ended})"
-UNSTATED: Final[str] = "this run has the approved value {value}; the change must say whether it stays"
+UNSTATED: Final[str] = ("this is not the reviewed change, because it leaves out this run's approved value ({value}). "
+                        "Review the change again, then re-run")
 # Adjustments only the engine's rules make: (label, where they start). They are not in a change set.
 RULE_KNOBS: Final[dict[str, tuple[str, str]]] = {
     CD0_CORRECTION_KEY: ("Measured drag correction (m²)", "none"),
@@ -74,10 +75,24 @@ def _checked_without(view: AgentRunView, source: str, proposal: ChangeSet) -> fr
 def proposal_with_knobs(view: AgentRunView, source: str, proposal: ChangeSet) -> ChangeSet:
     """The proposal with every approved knob stated, so that a re-run gives what the proposal promised: one it was
     checked without goes back to its default, the others are kept. A knob the proposal sets wins."""
-    without = _checked_without(view, source, proposal)
+    return _stating_knobs(view, proposal, _checked_without(view, source, proposal))
+
+
+def _stating_knobs(view: AgentRunView, proposal: ChangeSet, without: frozenset[str]) -> ChangeSet:
     stated = {name: OVERRIDE_DEFAULTS[name] if name in without else value
               for name, value in approved_knobs(view).items() if name not in set_knobs(proposal)}
     return proposal.model_copy(update={"knobs": proposal.knobs.model_copy(update=stated)}) if stated else proposal
+
+
+def proposals_as_drafted(view: AgentRunView, source: str, proposal: ChangeSet) -> tuple[ChangeSet, ...]:
+    """Every form in which the page may have been given `proposal`, today's first. Exploring again can change which
+    alternative is closed on the kit, and so whether an alternative keeps the approved knobs; a sheet drafted before
+    that still shows the other form. The two cannot be told apart, so either counts as what was proposed."""
+    today = proposal_with_knobs(view, source, proposal)
+    if source != OPTION or view.status != STATUS_CONVERGED:
+        return (today,)
+    forms = (_stating_knobs(view, proposal, without) for without in (frozenset(), frozenset(approved_knobs(view))))
+    return (today, *(form for form in forms if form != today))
 
 
 def unstated_knobs(view: AgentRunView, change: ChangeSet) -> list[str]:

@@ -6,10 +6,11 @@ import inspect
 import json
 import math
 import shutil
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
-from typing import Any, Final, Iterator, Mapping, Optional
+from typing import Any, Callable, Final, Iterator, Mapping, Optional
 
 import pytest
 
@@ -176,6 +177,35 @@ def failed_parent(tmp_path_factory: pytest.TempPathFactory, catalog: Path) -> Ag
     return view
 
 
+@contextmanager
+def _unhurried_searches() -> Iterator[list[tuple[Any, Any]]]:
+    """Explore without its wall-clock budget (a busy machine would cut a search short); yields each search's
+    arguments."""
+    searches: list[tuple[Any, Any]] = []
+
+    def unhurried(*args: Any, **kwargs: Any) -> Any:
+        searches.append((args, kwargs))
+        return explore_improvement(*args, time_budget_s=math.inf, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(agent_service, "explore_improvement", unhurried)
+        yield searches
+
+
+@pytest.fixture(scope="module")
+def live_explored(parents: dict[str, AgentRunView], catalog: Path) -> Callable[[str], tuple[list[Any], Any]]:
+    """What exploring a live parent finds, and the arguments of its search. A search takes long, so each parent is
+    searched once and every test gets a copy of the answer."""
+    @cache
+    def explored(parent: str) -> tuple[list[Any], Any]:
+        with _unhurried_searches() as searches:
+            found = _as_json([option.to_json() for option in agent_service.explore(parents[parent], catalog)])
+        search, = searches
+        return found, search
+
+    return lambda parent: (copy.deepcopy(explored(parent)[0]), explored(parent)[1])
+
+
 def _reopened_at(tmp_path: Path, catalog: Path, live: AgentRunView):
     """Settings of a server whose outputs hold only a copy of the live run's folder."""
     settings = api_settings(tmp_path / "server", catalog)
@@ -197,8 +227,8 @@ def _detail(client: Any, run_id: str) -> dict[str, Any]:
     return _ok(client.get(f"/api/runs/{run_id}"))
 
 
-@pytest.fixture
-def engine_inputs(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
+@contextmanager
+def _recorded_engine_inputs() -> Iterator[list[dict[str, Any]]]:
     """Everything each run gives the engine, in order; the runs still happen."""
     seen: list[dict[str, Any]] = []
     real = agent_service._run_agent
@@ -211,20 +241,32 @@ def engine_inputs(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, An
                                                                   "db_path")}})
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(agent_service, "_run_agent", spy)
-    yield seen
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(agent_service, "_run_agent", spy)
+        yield seen
+
+
+@pytest.fixture
+def engine_inputs() -> Iterator[list[dict[str, Any]]]:
+    with _recorded_engine_inputs() as seen:
+        yield seen
+
+
+@pytest.fixture(scope="module")
+def failed_parents_child(tmp_path_factory: pytest.TempPathFactory, catalog: Path,
+                         failed_parent: AgentRunView) -> tuple[AgentRunView, dict[str, Any]]:
+    """The live re-run of the failed parent's first closing option, and what it gave the engine."""
+    first = next(option for option in failed_parent.options if option["closes"])
+    with _recorded_engine_inputs() as seen:
+        child = _live_rerun(failed_parent, ChangeSet.model_validate(first["change"]), "option",
+                            tmp_path_factory.mktemp("live_child"), catalog)
+    given, = seen
+    return child, given
 
 
 @pytest.mark.parametrize("parent", ["plain", "approved", "critic_moved"])
-def test_explore_on_a_reopened_run_matches_the_live_run(tmp_path, catalog, monkeypatch, parents, parent):
-    live, searches = parents[parent], []
-
-    def unhurried(*args: Any, **kwargs: Any) -> Any:  # no wall-clock budget: a busy machine would cut a search short
-        searches.append((args, kwargs))
-        return explore_improvement(*args, time_budget_s=math.inf, **kwargs)
-
-    monkeypatch.setattr(agent_service, "explore_improvement", unhurried)
-    found = _as_json([option.to_json() for option in agent_service.explore(live, catalog)])
+def test_explore_on_a_reopened_run_matches_the_live_run(tmp_path, catalog, parents, live_explored, parent):
+    live, (found, live_search) = parents[parent], live_explored(parent)
     cards = option_cards(found, live, saving=True)
     assert cards["cards"] and any(option["kit_closed"] and option["closes"] for option in found)
     before, after = options_json(live, None), options_json(live, found)
@@ -232,7 +274,7 @@ def test_explore_on_a_reopened_run_matches_the_live_run(tmp_path, catalog, monke
     assert {chip["kind"] for chip in suggestions(live, after)} == {"review"}
 
     settings = _reopened_at(tmp_path, catalog, live)
-    with api_client(settings) as client:  # a fresh server
+    with _unhurried_searches() as searches, api_client(settings) as client:  # a fresh server
         opened = _detail(client, live.run_id)
         assert (opened["options"], opened["suggestions"]) == (before, suggestions(live, before))
         explored = _ok(client.post(f"/api/runs/{live.run_id}/explore"))
@@ -241,7 +283,7 @@ def test_explore_on_a_reopened_run_matches_the_live_run(tmp_path, catalog, monke
     assert explored["options"]["alternatives"] == cards and explored["warning"] is None
     for answer in (explored, reread):
         assert (answer["options"], answer["suggestions"]) == (after, suggestions(live, after))
-    live_search, api_search = searches
+    api_search, = searches
     assert api_search == live_search and live_search[0][3] == KIT  # the run's knobs, pinned powertrain and kit too
 
 
@@ -333,16 +375,14 @@ def test_a_rerun_of_a_reopened_run_matches_the_live_run(tmp_path, catalog, paren
     assert load_run_view(settings.outputs_root / child_id).status == live_child.status
 
 
-def test_the_alternative_closed_on_the_runs_knobs_reruns_alike_on_a_reopened_run(tmp_path, catalog, monkeypatch,
-                                                                                 parents, engine_inputs):
+def test_the_alternative_closed_on_the_runs_knobs_reruns_alike_on_a_reopened_run(tmp_path, catalog, parents,
+                                                                                 live_explored, engine_inputs):
     """From the chip the page shows after exploring: the approved knob is kept for the alternative explore closed on
     the kit with it, and goes back to the default for one it only ranked."""
-    monkeypatch.setattr(agent_service, "explore_improvement", partial(explore_improvement, time_budget_s=math.inf))
-    live = parents["approved"]
+    live, (found, _search) = parents["approved"], live_explored("approved")
     settings = _reopened_at(tmp_path, catalog, live)
-    with api_client(settings) as client:
+    with _unhurried_searches(), api_client(settings) as client:
         chips = _ok(client.post(f"/api/runs/{live.run_id}/explore"))["suggestions"]
-    found = [option.to_json() for option in agent_service.explore(live, catalog)]
     write_explored(tmp_path, live.run_id, found)  # the live run explored, in a folder of its own
     explored_live = AgentRunView(**{**vars(live), "out_dir": tmp_path})
     closing = [option for option in found if option["closes"]]
@@ -361,8 +401,8 @@ def test_the_alternative_closed_on_the_runs_knobs_reruns_alike_on_a_reopened_run
 
 
 @pytest.mark.parametrize("summary_keys", ["no_explorer_mode", "as_in_2026_11"])
-def test_an_older_run_with_closing_options_reopens_and_reruns_as_the_live_run(tmp_path, catalog, failed_parent,
-                                                                              engine_inputs, summary_keys):
+def test_an_older_run_with_closing_options_reopens_and_reruns_as_the_live_run(
+        tmp_path, catalog, failed_parent, failed_parents_child, engine_inputs, summary_keys):
     live, run_id = failed_parent, failed_parent.run_id
     settings = _reopened_at(tmp_path, catalog, live)
     path = settings.outputs_root / run_id / "run_summary.json"
@@ -392,8 +432,7 @@ def test_an_older_run_with_closing_options_reopens_and_reruns_as_the_live_run(tm
         assert _ok(client.post(f"/api/runs/{run_id}/rerun/review", json=_review_body(draft))) == draft["review"]
         child_id = _api_rerun(client, run_id, draft["review"], chip["source"],
                               **({"depth": "quick"} if depth_unknown else {}))
-    first = next(option for option in live.options if option["closes"])
-    live_child = _live_rerun(live, ChangeSet.model_validate(first["change"]), "option", tmp_path / "live", catalog)
-    given_api, given_live = engine_inputs
+    live_child, given_live = failed_parents_child
+    given_api, = engine_inputs
     assert given_api == given_live and given_api["fabrication"] == KIT
     assert _results(settings.outputs_root / child_id) == _results(live_child.out_dir)

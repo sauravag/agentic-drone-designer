@@ -271,6 +271,34 @@ def test_an_alternative_closed_on_the_runs_own_knobs_keeps_them(knob_client, mon
     assert _engine_knobs(client, run_id, monkeypatch, draft, draft["review"]) == {AR: value}
 
 
+@pytest.mark.parametrize("closed_at_draft", [True, False])
+def test_exploring_again_does_not_label_an_unedited_alternative_edited(knob_client, monkeypatch, closed_at_draft):
+    """The draft showed 14 (closed on the kit) or 12 (only ranked). Another alternative is the closed one by the time of
+    the review, which would now draft the other value; the user changed nothing."""
+    client, run_id = knob_client
+    _parent(client, run_id, {AR: 14.0})
+    change = _change("Shorter", endurance_hours=1.5)
+    _explored(client, run_id, change, kit_closed=closed_at_draft)
+    draft = _draft(client, run_id, "option", change)
+    shown = draft["knobs"][0]["value"]
+    assert shown == (14.0 if closed_at_draft else 12.0)
+    _explored(client, run_id, change, kit_closed=not closed_at_draft)
+    review = _review(client, run_id, draft)
+    assert review["change"] == draft["review"]["change"] and review["change"]["label"] == "Shorter"
+    assert _rows(review) == _rows(draft["review"])
+    assert _engine_knobs(client, run_id, monkeypatch, draft, review) == {AR: shown}
+    for edits in ({"knobs": {AR: 16}}, {"endurance_hours": 1.4}):  # what the user does change is still said
+        assert _review(client, run_id, draft, **edits)["change"]["label"] == "Shorter (edited)"
+
+
+def test_keeping_the_approved_knob_of_a_chat_proposal_is_an_edit(knob_client):
+    """A chat proposal is always checked without the approved knob, so its draft can only have shown the default."""
+    client, run_id = knob_client
+    _parent(client, run_id, {AR: 14.0})
+    draft = _draft(client, run_id, "chat", _change("Shorter", endurance_hours=1.5))
+    assert _review(client, run_id, draft, knobs={AR: 14})["change"]["label"] == "Shorter (edited)"
+
+
 BACK = " Back to the default: Aspect ratio 12 (approved as 14 in this run)."
 
 
@@ -331,8 +359,8 @@ def test_a_change_that_leaves_out_an_approved_knob_is_refused(knob_client):
     kit = _draft(client, run_id)["run"]["kit"]
     body = {"source": "manual", "change": _change("x", endurance_hours=1.5), "kit": kit}
     refused = _post(client, run_id, "rerun", body, 422)
-    assert refused["field_errors"] == ["Aspect ratio: this run has the approved value 14; the change must say whether "
-                                       "it stays"]
+    assert refused["field_errors"] == ["Aspect ratio: this is not the reviewed change, because it leaves out this "
+                                       "run's approved value (14). Review the change again, then re-run"]
     assert client.get("/api/jobs").json()["jobs"] == []
 
 
