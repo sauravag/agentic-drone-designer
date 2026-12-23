@@ -731,9 +731,12 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     parts = _split_all((*ribs, *fuselage, *trays, *booms, *motor), settings, is_flat=flat_box is not None)
     tubes = (*spar_tubes(layout, spar, settings), *_socket_and_pins(layout, spar, fuselage, settings),
              *boom_tubes, *tail_tubes)
-    stringers = _stringers(layout, former_stations(layout, spar, settings, kit_components, box), settings)
+    stations = former_stations(layout, spar, settings, kit_components, box)
+    stringers = _stringers(layout, stations, settings)
     if flat_box is not None:
-        stringers = stopped_at_the_box(stringers, wing_box_mount(layout, spar, settings, box))
+        mount = wing_box_mount(layout, spar, settings, box)
+        next_former = min(x for x in stations if x > mount.body_x_m[0] - FIT_EPS_M)
+        stringers = stopped_at_the_box(stringers, mount, next_former)
     linear = (*split_stringers(stringers, windows, settings.stringer_side_m), *surfaces.edges)
     assert_unique_labels(parts, tubes)
     side_plates = None if flat_box else check_side_plates(sizing, layout, spar, settings, fuselage)

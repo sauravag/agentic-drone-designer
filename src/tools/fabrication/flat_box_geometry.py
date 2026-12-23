@@ -12,6 +12,7 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.fabrication import cover_joint
 from src.tools.fabrication.flat_box import CLEAT_PREFIXES, FORE_SHEET_LABELS, WingBox
 from src.tools.fabrication.flat_box_checks import Cleat, FlatBox, HeldTab, NutSeat
 from src.tools.fabrication.formers import Mount
@@ -221,7 +222,8 @@ def flat_geometry(layout: AircraftLayout, spar: SparPlan, settings: FabricationS
                    beside_sleeve_m=min(_beside_sleeve_m(plate, sheet, mount) for plate, sheet in pairs),
                    bolt_bay_m=_bolt_bay_m(parts, mount, former_t), bolt=spar.bolt.size, pin_load_n=spar.pin.load_n,
                    lift_lean=math.sin(math.radians(abs(layout.wing.dihedral_deg))),
-                   nut=_nut_seat(by_label, spar, settings))
+                   nut=_nut_seat(by_label, spar, settings),
+                   cover=cover_joint.joint(layout.pod, by_label, sheets, pin_faces, _crossed_m, settings))
     return TabGeometry(
         tab_sheets=2, former_sheets=len(sheets), tab_height_m=fore_tab, wood_over_m=fore.over_m, posts_m=fore.posts_m,
         gap_m=pin_x - front_x, socket_m=mount.holes.socket.x_m - front_x,

@@ -51,7 +51,8 @@ SIDES: Final[tuple[tuple[str, float], ...]] = (("R", 1.0), ("L", -1.0))
 FORE_SHEETS: Final[dict[str, int]] = {"g1": 1, "g1_vtail": 1, "g1_epp_hand": 2, "g1_hand": 3}
 EVERY_STATION: Final[list[tuple[str, float]]] = [(case, station) for case, flat in FLAT_CASES.items()
                                                  for station in flat.stations]
-BOX_PREFIXES: Final[tuple[str, ...]] = ("WM-", "F-", "C-1", "SK-", "SP-", "PN-", "OW-", "ST-", "FW-", "BM-", "P-")
+BOX_PREFIXES: Final[tuple[str, ...]] = ("WM-", "CD-", "F-", "C-1", "SK-", "SP-", "PN-", "OW-", "ST-", "FW-", "BM-",
+                                        "P-")
 
 
 def box_faults(kit: Kit) -> str:
@@ -247,7 +248,7 @@ def test_flat_wing_box_parts_do_not_overlap(case: str, station: float, has_conte
     formers that hold them; with the battery and the avionics in the pod too."""
     built = flat_kit(case, station, has_contents)
     shapes = solids(built, BOX_PREFIXES)
-    joint = {label for label in shapes if label.startswith(("WM-", "SK-", "SP-", "PN-", "OW-"))}
+    joint = {label for label in shapes if label.startswith(("WM-", "CD-", "SK-", "SP-", "PN-", "OW-"))}
     joint |= {p.label for p in _fore_sheets(built)}
     clashes = {(a, b): common_m3(shapes[a], shapes[b]) for a, b in _pairs(shapes)
                if (a in joint or b in joint) and not _is_mitre(a, b)}
@@ -267,7 +268,7 @@ def test_the_wing_box_stays_inside_the_pods_skin(case: str, station: float) -> N
     section = pod.full_section.inset(COVER_M)
     inner = PodShape(2 * section.half_width_m, 2 * section.half_height_m, section.corner_radius_m, pod.length_m)
     room, skin = pod_solid(inner), pod_solid(pod)
-    for label, shape in solids(built, ("WM-", "F-")).items():
+    for label, shape in solids(built, ("WM-", "CD-", "F-")).items():
         box = shape.bounding_box()
         if box.min.X >= start and box.max.X <= end:
             assert shape.volume - common_m3(shape, room) < CLASH_M3, label
@@ -305,7 +306,9 @@ def test_the_upper_side_stringers_stop_at_the_box(case: str) -> None:
         pieces = [s for s in built.kit.linear if s.label.startswith(name)]
         ahead, behind = (max(s.end_m[0] for s in pieces if s.end_m[0] < middle),
                          min(s.start_m[0] for s in pieces if s.start_m[0] > middle))
-        assert box.min.X - 0.001 < ahead <= box.min.X + 1e-9 and box.max.X - 1e-9 <= behind < box.max.X + 0.001
+        strip = 0.006  # the cover's, against the box's outer faces
+        assert box.min.X - strip - 0.001 < ahead <= box.min.X - strip + 1e-9
+        assert box.max.X + strip - 1e-9 <= behind < box.max.X + strip + 0.001
 
 
 def test_a_crutch_in_two_pieces_is_doubled_from_below() -> None:
@@ -337,13 +340,15 @@ def test_every_link_of_the_load_path_has_a_check_or_a_line() -> None:
     assert {"fore tab's glue in its slot, along the pod", "fore former bent along the pod", "fore cleat's glue",
             "pin cleat's glue", "fore tab's shoulders, along the pod", "pin tab's glue in its slot, along the pod",
             "plate bent sideways at the wing bolt", "plate beside the sleeve, along the pod",
-            "plate ahead of the sleeve", "plate across the pin's hole"} <= set(ratios)
+            "plate ahead of the sleeve", "plate across the pin's hole", "cover beside the fore former",
+            "fore former's glue to the cover"} <= set(ratios)
     said = " | ".join(flat_wing_box.NOT_CHECKED)
     for link in ("ribs where they bear on the spar", "glue of the sleeves", "formers the plates only pass through",
-                 "bending of the formers", "between a former's own sheets", "glue to the pod's cover and to the crutch",
+                 "bending of the formers", "between a former's own sheets", "the formers' glue to the crutch",
+                 "the balsa cover away from",
                  "tubes' extra bending fore and aft", "fatigue", "23.349(b)", "nose-first crash"):
         assert link in said
-    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 14
+    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 15
     note = flat_kit("g1").kit.notes[0]
     assert all(line in note for line in flat_wing_box.NOT_CHECKED)
 
@@ -500,8 +505,8 @@ def test_one_more_sheet_is_the_cure_and_too_much_load_is_refused() -> None:
         assert not passes(checks.flat_tab_checks(geometry, cases, S))
     sizing, bom = closed_design("g1_hand")  # far aft on the short pod the pin former stands close: a heavy pin tab
     short = PodShape.flat(0.1228, 0.1165, 0.687)
-    design = flat_design(sizing, bom, short, 0.50)
-    layout = flat_layout(design, bom, 0.50)
+    design = flat_design(sizing, bom, short, 0.49)
+    layout = flat_layout(design, bom, 0.49)
     with pytest.raises(TabRefusal, match="pin tab bearing is 1.3"):
         build_kit(design, layout, load_airfoil(layout.airfoil), (), S)
 
@@ -530,7 +535,7 @@ def test_the_joint_can_be_put_together_and_taken_apart(case: str, station: float
                     assert common_m3(shapes[label].moved(by), shapes[other]) <= CLASH_M3, (label, other, out)
         placed |= labels
         seen += [label for label in move.labels if label not in seen]
-    wing_box = {label for label in shapes if label.startswith(("WM-", "SK-", "SP-", "PN-"))}
+    wing_box = {label for label in shapes if label.startswith(("WM-", "CD-", "SK-", "SP-", "PN-"))}
     assert wing_box <= set(seen)
 
 

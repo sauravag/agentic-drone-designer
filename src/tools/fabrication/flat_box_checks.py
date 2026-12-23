@@ -15,6 +15,9 @@ The load path and the loads of one plate are those of `side_plate_tabs`. A flat 
 - **Loads across the pod.** One wing bolt alone holds what pulls a wing off its side, pulls its nut onto the root rib,
   and bends the plate between the two nearest formers. What pushes a wing inwards is not checked.
 
+- **Into the cover.** The two tabbed formers hand the lift to 1.5 mm of balsa, with plywood doublers beside them
+  (`cover_doublers`).
+
 The formers a plate only passes through are left out: they get no load here (NOT_CHECKED). `flat_box_geometry` measures
 the parts as cut.
 """
@@ -26,7 +29,9 @@ from typing import Callable, Final, Optional, Sequence
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.bolt_stock import BoltSize
 from src.tools.fabrication.load_case_basis import NYLON_BOLT_SHEAR_ALLOW_PA, PA66_COND_YIELD_PA, PLY_TENSILE_ALLOW_PA
+from src.tools.fabrication import cover_joint
 from src.tools.fabrication import side_plate_tabs as tabs
+from src.tools.fabrication.cover_joint import CoverJoint
 from src.tools.fabrication.side_plate_tabs import FormerWood, SidePlate, TabCheck, TabGeometry
 from src.tools.fabrication.wing_joint_loads import WINGS, JointCase
 from src.tools.fabrication.wood_basis import BIRCH_FLAT_CRUSH_PA
@@ -94,6 +99,7 @@ class FlatBox:
     bolt_bay_m: tuple[float, float]  # from the wing bolt to the nearest former ahead and behind
     bolt: BoltSize
     pin_load_n: float  # the pin's couple, which shears the bolt
+    cover: CoverJoint
     lift_lean: float  # the share of a wing's lift that acts along its bolt (its dihedral's sine)
     nut: Optional[NutSeat] = None  # None: the wing's parts are left out
 
@@ -287,6 +293,17 @@ def _bolt_rows(geometry: TabGeometry, plate: SidePlate, box: FlatBox, cases: Seq
                          settings)]
 
 
+def _cover_rows(geometry: TabGeometry, box: FlatBox, cases: Sequence[JointCase],
+                settings: FabricationSettings) -> tuple[TabCheck, ...]:
+    """Where the two tabbed formers hand the lift to the balsa cover (`cover_joint`)."""
+    def fore(case: JointCase) -> float:
+        return max(_tab_push_n(case, way, geometry, geometry.gap_m - geometry.socket_m) for way in (UP, DOWN))
+
+    def pin(case: JointCase) -> float:
+        return max(_tab_push_n(case, way, geometry, geometry.socket_m) for way in (UP, DOWN))
+    return cover_joint.checks(box.cover, fore, pin, cases, settings)
+
+
 def flat_plate_checks(geometry: TabGeometry, cases: Sequence[JointCase],
                       settings: FabricationSettings) -> tuple[TabCheck, ...]:
     """The checks that more sheets in the forward former do not cure."""
@@ -294,7 +311,8 @@ def flat_plate_checks(geometry: TabGeometry, cases: Sequence[JointCase],
     holes = tabs.hole_checks(geometry, plate, cases, settings)
     return (*_at_the_sleeve(geometry, plate, box, cases, settings), *holes,
             *_along_rows("pin", box.pin, 1, _pin_share(geometry), geometry, cases, settings),
-            *_cleat_rows(geometry, box, cases, settings), *_bolt_rows(geometry, plate, box, cases, settings))
+            *_cleat_rows(geometry, box, cases, settings), *_bolt_rows(geometry, plate, box, cases, settings),
+            *_cover_rows(geometry, box, cases, settings))
 
 
 def flat_checks(geometry: TabGeometry, cases: Sequence[JointCase],

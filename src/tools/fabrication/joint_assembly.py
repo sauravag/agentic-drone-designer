@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Final, Iterable, Mapping, Sequence
 
 from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
 from src.tools.fabrication.flat_box import CLEAT_PREFIXES, FORE_SHEET_LABELS
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.joint_access import SIDE_NAMES
@@ -100,13 +101,22 @@ def _in_the_pod(parts: Sequence[KitPart], pod_height_m: float, bench: Iterable[M
                     down)] if others else [])]
 
 
+def _at_the_cover(parts: Sequence[KitPart]) -> list[Move]:
+    """The cover's doublers go on from outside, over the ends of the sleeve."""
+    found = {side: tuple(p.label for p in parts if p.label.startswith(prefix)) for side, prefix in
+             COVER_PREFIXES.items()}
+    return [Move(f"glue {_and(labels)} against the formers from outside, {labels[1]} over the end of the sleeve and "
+                 "into the notch in the crutch's edge", labels, (0.0, side * 2.0 * CLEAR_M, 0.0))
+            for side, labels in found.items() if len(labels) > 1]
+
+
 def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bolt: WingBolt,
           pod_height_m: float) -> tuple[Move, ...]:
     """The order of assembly. The stringers and the cover, which no move here has to pass, go on between the box and
     the wings."""
     sleeve = {side: next(t for t in tubes if t.label == f"SK-{name}") for side, name in SIDE_NAMES.items()}
     bench = _on_the_bench(parts, mount, sleeve)
-    moves = [*bench, *_in_the_pod(parts, pod_height_m, bench)]
+    moves = [*bench, *_in_the_pod(parts, pod_height_m, bench), *_at_the_cover(parts)]
     for side, name in SIDE_NAMES.items():
         own = tuple(t.label for t in tubes if t.label.startswith((f"SP-{name}", f"PN-{name}")))
         reach = sleeve[side].length_m + CLEAR_M

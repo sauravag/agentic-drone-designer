@@ -46,7 +46,8 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the formers the plates only pass through, which get no load here but may crack first",
     "bending of the formers in their own plane, also of a strip beside an opening",
     "the glue between a former's own sheets",
-    "the formers' glue to the pod's cover and to the crutch, and the balsa cover itself",
+    "the formers' glue to the crutch, and to the pod's cover where they do not hold the side plates' tabs",
+    "the balsa cover away from the formers that hold the side plates' tabs",
     "the pod's bending where its two upper side stringers stop at the wing box",
     "the pod's shell round a hatch",
     "fatigue",
@@ -110,7 +111,9 @@ def _sheets_note(geometry: TabGeometry, parts: Sequence[KitPart], settings: Fabr
     if extra:
         text += f". Glue {' and '.join(extra)} to the front face of {geometry.fore_former}, the slots in line"
     return (f"{text}. The strips WM-RC and WM-LC go in the corners between the plates and the formers, on the plates' "
-            "inner side")
+            "inner side. CD-R1 to CD-R3 and CD-L1 to CD-L3 lead the wing's lift from the formers into the balsa cover: "
+            "glue them to the formers' faces, flush with the formers' edges, and glue the cover to all of them. Lay "
+            "the cover's grain along the pod and use balsa of at least 160 kg/m3")
 
 
 def _result_note(report: TabReport) -> str:

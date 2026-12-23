@@ -24,6 +24,7 @@ whole set (`fuselage_parts`; frame convention: see `kit.py`).
 The half-formers are cut in `formers` (with the frame and the opening rules every part shares), the crutch in `crutch`.
 """
 
+import dataclasses
 import math
 from typing import Final, Optional, Sequence
 
@@ -34,6 +35,7 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import TAIL_BOOM_START_FRACTION, AircraftLayout
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
+from src.tools.fabrication.cover_doublers import doublers, sheet_middle_m
 from src.tools.fabrication.crutch import crutch_part
 from src.tools.fabrication.flat_box import (WingBox, check_on_section, cleat_places, cleats, flat_mount, fore_sheets,
                                                plate_body)
@@ -418,7 +420,8 @@ def _wing_box_bosses(frame: Frame, spar: SparPlan, loads: PlateLoads,
 
 def _flat_box_parts(frame: Frame, spar: SparPlan, plates: dict[int, KitPart]) -> list[KitPart]:
     """What a flat pod's side plates carry on their inner faces (`flat_box`): the fore tab's second sheets with the
-    sleeve's bosses, R31 pin bosses when the pin needs them, and the cleats."""
+    sleeve's bosses, R31 pin bosses when the pin needs them, and the cleats; and the cover's doublers
+    (`cover_doublers`)."""
     m, settings = frame.mount, frame.settings
     inner = _inner_face_holes(frame.layout, spar, settings, m)
     blanks = pin_boss_blanks(plates, m.holes.pin, inner.pin, m.holes.bolt, spar.pin, settings)
@@ -426,7 +429,9 @@ def _flat_box_parts(frame: Frame, spar: SparPlan, plates: dict[int, KitPart]) ->
     layers = overwrap_layers(spar.centre_moment_nm, spar.socket, settings)
     wrap_od = spar.socket.od_m + 2.0 * layers * settings.overwrap_layer_thickness_m
     places = cleat_places(frame, spar, wrap_od, inner, pin_boss_width_m(inner.pin.diameter_m) if blanks else 0.0)
-    return [*fore_sheets(frame, inner.socket), *pin_bosses, *cleats(frame, places)]
+    at_cover = _plate_holes(frame.layout, spar, settings, sheet_middle_m(frame)).socket
+    loose = dataclasses.replace(at_cover, diameter_m=at_cover.diameter_m + 2.0 * settings.fit_clearance_m)
+    return [*fore_sheets(frame, inner.socket), *pin_bosses, *cleats(frame, places), *doublers(frame, loose)]
 
 
 def _check_bolt_seats(frame: Frame, spar: SparPlan, bosses: Sequence[KitPart]) -> None:

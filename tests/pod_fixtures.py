@@ -51,7 +51,7 @@ class FlatCase:
 BAY_M: Final[Box] = (0.172, 0.051, 0.040)
 FLAT_CASES: Final[dict[str, FlatCase]] = {
     "g1": FlatCase(PodShape.flat(0.1140, 0.1032, 0.687), (0.22, 0.40, 0.58), 0.36, (0.1738, 0.0763, 0.0802), False),
-    "g1_vtail": FlatCase(PodShape.flat(0.1161, 0.1073, 0.780), (0.21, 0.39, 0.58), 0.43, (0.1847, 0.0811, 0.0842),
+    "g1_vtail": FlatCase(PodShape.flat(0.1161, 0.1073, 0.780), (0.22, 0.39, 0.58), 0.43, (0.1847, 0.0811, 0.0842),
                          False),
     "g1_epp_hand": FlatCase(PodShape.flat(0.1101, 0.1023, 0.643), (0.17, 0.30, 0.44), 0.41, (0.1496, 0.0751, 0.0791),
                             True),

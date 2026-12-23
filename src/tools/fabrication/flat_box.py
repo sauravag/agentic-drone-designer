@@ -12,7 +12,8 @@ round pod (`fuselage_parts`) with these differences:
   front. Behind it the lower edge is straight, as low as any hole needs, so that a former can slide on from behind.
 - Strips `WM-RC1`, `WM-LC1`, ... of plate stock (cleats) are glued in the corner of each plate and each former it meets,
   on the plate's inner face. They let the plate push on the former over its whole depth.
-- The two stringers in the pod's upper sides stop at the box: the tubes and the plates are where they would run.
+- The two stringers in the pod's upper sides stop at the box: the tubes and the plates are where they would run. Those
+  in its lower sides stop at the plywood that leads the fore former's load into the cover (`cover_doublers`).
 """
 
 import dataclasses
@@ -24,7 +25,7 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.clearances import MIN_WEB_M
-from src.tools.fabrication.formers import SIDE_STRINGERS, Frame, Mount, plane_location
+from src.tools.fabrication.formers import SIDE_STRINGERS, STRINGER_COUNT, Frame, Mount, plane_location
 from src.tools.fabrication.kit import KitPart, LinearStock
 from src.tools.fabrication.pin_holes import hole_tab_bottom_m
 from src.tools.fabrication.rib_outline import Hole, drill, rect_face, single_face
@@ -43,6 +44,10 @@ CLEAT_MIN_LENGTH_M: Final[float] = 0.003
 CLEAT_BASIS: Final[str] = (
     "stand-in, 2026-12-23: strips as thick as the plates, 6 mm along the pod where there is room and no shorter than "
     "their own thickness; the checks measure them as cut (`flat_box_checks`)")
+COVER_STRIP_M: Final[float] = CLEAT_LENGTH_M
+COVER_STRIP_BASIS: Final[str] = (
+    "stand-in, 2026-12-23: the plywood strips beside the two tabbed formers that lead their load into the cover are as "
+    "wide as the plates' corner strips; the checks measure them as cut (`cover_doublers`)")
 SHORT_STEP_MM: Final[float] = 0.1  # a refusal rounds the height that is missing up to this
 CREASE_M: Final[float] = 1e-5  # stringer pieces shorter than this are not cut
 
@@ -81,14 +86,15 @@ def _rebuilt_off_section(message: str, aft_m: float, section_end_m: float) -> Wi
 
 
 def check_on_section(pod: PodShape, fore_m: float, aft_m: float) -> None:
-    """Refuses a flat pod's wing box from `fore_m` to `aft_m` that reaches onto a taper."""
+    """Refuses a flat pod's wing box from `fore_m` to `aft_m`, with its cover strips, that reaches onto a taper."""
     start_m, end_m = pod.constant_section_m
+    fore_m, aft_m = fore_m - COVER_STRIP_M, aft_m + COVER_STRIP_M
     if fore_m >= start_m - FIT_EPS_M and aft_m <= end_m + FIT_EPS_M:
         return
     raise WingBoxOffSection(
-        f"the wing box, x = {fore_m * MM_PER_M:.0f} to {aft_m * MM_PER_M:.0f} mm, does not stand on the pod's full "
-        f"section, x = {start_m * MM_PER_M:.0f} to {end_m * MM_PER_M:.0f} mm: its formers would be on a taper",
-        aft_m=aft_m, section_end_m=end_m)
+        f"the wing box with its cover strips, x = {fore_m * MM_PER_M:.0f} to {aft_m * MM_PER_M:.0f} mm, does not stand "
+        f"on the pod's full section, x = {start_m * MM_PER_M:.0f} to {end_m * MM_PER_M:.0f} mm: its formers would be on "
+        "a taper", aft_m=aft_m, section_end_m=end_m)
 
 
 def _room(pod: PodShape, settings: FabricationSettings) -> PodSection:
@@ -249,14 +255,18 @@ def _between(strip: LinearStock, x0_m: float, x1_m: float, label: str) -> Option
     return dataclasses.replace(strip, label=label, start_m=start, end_m=end, length_m=math.dist(start, end))
 
 
-def stopped_at_the_box(strips: Sequence[LinearStock], mount: Mount) -> list[LinearStock]:
-    """The stringers with the two in the pod's upper sides cut out between the wing box's outer faces, `<label>f` ahead
-    of it and `<label>r` behind it."""
-    names = {f"ST-{k + 1}" for k in SIDE_STRINGERS}
+def stopped_at_the_box(strips: Sequence[LinearStock], mount: Mount, next_former_m: float) -> list[LinearStock]:
+    """The stringers with those in the pod's sides cut out where the wing box is, `<label>f` ahead of it and `<label>r`
+    behind it: the upper two between the outer faces of the box and its cover strips, the lower two from the back of the
+    fore former to the front of the next former, `next_former_m`."""
+    upper = (mount.x_min_m - COVER_STRIP_M, mount.x_max_m + COVER_STRIP_M)
+    gaps = {**{f"ST-{k + 1}": upper for k in SIDE_STRINGERS},
+            **{f"ST-{k + 1 + STRINGER_COUNT // 2}": (mount.body_x_m[0], next_former_m) for k in SIDE_STRINGERS}}
     out: list[LinearStock] = []
     for strip in strips:
-        front, back = mount.x_min_m - _tilt_m(strip), mount.x_max_m + _tilt_m(strip)  # clear of the box, corners too
-        if strip.label.split(".")[0] not in names or strip.start_m[0] >= back or strip.end_m[0] <= front:
+        gap = gaps.get(strip.label.split(".")[0])
+        front, back = (0.0, 0.0) if gap is None else (gap[0] - _tilt_m(strip), gap[1] + _tilt_m(strip))  # corners too
+        if gap is None or strip.start_m[0] >= back or strip.end_m[0] <= front:
             out.append(strip)
             continue
         pieces = (_between(strip, -math.inf, front, f"{strip.label}f"),
