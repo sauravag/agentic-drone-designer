@@ -84,7 +84,7 @@ from src.tools.fabrication.fittings import (
     join_notes,
     split_to_bed,
 )
-from src.tools.fabrication.formers import STRINGER_COUNT, stringer_points
+from src.tools.fabrication.formers import STRINGER_COUNT, inner_section, seating_faces, stringer_points
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m
 from src.tools.fabrication.kit import (
     BOOM_MOTOR_WIRING_NOTE,
@@ -395,14 +395,44 @@ def _strip(label: str, kind: LinearKind, section_m2: float, line: Line, s0: floa
 def _stringer_line(layout: AircraftLayout, settings: FabricationSettings, index: int) -> Line:
     """Centre of the notch of stringer `index` (`stringer_points` inside the cover), by station x."""
     def point(x: float) -> Vec3:
-        inner = layout.pod.section_at(x).inset(settings.fuselage_cover_thickness_m)
-        y, z, _ = stringer_points(inner, settings.stringer_side_m)[index]
+        y, z, _ = stringer_points(inner_section(layout, settings, x), settings.stringer_side_m)[index]
         return x, y, z
     return point
 
 
+def _bends(knots: Sequence[Vec3]) -> list[Vec3]:
+    """The ends of a line through `knots` (fore to aft) and the knots it turns at."""
+    kept = [knots[0]]
+    for before, knot, after in zip(knots, knots[1:], knots[2:]):
+        share = (knot[0] - before[0]) / (after[0] - before[0])
+        straight = [a + share * (b - a) for a, b in zip(before, after)]
+        if math.dist(straight, knot) > FIT_EPS_M:
+            kept.append(knot)
+    return [*kept, knots[-1]]
+
+
+def _flat_stringers(layout: AircraftLayout, stations: Sequence[float],
+                    settings: FabricationSettings) -> list[LinearStock]:
+    """A flat pod's stringers: each runs from notch to notch, in straight pieces (`ST-<k>.<n>` when there are several)
+    that meet at the formers where it turns: one straight strip from a former on the nose taper would cut through the
+    formers behind it."""
+    side = settings.stringer_side_m
+    faces = [face for x in stations[1:] for face in seating_faces(layout, settings, x)]
+    seats = [(x, stringer_points(section, side)) for x, section in faces]
+    strips: list[LinearStock] = []
+    for k in range(STRINGER_COUNT):
+        bends = _bends([(x, *points[k][:2]) for x, points in seats])
+        pieces = list(zip(bends, bends[1:]))
+        labels = [f"ST-{k + 1}"] if len(pieces) == 1 else [f"ST-{k + 1}.{n}" for n in range(1, len(pieces) + 1)]
+        strips += [LinearStock(label, "stringer", side**2, settings.stringer_density_kg_m3, math.dist(a, b), a, b)
+                   for label, (a, b) in zip(labels, pieces)]
+    return strips
+
+
 def _stringers(layout: AircraftLayout, stations: Sequence[float], settings: FabricationSettings) -> list[LinearStock]:
     """In the former notches, from the first former after the firewall to the last former's aft face."""
+    if not layout.pod.is_round:
+        return _flat_stringers(layout, stations, settings)
     x0, x1 = stations[1], stations[-1] + settings.sheet_for("former").thickness_m
     return [_strip(f"ST-{k + 1}", "stringer", settings.stringer_side_m**2, _stringer_line(layout, settings, k), x0, x1,
                    settings) for k in range(STRINGER_COUNT)]

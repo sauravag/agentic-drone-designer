@@ -40,6 +40,7 @@ STRINGER_COUNT: Final[int] = 8
 STRINGER_START_DEG: Final[float] = FULL_TURN_DEG / STRINGER_COUNT / 2.0  # none on the crutch plane
 FORMER_TAB_WIDTH_M: Final[float] = 0.006
 FORMER_TAB_INSET_M: Final[float] = 0.003  # tab outer edge inboard of the former rim / crutch edge
+TAB_ROOM_M: Final[float] = FORMER_TAB_INSET_M + FORMER_TAB_WIDTH_M + MIN_WEB_M  # crutch edge to an opening
 CRUTCH_TAIL_MARGIN_M: Final[float] = 0.010  # crutch runs this far past the last former's aft face
 # (r/R, deg); on a flat pod the share of the half width and height
 LIGHTENING_POLAR: Final[tuple[tuple[float, float], ...]] = ((0.50, 90.0), (0.62, 35.0), (0.62, 145.0))
@@ -75,6 +76,21 @@ class Mount:
     holes: "PlateHoles"  # in (x, z)
 
 
+def inner_section(layout: AircraftLayout, settings: FabricationSettings, x_m: float) -> PodSection:
+    """The pod's section inside its covering."""
+    return layout.pod.section_at(x_m).inset(settings.fuselage_cover_thickness_m)
+
+
+def seating_faces(layout: AircraftLayout, settings: FabricationSettings,
+                  x_m: float) -> tuple[tuple[float, PodSection], ...]:
+    """D12: (station, section) of the faces that set the outline of the half-former at `x_m`: the smaller of its two
+    (the front one on the nose taper, the aft one on the tail cone), so neither face reaches into the covering; both
+    where the section does not change."""
+    faces = [(x, inner_section(layout, settings, x)) for x in (x_m, x_m + settings.sheet_for("former").thickness_m)]
+    least = min(section.half_width_m for _, section in faces)
+    return tuple(face for face in faces if face[1].half_width_m == least)
+
+
 @dataclass(frozen=True)
 class Frame:
     """Everything the individual parts need, computed once."""
@@ -90,14 +106,11 @@ class Frame:
     bulkhead_t_m: float
 
     def inner_section(self, x_m: float) -> PodSection:
-        """The pod's section inside its covering."""
-        return self.layout.pod.section_at(x_m).inset(self.settings.fuselage_cover_thickness_m)
+        return inner_section(self.layout, self.settings, x_m)
 
     def former_section(self, x_m: float) -> PodSection:
-        """D12: a half-former's outline, at the smaller of its two faces (the aft face on the tail cone), so neither
-        face reaches into the covering."""
-        faces = (self.inner_section(x_m), self.inner_section(x_m + self.former_t_m))
-        return min(faces, key=lambda s: s.half_width_m)
+        """A half-former's outline (`seating_faces`)."""
+        return seating_faces(self.layout, self.settings, x_m)[0][1]
 
     def tab_half_width(self, x_m: float) -> float:
         """Half-width the tabs and crutch slots of the former at station x are inset from: the smaller of the former's

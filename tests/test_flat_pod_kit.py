@@ -17,8 +17,8 @@ from src.tools.fabrication import build_kit, fittings, fuselage_parts, wing_part
 from src.tools.fabrication.belly_window import VIEW_COLUMN_REACH_M, view_columns
 from src.tools.fabrication.crutch import crutch_part
 from src.tools.fabrication.formers import Frame, half_formers, notch_sliver_m, stringer_points
-from src.tools.fabrication.kit import KitPart, KitUnavailable
-from src.tools.fabrication.kit_pod import crutch_rails_fit, fits_kit_formers, seat_low
+from src.tools.fabrication.kit import KitPart, KitUnavailable, LinearStock
+from src.tools.fabrication.kit_pod import crutch_rails_fit, fits_kit, fits_kit_formers, seat_low
 from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.skin import pod_solid, section_face
 from src.tools.fabrication.tubes import MIN_WEB_M, boom_tube
@@ -28,7 +28,7 @@ from tests.cad_helpers import part_solid
 from tests.golden import GOLDEN_DIR
 
 PLAN_POD: Final[PodShape] = PodShape.flat(0.140, 0.120, 0.800)
-SLIM_POD: Final[PodShape] = PodShape.flat(0.116, 0.097, 0.682)  # what the G1's contents need
+SLIM_POD: Final[PodShape] = PodShape.flat(0.116, 0.097, 0.682)  # slimmer than the G1's battery needs (121.5 mm)
 PODS: Final[tuple[PodShape, ...]] = (PLAN_POD, SLIM_POD)
 COVER_M: Final[float] = 0.0015
 SIDE_M: Final[float] = S.stringer_side_m
@@ -147,6 +147,38 @@ def test_the_stringers_lie_in_the_former_notches(layout: AircraftLayout, pod: Po
         assert abs(z) + SIDE_M / 2 <= pod.height_m / 2 - COVER_M + 1e-12
         square = rect_face(y - SIDE_M / 2, z - SIDE_M / 2, y + SIDE_M / 2, z + SIDE_M / 2)
         assert all(_area(square.intersect(f.outline)) < AREA_TOL_M2 for f in formers), strip.label
+
+
+def _at(strips: Sequence[LinearStock], x_m: float) -> tuple[float, float]:
+    """(y, z) of one stringer's pieces at station x."""
+    piece = next(s for s in strips if s.start_m[0] - 1e-9 <= x_m <= s.end_m[0] + 1e-9)
+    f = (x_m - piece.start_m[0]) / (piece.end_m[0] - piece.start_m[0])
+    return tuple(a + f * (b - a) for a, b in zip(piece.start_m[1:], piece.end_m[1:]))  # type: ignore[return-value]
+
+
+def test_a_stringer_sits_in_every_notch_from_the_nose_taper_to_the_tail_cone(layout: AircraftLayout,
+                                                                             pod: PodShape) -> None:
+    """One straight strip from a former on the nose taper would run inside the notches of the constant section. The
+    pieces follow the notches: at both faces of every former a stringer is no deeper than its notch, and within half a
+    millimetre of it sideways."""
+    fractions = (0.10, 0.17, 0.30, 0.45, 0.60, 0.88)
+    stations = tuple(f * pod.length_m for f in fractions)
+    strips = build_kit._stringers(layout, stations, S)
+    for k in range(1, 9):
+        pieces = [s for s in strips if s.label.split(".")[0] == f"ST-{k}"]
+        assert pieces[0].start_m[0] == pytest.approx(stations[1])
+        assert pieces[-1].end_m[0] == pytest.approx(stations[-1] + FORMER_T_M)
+        assert all(a.end_m == b.start_m for a, b in zip(pieces, pieces[1:]))
+        for x in stations[1:]:
+            width, height, _ = min(_inside_cover(pod, x), _inside_cover(pod, x + FORMER_T_M))
+            on_side = abs(_at(pieces, x)[0]) > width / 3  # else on the top or bottom, a quarter of the width out
+            notch = ((width - SIDE_M) / 2, height / 4) if on_side else ((height - SIDE_M) / 2, width / 4)
+            for face in (x, x + FORMER_T_M):
+                y, z = (abs(v) for v in _at(pieces, face))
+                out, along = (y, z) if on_side else (z, y)
+                assert out >= notch[0] - 1e-9, (k, x)
+                assert along == pytest.approx(notch[1], abs=5e-4), (k, x)
+    assert len(strips) == 8 * 3  # nose taper, constant section, tail cone
 
 
 def test_a_thin_band_along_a_flat_side_is_a_sliver() -> None:
@@ -338,10 +370,65 @@ def test_a_part_on_a_flat_pod_sits_on_the_floor_of_its_formers(layout: AircraftL
     assert not fits_kit_formers(low.at_x(0.25 * pod.length_m), layout, S)  # nor with only its nose end there
 
 
-def test_crutch_rails_read_the_flat_pods_width(layout: AircraftLayout, pod: PodShape) -> None:
-    widest = pod.width_m - 2 * COVER_M - 2 * S.crutch_rail_min_m - 0.010  # less half a component gap each side
+def test_crutch_rails_leave_the_flat_pods_former_tabs_their_room(layout: AircraftLayout, pod: PodShape) -> None:
+    """Beside the opening the crutch holds a former's tab: 3 mm in from the edge, 6 mm wide, and a 2 mm web, 11 mm in
+    all. That is more than the 8 mm rail."""
+    widest = pod.width_m - 2 * COVER_M - 2 * 0.011 - 0.010  # less half a component gap each side
     assert crutch_rails_fit(_box((0.05, widest - 1e-6, 0.03), (0.5 * pod.length_m, 0.0, 0.0)), layout, S)
     assert not crutch_rails_fit(_box((0.05, widest + 1e-4, 0.03), (0.5 * pod.length_m, 0.0, 0.0)), layout, S)
+
+
+G1_BATTERY: Final[tuple[float, float, float]] = (0.173, 0.0865, 0.073)
+BATTERIES: Final[tuple[tuple[float, float, float], ...]] = (G1_BATTERY, (0.130, 0.060, 0.050), (0.150, 0.045, 0.080))
+WIDTH_STEP_M: Final[float] = 0.0005
+
+
+def _battery(size: tuple[float, float, float], x_m: float, pod: PodShape) -> PlacedComponent:
+    return seat_low(PlacedComponent("battery", "box", 0.9, size, (x_m, 0.0, 0.0)), pod, S)
+
+
+def _builds(layout: AircraftLayout, battery: PlacedComponent) -> bool:
+    """The formers and the crutch round `battery`, with a former at each place that is hardest on it: its aft edge just
+    past the opening's fore end, its front face just short of the aft end, and one between."""
+    edge = 1e-5
+    fore, aft = battery.x_min - 0.005 - FORMER_T_M + edge, battery.x_max + 0.005 - edge
+    frame = _frame(layout, (0.03 * layout.pod.length_m, fore, battery.center_m[0], aft), (battery,))
+    try:
+        half_formers(frame)
+        crutch_part(frame)
+    except KitUnavailable:
+        return False
+    return True
+
+
+@pytest.mark.parametrize("size", BATTERIES)
+@pytest.mark.parametrize("room_m", [(0.032, 0.030), (0.050, 0.050), (0.090, 0.026)])
+def test_whatever_the_fit_check_accepts_builds(g1_layout: AircraftLayout, size: tuple[float, float, float],
+                                               room_m: tuple[float, float]) -> None:
+    """Pods wider and taller than the battery by `room_m`, the battery in the middle and at the foremost and aftmost
+    stations the check accepts (its ends then stand on the tapers)."""
+    pod = PodShape.flat(size[1] + room_m[0] + 0.004, size[2] + room_m[1], 0.682)
+    layout = dataclasses.replace(g1_layout, pod=pod)
+    stations = [k * 1e-3 for k in range(90, 640)]
+    accepted = [x for x in stations if fits_kit(_battery(size, x, pod), layout, S)]
+    assert accepted and accepted[0] < 0.5 * pod.length_m < accepted[-1]
+    for x in (accepted[0], 0.5 * pod.length_m, accepted[-1]):
+        assert _builds(layout, _battery(size, x, pod)), (pod, x)
+
+
+@pytest.mark.parametrize("size", BATTERIES)
+def test_the_narrowest_accepted_pod_is_the_narrowest_that_builds(g1_layout: AircraftLayout,
+                                                                 size: tuple[float, float, float]) -> None:
+    def layout_of(width: float) -> AircraftLayout:
+        return dataclasses.replace(g1_layout, pod=PodShape.flat(width, size[2] + 0.040, 0.682))
+
+    widths = [size[1] + 0.010 + k * WIDTH_STEP_M for k in range(80)]
+    narrowest = next(w for w in widths
+                     if fits_kit(_battery(size, 0.341, layout_of(w).pod), layout_of(w), S))
+    assert _builds(layout_of(narrowest), _battery(size, 0.341, layout_of(narrowest).pod))
+    slimmer = layout_of(narrowest - WIDTH_STEP_M)
+    assert not _builds(slimmer, _battery(size, 0.341, slimmer.pod))
+    assert narrowest == pytest.approx(size[1] + 0.010 + 2 * (COVER_M + 0.011), abs=WIDTH_STEP_M)  # G1: 121.5 mm
 
 
 def test_every_flat_former_is_one_piece_with_its_tabs(layout: AircraftLayout, pod: PodShape) -> None:

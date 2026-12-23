@@ -310,8 +310,11 @@ def test_round_parts_are_unchanged(g1_kit): ...                        # vertice
 - Produces:
   - `Box = tuple[float, float, float]` (length, width, height)
   - `PodContents(battery_group: Box, bay: Box, payload: Optional[Box], generator: Optional[Box], fuel_m3: float)`
-  - `PodMargins(side_m, bottom_m, top_m)`; `KIT_MARGINS` from `DEFAULT_FABRICATION`: side = `crutch_rail_min_m` + cover =
-    9.5 mm; bottom = cover + `MIN_WEB_M` + stringer = 6.5 mm; top = deck sheet + `M5.nut_height_m` = 7.0 mm;
+  - `PodMargins(side_m, bottom_m, top_m)`; `KIT_MARGINS` from `DEFAULT_FABRICATION`: side = the larger of
+    `formers.TAB_ROOM_M` and `crutch_rail_min_m`, + cover = 12.5 mm (a former's tab beside the opening: 3 inset + 6 tab +
+    2 web = 11 mm, more than the 8 mm rail; + 1.5 cover); bottom = cover + `MIN_WEB_M` + stringer = 6.5 mm; top = deck
+    sheet + `M5.nut_height_m` = 7.0 mm;
+    The tab constants need a leaf module first, like `MIN_WEB_M` (M3): `formers` imports build123d.
     `SHELL_FIT_FRACTION = 0.90` for designs without a kit (today's `RADIAL_FIT_MARGIN`)
   - `pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple[Box, ...]`
   - `pod_for(contents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0) -> PodShape`
@@ -324,7 +327,7 @@ G1 = PodContents((0.1730, 0.0865, 0.0730), (0.172, 0.051, 0.040), None, None, 0.
 
 def test_g1_pod_comes_from_its_contents():
     pod = pod_for(G1, kit_built=True)
-    assert pod.width_m == pytest.approx(0.0865 + 0.010 + 2 * 0.0095, abs=1e-3)              # 115.5 mm
+    assert pod.width_m == pytest.approx(0.0865 + 0.010 + 2 * 0.0125, abs=1e-3)              # 121.5 mm
     assert pod.height_m == pytest.approx(0.0730 + 0.010 + 0.0065 + 0.0070, abs=2e-3)        # 96.5 mm
     assert pod.length_m == pytest.approx((0.173 + 0.172 + 3 * 0.010) / 0.55, abs=1e-3)      # 682 mm
 
@@ -575,7 +578,7 @@ def test_the_flat_epp_kit_builds_its_blocks(): ...                 # FB-NOSE, FB
 
 ```python
 def test_a_tall_camera_hangs_below_a_runway_aircraft(): ...
-    # 85x85x129 camera, 116x97x682 pod: top inside the local section; bottom below -height/2
+    # 85x85x129 camera, 122x97x682 pod: top inside the local section; bottom below -height/2
 def test_a_hand_launched_camera_stays_flush_with_the_belly(): ...  # Review Focus 2: bottom == -height/2, no foam strike
 def test_the_battery_may_slide_under_the_wing(): ...               # wing-station slots include the saddle's x band
 @pytest.mark.parametrize("case", ["g1", "g1_vtail", "g2", "g3", "g1_epp_hand"])
@@ -727,7 +730,7 @@ def test_the_longer_pod_is_what_sizing_flies_after_the_cad_rerun(): ...
 
 **Interfaces:**
 - Consumes: `sized_pod`, `built_pod`, `cad_pod`, `tail_arm_note`, `pod_length_note`, `Kit.saddle`.
-- Produces: `pod_size_text(pod: PodShape) -> str` in `pod_record.py`: `"116 × 97 × 682 mm (W × H × L)"`, or
+- Produces: `pod_size_text(pod: PodShape) -> str` in `pod_record.py`: `"122 × 97 × 682 mm (W × H × L)"`, or
   `"162 mm round × 809 mm"`.
 
 - [ ] **Step 1: Write the failing tests**

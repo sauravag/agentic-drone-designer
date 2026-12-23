@@ -33,6 +33,7 @@ from src.tools.aero_cad.layout import (
 )
 from src.tools.fabrication.build_kit import kit_eligible
 from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
+from src.tools.fabrication.formers import TAB_ROOM_M
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
 from src.tools.fabrication.kit_gate import kit_refusal
 from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M
@@ -81,10 +82,14 @@ def seat_low(item: PlacedComponent, pod: PodShape, settings: FabricationSettings
     return dataclasses.replace(item, center_m=(x, y, seated_z_m(item, pod, settings)))
 
 
-def _smaller_end(item: PlacedComponent, pod: PodShape) -> PodSection:
-    """The smaller of the pod's sections at the two ends of the item's opening."""
+def _smaller_end(item: PlacedComponent, pod: PodShape, settings: FabricationSettings, aft_m: float = 0.0) -> PodSection:
+    """The smaller of the pod's sections at the two ends of the item's opening. On a flat pod also where a former that
+    meets only the end of the opening takes its outline (`formers.seating_faces`): up to its thickness ahead of the
+    opening or behind it, there `aft_m` farther. A round pod keeps the opening's own ends, as its kits were sized."""
     gap = COMPONENT_GAP_M / 2.0
-    ends = (pod.section_at(item.x_min - gap), pod.section_at(item.x_max + gap))
+    past = 0.0 if pod.is_round else settings.sheet_for("former").thickness_m
+    beyond = 0.0 if pod.is_round else past + aft_m
+    ends = (pod.section_at(item.x_min - gap - past), pod.section_at(item.x_max + gap + beyond))
     return min(ends, key=lambda s: s.half_width_m)
 
 
@@ -92,16 +97,20 @@ def fits_kit_formers(item: PlacedComponent, layout: AircraftLayout, settings: Fa
     """The item's former openings keep their web and stringer room at both ends of the opening (the pod profile is
     unimodal, so the ends bound every former in between)."""
     hy, hz = _half_opening(item)
-    room = _opening_section(_smaller_end(item, layout.pod), settings)
+    room = _opening_section(_smaller_end(item, layout.pod, settings), settings)
     return room.holds_box(item.center_m[1], item.center_m[2], hy, hz, FIT_EPS_M)
 
 
 def crutch_rails_fit(item: PlacedComponent, layout: AircraftLayout, settings: FabricationSettings) -> bool:
     """The crutch opening of an internal item (its footprint + half the component gap each side) leaves side rails
-    of at least crutch_rail_min_m to the crutch edge (the skin less the cover) at both ends of the opening (R28)."""
-    edge = _smaller_end(item, layout.pod).inset(settings.fuselage_cover_thickness_m).half_width_m
+    of at least crutch_rail_min_m to the crutch edge (the skin less the cover) at both ends of the opening (R28). On a
+    flat pod they also leave room for a former's tab (`TAB_ROOM_M`, at `Frame.tab_half_width`'s stations), which is
+    more; a round pod's formers narrow away from the axis, so there the former openings already ask for more."""
+    end = _smaller_end(item, layout.pod, settings, aft_m=MIN_WEB_M)
+    edge = end.inset(settings.fuselage_cover_thickness_m).half_width_m
     half_width = (item.size_m[1] + COMPONENT_GAP_M) / 2.0
-    return edge - abs(item.center_m[1]) - half_width >= settings.crutch_rail_min_m - FIT_EPS_M
+    least = settings.crutch_rail_min_m if layout.pod.is_round else max(settings.crutch_rail_min_m, TAB_ROOM_M)
+    return edge - abs(item.center_m[1]) - half_width >= least - FIT_EPS_M
 
 
 def fits_kit(item: PlacedComponent, layout: AircraftLayout, settings: FabricationSettings) -> bool:
