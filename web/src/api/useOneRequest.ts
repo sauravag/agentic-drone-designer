@@ -1,17 +1,25 @@
 /**
  * One request at a time, for a button that asks the server for one thing: a press while one is in flight sends nothing,
- * and unmounting aborts it and drops its answer. The last failure stays until the next request starts, so the same
- * failure twice in a row is a change that a status region announces.
+ * and cancelling or unmounting aborts it and drops its answer. The last failure stays until the next request starts, so
+ * the same failure twice in a row is a change that a status region announces.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type ReadableFailure, readableFailure } from "./client";
 
+export interface RequestEnds {
+  onFailed?: (failure: ReadableFailure) => void;
+  /** Once a cancelled request has settled; the server may have done what it asked. Called after an unmount too. */
+  onCancelled?: () => void;
+}
+
 export interface OneRequest {
   pending: boolean;
   failure: ReadableFailure | null;
   /** Sends unless one is in flight. `onDone` gets the answer; a failure goes to `failure` instead. */
-  run: <T>(send: (signal: AbortSignal) => Promise<T>, onDone: (answer: T) => void) => void;
+  run: <T>(send: (signal: AbortSignal) => Promise<T>, onDone: (answer: T) => void, ends?: RequestEnds) => void;
+  /** Aborts the request in flight, if any; another can be sent at once. */
+  cancel: () => void;
 }
 
 /** A failure in one line: the message, then the server's field errors. */
@@ -29,7 +37,7 @@ export function useOneRequest(): OneRequest {
     inFlight.current = null;
   }, []);
 
-  const run = useCallback<OneRequest["run"]>((send, onDone) => {
+  const run = useCallback<OneRequest["run"]>((send, onDone, { onFailed, onCancelled } = {}) => {
     if (inFlight.current !== null) return;
     const controller = new AbortController();
     inFlight.current = controller;
@@ -40,15 +48,31 @@ export function useOneRequest(): OneRequest {
     };
     send(controller.signal).then(
       (answer) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          onCancelled?.();
+          return;
+        }
         end(null);
         onDone(answer);
       },
       (error: unknown) => {
-        if (!controller.signal.aborted) end(readableFailure(error));
+        if (controller.signal.aborted) {
+          onCancelled?.();
+          return;
+        }
+        const failure = readableFailure(error);
+        end(failure);
+        onFailed?.(failure);
       },
     );
   }, []);
 
-  return { ...state, run };
+  const cancel = useCallback((): void => {
+    if (inFlight.current === null) return;
+    inFlight.current.abort();
+    inFlight.current = null;
+    setState({ pending: false, failure: null });
+  }, []);
+
+  return { ...state, run, cancel };
 }

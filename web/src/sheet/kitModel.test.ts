@@ -4,7 +4,8 @@ import type { KitForm } from "../api/types";
 import { SCHEMA } from "../test/fixtures";
 import { assumptionBoundsText } from "./assumptionModel";
 import {
-  changedKitCount, ENTER_A_WHOLE_NUMBER, helpBeyondLabel, isBlankRow, isKitChanged, kitErrorKey, kitErrors, kitField,
+  changedKitCount, ENTER_A_WHOLE_NUMBER, firstChangedKitId, helpBeyondLabel, isBlankRow, isKitChanged, kitErrorKey,
+  kitErrors, kitField,
 } from "./kitModel";
 
 const FORM = SCHEMA.fabrication.form!;
@@ -92,4 +93,24 @@ test("help that only repeats the label is not shown twice", () => {
   expect(helpBeyondLabel("Bed width (mm)", "Laser bed width (mm).")).toBe("Laser bed width (mm).");
   expect(helpBeyondLabel("Stringer wood density (kg/m^3)", "Stringer wood density (kg/m^3).")).toBeNull();
   expect(helpBeyondLabel("X", " ")).toBeNull();
+});
+
+describe("firstChangedKitId", () => {
+  const form = SCHEMA.fabrication.form!;
+  const base = form.defaults;
+  const firstOf = (kit: Partial<KitForm>) => firstChangedKitId(form, { ...base, ...kit }, base);
+
+  test("finds the first difference in the order shown", () => {
+    expect(firstOf({})).toBeNull();
+    expect(firstOf({ rods: "3", values: { ...base.values, overwrap_max_layers: 3 } })).toBe("kit-rods");
+    expect(firstOf({ rods: "3", values: { ...base.values, bed_width_m: 500 } })).toBe("kit-bed_width_m");
+    expect(firstOf({ values: { ...base.values, overwrap_max_layers: 3 } })).toBe("kit-overwrap_max_layers");
+  });
+
+  test("a table's first changed or added row, or its Add row button when rows were only removed", () => {
+    const edited = base.tubes.map((row, i) => (i === 1 ? { ...row, "OD (mm)": 99 } : row));
+    expect(firstOf({ tubes: edited })).toBe("kit-tubes.1.0");
+    expect(firstOf({ tubes: [...base.tubes, base.tubes[0]!] })).toBe(`kit-tubes.${base.tubes.length}.0`);
+    expect(firstOf({ tubes: base.tubes.slice(0, -1) })).toBe("kit-tubes-add");
+  });
 });

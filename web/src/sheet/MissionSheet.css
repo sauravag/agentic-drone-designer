@@ -65,9 +65,17 @@
   border: 0;
 }
 
+/* Stays in sight however far the sheet is scrolled: disabled number boxes look much like live ones. */
 .sheet-readonly {
-  margin: 8px 0;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--side);
   color: var(--muted);
+  font-size: 12.5px;
 }
 
 .sheet-legend {

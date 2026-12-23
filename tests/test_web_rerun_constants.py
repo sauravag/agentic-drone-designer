@@ -7,23 +7,27 @@ import pytest
 
 from src.ui import chat_text, edit_change, option_text
 
-RESULTS_DIR: Final[Path] = Path(__file__).resolve().parent.parent / "web" / "src" / "results"
+WEB_SRC: Final[Path] = Path(__file__).resolve().parent.parent / "web" / "src"
 
 # (web file, constant name) -> the Python string it mirrors.
 PINNED: Final[dict[tuple[str, str], str]] = {
-    ("optionsCopy.ts", "EXPLORE_LABEL"): option_text.EXPLORE_LABEL,
-    ("optionsCopy.ts", "EXPLORE_HELP"): option_text.EXPLORE_HELP,
-    ("optionsCopy.ts", "EXPLORE_BUSY_TEXT"): option_text.EXPLORE_BUSY_TEXT,
-    ("optionsCopy.ts", "ALTERNATIVES_HEADING"): option_text.ALTERNATIVES_HEADING,
-    ("optionsCopy.ts", "SELECT_LABEL"): option_text.SELECT_LABEL,
-    ("optionsCopy.ts", "EDIT_LABEL"): edit_change.EDIT_LABEL,
-    ("chatCopy.ts", "REVIEW_CHANGE"): chat_text.REVIEW_CHANGE,
+    ("results/optionsCopy.ts", "EXPLORE_LABEL"): option_text.EXPLORE_LABEL,
+    ("results/optionsCopy.ts", "EXPLORE_HELP"): option_text.EXPLORE_HELP,
+    ("results/optionsCopy.ts", "EXPLORE_BUSY_TEXT"): option_text.EXPLORE_BUSY_TEXT,
+    ("results/optionsCopy.ts", "ALTERNATIVES_HEADING"): option_text.ALTERNATIVES_HEADING,
+    ("results/optionsCopy.ts", "SELECT_LABEL"): option_text.SELECT_LABEL,
+    ("results/optionsCopy.ts", "EDIT_LABEL"): edit_change.EDIT_LABEL,
+    ("results/chatCopy.ts", "REVIEW_CHANGE"): chat_text.REVIEW_CHANGE,
+    ("rerun/rerunCopy.ts", "REVIEW_HEADING"): edit_change.REVIEW_HEADING,
+    ("rerun/rerunCopy.ts", "RERUN_LABEL"): edit_change.RERUN_LABEL,
+    ("rerun/rerunCopy.ts", "CANCEL_LABEL"): edit_change.CANCEL_LABEL,
+    ("rerun/rerunCopy.ts", "RERUN_NOT_STARTED"): edit_change.RERUN_NOT_STARTED,
 }
 
 
 @pytest.mark.parametrize(("file_name", "name"), list(PINNED))
 def test_the_web_copy_matches_the_shared_words(file_name: str, name: str) -> None:
-    source = (RESULTS_DIR / file_name).read_text(encoding="utf-8")
+    source = (WEB_SRC / file_name).read_text(encoding="utf-8")
     match = re.search(rf'^export const {name} =\s*"([^"]+)";', source, re.MULTILINE)
     assert match, f"{file_name} must declare {name}"
     assert match.group(1) == PINNED[(file_name, name)]

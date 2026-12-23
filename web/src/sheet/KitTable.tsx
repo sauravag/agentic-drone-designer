@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { KitCell, KitColumn, KitLimits, KitRow, KitTableSpec } from "../api/types";
 import { formatInputNumber } from "../format/number";
-import { KIT_NOUNS, kitErrorId, kitErrorKey, kitInputId, type KitTableKey } from "./kitModel";
+import { KIT_NOUNS, kitAddRowId, kitErrorId, kitErrorKey, kitInputId, type KitTableKey } from "./kitModel";
 import { NumberInput } from "./NumberInput";
 import { changedOrigin, DEFAULT_WORDS, type ControlProps, type SectionWords } from "./SheetRow";
 import { TextInput } from "./TextInput";
@@ -124,7 +124,7 @@ export function KitTable(props: KitTableProps) {
   const tableId = kitInputId(table.key);
   const titleId = `${tableId}-title`;
   const helpId = `${tableId}-help`;
-  const addId = `${tableId}-add`;
+  const addId = kitAddRowId(table.key);
   const fullId = `${tableId}-full`;
   const { ids, add, remove } = useRowIds(rows.length);
   const isFull = rows.length >= limits.table_rows;

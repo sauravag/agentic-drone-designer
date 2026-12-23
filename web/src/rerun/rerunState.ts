@@ -58,7 +58,8 @@ function edited<K extends "values" | "assumptions" | "knobs">(state: RerunState,
   return next === null ? state : { ...state, [part]: next, review: null };
 }
 
-function isSameSheet(a: RerunState, b: RerunState): boolean {
+/** Whether nothing on the sheet moved between the two; the depth and the review are not on it. */
+export function isSameSheet(a: RerunState, b: RerunState): boolean {
   return a.draft === b.draft && a.values === b.values && a.assumptions === b.assumptions && a.kit === b.kit
     && a.knobs === b.knobs;
 }

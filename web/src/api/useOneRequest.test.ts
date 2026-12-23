@@ -53,3 +53,41 @@ test("unmounting aborts the request and drops its answer", async () => {
   await act(async () => { request.resolve("late"); });
   expect(onDone).not.toHaveBeenCalled();
 });
+
+test("a request reports its failure to the one who asked, as well as keeping it", async () => {
+  const { result } = setUp();
+  const request = held();
+  const onFailed = vi.fn();
+  act(() => { result.current.run(request.send, vi.fn(), { onFailed }); });
+  await act(async () => { request.reject(new ApiRequestError(409, "busy", "Busy.")); });
+  expect(onFailed.mock.calls).toEqual([[{ message: "Busy.", details: [] }]]);
+});
+
+test("cancelling frees the next request at once and drops the old answer, saying when it is settled", async () => {
+  const { result } = setUp();
+  const [first, second] = [held(), held()];
+  const [onDone, onCancelled] = [vi.fn(), vi.fn()];
+  act(() => { result.current.run(first.send, onDone, { onCancelled }); });
+  act(() => { result.current.cancel(); });
+  expect(first.send.mock.calls[0]?.[0].aborted).toBe(true);
+  expect(result.current).toMatchObject({ pending: false, failure: null });
+  act(() => { result.current.run(second.send, onDone); });
+  expect(onCancelled).not.toHaveBeenCalled(); // the server may still be reading it
+  await act(async () => { first.resolve("late"); });
+  expect(onCancelled).toHaveBeenCalledOnce();
+  expect(onDone).not.toHaveBeenCalled();
+  expect(result.current.pending).toBe(true); // the second is not ended by the first's late answer
+});
+
+test("a request cut off by leaving still says when it is settled, by an answer or by the abort", async () => {
+  for (const settle of ["resolve", "reject"] as const) {
+    const { result, unmount } = setUp();
+    const request = held();
+    const [onCancelled, onFailed] = [vi.fn(), vi.fn()];
+    act(() => { result.current.run(request.send, vi.fn(), { onCancelled, onFailed }); });
+    unmount();
+    await act(async () => { request[settle]("late"); });
+    expect(onCancelled).toHaveBeenCalledOnce();
+    expect(onFailed).not.toHaveBeenCalled();
+  }
+});

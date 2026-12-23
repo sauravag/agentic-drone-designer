@@ -25,6 +25,8 @@ export const kitErrorKey = (table: KitTableKey, row: number, column?: number): s
 
 /** The element id of a setting, list or cell, from its error key: its own prefix, as the assumptions have. */
 export const kitInputId = (key: string): string => `kit-${key}`;
+/** The id of a table's "Add row" button. */
+export const kitAddRowId = (table: KitTableKey): string => `${kitInputId(table)}-add`;
 export const kitErrorId = (key: string): string => `${kitInputId(key)}-error`;
 
 /** A setting as an assumption, so one set of bound checks and words serves both. */
@@ -124,6 +126,26 @@ export function isTableChanged(a: readonly KitRow[], b: readonly KitRow[]): bool
 export function isSettingChanged(a: KitForm, b: KitForm, key: string): boolean {
   const [left, right] = [a.values[key] ?? null, b.values[key] ?? null];
   return left === null || right === null ? left !== right : !isSameNumber(left, right);
+}
+
+/** Where a changed table is shown: the first cell of its first changed row, or "Add row" when rows only went. */
+function changedTableId(key: KitTableKey, kit: KitForm, base: KitForm): string {
+  const index = kit[key].findIndex((row, i) => base[key][i] === undefined || !isSameRow(row, base[key][i]!));
+  return index === -1 ? kitAddRowId(key) : kitInputId(kitErrorKey(key, index, 0));
+}
+
+/** The id of the first control that differs from the base's, in the order shown, or null. */
+export function firstChangedKitId(form: KitFormSchema, kit: KitForm, base: KitForm): string | null {
+  const settings = (specs: readonly KitFieldSpec[]): string[] =>
+    specs.filter(({ key }) => isSettingChanged(kit, base, key)).map(({ key }) => kitInputId(key));
+  const ids = [
+    ...settings(form.core),
+    ...form.tables.filter(({ key }) => isTableChanged(kit[key], base[key]))
+      .map(({ key }) => changedTableId(key, kit, base)),
+    ...form.lists.filter(({ key }) => isListChanged(kit[key], base[key])).map(({ key }) => kitInputId(key)),
+    ...settings(form.advanced),
+  ];
+  return ids[0] ?? null;
 }
 
 /** How many settings, tables and lists differ; a table or a list counts once. */
