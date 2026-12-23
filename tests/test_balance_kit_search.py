@@ -123,3 +123,41 @@ def test_an_unbuildable_station_is_booked_and_the_search_goes_on(monkeypatch: py
     assert search.evaluate(BREAK) is None  # its retry station fails too: booked, not raised
     assert "OmlNotWatertightError" in search.reasons
     assert search.evaluate(0.30) is not None  # the search continues
+
+
+# ------------------------------------------------------- a margin in the band beside a collision (Task 8c, round 1) ---
+def _strike_search(monkeypatch: pytest.MonkeyPatch, clear_from: float) -> tuple[build.BalancedDesign, list[float]]:
+    """The margin is a hair over its target up to station 0.36 and 0.02 under it behind that, in the band everywhere;
+    the propeller strikes at every station ahead of `clear_from`. Refining towards the target creeps on from 0.35 by
+    half a thousandth a run. Returns the design and the stations tried, in order."""
+    tried: list[float] = []
+
+    def pack(_s: object, _b: object, _a: object, layout: SimpleNamespace, *_r: object) -> SimpleNamespace:
+        tried.append(layout.wing_station)
+        margin = BAND.target + (2e-4 if layout.wing_station < 0.36 else -0.02)
+        packing = _packing(margin, has_kit=True)
+        strikes = int(layout.wing_station < clear_from)
+        return SimpleNamespace(**{**vars(packing), "interference_count": strikes,
+                                  "is_balanced": packing.is_balanced and not strikes})
+    _run(monkeypatch, SHELL_GROUP, set())  # sets the other stubs
+    monkeypatch.setattr(build, "pack_layout", pack)
+    sizing = SimpleNamespace(dod_group=SHELL_GROUP, fuselage_diameter_m=0.1, kit_pod_anchor_m=None)
+    bom = SimpleNamespace(cruise_propeller=SimpleNamespace(diameter_m=0.3))
+    design = build.balance_design(
+        sizing, bom, lambda _: build.OmlAnalysis(None, Path("oml.vsp3"), Path("oml.step")),  # type: ignore[arg-type]
+        wing_station=FIRST_STATION)
+    return design, tried
+
+
+def test_a_strike_in_the_band_does_not_eat_the_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At 0.35 the margin is in the band and the propeller strikes: a better margin cures nothing, so the search goes on
+    to the scan's other stations and finds the clear one."""
+    design, tried = _strike_search(monkeypatch, clear_from=0.44)
+    assert design.packing.is_balanced and design.layout.wing_station == 0.45
+    assert set(tried) <= {FIRST_STATION, *build.SCAN_STATIONS}
+
+
+def test_a_strike_everywhere_still_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    design, tried = _strike_search(monkeypatch, clear_from=9.0)
+    assert not design.packing.is_balanced and len(tried) <= build.MAX_BALANCE_ITERATIONS
+    assert set(build.SCAN_STATIONS) - {0.10, 0.15} <= set(tried)

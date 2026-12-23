@@ -350,7 +350,7 @@ def test_refine_bisects_across_a_packing_jump_to_a_balanced_station() -> None:
         search.evaluate(station)
     build._refine(search)
     assert not search.done  # the per-scan-station refine never bisects across a jump
-    build._refine(search, allow_jump=True)  # the final, post-scan refine does
+    build._refine(search, is_final=True)  # the final, post-scan refine does
     assert search.done
     balanced = [s for s, d in search.evaluated.items() if d is not None and d.packing.is_balanced]
     assert all(0.40 < s < 0.445 for s in balanced)  # found by bisection, never by a secant across the jump
@@ -368,7 +368,7 @@ def test_refine_stops_when_the_jump_midpoint_cannot_be_packed() -> None:
     search = Unpackable()
     for station in (0.40, 0.45):
         search.evaluate(station)
-    build._refine(search, allow_jump=True)  # must return (no endless re-evaluation of the cached midpoint)
+    build._refine(search, is_final=True)  # must return (no endless re-evaluation of the cached midpoint)
     assert not search.done and len(search.evaluated) == 3
 
 
@@ -396,7 +396,7 @@ def test_jump_bisection_is_capped() -> None:
     search = _JumpWithoutBalancedSide()
     for station in (0.30, 0.35):
         search.evaluate(station)
-    build._refine(search, allow_jump=True)
+    build._refine(search, is_final=True)
     assert len(search.evaluated) - 2 <= build.MAX_JUMP_BISECTIONS
     stations = sorted(search.evaluated)
     assert min(b - a for a, b in zip(stations, stations[1:])) >= build.JUMP_MIN_WIDTH / 2 - 1e-12

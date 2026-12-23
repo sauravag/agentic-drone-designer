@@ -3,8 +3,8 @@ static margin lands inside the layout's static-margin band (the `build_aero_cad`
 
 Static margin has two levers. The packer slides the battery and avionics bay (moves the CG). When
 the fuselage runs out of room for that, this loop slides the wing+tail group (moves the neutral
-point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. The aero analyser is injected so the loop is
-testable without OpenVSP.
+point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. The aero analyser
+is injected so the loop is testable without OpenVSP.
 """
 
 import logging
@@ -247,10 +247,19 @@ def _adjacent_straddles(search: _Search, same_configuration: bool) -> list[tuple
             if _straddles(a, b) and (a.signature() == b.signature()) == same_configuration]
 
 
-def _bracket(search: _Search) -> tuple[BalancedDesign, BalancedDesign] | None:
+def _only_collides(design: BalancedDesign) -> bool:
+    """The static margin is in its band already and something still collides (a propeller strike, say): a better margin
+    does not cure that."""
+    packing = design.packing
+    return packing.band.minimum <= packing.static_margin <= packing.band.maximum and packing.interference_count > 0
+
+
+def _bracket(search: _Search, skip_collisions: bool = False) -> tuple[BalancedDesign, BalancedDesign] | None:
     """Adjacent evaluated stations with SM on opposite sides of the target and the same packing
-    configuration (so a root exists between them), narrowest first."""
-    pairs = _adjacent_straddles(search, same_configuration=True)
+    configuration (so a root exists between them), narrowest first. With `skip_collisions` none that has an end whose
+    margin is in the band and which only collides (`_only_collides`)."""
+    pairs = [pair for pair in _adjacent_straddles(search, same_configuration=True)
+             if not (skip_collisions and any(map(_only_collides, pair)))]
     return min(pairs, key=lambda p: p[1].layout.wing_station - p[0].layout.wing_station) if pairs else None
 
 
@@ -273,14 +282,15 @@ def _seen(search: _Search, station: float) -> bool:
     return round(station, STATION_DECIMALS) in search.evaluated
 
 
-def _refine(search: _Search, allow_jump: bool = False) -> None:
-    """Secant (regula falsi) inside same-configuration brackets, until balanced or out of budget. With
-    `allow_jump` (the final, post-scan refine only, so the scan's budget is never spent on it), a straddle that
-    crosses a configuration change is bisected up to MAX_JUMP_BISECTIONS times to look for a balanced station
-    beside the jump."""
-    jumps_left: int = MAX_JUMP_BISECTIONS if allow_jump else 0
+def _refine(search: _Search, is_final: bool = False) -> None:
+    """Secant (regula falsi) inside same-configuration brackets, until balanced or out of budget. Two kinds of bracket
+    wait for the final, post-scan refine (`is_final`), so that the scan's budget is never spent on them: one with an end
+    whose margin is in the band and which only collides, since homing in on the target cures no collision; and a
+    straddle that crosses a configuration change, bisected up to MAX_JUMP_BISECTIONS times to look for a balanced
+    station beside the jump."""
+    jumps_left: int = MAX_JUMP_BISECTIONS if is_final else 0
     while search.budget_left and not search.done:
-        pair = _bracket(search)
+        pair = _bracket(search, skip_collisions=not is_final)
         if pair is None:
             jump = _jump(search) if jumps_left > 0 else None
             if jump is None:
@@ -309,7 +319,7 @@ def _scan(search: _Search, wing_station: float) -> None:
             break
         search.evaluate(station)
         _refine(search)
-    _refine(search, allow_jump=True)
+    _refine(search, is_final=True)
 
 
 def _infeasibility(search: _Search) -> str:
