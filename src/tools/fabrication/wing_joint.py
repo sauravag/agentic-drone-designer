@@ -17,10 +17,10 @@ from src.tools.clearances import MIN_WEB_M
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication.fuselage_parts import wing_box_mount
 from src.tools.fabrication.overwrap import size_overwrap
-from src.tools.fabrication.side_plate_tabs import least_wood_over_sleeve_m
+from src.tools.fabrication.flat_wing_box import wood_over_m
 from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
-from src.tools.fabrication.tubes import WRAP_SIDES, KitUnavailable, SparPlan, plate_loads
-from src.tools.fabrication.wing_box_bosses import SOCKET_BOSS_WIDTH_M, socket_boss_depth_m
+from src.tools.fabrication.tubes import WRAP_SIDES, KitUnavailable, SparPlan
+from src.tools.fabrication.wing_box_bosses import SOCKET_BOSS_WIDTH_M
 from src.tools.fabrication.wing_joint_loads import joint_cases
 from src.tools.sizing.pod_record import joint_record_of
 from src.tools.sizing.wing_seat import HOLE_ALLOWANCE_M, WingJoint, tube_depth_m
@@ -29,11 +29,11 @@ from src.units import MM_PER_M
 MAX_ROUNDS: Final[int] = 10  # the references need 3 at most
 
 
-def _joint_of(sizing: SizingOutput, spar: SparPlan, wood_over_m: float, settings: FabricationSettings) -> WingJoint:
+def _joint_of(spar: SparPlan, wood_m: float, settings: FabricationSettings) -> WingJoint:
+    """The joint of `spar`. A flat pod's side plates always have a boss: the fore tab's second sheet (`flat_box`)."""
     wrap = size_overwrap(spar.centre_moment_nm, spar.socket, 0.0, settings, fit=False)  # its fit sets the pod's width
-    has_boss: bool = socket_boss_depth_m(spar, settings, plate_loads(sizing, settings)) is not None
     return WingJoint(socket_od_m=spar.socket.od_m, wrap_length_m=WRAP_SIDES * wrap.lap_m,
-                     boss_m=settings.sheet_for("plate").thickness_m if has_boss else 0.0, wood_over_m=wood_over_m)
+                     boss_m=settings.sheet_for("plate").thickness_m, wood_over_m=wood_m)
 
 
 def _strength_spar(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparPlan:
@@ -55,17 +55,15 @@ def _kit_joint(sizing: SizingOutput, layout: AircraftLayout, settings: Fabricati
                             fit_overwrap=False)
     mount = wing_box_mount(layout, spar, settings)
     _check_hole_allowance(mount.holes.socket.diameter_m - spar.socket.od_m, settings)
-    wood_m = least_wood_over_sleeve_m(joint_cases(sizing, layout, spar, settings), mount.y_inner_m + mount.y_outer_m,
-                                      mount.holes.pin.x_m - mount.holes.socket.x_m, settings)
-    return _joint_of(sizing, spar, wood_m, settings)
+    return _joint_of(spar, wood_over_m(joint_cases(sizing, layout, spar, settings), mount, settings), settings)
 
 
 def _check_hole_allowance(over_m: float, settings: FabricationSettings) -> None:
     """Refuses a sleeve's hole that is larger than the tubes' height counts with (`wing_seat.HOLE_ALLOWANCE_M`)."""
     if over_m > HOLE_ALLOWANCE_M:
-        raise KitUnavailable(f"a fit clearance of {settings.fit_clearance_m * MM_PER_M:.2g} mm drills the sleeve's hole "
-                             f"{over_m * MM_PER_M:.2f} mm over its tube; the height of the wing's tubes allows for "
-                             f"{HOLE_ALLOWANCE_M * MM_PER_M:.1f} mm")
+        raise KitUnavailable(f"a fit clearance of {settings.fit_clearance_m * MM_PER_M:.2g} mm drills the sleeve's "
+                             f"hole {over_m * MM_PER_M:.2f} mm over its tube; the height of the wing's tubes allows "
+                             f"for {HOLE_ALLOWANCE_M * MM_PER_M:.1f} mm")
 
 
 def _check_above_crutch(layout: AircraftLayout, joint: WingJoint, settings: FabricationSettings) -> None:
@@ -95,7 +93,7 @@ def settled_joint(sizing: SizingOutput, layout: AircraftLayout, settings: Fabric
     wrap's fit between the plates is left to the caller: it sets the pod's width (`wing_seat.least_pod_width_m`).
     `KitUnavailable` in words when no spar builds there, or when the tubes stand so low that the side plates reach the
     crutch."""
-    joint = _joint_of(sizing, _strength_spar(sizing, layout, settings), MIN_WEB_M, settings)
+    joint = _joint_of(_strength_spar(sizing, layout, settings), MIN_WEB_M, settings)
     for _ in range(MAX_ROUNDS):
         _check_above_crutch(layout, joint, settings)
         following = _next_joint(joint, _kit_joint(sizing, seated_layout(sizing, layout, joint), settings))

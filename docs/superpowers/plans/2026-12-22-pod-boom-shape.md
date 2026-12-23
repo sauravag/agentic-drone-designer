@@ -655,6 +655,21 @@ def test_a_references_wing_passes_through_its_flat_pod(case, station): ...
 - Produces for tests: `flat_design(sizing, bom, pod=None) -> SizingOutput` (the contents' flat pod and its settled
   joint) and `flat_layout(sizing, bom, station) -> AircraftLayout`.
 
+> **As built (2026-12-23), where it differs from the lines below:**
+> - Every flat box has `WM-LT` / `WM-RT`, one piece with the sleeve's boss, and glued strips (cleats) `WM-LCn` / `WM-RCn` where
+>   a plate meets a former. New modules: `flat_box.py` (shapes, `WingBox`, `WingBoxOffSection`), `flat_box_geometry.py`,
+>   `flat_box_checks.py`, `flat_wing_box.py` (`choose_box`, `with_box_report`), `joint_assembly.py`.
+> - The pod's two upper side stringers stop at the wing box: the tubes and plates stand where they ran. A crutch in two
+>   pieces is doubled from below.
+> - The wood round the sleeve is checked up and down apart, on the plane with the greater load. The tubes sit 0.1, 0.8, 3.9 and
+>   8.6 mm lower than the plate's web alone asks (g1, g1_vtail, g1_epp_hand, g1_hand).
+> - **For Tasks 9 and 13:** g1_hand's pod must be about 115.6 mm high, not 114.5 ("reach down to the crutch: the pod ... would
+>   have to be at least ... higher"), and g1_epp_hand's 102.3, not 102.1, for the avionics under the box. Closed g1's rib WR-04
+>   has no room for its wiring hole on a pod under about 114 mm wide. Callers of `wing_box_floor_m` on a flat pod must
+>   pass `choose_box(...).box`.
+> - With the battery behind the tubes the wing bolts go in and out only with the battery out of the pod.
+> - The pin moves forward when the box would reach the taper, so g1_hand still builds at station 0.42 on 687 mm.
+
 - [ ] **Step 1: Write the failing tests** on the saved g1 (111.3 x 103.2 x 687, station 0.36), g1_vtail (116.1 x 107.3 x
   780, 0.43) and g1_hand (122.8 x 114.5 x 780, 0.38). The boom is still a quarter of the pod: if `BM-1` refuses one, use
   an explicit pod that builds and leave the contents' pod to Tasks 9 and 12 (pre-flight M4).

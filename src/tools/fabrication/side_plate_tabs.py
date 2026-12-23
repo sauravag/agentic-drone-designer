@@ -25,12 +25,14 @@ Every ratio is a stress over its allowable, the settings' safety factor included
 1.5 times the average of a rectangle; the wood that a sleeve pushes out is taken at the average on two planes, as the
 kit's R32 rule does (`wing_box_bosses`). `side_plate_geometry` measures the parts as cut, openings and holes included.
 NOT_CHECKED lists what no check covers; `tab_note` puts the result and that list on the build sheet.
+
+A flat-sided pod's kit has more checks (`flat_box_checks`), built with the functions here, and its own report.
 """
 
 import dataclasses
 import math
 from dataclasses import dataclass
-from typing import Callable, Final, Iterable, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, Final, Iterable, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.load_case_basis import PLY_ROLLING_SHEAR_ALLOW_PA, PLY_TENSILE_ALLOW_PA
@@ -38,10 +40,14 @@ from src.tools.fabrication.tubes import RATIO_EPS, KitUnavailable
 from src.tools.fabrication.wing_joint_loads import WINGS, JointCase
 from src.units import MM_PER_M
 
+if TYPE_CHECKING:  # flat_box_checks imports this module
+    from src.tools.fabrication.flat_box_checks import FlatBox
+
 PEAK_SHEAR: Final[float] = 1.5  # a rectangle's greatest shear stress over its average, V Q / (I b)
 BENDING_FACTOR: Final[float] = 6.0  # a rectangle's outer fibre: sigma = 6 M / (b h^2)
 # (sheets in the fore tab, sheets in the fore former), lightest first
 TAB_OPTIONS: Final[tuple[tuple[int, int], ...]] = ((1, 1), (2, 1), (2, 2), (2, 3))
+BOLT_HOLE_NAME: Final[str] = "the wing bolt's hole"
 SHEET_WORDS: Final[dict[int, str]] = {1: "one sheet", 2: "two sheets glued", 3: "three sheets glued"}
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "a built-up wing's ribs where they bear on the spar",
@@ -121,6 +127,7 @@ class TabGeometry:
     plate: Optional[SidePlate] = None  # None: the plate itself is left out
     fore_former: str = "the fore former"  # its label
     fore_wood: Optional[tuple[FormerWood, FormerWood]] = None  # the fore former's round a slot one and two sheets wide
+    flat: Optional["FlatBox"] = None  # what only a flat pod's kit has measured
 
     def __post_init__(self) -> None:
         sizes = (self.tab_height_m, self.gap_m, self.plate_span_m)
@@ -138,6 +145,9 @@ class TabCheck:
     ratio: float
     case: str
     load_n: float
+
+
+ChecksOf = Callable[[TabGeometry, Sequence[JointCase], FabricationSettings], tuple[TabCheck, ...]]
 
 
 class TabRefusal(KitUnavailable):
@@ -165,21 +175,21 @@ def pin_tab_load_n(case: JointCase, geometry: TabGeometry) -> float:
     return (side_load_n(case, geometry) * geometry.socket_m + abs(case.torque_nm) / WINGS) / geometry.gap_m
 
 
-def _torque_pair_n(case: JointCase, lever_m: float) -> float:
+def torque_pair_n(case: JointCase, lever_m: float) -> float:
     """The pair of forces, `lever_m` apart, that holds one side's torque."""
     torque_nm = abs(case.torque_nm) / WINGS
     return 0.0 if torque_nm == 0.0 else math.inf if lever_m == 0.0 else torque_nm / lever_m
 
 
-def _sleeve_load_n(case: JointCase, plate_span_m: float, pin_lever_m: float) -> float:
-    return _side_load_n(case, plate_span_m) + _torque_pair_n(case, pin_lever_m)
+def pin_lever_m(geometry: TabGeometry, plate: SidePlate) -> float:
+    """From the sleeve to the pin."""
+    return abs(geometry.gap_m - geometry.socket_m - plate.pin_from_pin_tab_m)
 
 
 def sleeve_load_n(case: JointCase, geometry: TabGeometry, plate: SidePlate) -> float:
     """What the sleeve puts on the heavier side's plate at most: its lift, and the torque's force when sleeve and pin
     hold the torque between them."""
-    lever_m = abs(geometry.gap_m - geometry.socket_m - plate.pin_from_pin_tab_m)
-    return _sleeve_load_n(case, geometry.plate_span_m, lever_m)
+    return _side_load_n(case, geometry.plate_span_m) + torque_pair_n(case, pin_lever_m(geometry, plate))
 
 
 def _aft_moment_nm(case: JointCase, geometry: TabGeometry, plate: SidePlate, at_m: float) -> float:
@@ -192,7 +202,7 @@ def _aft_moment_nm(case: JointCase, geometry: TabGeometry, plate: SidePlate, at_
 
     def moment(partner_m: float, way: float) -> float:
         """With the pair's other force `partner_m` ahead of the pin tab."""
-        pair_n = _torque_pair_n(case, partner_m - pin_m)
+        pair_n = torque_pair_n(case, partner_m - pin_m)
         if math.isinf(pair_n):
             return math.inf
         behind_nm = pair_n * (max(0.0, at_m - pin_m) - max(0.0, at_m - partner_m))
@@ -202,12 +212,12 @@ def _aft_moment_nm(case: JointCase, geometry: TabGeometry, plate: SidePlate, at_
 
 
 # ----------------------------------------------------------------------------------------------- the checks ---
-def _ratio(load_n: float, area_m2: float, allowable_pa: float, settings: FabricationSettings) -> float:
+def ratio(load_n: float, area_m2: float, allowable_pa: float, settings: FabricationSettings) -> float:
     """The stress `load_n / area_m2` over the allowable, with the safety factor; without any wood there, infinite."""
     return math.inf if area_m2 <= 0.0 else load_n / area_m2 * settings.safety_factor / allowable_pa
 
 
-def _ply_glue_pa(settings: FabricationSettings) -> float:
+def ply_glue_pa(settings: FabricationSettings) -> float:
     """Plywood glued face to face: the epoxy, or the face plies when they give way first (they do)."""
     return min(settings.epoxy_lap_shear_pa, PLY_ROLLING_SHEAR_ALLOW_PA)
 
@@ -218,10 +228,10 @@ def _lap_ratio(load_n: float, lap: GluePatch, ahead_m: float, settings: Fabricat
     if min(lap.area_m2, lap.polar_m4) <= 0.0:
         return math.inf
     stress_pa = load_n * (1.0 / lap.area_m2 + (ahead_m + lap.arm_m) * lap.reach_m / lap.polar_m4)
-    return stress_pa * settings.safety_factor / _ply_glue_pa(settings)
+    return stress_pa * settings.safety_factor / ply_glue_pa(settings)
 
 
-def _worst(name: str, cases: Sequence[JointCase], load_of: Callable[[JointCase], float],
+def worst_case(name: str, cases: Sequence[JointCase], load_of: Callable[[JointCase], float],
            ratio_of: Callable[[float], float]) -> TabCheck:
     """The check in the case with the greatest load (every ratio grows with its load)."""
     case = max(cases, key=load_of)
@@ -229,7 +239,7 @@ def _worst(name: str, cases: Sequence[JointCase], load_of: Callable[[JointCase],
     return TabCheck(name, ratio_of(load), case.name, load)
 
 
-def _one_tab(place: str, wood: FormerWood, sheets: tuple[int, int], height_m: float, cases: Sequence[JointCase],
+def one_tab(place: str, wood: FormerWood, sheets: tuple[int, int], height_m: float, cases: Sequence[JointCase],
              load_of: Callable[[JointCase], float], settings: FabricationSettings) -> tuple[TabCheck, ...]:
     """The checks of one tab, `sheets` = (its own, its former's), and of the former's wood round it."""
     tab_t = sheets[0] * settings.sheet_for("plate").thickness_m
@@ -244,11 +254,11 @@ def _one_tab(place: str, wood: FormerWood, sheets: tuple[int, int], height_m: fl
             (f"{former} beside the tab", 1.0, wood.posts_m * former_t, PLY_TENSILE_ALLOW_PA))
 
     def check(name: str, factor: float, area_m2: float, allowable_pa: float) -> TabCheck:
-        return _worst(name, cases, load_of, lambda load: _ratio(factor * load, area_m2, allowable_pa, settings))
+        return worst_case(name, cases, load_of, lambda load: ratio(factor * load, area_m2, allowable_pa, settings))
     return tuple(check(*row) for row in rows)
 
 
-def _ahead_of_the_sleeve(geometry: TabGeometry, plate: SidePlate, cases: Sequence[JointCase],
+def ahead_of_the_sleeve(geometry: TabGeometry, plate: SidePlate, cases: Sequence[JointCase],
                          settings: FabricationSettings) -> tuple[TabCheck, ...]:
     """The plate from the fore tab to the sleeve's hole, and the second tab sheet's glue on it."""
     t, n = settings.sheet_for("plate").thickness_m, geometry.tab_sheets
@@ -259,25 +269,25 @@ def _ahead_of_the_sleeve(geometry: TabGeometry, plate: SidePlate, cases: Sequenc
     wood_m2 = min(plate.over_m + plate.boss_over_m, plate.under_m + plate.boss_under_m) * t
     lever_m = plate.hole_m + 0.5 * (plate.over_m + plate.under_m)
     checks = (
-        _worst("plate ahead of the sleeve", cases, load,
-               lambda f: _ratio(PEAK_SHEAR * f, plate.depth_m * n * t, settings.ply_shear_allow_pa, settings)),
-        _worst("plate across the sleeve's hole", cases, load,
-               lambda f: _ratio(f * geometry.socket_m / lever_m, wood_m2, PLY_TENSILE_ALLOW_PA, settings)))
+        worst_case("plate ahead of the sleeve", cases, load,
+               lambda f: ratio(PEAK_SHEAR * f, plate.depth_m * n * t, settings.ply_shear_allow_pa, settings)),
+        worst_case("plate across the sleeve's hole", cases, load,
+               lambda f: ratio(f * geometry.socket_m / lever_m, wood_m2, PLY_TENSILE_ALLOW_PA, settings)))
     if n == 1:
         return checks
-    return (*checks, _worst("second tab sheet's glue", cases, load,
+    return (*checks, worst_case("second tab sheet's glue", cases, load,
                             lambda f: _lap_ratio(f * (n - 1) / n, plate.lap, 0.5 * former_t, settings)))
 
 
 def tab_checks(geometry: TabGeometry, cases: Sequence[JointCase],
                settings: FabricationSettings) -> tuple[TabCheck, ...]:
     """Every check that sheets on the fore tab and in the fore former can cure, each at its worst case."""
-    fore = _one_tab("fore", FormerWood(geometry.wood_over_m, geometry.posts_m),
+    fore = one_tab("fore", FormerWood(geometry.wood_over_m, geometry.posts_m),
                     (geometry.tab_sheets, geometry.former_sheets), geometry.tab_height_m, cases,
                     lambda case: fore_tab_load_n(case, geometry), settings)
-    pin = _one_tab("pin", geometry.pin_former or FormerWood(geometry.wood_over_m, geometry.posts_m), (1, 1),
+    pin = one_tab("pin", geometry.pin_former or FormerWood(geometry.wood_over_m, geometry.posts_m), (1, 1),
                    geometry.tab_height_m, cases, lambda case: pin_tab_load_n(case, geometry), settings)
-    plate = () if geometry.plate is None else _ahead_of_the_sleeve(geometry, geometry.plate, cases, settings)
+    plate = () if geometry.plate is None else ahead_of_the_sleeve(geometry, geometry.plate, cases, settings)
     return (*fore, *plate, *pin)
 
 
@@ -294,15 +304,22 @@ def _section_modulus_m3(hole: PlateHole, thickness_m: float) -> float:
 
 def _over_the_sleeve_ratio(load_n: float, wood_m: float, settings: FabricationSettings) -> float:
     """The sleeve pushing `wood_m` of wood, the plate's and the boss's added, out over its hole along two planes."""
-    return _ratio(load_n, 2.0 * wood_m * settings.sheet_for("plate").thickness_m, settings.ply_shear_allow_pa, settings)
+    return ratio(load_n, 2.0 * wood_m * settings.sheet_for("plate").thickness_m, settings.ply_shear_allow_pa, settings)
 
 
-def least_wood_over_sleeve_m(cases: Sequence[JointCase], plate_span_m: float, pin_lever_m: float,
-                             settings: FabricationSettings) -> float:
-    """The wood over the sleeve's hole, the plate's and the boss's added, at which the check "plate over the sleeve"
-    (`plate_checks`) is just at its limit. `pin_lever_m`: from the spar's axis to the pin."""
-    load_n = max(_sleeve_load_n(case, plate_span_m, pin_lever_m) for case in cases)
-    return _over_the_sleeve_ratio(load_n, 1.0, settings)  # the stress goes with one over the wood
+def hole_checks(geometry: TabGeometry, plate: SidePlate, cases: Sequence[JointCase],
+                settings: FabricationSettings) -> tuple[TabCheck, ...]:
+    """The plate bent across its small holes, the pin's and the wing bolt's."""
+    checks = []
+    for hole in plate.holes:
+        modulus = _section_modulus_m3(hole, settings.sheet_for("plate").thickness_m)
+
+        def moment(case: JointCase, hole: PlateHole = hole) -> float:
+            return _aft_moment_nm(case, geometry, plate, hole.from_pin_tab_m)
+        worst = max(cases, key=moment)
+        checks += [TabCheck(f"plate across {hole.name}", ratio(moment(worst), modulus, PLY_TENSILE_ALLOW_PA, settings),
+                            worst.name, pin_tab_load_n(worst, geometry))]
+    return tuple(checks)
 
 
 def plate_checks(geometry: TabGeometry, cases: Sequence[JointCase],
@@ -316,30 +333,19 @@ def plate_checks(geometry: TabGeometry, cases: Sequence[JointCase],
 
     def load(case: JointCase) -> float:
         return sleeve_load_n(case, geometry, plate)
-
-    def pin_load(case: JointCase) -> float:
-        return pin_tab_load_n(case, geometry)
     over_m = min(plate.over_m + plate.boss_over_m, plate.under_m + plate.boss_under_m)
     has_boss: bool = plate.boss_glue_m2 > 0.0
     boss_share = max(0.5, plate.boss_over_m / (plate.boss_over_m + plate.over_m)) if has_boss else 0.0
     checks = [
-        _worst("plate bearing under the sleeve", cases, load,
-               lambda v: _ratio(v, plate.sleeve_od_m * (2.0 if has_boss else 1.0) * t, settings.ply_bearing_allow_pa,
+        worst_case("plate bearing under the sleeve", cases, load,
+               lambda v: ratio(v, plate.sleeve_od_m * (2.0 if has_boss else 1.0) * t, settings.ply_bearing_allow_pa,
                                 settings)),
-        _worst("plate over the sleeve", cases, load,
+        worst_case("plate over the sleeve", cases, load,
                lambda v: _over_the_sleeve_ratio(v, over_m, settings))]
     if has_boss:
-        checks += [_worst("sleeve boss's glue", cases, load,
-                          lambda v: _ratio(boss_share * v, plate.boss_glue_m2, _ply_glue_pa(settings), settings))]
-    for hole in plate.holes:
-        modulus = _section_modulus_m3(hole, t)
-
-        def moment(case: JointCase, hole: PlateHole = hole) -> float:
-            return _aft_moment_nm(case, geometry, plate, hole.from_pin_tab_m)
-        worst = max(cases, key=moment)
-        checks += [TabCheck(f"plate across {hole.name}", _ratio(moment(worst), modulus, PLY_TENSILE_ALLOW_PA, settings),
-                            worst.name, pin_load(worst))]
-    return tuple(checks)
+        checks += [worst_case("sleeve boss's glue", cases, load,
+                          lambda v: ratio(boss_share * v, plate.boss_glue_m2, ply_glue_pa(settings), settings))]
+    return (*checks, *hole_checks(geometry, plate, cases, settings))
 
 
 # ------------------------------------------------------------------------------------------------- the cure ---
@@ -347,18 +353,19 @@ def worst_check(checks: Iterable[TabCheck]) -> TabCheck:
     return max(checks, key=lambda check: check.ratio)
 
 
-def _passes(checks: Iterable[TabCheck]) -> bool:
+def passes(checks: Iterable[TabCheck]) -> bool:
     return all(check.ratio <= 1.0 + RATIO_EPS for check in checks)
 
 
 def choose_tabs(geometry_of: Callable[[int, int], TabGeometry], cases: Sequence[JointCase],
-                settings: FabricationSettings) -> TabGeometry:
-    """The first of TAB_OPTIONS whose `tab_checks` all pass. It does not look at `plate_checks`, which no number of tab
+                settings: FabricationSettings, options: Sequence[tuple[int, int]] = TAB_OPTIONS,
+                checks_of: ChecksOf = tab_checks) -> TabGeometry:
+    """The first of `options` whose `checks_of` all pass. It does not look at `plate_checks`, which no number of tab
     sheets cures: whoever builds the plate has to pass those as well."""
-    for tab_sheets, former_sheets in TAB_OPTIONS:
+    for tab_sheets, former_sheets in options:
         geometry = geometry_of(tab_sheets, former_sheets)
-        checks = tab_checks(geometry, cases, settings)
-        if _passes(checks):
+        checks = checks_of(geometry, cases, settings)
+        if passes(checks):
             return geometry
     worst = worst_check(checks)
     raise TabRefusal(f"the side plates' tabs: {worst.name} is {worst.ratio:.2f} times its limit in {worst.case} "
@@ -442,15 +449,15 @@ def tab_report(geometry: TabGeometry, cases: Sequence[JointCase], settings: Fabr
     """The joint's worst check and, when it is over the limit, why the kit is not ready to build and what cures it."""
     tabs, plate = tab_checks(geometry, cases, settings), plate_checks(geometry, cases, settings)
     worst = worst_check((*tabs, *plate))
-    if _passes((*tabs, *plate)):
+    if passes((*tabs, *plate)):
         return TabReport(worst, None)
-    sentences, has_cure = [], _passes(plate)
-    if not _passes(tabs):
+    sentences, has_cure = [], passes(plate)
+    if not passes(tabs):
         cure = _cure_text(geometry, cases, settings)
         has_cure = has_cure and cure is not None
         sentences += [_over_text(worst_check(tabs), "one tab", settings),
                       cure or "No number of sheets in the tabs and the former cures it"]
-    if not _passes(plate):
+    if not passes(plate):
         sentences += [_over_text(worst_check(plate), "one plate", settings), "More sheets in the tabs do not cure that"]
     if not has_cure:
         sentences += ["Do not fly this kit"]

@@ -17,6 +17,7 @@ whole set (`fuselage_parts`; frame convention: see `kit.py`).
   on each plate's inner face; none is cut when the plate suffices. R31 pin bosses `WM-RPD` / `WM-LPD` likewise.
   Each plate also carries the R36 wing bolt's M5 clearance hole between the socket and the pin; the bolt's washer
   seats on the inner face clear of the bosses, and its head clear of every component (`wing_retention`).
+  In a flat-sided pod the box has more parts, and the plates other edges: `flat_box`.
 - Boom mounts `BM-1`, `BM-2`: 3 mm bulkheads in the tail cone carrying the stock tail-boom tube, one just aft of
   the boom root, one as far aft as a MIN_WEB_M rim around the boom hole allows (at least 30 mm apart).
 
@@ -34,6 +35,8 @@ from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import TAIL_BOOM_START_FRACTION, AircraftLayout
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
 from src.tools.fabrication.crutch import crutch_part
+from src.tools.fabrication.flat_box import (WingBox, check_on_section, cleat_places, cleats, flat_mount, fore_sheets,
+                                               plate_body)
 from src.tools.fabrication.formers import (
     WEB_TEXT,
     Cut,
@@ -71,7 +74,7 @@ from src.tools.fabrication.tubes import (
     boom_tube,
 )
 from src.tools.fabrication.overwrap import overwrap_layers, size_overwrap
-from src.tools.fabrication.pin_holes import hole_tab_bottom_m, hole_tabs
+from src.tools.fabrication.pin_holes import hole_tab_bottom_m, hole_tabs, pin_boss_width_m
 from src.tools.fabrication.surface_holes import line_lean
 from src.tools.fabrication.wing_parts import (
     pin_hole_m,
@@ -180,12 +183,13 @@ def _bolt_band_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSe
 
 
 def former_stations(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings,
-                    components: Sequence[PlacedComponent] = ()) -> tuple[float, ...]:
+                    components: Sequence[PlacedComponent] = (), box: WingBox = WingBox()) -> tuple[float, ...]:
     """Firewall station first (`firewall_station`, taking the place of the first regular station), then every
     FORMER_PITCH_M from FIRST_FORMER_FRACTION up to TAIL_BOOM_START_FRACTION of the length (and clear of the boom
     root), plus the two socket stations and the pin station (`mount_stations`). Regular stations within
     STATION_MERGE_M of those, between the two socket stations, or whose slab meets the wing bolt's band
     (`_bolt_band_m`, R38) are dropped, so no former meets the socket or the bolt.
+    The forward socket former's extra sheets (`box`, flat pods) stand ahead of its station and count as part of it.
     Mandatory stations closer than STATION_MERGE_M, a wing box ahead of the firewall or aft of the boom root (or the
     pod's end) raise `KitUnavailable`."""
     length, t = layout.fuselage_length_m, settings.sheet_for("former").thickness_m
@@ -195,13 +199,14 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
     count = math.floor((last - first) / FORMER_PITCH_M + STATION_EPS) + 1
     firewall = firewall_station(layout, settings, components)
     fore, aft, pin = mount_stations(layout, spar)
-    _check_layout_order(layout, firewall, fore, pin + t)
-    _check_no_collision((firewall, fore, aft, pin))
+    front = fore if layout.pod.is_round else fore - (box.former_sheets - 1) * t
+    _check_layout_order(layout, firewall, front, pin + t)
+    _check_no_collision((firewall, front, aft, pin))
 
     bolt_lo, bolt_hi = _bolt_band_m(layout, spar, settings)
 
     def is_kept(x: float) -> bool:
-        near = any(abs(x - m) < STATION_MERGE_M for m in (firewall, fore, aft, pin))
+        near = any(abs(x - m) < STATION_MERGE_M for m in (firewall, front, aft, pin))
         on_bolt = x < bolt_hi and x + t > bolt_lo  # R38: the slab would stand in the wing bolt's path
         return not (near or fore < x < aft or on_bolt)
 
@@ -277,12 +282,16 @@ def _plate_outer_y(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
     return lo
 
 
-def wing_box_mount(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> Mount:
+def wing_box_mount(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings,
+                   box: WingBox = WingBox()) -> Mount:
     """R12 wing-box plate: from the forward socket former to the pin former (tabbed into both), z from below the
-    socket hole (MIN_WEB_M under it) up to the rim line, so components on the axis pass underneath."""
+    socket hole (MIN_WEB_M under it) up to the rim line, so components on the axis pass underneath. In a flat pod with
+    `box`'s sheets and wood (`flat_box.flat_mount`); a round pod's does not depend on it."""
     fore, _, pin_station = mount_stations(layout, spar)
     t_former, t_plate = settings.sheet_for("former").thickness_m, settings.sheet_for("plate").thickness_m
     x_max = pin_station + t_former
+    if not layout.pod.is_round:
+        check_on_section(layout.pod, fore, x_max)  # before the taper's lower rim refuses the plates for another reason
     rim = layout.pod.min_section(fore, x_max).inset(settings.fuselage_cover_thickness_m).inset(MIN_WEB_M)
     y_outer = _plate_outer_y(layout, spar, settings, rim)
     holes = _plate_holes(layout, spar, settings, y_outer - t_plate / 2.0)
@@ -293,13 +302,18 @@ def wing_box_mount(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
     tab_z = (z_bottom + MOUNT_TAB_INSET_M, z_top - MOUNT_TAB_INSET_M)
     if tab_z[1] - tab_z[0] < MOUNT_TAB_MIN_HEIGHT_M:
         raise StationRefusal(f"the wing-box plates are too shallow ({(z_top - z_bottom) * 1e3:.1f} mm) for their tabs")
-    return Mount(fore, x_max, (fore + t_former, pin_station), (z_bottom, z_top), tab_z,
+    mount = Mount(fore, x_max, (fore + t_former, pin_station), (z_bottom, z_top), tab_z,
                   y_outer - t_plate, y_outer, holes)
+    if layout.pod.is_round:
+        return mount
+    return flat_mount(mount, _inner_face_holes(layout, spar, settings, mount).socket, box, layout.pod, settings)
 
 
 def _plate_gap_m(mount: Mount, depth_m: Optional[float], settings: FabricationSettings) -> float:
-    """Clear width between the wing-box plates' inner faces, or the socket bosses' (plate stock) when fitted."""
-    boss_m = 0.0 if depth_m is None else settings.sheet_for("plate").thickness_m
+    """Clear width between the wing-box plates' inner faces, or the socket bosses' (plate stock) when fitted. A flat
+    pod's plates always have them, in one piece with the fore tab's second sheet."""
+    has_boss = depth_m is not None or mount.tab_sheets > 1
+    boss_m = settings.sheet_for("plate").thickness_m if has_boss else 0.0
     return 2.0 * (mount.y_inner_m - boss_m)
 
 
@@ -310,23 +324,25 @@ def wing_box_plate_gap_m(layout: AircraftLayout, spar: SparPlan, settings: Fabri
 
 
 def wing_box_floor_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings,
-                     loads: PlateLoads, *, fit_overwrap: bool = True) -> float:
+                     loads: PlateLoads, *, fit_overwrap: bool = True, box: WingBox = WingBox()) -> float:
     """Lowest z of the wing-box structure a component must pass beneath: the plates' bottom edge, the wing bolt's
     head and washer inside the plates (R38), the socket bosses' bottom when `loads` need them (R32), or the underside
     of the socket tubes' centreline overwrap (R24, at its wrapped OD), where they sit lowest (the dihedral lifts them
     outboard). Pin bosses stay within the plates. Raises `KitUnavailable` when no overwrap within the layer cap
     carries the centreline moment, the overwrap is longer than the plate gap (`OverwrapGap`; unchecked when
     `fit_overwrap` is False), no boss suffices, or the boss's skirt would reach the crutch (the kit's own checks, so
-    pod sizing never accepts a pod the kit rejects)."""
+    pod sizing never accepts a pod the kit rejects). In a flat pod plates and bosses end at `box`'s keel."""
     wrap_m = overwrap_layers(spar.centre_moment_nm, spar.socket, settings) * settings.overwrap_layer_thickness_m
-    mount = wing_box_mount(layout, spar, settings)
-    depth = socket_boss_depth_m(spar, settings, loads)
+    mount = wing_box_mount(layout, spar, settings, box)
+    depth = socket_boss_depth_m(spar, settings, loads) if layout.pod.is_round else None
     size_overwrap(spar.centre_moment_nm, spar.socket, _plate_gap_m(mount, depth, settings), settings,  # R24 fit
                   fit=fit_overwrap)
     bolt = _inner_face_holes(layout, spar, settings, mount).bolt  # R38: the head and washer stand inboard of it
     floors = [hole_tab_bottom_m(*mount.holes[1:], mount.z_m[0], settings.sheet_for("plate").thickness_m),  # K-45
               socket_axis_m(layout, 0.0)[1] - spar.socket.od_m / 2.0 - wrap_m,
               bolt.y_m - spar.bolt.size.washer_diameter_m / 2.0]
+    if not layout.pod.is_round:
+        floors.append(mount.lowest_z_m)
     if depth is not None:
         hole = _inner_face_holes(layout, spar, settings, mount).socket
         check_skirt_clears_crutch(hole, depth, settings.sheet_for("crutch").thickness_m)  # as the kit will (M7)
@@ -338,7 +354,8 @@ def _plate_component_cuts(frame: Frame, side: int) -> list[Cut]:
     """xz openings for components whose box (grown by half the gap) reaches into this side's plate slab."""
     m, gap = frame.mount, COMPONENT_GAP_M / 2.0
     y0, y1 = sorted((side * m.y_inner_m, side * m.y_outer_m))
-    floor = hole_tab_bottom_m(*m.holes[1:], m.z_m[0], m.y_outer_m - m.y_inner_m)  # K-45: down to any hole tab
+    # K-45: down to any hole tab
+    floor = min(m.lowest_z_m, hole_tab_bottom_m(*m.holes[1:], m.z_m[0], m.y_outer_m - m.y_inner_m))
     hits = [c for c in frame.components if overlaps(c, 0, m.x_min_m, m.x_max_m, gap)
             and overlaps(c, 1, y0, y1, gap) and overlaps(c, 2, floor, m.z_m[1], gap)]
     return [(c.name, rect_face(c.x_min - gap, c.center_m[2] - c.size_m[2] / 2.0 - gap,
@@ -348,8 +365,8 @@ def _plate_component_cuts(frame: Frame, side: int) -> list[Cut]:
 def _mount_plate(frame: Frame, side: int) -> KitPart:
     m = frame.mount
     label = "WM-R" if side > 0 else "WM-L"
-    body = rect_face(m.body_x_m[0], m.z_m[0], m.body_x_m[1], m.z_m[1])
-    tabs = (rect_face(m.x_min_m, m.tab_z_m[0], m.body_x_m[0], m.tab_z_m[1]),
+    body, (fore_low, fore_high, _) = plate_body(m), m.tab_at(is_fore=True)
+    tabs = (rect_face(m.x_min_m, fore_low, m.body_x_m[0], fore_high),
             rect_face(m.body_x_m[1], m.tab_z_m[0], m.x_max_m, m.tab_z_m[1]))
     grown = hole_tabs(*m.holes[1:], m.body_x_m, m.z_m[0], m.y_outer_m - m.y_inner_m, frame.crutch_t_m, label)
     plain = single_face(body.fuse(*tabs, *grown).clean(), label)
@@ -399,6 +416,19 @@ def _wing_box_bosses(frame: Frame, spar: SparPlan, loads: PlateLoads,
     return parts
 
 
+def _flat_box_parts(frame: Frame, spar: SparPlan, plates: dict[int, KitPart]) -> list[KitPart]:
+    """What a flat pod's side plates carry on their inner faces (`flat_box`): the fore tab's second sheets with the
+    sleeve's bosses, R31 pin bosses when the pin needs them, and the cleats."""
+    m, settings = frame.mount, frame.settings
+    inner = _inner_face_holes(frame.layout, spar, settings, m)
+    blanks = pin_boss_blanks(plates, m.holes.pin, inner.pin, m.holes.bolt, spar.pin, settings)
+    pin_bosses = _bosses(frame, inner.pin, blanks, dict(zip((1, -1), PIN_BOSS_LABELS))) if blanks else []
+    layers = overwrap_layers(spar.centre_moment_nm, spar.socket, settings)
+    wrap_od = spar.socket.od_m + 2.0 * layers * settings.overwrap_layer_thickness_m
+    places = cleat_places(frame, spar, wrap_od, inner, pin_boss_width_m(inner.pin.diameter_m) if blanks else 0.0)
+    return [*fore_sheets(frame, inner.socket), *pin_bosses, *cleats(frame, places)]
+
+
 def _check_bolt_seats(frame: Frame, spar: SparPlan, bosses: Sequence[KitPart]) -> None:
     """R36: the bolt's washer seats on each plate's inner face MIN_WEB_M clear of the socket, the pin and every boss,
     and its head (BOLT_HEAD_STACK_M proud of that face) is clear of every component."""
@@ -442,25 +472,30 @@ def _boom_mount_parts(frame: Frame) -> list[KitPart]:
 # ------------------------------------------------------------------------------------------ API ---
 def fuselage_parts(
     layout: AircraftLayout, spar: SparPlan, components: Sequence[PlacedComponent], settings: FabricationSettings,
-    *, loads: PlateLoads, plates_only: bool = False,
+    *, loads: PlateLoads, plates_only: bool = False, box: WingBox = WingBox(), box_only: bool = False,
 ) -> tuple[KitPart, ...]:
     """Crutch `C-1`, half-formers `F-nnU`/`F-nnL`, firewall `FW-1a`/`FW-1b`, wing-box plates `WM-L`/`WM-R` (plus
     socket bosses `WM-LD`/`WM-RD` when the plates alone cannot bear `loads`, R27/R32, and pin bosses `WM-LPD`/`WM-RPD`
     when the pin needs them, R31) and boom mounts `BM-1`/`BM-2`; only the plates and their bosses with `plates_only`
     (the pin station search, K-46). Every component crossing a former, the crutch or a plate gets an opening there;
     with no components the formers carry only lightening holes (plus stringer notches and the wing-box slots).
+    On a flat pod with the wing box `box` says, whose bosses are `WM-LT`/`WM-RT` instead; `box_only` then leaves out all
+    but the plates, what is glued on them, and the upper halves of the two formers that hold their tabs.
     """
     frame = Frame(
         layout=layout, settings=settings, components=tuple(components),
-        stations=former_stations(layout, spar, settings, components),
-        boom_mounts=_boom_mount_stations(layout, settings), mount=wing_box_mount(layout, spar, settings),
+        stations=former_stations(layout, spar, settings, components, box),
+        boom_mounts=_boom_mount_stations(layout, settings), mount=wing_box_mount(layout, spar, settings, box),
         crutch_t_m=settings.sheet_for("crutch").thickness_m, former_t_m=settings.sheet_for("former").thickness_m,
         bulkhead_t_m=settings.sheet_for("bulkhead").thickness_m,
     )
-    formers = () if plates_only else half_formers(frame)  # first: a too-big component names the former it breaks
+    holders = (frame.mount.body_x_m[0] - frame.former_t_m, frame.mount.body_x_m[1]) if box_only else None
+    # first: a too-big component names the former it breaks
+    formers = () if plates_only else half_formers(frame, holders)
     plates = {side: _mount_plate(frame, side) for side in (-1, 1)}
-    bosses = _wing_box_bosses(frame, spar, loads, plates)
+    bosses = (_wing_box_bosses(frame, spar, loads, plates) if layout.pod.is_round else
+              _flat_box_parts(frame, spar, plates))
     _check_bolt_seats(frame, spar, bosses)
-    if plates_only:
-        return plates[-1], plates[1], *bosses
+    if plates_only or box_only:
+        return *formers, plates[-1], plates[1], *bosses
     return (crutch_part(frame), *formers, *_firewall(frame), plates[-1], plates[1], *bosses, *_boom_mount_parts(frame))

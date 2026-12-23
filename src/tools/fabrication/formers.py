@@ -7,6 +7,11 @@ the yz plane and extrudes aft (local X -> y, local Y -> z, local Z -> +x), so it
 outline is the section there less the cover. A component cutting a half-former in two gives pieces `F-nnLa`, `F-nnLb`,
 each held by its own tab.
 
+In a flat-sided pod (`flat_box`) the former ahead of the wing's sleeve may have extra sheets glued to its front face,
+`F-nnU2` and `F-nnU3`: its upper half again without the tabs, so the crutch keeps its slots. From there to the former
+behind the pin the side plates stand where the pod's upper side stringers would run, so those formers have no notch for
+them and the stringers stop at the wing box.
+
 Every component whose box crosses a former, the crutch or a plate gets an opening (or a notch where it breaks
 through the outline); openings, slots and notches keep a MIN_WEB_M web, and anything that would break a part
 raises `KitUnavailable`. Slots are cut at the mating stock's nominal thickness; kerf is applied at
@@ -34,7 +39,7 @@ from src.tools.fabrication.rib_outline import (
     single_face,
 )
 from src.tools.fabrication.skin import FULL_TURN_DEG, section_face
-from src.tools.fabrication.tubes import AREA_EPS_M2, MIN_WEB_M, KitUnavailable
+from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M, MIN_WEB_M, KitUnavailable
 from src.tools.sizing.pod_shape import PodSection
 
 STRINGER_COUNT: Final[int] = 8
@@ -43,6 +48,7 @@ CRUTCH_TAIL_MARGIN_M: Final[float] = 0.010  # crutch runs this far past the last
 # (r/R, deg); on a flat pod the share of the half width and height
 LIGHTENING_POLAR: Final[tuple[tuple[float, float], ...]] = ((0.50, 90.0), (0.62, 35.0), (0.62, 145.0))
 REACH_FACTOR: Final[float] = 2.0  # half-plane cutters extend this many half sides
+SIDE_STRINGERS: Final[tuple[int, int]] = (0, STRINGER_COUNT // 2 - 1)  # a flat pod's two on its sides, above the crutch
 UP: Final[int] = 1
 DOWN: Final[int] = -1
 WEB_TEXT: Final[str] = f"{MIN_WEB_M * 1e3:.0f} mm"
@@ -61,8 +67,9 @@ class PlateHoles(NamedTuple):
 
 @dataclass(frozen=True)
 class Mount:
-    """Wing-box side plate (right side; the left is its mirror). x runs from the forward socket former's front face
-    to the pin former's aft face: the plate body spans the gap between the two, its tabs fill their slots."""
+    """Wing-box side plate (right side; the left is its mirror). x runs from the forward socket former's front face (its
+    foremost sheet's) to the pin former's aft face: the plate body spans the gap between the two, its tabs fill their
+    slots. The last four fields are a flat pod's (`flat_box`); a round pod's plate keeps their defaults."""
 
     x_min_m: float
     x_max_m: float
@@ -72,6 +79,24 @@ class Mount:
     y_inner_m: float
     y_outer_m: float
     holes: "PlateHoles"  # in (x, z)
+    fore_tab_z_m: Optional[tuple[float, float]] = None  # None: as `tab_z_m`
+    tab_sheets: int = 1  # in the fore tab, the second on the plate's inner face
+    former_sheets: int = 1  # in the forward socket former, the extra ones on its front face
+    keel_m: Optional[tuple[float, float]] = None  # (x, z): back to x the plate's lower edge is at z, below `z_m`'s
+
+    @property
+    def sheet_m(self) -> float:
+        return self.y_outer_m - self.y_inner_m
+
+    @property
+    def lowest_z_m(self) -> float:
+        return self.z_m[0] if self.keel_m is None else self.keel_m[1]
+
+    def tab_at(self, is_fore: bool) -> tuple[float, float, float]:
+        """(z0, z1, inner y) of the plate's fore or aft tab."""
+        if not is_fore:
+            return *self.tab_z_m, self.y_inner_m
+        return *(self.fore_tab_z_m or self.tab_z_m), self.y_inner_m - (self.tab_sheets - 1) * self.sheet_m
 
 
 def inner_section(layout: AircraftLayout, settings: FabricationSettings, x_m: float) -> PodSection:
@@ -222,9 +247,11 @@ def stringer_points(section: PodSection, side_m: float) -> tuple[tuple[float, fl
     return (*above, *((-y, -z, angle) for y, z, angle in above))
 
 
-def _stringer_notches(section: PodSection, sign: int, side_m: float) -> list[bd.Face]:
-    """The upper half's notches, mirrored for the lower half."""
+def _stringer_notches(section: PodSection, sign: int, side_m: float, has_side_ones: bool = True) -> list[bd.Face]:
+    """The upper half's notches, mirrored for the lower half; `has_side_ones` False: only those in the top."""
     above = stringer_points(section, side_m)[:STRINGER_COUNT // 2]
+    if not has_side_ones:
+        above = tuple(point for k, point in enumerate(above) if k not in SIDE_STRINGERS)
     return [_square_at(side_m, y, sign * z, sign * angle) for y, z, angle in above]
 
 
@@ -240,8 +267,8 @@ def _plate_cuts(frame: Frame, x_m: float, sign: int) -> list[Cut]:
     if sign != UP or not (m.x_min_m < x1 and m.x_max_m > x_m):
         return []
     passes = m.body_x_m[0] < x1 and m.body_x_m[1] > x_m
-    z0, z1 = m.z_m if passes else m.tab_z_m
-    sides = ((m.y_inner_m, m.y_outer_m), (-m.y_outer_m, -m.y_inner_m))
+    z0, z1, inner = (*m.z_m, m.y_inner_m) if passes else m.tab_at(is_fore=x1 <= m.body_x_m[0] + FIT_EPS_M)
+    sides = ((inner, m.y_outer_m), (-m.y_outer_m, -inner))
     return [("wing-box plate", rect_face(y0, z0, y1, z1)) for y0, y1 in sides]
 
 
@@ -290,17 +317,30 @@ def _check_slivers(section: PodSection, rim: bd.Face, cuts: Sequence[Cut], label
                                  f"{WEB_TEXT} along the rim")
 
 
-def _half_former(frame: Frame, index: int, x_m: float, sign: int) -> list[KitPart]:
-    label = f"F-{index:02d}{'U' if sign == UP else 'L'}"
+def _in_a_flat_wing_box(frame: Frame, x_m: float) -> bool:
+    """The former at `x_m` stands where a flat pod's side plates take the upper side stringers' place."""
+    m = frame.mount
+    return not frame.layout.pod.is_round and m.x_min_m - FIT_EPS_M <= x_m < m.x_max_m
+
+
+def _half_former(frame: Frame, index: int, x_m: float, sign: int, sheet: int = 1) -> list[KitPart]:
+    """One half of former `index`, or with `sheet` over 1 one of its extra sheets, without tabs, at `x_m`."""
+    label = f"F-{index:02d}{'U' if sign == UP else 'L'}{sheet if sheet > 1 else ''}"
     section, half_t = frame.former_section(x_m), frame.crutch_t_m / 2.0
-    half_plane, tabs = _half_plane(section, sign, half_t), former_tabs(frame.tab_half_width(x_m), sign, half_t)
+    half_plane = _half_plane(section, sign, half_t)
+    tabs = former_tabs(frame.tab_half_width(x_m), sign, half_t) if sheet == 1 else []
     rim = section_face(section)
-    base = single_face(single_face(common(rim, half_plane), label).fuse(*tabs).clean(), label)
-    base = single_face(base.cut(*_stringer_notches(section, sign, frame.settings.stringer_side_m)), label)
+    base = single_face(common(rim, half_plane), label)
+    region = half_plane
+    if tabs:
+        base, region = single_face(base.fuse(*tabs).clean(), label), half_plane.fuse(*tabs)
+    notches = _stringer_notches(section, sign, frame.settings.stringer_side_m,
+                                has_side_ones=sign != UP or not _in_a_flat_wing_box(frame, x_m))
+    base = single_face(base.cut(*notches), label)
     cuts = _former_cuts(frame, x_m, sign)
     _check_slivers(section, rim, cuts, label)
-    pieces = cut_openings(base, rim, cuts, half_plane.fuse(*tabs), tabs, label, "former")
-    if not all(_held_by_a_tab(p, tabs) for p in pieces):
+    pieces = cut_openings(base, rim, cuts, region, tabs, label, "former")
+    if tabs and not all(_held_by_a_tab(p, tabs) for p in pieces):
         names = ", ".join(sorted({name for name, _ in cuts}))
         raise KitUnavailable(f"{label}: the opening for the {names} cuts off a piece of the former with no tab")
     pieces.sort(key=lambda p: p.center().X)
@@ -310,6 +350,16 @@ def _half_former(frame: Frame, index: int, x_m: float, sign: int) -> list[KitPar
             for name, piece in zip(names, pieces)]
 
 
-def half_formers(frame: Frame) -> list[KitPart]:
-    return [part for i, x in enumerate(frame.former_stations, start=1) for sign in (UP, DOWN)
-            for part in _half_former(frame, i, x, sign)]
+def half_formers(frame: Frame, only_at: Optional[Sequence[float]] = None) -> list[KitPart]:
+    """Every half-former, or with `only_at` the upper halves of the formers at those stations alone; the forward socket
+    former's extra sheets with it."""
+    parts: list[KitPart] = []
+    fore_x = frame.mount.body_x_m[0] - frame.former_t_m
+    for i, x in enumerate(frame.former_stations, start=1):
+        if only_at is not None and all(abs(x - station) > FIT_EPS_M for station in only_at):
+            continue
+        extra = range(2, frame.mount.former_sheets + 1) if abs(x - fore_x) <= FIT_EPS_M else ()
+        parts += [part for k in extra for part in _half_former(frame, i, x - (k - 1) * frame.former_t_m, UP, k)]
+        signs = (UP, DOWN) if only_at is None else (UP,)
+        parts += [part for sign in signs for part in _half_former(frame, i, x, sign)]
+    return parts

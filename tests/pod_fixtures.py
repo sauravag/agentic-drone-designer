@@ -1,0 +1,153 @@
+"""Flat-sided pods for the kit's tests: the four Group 1 references as closed on 2026-12-23
+(tests/data/closed_designs/README.txt), each on the flat pod its contents need, with the joint its kit settles. The app
+itself designs round pods until the plan's Task 13."""
+
+import dataclasses
+import json
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Final, Optional, Sequence
+from unittest import mock
+
+import build123d as bd
+
+from src.schemas.components import SelectedBOM
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.state import SizingOutput
+from src.tools.aero_cad import components
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
+from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.fabrication import epp_kit
+from src.tools.fabrication.build_kit import build_kit
+from src.tools.fabrication.joint_assembly import trimmed_wrap
+from src.tools.fabrication.kit import Kit, LinearStock, part_solid, tube_solid
+from src.tools.fabrication.kit_pod import seat_low
+from src.tools.fabrication.wing_joint import settled_joint
+from src.tools.sizing.pod_record import joint_record_of, record_of, sized_pod
+from src.tools.sizing.pod_shape import PodShape
+
+S: Final[FabricationSettings] = DEFAULT_FABRICATION
+CLOSED_DIR: Final[Path] = Path(__file__).parent / "data" / "closed_designs"
+Box = tuple[float, float, float]
+
+
+@dataclasses.dataclass(frozen=True)
+class FlatCase:
+    """A reference's flat pod (W x H x L), its wing stations (front, middle, back: where its wing box stands on the
+    full section), the one it is expected to balance at (the plan's table) and its battery as `pod_contents` arranges
+    it."""
+
+    pod: PodShape
+    stations: tuple[float, float, float]
+    balanced: float
+    battery_m: Box
+    battery_is_ahead: bool  # of the wing's tubes
+
+
+# The contents' own pods (Task 8a's table) but for: g1 114 mm wide, not 111.3, for the wiring hole of its rib WR-04;
+# g1_epp_hand 102.3 mm high, not 102.1, for the avionics under its box; g1_hand 115.7 mm high, not 114.5, for the wood
+# under its sleeve; g1_vtail and g1_hand 780 mm long, not 707 and 687, for their balance (the plan's table).
+BAY_M: Final[Box] = (0.172, 0.051, 0.040)
+FLAT_CASES: Final[dict[str, FlatCase]] = {
+    "g1": FlatCase(PodShape.flat(0.1140, 0.1032, 0.687), (0.22, 0.40, 0.58), 0.36, (0.1738, 0.0763, 0.0802), False),
+    "g1_vtail": FlatCase(PodShape.flat(0.1161, 0.1073, 0.780), (0.21, 0.39, 0.58), 0.43, (0.1847, 0.0811, 0.0842),
+                         False),
+    "g1_epp_hand": FlatCase(PodShape.flat(0.1101, 0.1023, 0.643), (0.17, 0.30, 0.44), 0.41, (0.1496, 0.0751, 0.0791),
+                            True),
+    "g1_hand": FlatCase(PodShape.flat(0.1228, 0.1157, 0.780), (0.16, 0.30, 0.44), 0.38, (0.1737, 0.0869, 0.0913), True)}
+
+
+def closed_design(case: str) -> tuple[SizingOutput, SelectedBOM]:
+    def read(name: str) -> Any:
+        return json.loads((CLOSED_DIR / f"{case}_{name}.json").read_text(encoding="utf-8"))
+    return SizingOutput.model_validate(read("sizing")), SelectedBOM.model_validate(read("bom"))
+
+
+def on_pod(sizing: SizingOutput, pod: PodShape) -> SizingOutput:
+    """`sizing` on a flat pod, without a joint of its own."""
+    return sizing.model_copy(update={"pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m,
+                                     "fuselage_length_m": pod.length_m, "wing_joint": None})
+
+
+def flat_design(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, station: float,
+                settings: FabricationSettings = S) -> SizingOutput:
+    """`sizing` on `pod` with the joint its kit settles there."""
+    bare = on_pod(sizing, pod)
+    layout = layout_from_sizing(bare, station, None, bom.cruise_propeller.diameter_m)
+    return bare.model_copy(update={"wing_joint": joint_record_of(settled_joint(bare, layout, settings))})
+
+
+def flat_layout(sizing: SizingOutput, bom: SelectedBOM, station: float) -> AircraftLayout:
+    """The layout of a flat design (`flat_design`)."""
+    assert not sized_pod(sizing).is_round
+    return layout_from_sizing(sizing, station, None, bom.cruise_propeller.diameter_m)
+
+
+@dataclasses.dataclass(frozen=True)
+class FlatKit:
+    sizing: SizingOutput
+    layout: AircraftLayout
+    components: tuple[PlacedComponent, ...]
+    kit: Kit
+
+
+def _slider(name: str, size: Box, x_m: float, pod: PodShape) -> PlacedComponent:
+    return seat_low(PlacedComponent(name, "box", 0.5, size, (x_m, 0.0, 0.0)), pod, S)
+
+
+def contents(case: str, sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout) -> tuple[PlacedComponent, ...]:
+    """No camera (the packing of a flat pod is the plan's Task 11): the cruise motor, the avionics bay under the wing's
+    tubes and the battery beside them, 5 mm clear of the sleeve or of three sheets of former."""
+    flat, spar_x = FLAT_CASES[case], layout.wing.x_le_root_m + 0.25 * layout.wing.root_chord_m
+    pod, half = layout.pod, 0.5 * flat.battery_m[0]
+    beside = spar_x - 0.036 - half if flat.battery_is_ahead else spar_x + 0.021 + half
+    battery = _slider("battery", flat.battery_m, beside, pod)
+    gap = 0.5 * BAY_M[0] + half + 0.010
+    bay = _slider("avionics_bay", BAY_M, beside + (gap if flat.battery_is_ahead else -gap), pod)
+    return components.cruise_motor(bom, layout), battery, bay
+
+
+@lru_cache(maxsize=None)
+def flat_kit(case: str, station: Optional[float] = None, has_contents: bool = False,
+             pod: Optional[PodShape] = None) -> FlatKit:
+    """The reference's kit on its flat pod, where it is expected to balance unless told otherwise. Built once for all
+    tests."""
+    flat = FLAT_CASES[case]
+    at = flat.balanced if station is None else station
+    closed, bom = closed_design(case)
+    sizing = flat_design(closed, bom, pod or flat.pod, at)
+    layout = flat_layout(sizing, bom, at)
+    placed = contents(case, sizing, bom, layout) if has_contents else ()
+    # The foam nose block and belly pad cannot be cut for a flat pod yet (the plan's Task 10); nothing else is left out.
+    with mock.patch.object(epp_kit, "epp_foam", lambda *_: ((), ())):
+        kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, S)
+    return FlatKit(sizing, layout, placed, kit)
+
+
+def strip_solid(strip: LinearStock, side_m: float) -> bd.Shape:
+    """A square stringer along its line."""
+    start, end = bd.Vector(*strip.start_m), bd.Vector(*strip.end_m)
+    plane = bd.Plane(origin=start, x_dir=(0.0, 1.0, 0.0), z_dir=end - start)
+    return bd.extrude(plane * bd.Rectangle(side_m, side_m), amount=(end - start).length)
+
+
+def solids(built: FlatKit, prefixes: Sequence[str] = ()) -> dict[str, bd.Shape]:
+    """Every solid of the kit inside or through the pod, by label: parts, tubes, the wrap's halves and the stringers;
+    only those whose label starts with one of `prefixes`, when there are any."""
+    kit = built.kit
+    found: dict[str, bd.Shape] = {p.label: part_solid(p, S) for p in kit.parts}
+    found.update({t.label: tube_solid(t) for t in kit.tubes})
+    found.update({f"{t.label}.{n}": trimmed_wrap(t) for n, t in enumerate(kit.overwrap_halves())})
+    found.update({s.label: strip_solid(s, S.stringer_side_m) for s in kit.linear if s.kind == "stringer"})
+    return {k: v for k, v in found.items() if not prefixes or k.startswith(tuple(prefixes))}
+
+
+def common_m3(a: bd.Shape, b: bd.Shape) -> float:
+    """The volume two solids share."""
+    box_a, box_b = a.bounding_box(), b.bounding_box()
+    if not all(p < s and r < q for p, q, r, s in zip(box_a.min, box_a.max, box_b.min, box_b.max)):
+        return 0.0
+    shared = a.intersect(b)
+    pieces = shared if isinstance(shared, list) else ([] if shared is None else [shared])
+    return sum(piece.volume for piece in pieces)

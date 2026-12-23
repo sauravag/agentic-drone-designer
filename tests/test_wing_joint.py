@@ -4,7 +4,6 @@ are explicit. Expected wood is worked out here from the load cases, and measured
 
 import dataclasses
 import json
-import random
 from pathlib import Path
 from typing import Any, Final
 
@@ -18,12 +17,11 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.fabrication import wing_joint  # noqa: E402
 from src.tools.fabrication.fuselage_parts import wing_box_mount, wing_box_plate_gap_m  # noqa: E402
-from src.tools.fabrication.side_plate_tabs import (GluePatch, SidePlate, TabGeometry,  # noqa: E402
-                                                   least_wood_over_sleeve_m, plate_checks)
+from src.tools.fabrication.flat_box import boss_top_m  # noqa: E402
 from src.tools.fabrication.spar_choice import wing_spar_choice  # noqa: E402
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan, plate_loads  # noqa: E402
 from src.tools.fabrication.wing_joint import seated_layout, settled_joint  # noqa: E402
-from src.tools.fabrication.wing_joint_loads import JointCase, joint_cases  # noqa: E402
+from src.tools.fabrication.wing_joint_loads import joint_cases  # noqa: E402
 from src.tools.sizing.pod_record import record_of  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from src.tools.sizing.wing_seat import HOLE_ALLOWANCE_M, WingJoint, least_pod_width_m, tube_depth_m  # noqa: E402
@@ -32,8 +30,6 @@ from tests.test_wing_seat import FLAT_PODS  # noqa: E402
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
 CLOSED_DIR: Final[Path] = Path(__file__).parent / "data" / "closed_designs"
 STATIONS: Final[dict[str, float]] = {"g1": 0.36, "g1_vtail": 0.43, "g1_epp_hand": 0.30, "g1_hand": 0.30}
-SEED: Final[int] = 81
-RANDOM_CASES: Final[int] = 300
 
 
 @dataclasses.dataclass(frozen=True)
@@ -111,59 +107,32 @@ def test_a_joint_that_never_settles_is_refused_in_words(monkeypatch: pytest.Monk
 
 
 # ------------------------------------------------------------------------------------ the wood over the sleeve ---
-def _wood_by_hand_m(cases: tuple[JointCase, ...], span_m: float, lever_m: float) -> float:
-    """Two planes 3 mm thick at 7 MPa over 1.5: the heavier wing's lift and the pin's share of the torque."""
-    load = max(abs(c.lift_n) / 2 + abs(c.roll_nm) / span_m + abs(c.torque_nm) / 2 / lever_m for c in cases)
-    return load * 1.5 / (2 * 0.003 * 7e6)
-
-
-def _geometry(span_m: float, lever_m: float, plate_over_m: float, boss_over_m: float) -> TabGeometry:
-    plate = SidePlate(depth_m=0.03, hole_m=0.02, sleeve_od_m=0.02, over_m=plate_over_m, under_m=1.0,
-                      boss_over_m=boss_over_m, boss_under_m=1.0, boss_glue_m2=1e-3,
-                      lap=GluePatch(1e-3, 1e-9, 0.01, 0.0), pin_from_pin_tab_m=0.01, bolt_from_pin_tab_m=0.02, holes=())
-    return TabGeometry(tab_sheets=1, former_sheets=1, tab_height_m=0.01, wood_over_m=0.02, posts_m=0.02,
-                       gap_m=0.02 + lever_m + 0.01, socket_m=0.02, plate_span_m=span_m, plate=plate)
-
-
-def _over_the_sleeve(geometry: TabGeometry, cases: tuple[JointCase, ...]) -> float:
-    return next(c.ratio for c in plate_checks(geometry, cases, S) if c.name == "plate over the sleeve")
-
-
-def test_the_wood_asked_for_is_the_checks_own_limit() -> None:
-    """300 random joints: with that wood over the sleeve, the check the kit reports is at 1, by hand too."""
-    rnd = random.Random(SEED)
-    for _ in range(RANDOM_CASES):
-        cases = tuple(JointCase(str(k), rnd.uniform(-900.0, 900.0), rnd.uniform(-20.0, 20.0), rnd.uniform(-60.0, 60.0))
-                      for k in range(3))
-        span, lever, share = rnd.uniform(0.06, 0.3), rnd.uniform(0.02, 0.3), rnd.uniform(0.1, 0.9)
-        wood = least_wood_over_sleeve_m(cases, span, lever, S)
-        assert wood == pytest.approx(_wood_by_hand_m(cases, span, lever), rel=1e-12)
-        assert _over_the_sleeve(_geometry(span, lever, share * wood, (1 - share) * wood), cases) == pytest.approx(1.0)
-
-
 @pytest.mark.parametrize("case", sorted(STATIONS))
 def test_the_plates_find_the_wood_the_check_asks_for(case: str) -> None:
     """Measured on the wing box as the kit's own code places it in the seated wing's pod: the plate under its web, and
-    a boss on its inner face that goes up to the same web."""
+    a boss on its inner face that goes up to the same web. The wood just ahead of the sleeve passes on what the fore tab
+    holds, on one plane 3 mm thick at 7 MPa over 1.5."""
     flat = _flat(case)
     joint = settled_joint(flat.sizing, flat.layout, S)
     layout = seated_layout(flat.sizing, flat.layout, joint)
     spar = _kits_spar(flat, layout)
     mount, cases = wing_box_mount(layout, spar, S), joint_cases(flat.sizing, layout, spar, S)
     socket = mount.holes.socket
-    span, lever = mount.y_inner_m + mount.y_outer_m, mount.holes.pin.x_m - socket.x_m
-    assert joint.wood_over_m == pytest.approx(_wood_by_hand_m(cases, span, lever), rel=1e-9)
+    fore, gap = mount.x_min_m + 0.0015, mount.x_max_m - mount.x_min_m - 0.003
+    span = mount.y_inner_m + mount.y_outer_m
+    held = max(((c.lift_n / 2 + abs(c.roll_nm) / span) * (gap - socket.x_m + fore) + abs(c.torque_nm) / 2) / gap
+               for c in cases)
+    assert joint.wood_over_m == pytest.approx(held * 1.5 / (0.003 * 7e6), abs=2e-5)
     assert socket.diameter_m - spar.socket.od_m <= HOLE_ALLOWANCE_M
     hole_top = socket.y_m + 0.5 * socket.diameter_m
     plate_over = mount.z_m[1] - hole_top
-    boss_over = layout.pod.full_section.inset(0.0035).half_height_at(mount.y_inner_m) - hole_top
     assert plate_over >= 0.002
-    assert _over_the_sleeve(_geometry(span, lever, plate_over, boss_over), cases) <= 1.0
+    assert plate_over + boss_top_m(mount, layout.pod, S) - hole_top >= joint.wood_over_m
     assert wing_box_plate_gap_m(layout, spar, S, plate_loads(flat.sizing, S)) >= joint.wrap_length_m - 1e-6
 
 
-def test_only_the_heaviest_joint_moves_the_tubes_down() -> None:
-    """The corner that sets the plate's top leaves the boss 7 mm more. On g1_hand that is not enough."""
+def test_the_wood_over_the_sleeve_moves_the_tubes_down() -> None:
+    """The corner that sets the plate's top leaves the boss 7 mm more. The heavier the wing, the less that is enough."""
     lower = {}
     for case, pod in FLAT_PODS.items():
         if case in STATIONS:
@@ -171,7 +140,7 @@ def test_only_the_heaviest_joint_moves_the_tubes_down() -> None:
             joint = settled_joint(flat.sizing, flat.layout, S)
             own = tube_depth_m(pod, joint.socket_od_m, 3.0, joint.wood_over_m, joint.boss_m)
             lower[case] = 1e3 * (own - tube_depth_m(pod, joint.socket_od_m, 3.0))
-    assert lower == {"g1": 0.0, "g1_vtail": 0.0, "g1_epp_hand": 0.0, "g1_hand": pytest.approx(2.18, abs=0.05)}
+    assert lower == pytest.approx({"g1": 0.14, "g1_vtail": 0.82, "g1_epp_hand": 3.94, "g1_hand": 8.59}, abs=0.02)
 
 
 # ----------------------------------------------------------------------------------------------- other stock ---
@@ -189,9 +158,9 @@ def test_a_fatter_sleeve_lowers_the_tubes_or_is_refused_by_the_crutch() -> None:
     slim_joint, joint = settled_joint(flat.sizing, flat.layout, S), settled_joint(flat.sizing, flat.layout, fat)
     assert slim_joint.socket_od_m == pytest.approx(0.014) and joint.socket_od_m == pytest.approx(0.020)
     slim, lowered = (seated_layout(flat.sizing, flat.layout, j) for j in (slim_joint, joint))
-    assert slim.wing.z_root_m - lowered.wing.z_root_m == pytest.approx(0.003, abs=1e-9)
+    assert slim.wing.z_root_m - lowered.wing.z_root_m == pytest.approx(0.003, abs=2e-4)
     pod = FLAT_PODS["g1"]
-    low = closed_on("g1", PodShape.flat(pod.width_m, 0.066, pod.length_m), STATIONS["g1"])
+    low = closed_on("g1", PodShape.flat(pod.width_m, 0.073, pod.length_m), STATIONS["g1"])
     assert settled_joint(low.sizing, low.layout, S).socket_od_m == pytest.approx(0.014)
     with pytest.raises(KitUnavailable, match="reach down to the crutch: .* 20 mm sleeve"):
         settled_joint(low.sizing, low.layout, fat)

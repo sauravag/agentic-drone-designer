@@ -26,7 +26,7 @@ from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.bolt_stock import BOLT_CHORD_FRACTION, BOLT_SIZES, FALLBACK_BOLT_SIZES, BoltPlan
-from src.tools.fabrication.fuselage_parts import fuselage_parts, mount_stations
+from src.tools.fabrication.fuselage_parts import fuselage_parts, mount_stations, wing_box_mount
 from src.tools.fabrication.tubes import (FALLBACK_PIN_RODS_M, MIN_WEB_M, NO_PLATE_LOADS, PIN_CHORD_FRACTION,
                                          KitUnavailable, PinOverload, PinPlan, SparPlan, StationRefusal, pin_for_load)
 from src.tools.fabrication.wing_parts import root_bolt_check, root_pin_check, root_spar_outlines, socket_axis_m
@@ -376,6 +376,11 @@ def place_pin(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil:
               settings: FabricationSettings, strict: bool = True) -> SparPlan:
     """`spar` with its wing bolt (size and station, K-45) and anti-rotation pin at the first pair the root doubler and
     the wing box take, for the spar's root torque `torque_nm` (`search_bolt_and_pin`, cached); `strict` as
-    `choose_pin_station`."""
-    bolt, pin = _apply_box(_searched(spar, torque_nm, layout, airfoil, settings), strict)
+    `choose_pin_station`. In a flat pod whose best pair is refused because the wing box stands on a taper, the refusal
+    is that one (`flat_box.WingBoxOffSection`), with its two lengths."""
+    search = _searched(spar, torque_nm, layout, airfoil, settings)
+    if strict and search.passed is None and search.best is not None and not layout.pod.is_round:
+        best_bolt, best_pin = search.best
+        wing_box_mount(layout, dataclasses.replace(spar, bolt=best_bolt, pin=best_pin), settings)
+    bolt, pin = _apply_box(search, strict)
     return dataclasses.replace(spar, bolt=bolt, pin=pin)

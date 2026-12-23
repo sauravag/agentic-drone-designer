@@ -53,6 +53,7 @@ from src.tools.fabrication.nesting import MM_PER_M, Placement, kerfed_part, nest
 from src.tools.fabrication.bolt_stock import BOLT_SIZES, FALLBACK_BOLT_SIZES, M2_5_SOURCES
 from src.tools.fabrication.pin_holes import PA_TO_MPA, bolt_shear_allow_pa, bolt_shear_basis, bolt_shear_pa
 from src.tools.fabrication.tubes import FIT_EPS_M
+from src.tools.fabrication.flat_box import FORE_SHEET_LABELS
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
 from src.tools.fabrication.wing_parts import ROOT_PIN_BOSS_LABEL
 from src.tools.fabrication.wing_stiffness import REVERSAL_MARGIN, TIP_DEFLECTION_LOAD_FACTOR
@@ -78,6 +79,12 @@ LAY_UP_STEPS: Final[tuple[str, ...]] = (
     "Glue the mitre where the two sockets meet.",
     "Wrap between the plates: {layers} layers of cloth over the mitre, lapping {lap_mm:.1f} mm onto each socket.",
 )
+FLAT_LAY_UP_STEPS: Final[tuple[str, ...]] = (  # a flat pod: the side plates slide on over the sockets afterwards
+    "Glue the mitre where the two sockets meet, on a straight jig on the bench.",
+    "Wrap it: {layers} layers of cloth over the mitre, lapping {lap_mm:.1f} mm onto each socket, the edges of the "
+    "cloth parallel to the side plates.",
+    "Build the wing box round it. The order of assembly is in the notes under Summary.",
+)
 FORMER_TAB_GLUE_NOTE: Final[str] = (  # ruling K-53: the crutch rail minimum counts each slot closed by its tab
     "Glue every former tab into its crutch slot (`C-1`): the glued tab closes the slot, and the crutch side rails "
     "beside the component openings count on it for their 8 mm minimum.")
@@ -85,6 +92,8 @@ LEFT_ROOT_PIN_BOSS_LABEL: Final[str] = ROOT_PIN_BOSS_LABEL.replace("WR-", "WL-")
 BOSS_ROLES: Final[dict[str, str]] = {
     BOSS_LABELS[1]: "socket boss, inner face of `WM-R`",
     BOSS_LABELS[-1]: "socket boss, inner face of `WM-L`",
+    FORE_SHEET_LABELS[1]: "second sheet of the fore tab with the socket boss, inner face of `WM-R`",
+    FORE_SHEET_LABELS[-1]: "second sheet of the fore tab with the socket boss, inner face of `WM-L`",
     PIN_BOSS_LABELS[0]: "pin boss, inner face of `WM-R`",
     PIN_BOSS_LABELS[1]: "pin boss, inner face of `WM-L`",
     ROOT_PIN_BOSS_LABEL: "pin boss, outboard face of the right root rib",
@@ -332,7 +341,8 @@ def _centreline_joint(kit: Kit, settings: FabricationSettings) -> list[str]:
     values = [("Cloth", f"{settings.overwrap_cloth_g_m2:g} g/m² carbon"), ("Layers", f"{wrap.layers} layers"),
               ("Layer thickness", f"{_to_mm(wrap.layer_thickness_m):.2f} mm"), ("Lap", f"{lap_mm:.1f} mm per side"),
               ("Wrapped OD", f"{_to_mm(wrap.od_m):.1f} mm"), ("Mass", f"{_g(wrap.mass_kg):.1f} g")]
-    steps = [f"{n}. {step.format(layers=wrap.layers, lap_mm=lap_mm)}" for n, step in enumerate(LAY_UP_STEPS, 1)]
+    lay_up = LAY_UP_STEPS if kit.tabs is None else FLAT_LAY_UP_STEPS
+    steps = [f"{n}. {step.format(layers=wrap.layers, lap_mm=lap_mm)}" for n, step in enumerate(lay_up, 1)]
     labels = {p.label for p in kit.parts}
     bosses = [(label, role) for label, role in BOSS_ROLES.items() if label in labels]
     doublers = (_table(("Label", "Doubler"), bosses) if bosses

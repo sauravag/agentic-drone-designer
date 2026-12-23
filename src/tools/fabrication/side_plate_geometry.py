@@ -17,8 +17,8 @@ from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.fuselage_parts import wing_box_mount
 from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.rib_outline import Hole, common, rect_face, shape_area
-from src.tools.fabrication.side_plate_tabs import (FormerWood, GluePatch, PlateHole, SidePlate, TabGeometry,
-                                                   TabReport, tab_report)
+from src.tools.fabrication.side_plate_tabs import (BOLT_HOLE_NAME, FormerWood, GluePatch, PlateHole, SidePlate,
+                                                   TabGeometry, TabReport, tab_report)
 from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, SparPlan
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS
 from src.tools.fabrication.wing_joint_loads import joint_cases
@@ -30,7 +30,7 @@ REACH_M: Final[float] = 2.0  # longer than any former or plate
 Point = tuple[float, float]
 
 
-def _run_m(faces: Sequence[bd.Face], start: Point, direction: Point) -> float:
+def run_m(faces: Sequence[bd.Face], start: Point, direction: Point) -> float:
     """How far the wood goes on unbroken from `start` (an edge, in a part's local plane) along `direction`: 0 where it
     does not begin there."""
     end = (start[0] + REACH_M * direction[0], start[1] + REACH_M * direction[1])
@@ -51,23 +51,23 @@ def _former_wood(formers: Sequence[bd.Face], mount: Mount, side: int, wider_m: f
     low, high = mount.tab_z_m
     inner_m = mount.y_inner_m - wider_m
     inner, outer = side * (inner_m - EDGE_STEP_M), side * (mount.y_outer_m + EDGE_STEP_M)
-    over = sum(_run_m(formers, (y, high), (0.0, 1.0)) for y in (inner, outer))
-    under = sum(_run_m(formers, (y, low), (0.0, -1.0)) for y in (inner, outer))
+    over = sum(run_m(formers, (y, high), (0.0, 1.0)) for y in (inner, outer))
+    under = sum(run_m(formers, (y, low), (0.0, -1.0)) for y in (inner, outer))
     levels = (low + EDGE_STEP_M, 0.5 * (low + high), high - EDGE_STEP_M)
-    posts = min(_run_m(formers, (side * mount.y_outer_m, z), (side, 0.0))
-                + min(_run_m(formers, (side * inner_m, z), (-side, 0.0)), inner_m)  # to the middle
+    posts = min(run_m(formers, (side * mount.y_outer_m, z), (side, 0.0))
+                + min(run_m(formers, (side * inner_m, z), (-side, 0.0)), inner_m)  # to the middle
                 for z in levels)
     return FormerWood(min(over, under), posts)
 
 
-def _weaker(woods: Sequence[FormerWood]) -> FormerWood:
+def weaker_wood(woods: Sequence[FormerWood]) -> FormerWood:
     return FormerWood(min(w.wood_over_m for w in woods), min(w.posts_m for w in woods))
 
 
-def _above_and_below(outline: bd.Face, hole: Hole) -> tuple[float, float]:
+def above_and_below(outline: bd.Face, hole: Hole) -> tuple[float, float]:
     radius = 0.5 * hole.diameter_m + EDGE_STEP_M
-    return (_run_m([outline], (hole.x_m, hole.y_m + radius), (0.0, 1.0)),
-            _run_m([outline], (hole.x_m, hole.y_m - radius), (0.0, -1.0)))
+    return (run_m([outline], (hole.x_m, hole.y_m + radius), (0.0, 1.0)),
+            run_m([outline], (hole.x_m, hole.y_m - radius), (0.0, -1.0)))
 
 
 def glue_patch(faces: Sequence[bd.Face], load_line_m: float) -> GluePatch:
@@ -96,17 +96,18 @@ def _lap(plate: bd.Face, boss: Optional[KitPart], front_m: float, hole_edge_m: f
     return glue_patch(joined.faces(), front_m)
 
 
-def _side_plate(plate: KitPart, boss: Optional[KitPart], mount: Mount, spar: SparPlan, pin_tab_x_m: float) -> SidePlate:
+def side_plate_of(plate: KitPart, boss: Optional[KitPart], mount: Mount, spar: SparPlan,
+                  pin_tab_x_m: float) -> SidePlate:
     """One side plate as cut (local X -> x, local Y -> z), with the sleeve's boss."""
     outline, sleeve = plate.outline, mount.holes.socket
     hole_edge_m, tab_middle_m = sleeve.x_m - 0.5 * sleeve.diameter_m, 0.5 * sum(mount.tab_z_m)
     middle = (0.5 * (mount.body_x_m[0] + hole_edge_m), tab_middle_m)
-    depth = _run_m([outline], middle, (0.0, 1.0)) + _run_m([outline], middle, (0.0, -1.0))
-    over, under = _above_and_below(outline, sleeve)
-    boss_over, boss_under = (0.0, 0.0) if boss is None else _above_and_below(boss.outline, _boss_hole(boss))
+    depth = run_m([outline], middle, (0.0, 1.0)) + run_m([outline], middle, (0.0, -1.0))
+    over, under = above_and_below(outline, sleeve)
+    boss_over, boss_under = (0.0, 0.0) if boss is None else above_and_below(boss.outline, _boss_hole(boss))
 
     def small(name: str, hole: Hole) -> PlateHole:
-        above, below = _above_and_below(outline, hole)
+        above, below = above_and_below(outline, hole)
         return PlateHole(name, pin_tab_x_m - hole.x_m, hole.diameter_m, above, below)
     return SidePlate(
         depth_m=depth, hole_m=sleeve.diameter_m, sleeve_od_m=spar.socket.od_m, over_m=over, under_m=under,
@@ -114,7 +115,7 @@ def _side_plate(plate: KitPart, boss: Optional[KitPart], mount: Mount, spar: Spa
         boss_glue_m2=0.0 if boss is None else shape_area(common(boss.outline, outline)),
         lap=_lap(outline, boss, mount.body_x_m[0], hole_edge_m),
         pin_from_pin_tab_m=pin_tab_x_m - mount.holes.pin.x_m, bolt_from_pin_tab_m=pin_tab_x_m - mount.holes.bolt.x_m,
-        holes=(small("the pin's hole", mount.holes.pin), small("the wing bolt's hole", mount.holes.bolt)))
+        holes=(small("the pin's hole", mount.holes.pin), small(BOLT_HOLE_NAME, mount.holes.bolt)))
 
 
 def _boss_hole(boss: KitPart) -> Hole:
@@ -123,7 +124,7 @@ def _boss_hole(boss: KitPart) -> Hole:
     return Hole(0.5 * (box.min.X + box.max.X), 0.5 * (box.min.Y + box.max.Y), box.max.Y - box.min.Y)
 
 
-def _weaker_plate(a: SidePlate, b: SidePlate) -> SidePlate:
+def weaker_plate(a: SidePlate, b: SidePlate) -> SidePlate:
     """The smaller figure of the two sides wherever an opening may have cut one of them."""
     holes = tuple(dataclasses.replace(p, over_m=min(p.over_m, q.over_m), under_m=min(p.under_m, q.under_m))
                   for p, q in zip(a.holes, b.holes))
@@ -151,9 +152,9 @@ def round_geometry(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
 
     def wood(formers: Sequence[KitPart], wider_m: float = 0.0) -> FormerWood:
         faces = [p.outline for p in formers]
-        return _weaker([_former_wood(faces, mount, side, wider_m) for side in PLATE_LABELS])
+        return weaker_wood([_former_wood(faces, mount, side, wider_m) for side in PLATE_LABELS])
     fore, pin = uppers(mount.x_min_m), uppers(mount.x_max_m - 2.0 * half_t)
-    plates = [_side_plate(by_label[label], by_label.get(BOSS_LABELS[side]), mount, spar, pin_x)
+    plates = [side_plate_of(by_label[label], by_label.get(BOSS_LABELS[side]), mount, spar, pin_x)
               for side, label in PLATE_LABELS.items()]
     held, round_two = wood(fore), wood(fore, settings.sheet_for("plate").thickness_m)
     # a round pod has more wood over the wider slot's inner corner; that gain is not counted, a loss is
@@ -161,7 +162,7 @@ def round_geometry(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
     return TabGeometry(tab_sheets=1, former_sheets=1, tab_height_m=mount.tab_z_m[1] - mount.tab_z_m[0],
                        wood_over_m=held.wood_over_m, posts_m=held.posts_m, gap_m=pin_x - fore_x,
                        socket_m=mount.holes.socket.x_m - fore_x, plate_span_m=mount.y_inner_m + mount.y_outer_m,
-                       pin_former=wood(pin), plate=_weaker_plate(*plates),
+                       pin_former=wood(pin), plate=weaker_plate(*plates),
                        fore_former=" and ".join(p.label for p in fore), fore_wood=(held, wide))
 
 

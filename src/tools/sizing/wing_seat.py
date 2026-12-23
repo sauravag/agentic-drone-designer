@@ -9,7 +9,7 @@ plywood side plates, which stand as far out as the cover and a web of wood allow
 pod's rounded corner begins. Each may have a boss glued on its inner face, where the corner has come down less, so the
 boss reaches higher. The tubes stand as high as they can with enough wood over the sleeve's hole, plate and boss
 together: the wing pushes the sleeve up through it. How much is enough comes from the kit's own check of the plates
-(`fabrication/side_plate_tabs.least_wood_over_sleeve_m`), in the design's `WingJoint`.
+(`fabrication/flat_wing_box.wood_over_m`), in the design's `WingJoint`.
 
 The cover and the sheets are the default fabrication settings', as in `pod_contents.KIT_MARGINS`. No CAD kernel is
 loaded here.
@@ -27,8 +27,8 @@ from src.tools.sizing.pod_shape import EMPTY_SECTION, PodSection, PodShape
 HOLE_ALLOWANCE_M: Final[float] = 0.0005
 HOLE_ALLOWANCE_BASIS: Final[str] = (
     "the sleeve's hole over its outside diameter: the kit's 0.2 mm fit clearance, and the tube's lean (dihedral and "
-    "taper) through 3 mm of plywood; tests/test_wing_joint.py reads it from the plates. A run whose own fit drills more "
-    "is refused (`fabrication/wing_joint`)")
+    "taper) through 3 mm of plywood; tests/test_wing_joint.py reads it from the plates. A run whose own fit drills "
+    "more is refused (`fabrication/wing_joint`)")
 SOCKET_OD_STEP_MAX_M: Final[float] = 0.004
 SOCKET_OD_STEP_BASIS: Final[str] = (
     "the default tube stock: the largest step in outside diameter from a root tube to a tube that sleeves it (2 mm "

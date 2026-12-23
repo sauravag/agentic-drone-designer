@@ -37,7 +37,7 @@ from src.tools.fabrication.wing_retention import WingBolt
 
 if TYPE_CHECKING:  # belly_window imports this module's CoverSurface and LinearStock
     from src.tools.fabrication.belly_window import BellyWindow
-    from src.tools.fabrication.side_plate_tabs import TabReport
+    from src.tools.fabrication.side_plate_tabs import TabGeometry, TabReport
 
 __all__ = ["BOOM_MOTOR_WIRING_NOTE", "Box2", "CoverSurface", "FOLDING_PROP_NOTE", "FoamKind", "FoamPart", "Kit",
            "KitPart", "KitUnavailable", "LinearStock", "OVERWRAP_LABEL", "Overwrap", "TAIL_CONE_SLOT_NOTE", "TubePart",
@@ -173,6 +173,7 @@ class Kit:
     structure: Optional[StructureChecks] = None
     windows: tuple["BellyWindow", ...] = ()  # belly windows under payloads that look out of the pod
     side_plates: Optional["TabReport"] = None  # the check of the plates that carry the wing (`side_plate_tabs`)
+    tabs: Optional["TabGeometry"] = None  # a flat pod's wing box as cut (`flat_box_geometry`); None on a round pod
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:
         """The overwrap as one tube per socket (wrapped OD over the socket OD), each lapping its socket from the

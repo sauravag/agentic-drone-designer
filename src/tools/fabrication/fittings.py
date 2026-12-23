@@ -28,8 +28,8 @@
   by r - sqrt(r^2 - z^2); 2 mm bounds that for every radius above 6 mm at the 4.5 mm top of a crutch doubler.
   The dovetail is cut at nominal size: its press fit comes from the kerf (like every tab and slot).
   R23: a cut may pass straight through a component opening tagged in `KitPart.openings` (the whole dovetail core
-  SPLIT_CLEARANCE_M inside its ends; never an untagged slot or hole, whatever its size). Each side rail the line crosses then gets its
-  own dovetail (MIN_WEB_M rim) and its own doubler `<label>-D<k>a`, `-D<k>b`, … lapping that rail only.
+  SPLIT_CLEARANCE_M inside its ends; never an untagged slot or hole, whatever its size). Each side rail the line crosses
+  then gets its own dovetail (MIN_WEB_M rim) and its own doubler `<label>-D<k>a`, `-D<k>b`, … lapping that rail only.
 """
 
 import math
@@ -508,8 +508,10 @@ def _turned(opening: Box2) -> Box2:
     return y0, -x1, y1, -x0
 
 
-def split_to_bed(part: KitPart, settings: FabricationSettings) -> tuple[KitPart, ...]:
-    """The part unchanged if it fits the usable bed, else its pieces then their doublers (module docstring).
+def split_to_bed(part: KitPart, settings: FabricationSettings, *,
+                 doublers_below: bool = False) -> tuple[KitPart, ...]:
+    """The part unchanged if it fits the usable bed, else its pieces then their doublers (module docstring), on its +Z
+    face or, with `doublers_below`, on the other: a flat pod's crutch has the wing box right above it.
 
     Pieces are nominal geometry: the dovetail's tail and socket are the same line, and the joint gets its press fit
     from the laser kerf (applied at DXF export), as tabs and slots do."""
@@ -526,7 +528,8 @@ def split_to_bed(part: KitPart, settings: FabricationSettings) -> tuple[KitPart,
     if along_y:
         pieces = [f.rotate(bd.Axis.Z, -ROTATE_TO_X_DEG) for f in pieces]
         named_doublers = [(n, f.rotate(bd.Axis.Z, -ROTATE_TO_X_DEG)) for n, f in named_doublers]
-    on_face = part.location * bd.Location((0.0, 0.0, settings.sheet_for(part.family).thickness_m))
+    thickness = settings.sheet_for(part.family).thickness_m
+    on_face = part.location * bd.Location((0.0, 0.0, -thickness if doublers_below else thickness))
     named = [KitPart(f"{part.label}{chr(ord('a') + i)}", part.family, f, part.location) for i, f in enumerate(pieces)]
     named += [KitPart(n, part.family, f, on_face) for n, f in named_doublers]
     return tuple(named)
