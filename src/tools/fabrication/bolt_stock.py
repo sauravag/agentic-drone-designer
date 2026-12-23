@@ -12,7 +12,8 @@ d3 = d - 1.226869 P, ISO 724 (K-47: the bolt's shear is taken on it).
 
 import math
 from dataclasses import dataclass
-from typing import Final
+from types import MappingProxyType
+from typing import Final, Mapping
 
 # The R36 nut plate: a 15 mm disc round the M5 nut's 8 mm across flats, a 3.5 mm rim kept for every size.
 NUT_PLATE_RIM_M: Final[float] = 0.0035
@@ -66,6 +67,31 @@ FALLBACK_BOLT_SIZES: Final[tuple[BoltSize, ...]] = (M2_5,)
 # (DIN EN ISO 4032 replaces it). The dimension values were not re-read from the standards' tables (paywalled).
 M2_5_SOURCES: Final[str] = ("clearance hole ISO 273:1979 (medium series), nut DIN 934:1987-10 (withdrawn; "
                             "superseded by ISO 4032), washer ISO 7089:2000, coarse pitch ISO 261:1998")
+
+
+@dataclass(frozen=True)
+class LargeWasher:
+    """A large-series plain washer: nominal outside diameter, the least the standard allows, hole and thickness."""
+
+    diameter_m: float
+    least_diameter_m: float
+    hole_m: float
+    thickness_m: float
+
+
+# Under the heads of the wing saddle's bolts, by bolt size.
+LARGE_WASHERS: Final[Mapping[str, LargeWasher]] = MappingProxyType({
+    "M3": LargeWasher(0.009, 0.00864, 0.0032, 0.0008),
+    "M4": LargeWasher(0.012, 0.01157, 0.0043, 0.001),
+    "M5": LargeWasher(0.015, 0.01457, 0.0053, 0.001)})
+LARGE_WASHERS_BASIS: Final[str] = (
+    "ISO 7093-1:2000 'Plain washers - Large series - Part 1: Product grade A', Table 1, read 2026-12-23 in the "
+    "standard's public preview, "
+    "https://cdn.standards.iteh.ai/samples/13677/a0dc4c7265a048bcb627747f4d7cadf2/ISO-7093-1-2000.pdf: nominal size, "
+    "d1 min and max, d2 max and min, h nominal, max and min: '3 3,20 3,38 9,00 8,64 0,8 0,9 0,7', '4 4,30 4,48 12,00 "
+    "11,57 1 1,1 0,9', '5 5,30 5,48 15,00 14,57 1 1,1 0,9'. A supplier's sheet for DIN 9021 (westfieldfasteners.co.uk,"
+    " read the same day) gives the same diameters. The washers must be steel, as the standard's are: a nylon one would"
+    " bend instead of spreading the load. The bearing check uses the least outside diameter.")
 
 
 @dataclass(frozen=True)

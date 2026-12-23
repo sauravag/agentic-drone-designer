@@ -52,7 +52,7 @@ and commuter categories, in Condition A, assume that 100 percent of the semispan
 airplane and 75 percent of this load acts on the other side." The acrobatic category takes 60 percent (23.349(a)(1)). In the
 diagram of 23.333(d) (same volume, sec23-333, page 221) Condition A is the positive manoeuvre at V_A; the gust point is C.
 **The rule does not ask for the unsymmetrical load on top of the gust.** The kit applies it to the gust's moment all the
-same, as the plan says: conservative. The CS-VLA 349 text could not be retrieved (EASA's download links returned a web
+same. That is deliberately conservative (coordinator's ruling, 2026-12-23), because a bolted saddle has no known example. The CS-VLA 349 text could not be retrieved (EASA's download links returned a web
 page). Not applied: 23.349(b), the aileron case at two thirds of the manoeuvring load factor.
 
 **Factor of safety, 1.5.** 14 CFR 23.303 (same volume, sec23-301): "Unless otherwise provided, a factor of safety of 1.5
@@ -80,6 +80,13 @@ as moulded and at 50 % relative humidity. The shear figure is 53 / sqrt(3), a me
 moulded bars, not a rating of a screw. No breaking load for PA66 screws was found (searched 2026-12-23: NBK's table,
 https://www.nbk1560.com/en/products/technical/23_plasticscrew_tokusei/, leaves out PA66; Bossard's page did not open).
 
+**Large washers.** ISO 7093-1:2000, Table 1, in the standard's public preview,
+https://cdn.standards.iteh.ai/samples/13677/a0dc4c7265a048bcb627747f4d7cadf2/ISO-7093-1-2000.pdf (nominal size; hole min and
+max; outside diameter max and min; thickness nominal, max and min, mm): "3 3,20 3,38 9,00 8,64 0,8 0,9 0,7", "4 4,30 4,48
+12,00 11,57 1 1,1 0,9", "5 5,30 5,48 15,00 14,57 1 1,1 0,9". Westfield Fasteners' DIN 9021 sheet
+(https://www.westfieldfasteners.co.uk/Standards/Washer-od3nom-M.pdf) gives the same diameters. The bearing check uses the
+least outside diameter. The standard's washers are steel; a nylon one would bend.
+
 **Threaded inserts.** None: the nuts are captive in plywood plates, so there is no insert strength to source.
 
 **Plywood.** ANC-18, "Design of Wood Aircraft Structures", June 1951,
@@ -91,7 +98,12 @@ https://everyspec.com/DoD/DoD-PUBLICATIONS/ANC-18_JUN-1951_50480/ (a scan, read 
 | edge bearing 15 MPa (kit setting, no source of its own) | crushing strength 3,590 and 3,200 psi; the lowest at any grain angle (eq. 2:51) is 2,866 psi = 19.8 MPa. Under a 1/4 in bolt the proportional limit is about 0.64 of it (figure 2-65) and "Ultimate loads can be assumed to be at least 50 percent above these values" (2.9050) | holds; 24 % below the crushing strength |
 | panel shear 7 MPa (kit setting, no source of its own) | F_swx 1,800 psi = 12.4 MPa | holds, in the sheet's own plane only |
 | shear across the plies 3.72 MPa (new) | table 2-12, page 46, "Shear in plane of plies": "One-third the shearing strength parallel to grain for the weakest species"; table 2-6, page 21, birch: 1,630 psi | 543 psi, rounded down to 540 |
-| bending 23.4 MPa | moment at rupture 30.14 in-lb/in with the face grain along the span and 11.015 across it: 79.8 and 29.2 MPa on the full thickness | holds in both directions; 3.4 times too low where the grain runs along the span |
+| bending, grain at any angle, 23.4 MPa | moment at rupture 30.14 in-lb/in with the face grain along the span and 11.015 across it: 79.8 and 29.2 MPa on the full thickness | holds in both directions; 3.4 times too low where the grain runs along the span |
+
+**The deck's face grain runs along the pod**, so its bending uses ANC-18's figures for that direction (table 2-13, page 49,
+0.125 in birch): 30.14 in-lb per inch at rupture, 79.8 MPa over the safety factor, and 15.17 at the proportional limit,
+40.1 MPa, at the limit load. The second governs. It is there because 14 CFR 23.305(a) wants no "detrimental, permanent
+deformation" at the limit load.
 
 The plan checked the deck's punch-through and tabs against the 7 MPa of panel shear. Their loads act across the plies, where
 7 MPa is almost twice what ANC-18 gives, so the code uses 3.72 MPa there. ANC-18 calls table 2-12 "a rough guide in
@@ -102,6 +114,7 @@ preliminary design work".
 - The frame's ledge is two bolt diameters deep.
 - The deck has two 30 mm tabs in each former.
 - Each end frame has two 20 mm shear tabs through the base and the deck.
+- The bolts start 80 mm apart across the pod.
 - The bolt stands half the frame's thickness and the 0.2 mm fit clearance from the former.
 
 ### Why there are shear tabs
