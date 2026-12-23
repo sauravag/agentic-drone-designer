@@ -1,0 +1,39 @@
+{
+ "sizing": {
+  "airframe_layout": "pod_boom_tractor",
+  "airframe_topology": "quadplane_vtol",
+  "airfoil": "mh32",
+  "wingspan_m": 4.12706557,
+  "wing_area_m2": 1.24680617,
+  "tail_surfaces": [
+   {
+    "name": "htail",
+    "control": "elevator",
+    "area_m2": 0.236262887,
+    "span_m": 0.972137615,
+    "taper_ratio": 0.6,
+    "dihedral_deg": 0.0,
+    "arm_m": 0.978520024,
+    "is_symmetric": true
+   },
+   {
+    "name": "vtail",
+    "control": "rudder",
+    "area_m2": 0.300049398,
+    "span_m": 0.67087562,
+    "taper_ratio": 0.6,
+    "dihedral_deg": 90.0,
+    "arm_m": 0.978520024,
+    "is_symmetric": false
+   }
+  ],
+  "horizontal_tail_area_m2": 0.26168587,
+  "vertical_tail_area_m2": 0.251218435,
+  "tail_arm_m": 0.978520024,
+  "rotor_diameter_m": 0.595862968,
+  "root_thickness_scale": 1.0
+ },
+ "pod_diameter_m": 0.256043894,
+ "pod_length_m": 1.83713004,
+ "propeller_diameter_m": 0.4572
+}

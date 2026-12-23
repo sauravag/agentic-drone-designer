@@ -75,10 +75,6 @@ WIRING_RESOLVE_MAX_PASSES: Final[int] = 3  # re-solves with the routed wiring he
 WIRING_RESOLVE_TOL_M: Final[float] = 1e-3  # converged when no slider moves more than this between solves
 TRAY_SCAN_POINTS: Final[int] = 80
 STEP_IMPORT_TO_M: Final[float] = 1e-3  # OCC's STEP reader always returns millimetres
-# The trimmed STEP's skin may differ from OpenVSP's own measure by this much. OpenVSP measures a faceted mesh, 0.1-0.35 %
-# low on the reference designs (2026-12-23); the smallest tail surface is 5.6 % of the skin or more (G3's H-tail), the
-# tail boom 0.7-2 %.
-OML_SKIN_TOLERANCE: Final[float] = 0.01
 KIT_FILES_PREFIX: Final[str] = "kit files could not be written: "
 KIT_SOLIDS_PREFIX: Final[str] = "kit solids could not be built: "
 KIT_CLEANUP_PREFIX: Final[str] = "stale kit files could not be removed: "
@@ -86,10 +82,6 @@ WARNING_SEPARATOR: Final[str] = "; "
 
 class CADPackingError(RuntimeError):
     """The aircraft cannot be packaged (e.g. no airframe mass left, or no collision-free slot)."""
-
-
-class OmlNotWatertightError(CADPackingError):
-    """OpenVSP's trimmed OML STEP holds no solid (it could not trim the surfaces into a closed shell)."""
 
 
 class PackingSlotError(CADPackingError):
@@ -253,27 +245,6 @@ def _load_oml(oml_step: Path) -> bd.Shape:
     # returns the probe itself (every part would look inside the OML: interference and containment checks break).
     # Several solids are fused, so an overlap (an unfused wing root in the pod) is counted once, never summed.
     return solids[0] if len(solids) == 1 else solids[0].fuse(*solids[1:]).clean()
-
-
-def fuse_booms(oml_step: Path, layout: AircraftLayout) -> None:
-    """Rewrite the trimmed STEP of an aircraft without its booms with the layout's boom tubes fused on."""
-    booms: list[bd.Shape] = [c.solid() for c in parts.boom_obstacles(layout)]
-    whole: bd.Shape = booms[0].fuse(*booms[1:], *_load_oml(oml_step).solids())
-    if not bd.export_step(bd.Compound(whole.solids()), str(oml_step), unit=bd.Unit.M):
-        raise CADPackingError(f"STEP export failed: {oml_step}")
-
-
-def check_oml_whole(oml_step: Path, openvsp_skin_m2: float) -> None:
-    """Raise OmlNotWatertightError unless the trimmed STEP holds the whole aircraft in valid faces: OpenVSP can also
-    leave a solid that is only a splinter of it, or one whose faces do not close, which would be packed and weighed as
-    the aircraft."""
-    oml: bd.Shape = _load_oml(oml_step)
-    if not oml.is_valid:
-        raise OmlNotWatertightError(f"OML STEP {oml_step} holds a solid with invalid faces")
-    skin: float = oml.area
-    if abs(skin / openvsp_skin_m2 - 1.0) > OML_SKIN_TOLERANCE:
-        raise OmlNotWatertightError(f"OML STEP {oml_step} holds a solid with {skin:.4f} m2 of the aircraft's "
-                                    f"{openvsp_skin_m2:.4f} m2 of skin: the surface is not watertight")
 
 
 def sized_airframe_mass_kg(sizing: SizingOutput) -> float:

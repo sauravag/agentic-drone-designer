@@ -3,13 +3,15 @@ critic's log and in the run warnings, for every critic pass. Found in the boom a
 hand-launched G1 had no solid, the critic grew the tail to repair the static margin, and the run reported 5.29 kg
 instead of 4.42 kg without a word about the missing models."""
 
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from src import pipeline
-from src.agent import critic, nodes
+from src.agent import critic, nodes, report
 from src.agent.graph import run_agent
 from src.schemas.state import CADArtifacts, DesignState
 from tests.agent_fakes import ScriptedLLM, agent_context, seeded_catalog
@@ -74,3 +76,31 @@ def test_a_missing_solid_in_an_earlier_pass_still_reaches_the_run_warnings(tmp_p
     assert "stations_without_oml" not in state["critic_log"][1]
     told = [w for w in nodes.run_warnings(state) if TOLD in w]
     assert len(told) == 1 and "critic pass 0" in told[0]
+
+
+# ------------------------------------------------- a model the CAD kernel had to finish is on record, too ---
+def test_the_cad_record_names_the_booms_the_kernel_fused_on(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from src.tools.aero_cad import build
+
+    analysed = (None, tmp_path / "oml.vsp3", tmp_path / "oml.step", "lift booms")
+    stub = SimpleNamespace(analyse_layout=lambda *_args: analysed)
+    monkeypatch.setitem(sys.modules, "src.tools.aero_cad.openvsp_builder", stub)
+    monkeypatch.setattr("src.tools.aero_cad.openvsp_builder", stub, raising=False)
+    monkeypatch.setattr(build, "export_artifacts", lambda *_args: cad(4.0))
+    monkeypatch.setattr(build, "balance_design", lambda _s, _b, analyse, settings: build.BalancedDesign(
+        layout=None, analysis=analyse(None), packing=None, iterations=1, total_iterations=1))  # type: ignore[arg-type]
+    _, record = build.build_aero_cad(None, None, 500.0, tmp_path)  # type: ignore[arg-type]
+    assert record.oml_fused_booms == "lift booms"
+
+
+def test_the_report_names_the_booms_the_kernel_fused_on(tmp_path: Path) -> None:
+    sizing, bom = matched_g1()
+
+    def text(**update: Any) -> str:
+        inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=G1_ELECTRIC_FW, sizing=sizing, bom=bom,
+                                     aero=None, cad=cad(sizing.mtow_kg, **update), fcs=None, converged=True,
+                                     iterations=1)
+        return report.render(inputs, report.fallback_narrative(inputs, "no LLM"))
+
+    assert "OpenVSP could not trim the lift booms" in text(oml_fused_booms="lift booms")
+    assert "OpenVSP could not trim" not in text()

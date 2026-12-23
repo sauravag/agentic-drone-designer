@@ -12,7 +12,7 @@ pytest.importorskip("build123d")
 
 import build123d as bd  # noqa: E402
 
-from src.tools.aero_cad import build, cad_packer  # noqa: E402
+from src.tools.aero_cad import build, cad_packer, oml_whole  # noqa: E402
 from src.tools.aero_cad.cad_packer import CADPackingError, OmlNotWatertightError  # noqa: E402
 from tests.test_balance_kit_search import BAND, FIRST_STATION, KIT_GROUP, _layout, _packing  # noqa: E402
 
@@ -43,8 +43,9 @@ def test_a_station_whose_oml_is_not_watertight_is_skipped(monkeypatch: pytest.Mo
 
 
 def test_every_station_leaking_fails_the_build_naming_the_cause(monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(CADPackingError, match="no wing station produced a packable layout.*not watertight"):
+    with pytest.raises(CADPackingError, match="no wing station produced a packable layout.*not watertight") as error:
         _balance(monkeypatch, None)
+    assert str(error.value).count("has no solid") == 1  # the cause is told once
 
 
 def test_a_step_without_a_solid_raises_the_watertight_error(tmp_path: Path) -> None:
@@ -54,6 +55,7 @@ def test_a_step_without_a_solid_raises_the_watertight_error(tmp_path: Path) -> N
         cad_packer._load_oml(step)
 
 
+NO_BOOMS = SimpleNamespace(tail_booms=(), vtol_booms=())
 SPLINTER_M: float = 1e-3  # OpenVSP 3.56 left a 1 mm, zero-volume splinter as the only solid of a hand-launched g1
 
 
@@ -61,20 +63,20 @@ def test_a_step_holding_only_part_of_the_aircraft_raises_the_watertight_error(tm
     step = tmp_path / "oml.step"
     bd.export_step(bd.Box(SPLINTER_M, SPLINTER_M, SPLINTER_M), str(step), unit=bd.Unit.M)
     with pytest.raises(OmlNotWatertightError, match="holds a solid with .* of the aircraft's"):
-        cad_packer.check_oml_whole(step, 3.27)
+        oml_whole.check_oml_whole(step, 3.27, NO_BOOMS)
 
 
 def test_a_solid_with_invalid_faces_raises_the_watertight_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     bad = SimpleNamespace(area=0.88, is_valid=False)  # OpenVSP wrote such solids beside V-tail roots and lift booms
-    monkeypatch.setattr(cad_packer, "_load_oml", lambda _step: bad)
+    monkeypatch.setattr(oml_whole, "_load_oml", lambda _step: bad)
     with pytest.raises(OmlNotWatertightError, match="invalid faces"):
-        cad_packer.check_oml_whole(tmp_path / "oml.step", 0.88)
+        oml_whole.check_oml_whole(tmp_path / "oml.step", 0.88, NO_BOOMS)
 
 
 def test_a_step_holding_the_whole_aircraft_passes(tmp_path: Path) -> None:
     step = tmp_path / "oml.step"
     bd.export_step(bd.Box(1.0, 0.2, 0.2), str(step), unit=bd.Unit.M)
-    cad_packer.check_oml_whole(step, 0.878)  # OpenVSP's mesh reads a fraction of a per cent low
+    oml_whole.check_oml_whole(step, 0.878, NO_BOOMS)  # OpenVSP's mesh reads a fraction of a per cent low
 
 
 # ------------------------------------------------- a missing solid is retried beside, and never silent (boom fix) ---

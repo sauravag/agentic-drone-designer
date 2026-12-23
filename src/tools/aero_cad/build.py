@@ -72,6 +72,7 @@ class OmlAnalysis:
     aero: AeroStabilityOutput
     vsp3_path: Path
     step_path: Path
+    fused_booms: str = ""  # the booms OpenVSP could not trim, put on by the CAD kernel (none: empty)
 
 
 @dataclass(frozen=True)
@@ -321,8 +322,6 @@ def _infeasibility(search: _Search) -> str:
         causes.append(f"the OpenVSP OML is not watertight ({search.reasons[OmlNotWatertightError.__name__]})")
     if PusherBoomClearanceError.__name__ in search.reasons:
         causes.append(f"pusher boom clearance ({search.reasons[PusherBoomClearanceError.__name__]})")
-    if OmlNotWatertightError.__name__ in search.reasons:
-        causes.append(f"OML not trimmed ({search.reasons[OmlNotWatertightError.__name__]})")
     return "; ".join(causes) or "no station evaluated"
 
 
@@ -358,13 +357,13 @@ def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: fl
     from src.tools.aero_cad import openvsp_builder  # needs the compiled OpenVSP API
 
     def analyse(layout: AircraftLayout) -> OmlAnalysis:
-        aero, vsp3, step = openvsp_builder.analyse_layout(layout, sizing, cruise_altitude_m, out_dir,
-                                                          temperature_offset_c)
-        return OmlAnalysis(aero, vsp3, step)
+        return OmlAnalysis(*openvsp_builder.analyse_layout(layout, sizing, cruise_altitude_m, out_dir,
+                                                           temperature_offset_c))
 
     design: BalancedDesign = balance_design(sizing, bom, analyse, settings=settings)
     if design.iterations != design.total_iterations:  # best attempt was not the last: rewrite its OML files
         design = replace(design, analysis=analyse(design.layout))
     artifacts: CADArtifacts = export_artifacts(design.packing, design.analysis.vsp3_path,
                                                design.analysis.step_path, out_dir)
-    return design.analysis.aero, artifacts.model_copy(update={"stations_without_oml": design.stations_without_oml})
+    return design.analysis.aero, artifacts.model_copy(update={"stations_without_oml": design.stations_without_oml,
+                                                              "oml_fused_booms": design.analysis.fused_booms or None})

@@ -14,8 +14,10 @@ pytest.importorskip("openvsp")
 from src.schemas.state import TailSurface  # noqa: E402
 from src.tools.aero_cad import openvsp_builder as ob  # noqa: E402
 from src.tools.aero_cad.build import SCAN_STATIONS  # noqa: E402
-from src.tools.aero_cad.cad_packer import OmlNotWatertightError, check_oml_whole, _load_oml  # noqa: E402
-from src.tools.aero_cad.layout import DEFAULT_WING_STATION, AircraftLayout, Boom, layout_from_sizing  # noqa: E402
+from src.tools.aero_cad.cad_packer import OmlNotWatertightError, _load_oml  # noqa: E402
+from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, AircraftLayout, Boom, layout_from_sizing,  # noqa: E402
+                                       tail_trailing_edge_m)
+from src.tools.aero_cad.oml_whole import check_oml_whole  # noqa: E402
 from src.tools.sizing.layouts import PusherBoomClearanceError  # noqa: E402
 from src.tools.sizing.mission_solver import size_aircraft  # noqa: E402
 from tests.cad_helpers import _fitted_layout  # noqa: E402
@@ -124,9 +126,10 @@ SPINDLE_FACE_FAULTS: Final[tuple[tuple[str, float], ...]] = (("g1_vtail", 0.55),
 
 @pytest.mark.parametrize(("case", "station"), SPINDLE_FACE_FAULTS)
 def test_the_boom_meets_an_aft_v_tail_in_valid_faces(case: str, station: float, tmp_path: Path) -> None:
-    ob.build_model(layout_from_sizing(size_aircraft(CASES[case]), station), tmp_path)
+    layout = layout_from_sizing(size_aircraft(CASES[case]), station)
+    ob.build_model(layout, tmp_path)
     _, step = ob.export_oml(tmp_path)
-    check_oml_whole(step, ob.oml_skin_m2())
+    check_oml_whole(step, ob.oml_skin_m2(), layout)
     assert _load_oml(step).is_valid
 
 
@@ -141,13 +144,69 @@ def test_a_boom_openvsp_cannot_trim_is_fused_on_as_the_same_tube(name: str, stat
     model = ob.build_model(layout, tmp_path)
     _, step = ob.export_oml(tmp_path)
     with pytest.raises(OmlNotWatertightError):  # OpenVSP trims it after all: this row tests nothing any more
-        check_oml_whole(step, ob.oml_skin_m2())
-    ob.ensure_whole_oml(model, layout, step)
+        check_oml_whole(step, ob.oml_skin_m2(), layout)
+    assert ob.ensure_whole_oml(model, layout, step) == "tail boom"
     oml = _load_oml(step)
     (boom,) = layout.tail_booms
     assert len(oml.solids()) == 1 and oml.is_valid
     assert oml.bounding_box().max.X == pytest.approx(boom.x_end_m, abs=BUILT_TOLERANCE_M)
     assert all(ob.vsp.GetSetFlag(geom, ob.OML_SET) for geom in model.boom_ids)  # the booms stay in the drag set
+
+
+# A random layout near G2 (review, 2026-12-23): 47.7 mm lift booms leave invalid faces in the wing from about 0.275 to
+# 0.290, and its H-tail and fin stand clear of the pod, on the tail boom alone.
+LIFT_BOOM_FAULT: Final[dict] = json.loads(
+    (Path(__file__).parent / "data" / "oml" / "lift_boom_fault_layout.json").read_text())
+LIFT_BOOM_FAULT_STATIONS: Final[tuple[float, ...]] = (0.275, 0.285)
+
+
+@pytest.mark.parametrize("station", LIFT_BOOM_FAULT_STATIONS)
+def test_a_lift_boom_fault_leaves_the_tail_on_its_boom(station: float, tmp_path: Path) -> None:
+    layout = _loop_layout(LIFT_BOOM_FAULT, station)
+    model = ob.build_model(layout, tmp_path)
+    _, step = ob.export_oml(tmp_path)
+    assert not _load_oml(step).is_valid  # OpenVSP trims it after all: this row tests nothing any more
+    fused = ob.ensure_whole_oml(model, layout, step)
+    oml = _load_oml(step)
+    assert len(oml.solids()) == 1 and oml.is_valid
+    assert oml.bounding_box().max.X == pytest.approx(tail_trailing_edge_m(layout.tail_surfaces), abs=BUILT_TOLERANCE_M)
+    assert fused == "lift booms"
+
+
+# A boom left out of the trimmed STEP for real, where the rest of the aircraft still gives one valid solid.
+LEFT_OUT: Final[tuple[tuple[str, float, str], ...]] = (
+    ("g1_final", 0.35, "TailBoom"), ("g1_vtail_final", 0.35, "TailBoom"), ("g1_hand_final", 0.20, "TailBoom"),
+    ("g2_vtail_final", 0.35, "TailBoom"), ("g2_vtail_final", 0.35, "VtolBoom1"))
+
+
+@pytest.mark.parametrize(("name", "station", "boom"), LEFT_OUT)
+def test_a_boom_missing_from_the_step_is_noticed_and_put_back(name: str, station: float, boom: str,
+                                                              tmp_path: Path) -> None:
+    layout = _loop_layout(LOOP_LAYOUTS[name], station)
+    model = ob.build_model(layout, tmp_path)
+    (geom,) = ob.vsp.FindGeomsWithName(boom)
+    ob.vsp.SetSetFlag(geom, ob.OML_SET, False)
+    _, step = ob.export_oml(tmp_path)
+    ob.vsp.SetSetFlag(geom, ob.OML_SET, True)
+    lost = _booms(layout)[boom]
+    axis_end = (lost.x_start_m + 1e-3 if boom.startswith("Vtol") else lost.x_end_m - 1e-3, lost.y_m,
+                lost.z_m - 0.4 * lost.diameter_m)
+    assert not any(s.is_inside(axis_end) for s in _load_oml(step).solids())
+    with pytest.raises(OmlNotWatertightError, match="tail boom" if boom == "TailBoom" else "left lift boom"):
+        check_oml_whole(step, ob.oml_skin_m2(), layout)
+    ob.ensure_whole_oml(model, layout, step)
+    assert any(s.is_inside(axis_end) for s in _load_oml(step).solids())
+
+
+def test_a_fallback_trim_that_writes_no_file_loses_only_the_station(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    layout = _loop_layout(LOOP_LAYOUTS["g1_hand_final"], 0.35)
+    model = ob.build_model(layout, tmp_path)
+    _, step = ob.export_oml(tmp_path)
+    real = ob.vsp.ExecAnalysis
+    monkeypatch.setattr(ob.vsp, "ExecAnalysis", lambda name: "" if name == "SurfaceIntersection" else real(name))
+    with pytest.raises(OmlNotWatertightError, match="did not write"):
+        ob.ensure_whole_oml(model, layout, step)
 
 
 def test_an_analysis_refuses_a_step_that_lacks_part_of_the_aircraft(designs: dict, tmp_path: Path,
