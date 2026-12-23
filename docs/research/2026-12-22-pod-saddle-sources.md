@@ -38,3 +38,75 @@ The G1's 115.5 × 96.5 × 682 mm pod (fineness 5.76, corner 0.104 of the width) 
    closure).
 3. The range of fineness the equation was fitted over is unknown here: the paper was not read, only aerosandbox's
    implementation, which states no range. Whether the pods above lie inside it has not been checked.
+
+## Saddle
+
+Used by `src/tools/fabrication/saddle_checks.py`. All sources below were opened on 2026-12-23. 14 CFR Part 23 is the 1-1-11
+edition: historical, replaced by performance rules in Amendment 23-64, and used here as a published engineering basis.
+
+### Loads
+
+**Unsymmetrical wing load, 75 %.** 14 CFR 23.349(a)(2),
+https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-349.pdf: "For normal, utility,
+and commuter categories, in Condition A, assume that 100 percent of the semispan wing airload acts on one side of the
+airplane and 75 percent of this load acts on the other side." The acrobatic category takes 60 percent (23.349(a)(1)). In the
+diagram of 23.333(d) (same volume, sec23-333, page 221) Condition A is the positive manoeuvre at V_A; the gust point is C.
+**The rule does not ask for the unsymmetrical load on top of the gust.** The kit applies it to the gust's moment all the
+same, as the plan says: conservative. The CS-VLA 349 text could not be retrieved (EASA's download links returned a web
+page). Not applied: 23.349(b), the aileron case at two thirds of the manoeuvring load factor.
+
+**Factor of safety, 1.5.** 14 CFR 23.303 (same volume, sec23-301): "Unless otherwise provided, a factor of safety of 1.5
+must be used." The loads here are limit loads.
+
+**Fore-and-aft lift.** No new figure: the lift leans forward by CL_max over the wing's lift slope (Helmbold), both from
+sizing. Measured from the zero-lift line, it is an upper value of the angle to the pod.
+
+**Lateral gust.** No new figure: the tail's design side load (CS-VLA 443 gust or full deflection, whichever is larger), times
+the wing's share of the mass and of the yaw inertia (`yaw_inertia`, an estimate).
+
+**Ground friction, 0.5.** 14 CFR 23.561(c)(3) (same volume, sec23-561), for a landing with the wheels up: "Assuming, in the
+absence of a more rational analysis— (i) A downward ultimate inertia force of 3 g; and (ii) A coefficient of friction of
+0.5 at the ground." Only the friction is used.
+- *Belly landing (EPP designs):* the wing's inertia while the booked pad crushes from the app's own 2.13 m/s sink speed.
+- *Wingtip touching first:* a **stand-in**. The app has no such case and no source for one was found. A third of the weight
+  rests on the tip, since 23.473(e) lets two thirds stay on the wing ("Wing lift not exceeding two-thirds of the weight
+  of the airplane may be assumed to exist throughout the landing impact").
+
+### Strengths
+
+**Nylon bolt, 53 MPa in tension, 30.6 MPa in shear.** DuPont's sheet for Zytel 101 L (PA66),
+https://static.rapidonline.com/pdf/523661_da_en_01.pdf, read again: "Yield stress 50 mm/min, 23°C 527-11-2 M Pa 83 53", dry
+as moulded and at 50 % relative humidity. The shear figure is 53 / sqrt(3), a method. These are **material** figures from
+moulded bars, not a rating of a screw. No breaking load for PA66 screws was found (searched 2026-12-23: NBK's table,
+https://www.nbk1560.com/en/products/technical/23_plasticscrew_tokusei/, leaves out PA66; Bossard's page did not open).
+
+**Threaded inserts.** None: the nuts are captive in plywood plates, so there is no insert strength to source.
+
+**Plywood.** ANC-18, "Design of Wood Aircraft Structures", June 1951,
+https://everyspec.com/DoD/DoD-PUBLICATIONS/ANC-18_JUN-1951_50480/ (a scan, read page by page). Birch-birch, three-ply, 0.125 in
+(3.2 mm), 15 percent moisture, table 2-13 page 49. The kit's 3 mm birch ply is the nearest match, not the same product.
+
+| Allowable in the code | ANC-18 | Verdict |
+|---|---|---|
+| edge bearing 15 MPa (kit setting, no source of its own) | crushing strength 3,590 and 3,200 psi; the lowest at any grain angle (eq. 2:51) is 2,866 psi = 19.8 MPa. Under a 1/4 in bolt the proportional limit is about 0.64 of it (figure 2-65) and "Ultimate loads can be assumed to be at least 50 percent above these values" (2.9050) | holds; 24 % below the crushing strength |
+| panel shear 7 MPa (kit setting, no source of its own) | F_swx 1,800 psi = 12.4 MPa | holds, in the sheet's own plane only |
+| shear across the plies 3.72 MPa (new) | table 2-12, page 46, "Shear in plane of plies": "One-third the shearing strength parallel to grain for the weakest species"; table 2-6, page 21, birch: 1,630 psi | 543 psi, rounded down to 540 |
+| bending 23.4 MPa | moment at rupture 30.14 in-lb/in with the face grain along the span and 11.015 across it: 79.8 and 29.2 MPa on the full thickness | holds in both directions; 3.4 times too low where the grain runs along the span |
+
+The plan checked the deck's punch-through and tabs against the 7 MPa of panel shear. Their loads act across the plies, where
+7 MPa is almost twice what ANC-18 gives, so the code uses 3.72 MPa there. ANC-18 calls table 2-12 "a rough guide in
+preliminary design work".
+
+### Stand-ins
+
+- The frame's ledge is two bolt diameters deep.
+- The deck has two 30 mm tabs in each former.
+- Each end frame has two 20 mm shear tabs through the base and the deck.
+- The bolt stands half the frame's thickness and the 0.2 mm fit clearance from the former.
+
+### Why there are shear tabs
+
+A study of a manufacturer's own CAD (MakeFlyEasy, 2026-12-23) found no aircraft that hangs its wing from bolts: two tubes
+cross the fuselage and carry the lift in bearing. The bolted saddle has no known example there. So the bolts carry tension
+only, tabs carry the loads along and across the pod, and the report should call the saddle unproven and ask for a static
+load test before flight.

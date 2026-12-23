@@ -26,7 +26,7 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout, Boom, PlacedTailSurface
 from src.tools.structures.gust_loads import YawGyration
 
-__all__ = ["MassPiece", "mass_pieces", "yaw_gyration"]
+__all__ = ["MassPiece", "mass_pieces", "wing_shares", "yaw_gyration"]
 
 WING_ITEM: Final[str] = "wing"
 TAIL_ITEM: Final[str] = "tail"
@@ -38,13 +38,15 @@ _STRIP_DIVISOR: Final[float] = 12.0  # a uniform strip's own moment of inertia: 
 
 @dataclass(frozen=True)
 class MassPiece:
-    """A mass (kg) centred at (x, y) and spread uniformly over `length_x_m` along x and `length_y_m` along y."""
+    """A mass (kg) centred at (x, y) and spread uniformly over `length_x_m` along x and `length_y_m` along y. `on_wing`:
+    the wing itself, or what hangs on it."""
 
     mass_kg: float
     x_m: float
     y_m: float = 0.0
     length_x_m: float = 0.0
     length_y_m: float = 0.0
+    on_wing: bool = False
 
 
 def _projected_span_m(surface: PlacedTailSurface) -> float:
@@ -54,9 +56,10 @@ def _projected_span_m(surface: PlacedTailSurface) -> float:
     return 2.0 * plan.semi_span_m * abs(math.cos(math.radians(plan.dihedral_deg)))
 
 
-def _rods(mass_kg: float, booms: tuple[Boom, ...]) -> list[MassPiece]:
+def _rods(mass_kg: float, booms: tuple[Boom, ...], on_wing: bool) -> list[MassPiece]:
     share = mass_kg / len(booms)
-    return [MassPiece(share, b.x_start_m + b.length_m / 2.0, b.y_m, length_x_m=b.length_m) for b in booms]
+    return [MassPiece(share, b.x_start_m + b.length_m / 2.0, b.y_m, length_x_m=b.length_m, on_wing=on_wing)
+            for b in booms]
 
 
 def _tail_pieces(mass_kg: float, layout: AircraftLayout) -> list[MassPiece]:
@@ -70,14 +73,14 @@ def mass_pieces(sizing: SizingOutput, layout: AircraftLayout) -> list[MassPiece]
     items = sizing.empty_mass_breakdown
     wing = layout.wing
     span = 2.0 * wing.semi_span_m * abs(math.cos(math.radians(wing.dihedral_deg)))
-    pieces = [MassPiece(items.get(WING_ITEM, 0.0), wing.x_ac_m, length_y_m=span)]
+    pieces = [MassPiece(items.get(WING_ITEM, 0.0), wing.x_ac_m, length_y_m=span, on_wing=True)]
     placed = items.get(WING_ITEM, 0.0)
     if layout.tail_surfaces:
         pieces += _tail_pieces(items.get(TAIL_ITEM, 0.0), layout)
         placed += items.get(TAIL_ITEM, 0.0)
     for key, booms in ((TAIL_BOOM_ITEM, layout.tail_booms), (VTOL_ITEM, layout.vtol_booms)):
         if booms and items.get(key, 0.0) > 0.0:
-            pieces += _rods(items[key], booms)
+            pieces += _rods(items[key], booms, on_wing=key == VTOL_ITEM)
             placed += items[key]
     propulsion = items.get(PROPULSION_ITEM, 0.0)
     pieces.append(MassPiece(propulsion, layout.propeller.x_m, layout.propeller.y_m))
@@ -87,15 +90,31 @@ def mass_pieces(sizing: SizingOutput, layout: AircraftLayout) -> list[MassPiece]
     return pieces
 
 
+def _centre_and_inertia(pieces: list[MassPiece]) -> tuple[float, float, tuple[float, ...]]:
+    """(total mass, CG station, each piece's yaw inertia about the CG)."""
+    mass = math.fsum(p.mass_kg for p in pieces)
+    x_cg = math.fsum(p.mass_kg * p.x_m for p in pieces) / mass
+    y_cg = math.fsum(p.mass_kg * p.y_m for p in pieces) / mass
+    return mass, x_cg, tuple(p.mass_kg * ((p.length_x_m**2 + p.length_y_m**2) / _STRIP_DIVISOR
+                                          + (p.x_m - x_cg) ** 2 + (p.y_m - y_cg) ** 2) for p in pieces)
+
+
+def wing_shares(sizing: SizingOutput, layout: AircraftLayout) -> tuple[float, float]:
+    """The wing's share of the aircraft's mass and of its yaw inertia, lift booms and all; (1, 1), all of it, with no
+    booked mass breakdown."""
+    if not sizing.empty_mass_breakdown:
+        return 1.0, 1.0
+    pieces = mass_pieces(sizing, layout)
+    mass, _, inertias = _centre_and_inertia(pieces)
+    return (math.fsum(p.mass_kg for p in pieces if p.on_wing) / mass,
+            math.fsum(i for p, i in zip(pieces, inertias) if p.on_wing) / math.fsum(inertias))
+
+
 def yaw_gyration(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface) -> Optional[YawGyration]:
     """M, the yaw radius of gyration K and the arm l_t to `surface` (module docstring), or None with no booked mass
     breakdown."""
     if not sizing.empty_mass_breakdown:
         return None
-    pieces = mass_pieces(sizing, layout)
-    mass = math.fsum(p.mass_kg for p in pieces)
-    x_cg = math.fsum(p.mass_kg * p.x_m for p in pieces) / mass
-    y_cg = math.fsum(p.mass_kg * p.y_m for p in pieces) / mass
-    izz = math.fsum(p.mass_kg * ((p.length_x_m**2 + p.length_y_m**2) / _STRIP_DIVISOR
-                                 + (p.x_m - x_cg) ** 2 + (p.y_m - y_cg) ** 2) for p in pieces)
-    return YawGyration(mass_kg=mass, radius_m=math.sqrt(izz / mass), arm_m=abs(surface.planform.x_ac_m - x_cg))
+    mass, x_cg, inertias = _centre_and_inertia(mass_pieces(sizing, layout))
+    return YawGyration(mass_kg=mass, radius_m=math.sqrt(math.fsum(inertias) / mass),
+                       arm_m=abs(surface.planform.x_ac_m - x_cg))

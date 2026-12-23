@@ -21,6 +21,8 @@ Sources read on 2026-12-03:
   Wood Handbook chapter 8 PDF (HTTP 403), and ANC-18 covers aircraft plywood, which the Wood Handbook's bolt rules
   (written for solid wood) do not.
 - SpanSet (UK) technical datasheet "Lashing Strap Cam Buckle 125/25" (spanset.com).
+- 14 CFR 23.349, 23.333(d) and 23.561, 1-1-11 edition, and ANC-18 tables 2-6 and 2-12, read on 2026-12-23 for the
+  wing saddle.
 - DuPont "Properties of ZYTEL nylon resins" (Zytel 101 L), read on 2026-12-04 (Task 7, ruling K-47).
 """
 
@@ -37,13 +39,16 @@ __all__ = [
     "BATTERY_STRAPS_PER_PACK_BASIS", "BATTERY_STRAP_ALLOW_N", "BATTERY_STRAP_ALLOW_N_BASIS", "DESCENT_ROOT",
     "ENVELOPE_SPEED_BASIS", "FAR_23_473_DESCENT_COEFF", "FAR_23_473_MAX_DESCENT_FPS", "FAR_23_473_MIN_DESCENT_FPS", "FT_TO_M",
     "GEAR_SHOCK_EFFICIENCY", "GEAR_SHOCK_EFFICIENCY_BASIS", "GEAR_STROKE_M", "GEAR_STROKE_M_BASIS",
+    "GROUND_FRICTION_COEFFICIENT", "GROUND_FRICTION_COEFFICIENT_BASIS",
     "GUST_DERIVED_VELOCITY_MS", "GUST_DERIVED_VELOCITY_MS_BASIS", "GUST_METHOD", "GUST_METHOD_BASIS",
     "LANDING_LOAD_FACTOR", "LANDING_LOAD_FACTOR_BASIS", "LANDING_LOAD_FACTOR_FLOOR", "LANDING_LOAD_FACTOR_FLOOR_BASIS",
     "LANDING_SINK_RATE_FLOOR_MS", "LANDING_SINK_RATE_FLOOR_MS_BASIS", "LANDING_WING_LIFT_FRACTION",
     "LANDING_WING_LIFT_FRACTION_BASIS", "NYLON_BOLT_SHEAR_ALLOW_PA", "NYLON_BOLT_SHEAR_ALLOW_PA_BASIS", "N_PER_DAN",
     "PA66_COND_YIELD_PA", "PA_PER_PSF", "PIN_EDGE_DISTANCE_RATIO",
-    "PIN_EDGE_DISTANCE_RATIO_BASIS", "PLY_TENSILE_ALLOW_PA", "PLY_TENSILE_ALLOW_PA_BASIS", "PLY_TENSILE_ALLOW_PSI",
-    "PSI_TO_PA", "SPANSET_CAM_BUCKLE_LC_DAN", "figures",
+    "PIN_EDGE_DISTANCE_RATIO_BASIS", "PLY_ROLLING_SHEAR_ALLOW_PA", "PLY_ROLLING_SHEAR_ALLOW_PA_BASIS",
+    "PLY_TENSILE_ALLOW_PA", "PLY_TENSILE_ALLOW_PA_BASIS", "PLY_TENSILE_ALLOW_PSI",
+    "PSI_TO_PA", "SPANSET_CAM_BUCKLE_LC_DAN", "UNSYMMETRICAL_WING_LOAD_FRACTION",
+    "UNSYMMETRICAL_WING_LOAD_FRACTION_BASIS", "figures",
     "landing_load_factor", "landing_sink_rate_ms",
 ]
 
@@ -81,6 +86,16 @@ LANDING_WING_LIFT_FRACTION_BASIS: Final[str] = (
     "reaction load factor may be equal to the inertia load factor minus the ratio of the above assumed wing lift to "
     "the airplane weight.' AEP-83 Annex B 1.2 uses the same 0.67 (n = n_j + 0.67). Applied in landing_load_factor: "
     "inertia factor = ground reaction factor n_j + 2/3."
+)
+
+GROUND_FRICTION_COEFFICIENT: Final[float] = 0.5
+GROUND_FRICTION_COEFFICIENT_BASIS: Final[str] = (
+    "14 CFR 23.561(c)(3)(ii), 1-1-11 edition (historical; superseded by Amdt 23-64), read 2026-12-23 from "
+    "https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-561.pdf: a wheels-up "
+    "landing is designed 'Assuming, in the absence of a more rational analysis— (i) A downward ultimate inertia force "
+    "of 3 g; and (ii) A coefficient of friction of 0.5 at the ground.' Only the friction is used: for the wing "
+    "saddle's belly landing (EPP designs, the pad's own mean deceleration) and for a wingtip that touches first, a stand-in "
+    "(saddle_checks.WINGTIP_BASIS)."
 )
 
 GEAR_SHOCK_EFFICIENCY: Final[float] = 0.5
@@ -194,6 +209,19 @@ GUST_METHOD_BASIS: Final[str] = (
     "Not checked: CS-VLA 425's flap-extended gust at V_F and wing loads from a lateral gust (sideslip)."
 )
 
+# ---------------------------------------------------------------------------------- unsymmetrical wing load ---
+UNSYMMETRICAL_WING_LOAD_FRACTION: Final[float] = 0.75
+UNSYMMETRICAL_WING_LOAD_FRACTION_BASIS: Final[str] = (
+    "14 CFR 23.349(a)(2), 1-1-11 edition (historical; superseded by Amdt 23-64), read 2026-12-23 from "
+    "https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-349.pdf: 'For normal, "
+    "utility, and commuter categories, in Condition A, assume that 100 percent of the semispan wing airload acts on "
+    "one side of the airplane and 75 percent of this load acts on the other side.' (Acrobatic category: 60 percent, "
+    "23.349(a)(1).) Condition A in the diagram of 23.333(d) is the positive manoeuvre at V_A, not the gust point. "
+    "Applied to the wing saddle: 25 percent of the wing's centre moment rolls it. The kit applies it to the gust's "
+    "moment too, which the rule does not ask for (conservative). US rule text; the CS-VLA 349 text could not be "
+    "retrieved. Not applied: 23.349(b), the aileron case at two thirds of the manoeuvring load factor."
+)
+
 # --------------------------------------------------------------------------------------- pin and plate holes ---
 PIN_EDGE_DISTANCE_RATIO: Final[float] = 2.5
 PIN_EDGE_DISTANCE_RATIO_BASIS: Final[str] = (
@@ -230,6 +258,16 @@ PLY_TENSILE_ALLOW_PA_BASIS: Final[str] = (
     "net tension governs over bearing only where (w - d) < 0.64 d. The kit's 3 mm birch aviation ply is not the "
     "1951 AN-P-69a three-ply construction; the table is the nearest primary source found."
 )
+
+PLY_ROLLING_SHEAR_ALLOW_PA: Final[float] = 540.0 * PSI_TO_PA  # 3.72 MPa, a third of 1,630 psi rounded down
+PLY_ROLLING_SHEAR_ALLOW_PA_BASIS: Final[str] = (
+    "ANC-18 (June 1951, everyspec.com scan), read 2026-12-23. Table 2-12, page 46, 'Shear in plane of plies', any "
+    "grain direction: 'One-third the shearing strength parallel to grain for the weakest species'. Table 2-6, page 21, birch "
+    "(Betula spp.), column (14), shearing strength parallel to grain: 1,630 psi at 15 percent moisture. 1,630 / 3 = "
+    "543 psi, rounded down to 540 psi = 3.72 MPa, an ultimate stress. The table's own footnote calls these methods 'a "
+    "rough guide in preliminary design work'. Applied to the wing saddle's deck, which is loaded across its plies "
+    "(nut-plate punch-through, the deck's tabs). There ply_shear_allow_pa (7 MPa) does not hold: it is panel shear in "
+    "the sheet's own plane, for which table 2-13 gives 1,800 psi (12.4 MPa).")
 
 # ------------------------------------------------------------------------------------------ nylon wing bolt ---
 PA66_COND_YIELD_PA: Final[float] = 53e6  # Zytel 101 L, ISO 527, 23 °C, conditioned at 50 % RH
@@ -281,6 +319,7 @@ def figures() -> tuple[tuple[str, FigureValue, str], ...]:
     return (
         ("LANDING_SINK_RATE_FLOOR_MS", LANDING_SINK_RATE_FLOOR_MS, LANDING_SINK_RATE_FLOOR_MS_BASIS),
         ("LANDING_WING_LIFT_FRACTION", LANDING_WING_LIFT_FRACTION, LANDING_WING_LIFT_FRACTION_BASIS),
+        ("GROUND_FRICTION_COEFFICIENT", GROUND_FRICTION_COEFFICIENT, GROUND_FRICTION_COEFFICIENT_BASIS),
         ("GEAR_SHOCK_EFFICIENCY", GEAR_SHOCK_EFFICIENCY, GEAR_SHOCK_EFFICIENCY_BASIS),
         ("GEAR_STROKE_M", GEAR_STROKE_M, GEAR_STROKE_M_BASIS),
         ("LANDING_LOAD_FACTOR", LANDING_LOAD_FACTOR, LANDING_LOAD_FACTOR_BASIS),
@@ -290,6 +329,8 @@ def figures() -> tuple[tuple[str, FigureValue, str], ...]:
         ("GUST_METHOD", GUST_METHOD, GUST_METHOD_BASIS),
         ("PIN_EDGE_DISTANCE_RATIO", PIN_EDGE_DISTANCE_RATIO, PIN_EDGE_DISTANCE_RATIO_BASIS),
         ("PLY_TENSILE_ALLOW_PA", PLY_TENSILE_ALLOW_PA, PLY_TENSILE_ALLOW_PA_BASIS),
+        ("PLY_ROLLING_SHEAR_ALLOW_PA", PLY_ROLLING_SHEAR_ALLOW_PA, PLY_ROLLING_SHEAR_ALLOW_PA_BASIS),
+        ("UNSYMMETRICAL_WING_LOAD_FRACTION", UNSYMMETRICAL_WING_LOAD_FRACTION, UNSYMMETRICAL_WING_LOAD_FRACTION_BASIS),
         ("NYLON_BOLT_SHEAR_ALLOW_PA", NYLON_BOLT_SHEAR_ALLOW_PA, NYLON_BOLT_SHEAR_ALLOW_PA_BASIS),
         ("BATTERY_STRAP_ALLOW_N", BATTERY_STRAP_ALLOW_N, BATTERY_STRAP_ALLOW_N_BASIS),
         ("BATTERY_STRAPS_PER_PACK", BATTERY_STRAPS_PER_PACK, BATTERY_STRAPS_PER_PACK_BASIS),

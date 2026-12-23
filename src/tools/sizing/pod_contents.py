@@ -44,8 +44,8 @@ ARRANGEMENT_BASIS: Final[str] = (
 WIDTH_CAP_BASIS: Final[str] = (
     "controller's ruling, 2026-12-23, on the user's complaint that the pod is too fat: the lightest pod no wider than "
     "the default 3 : 1.5 : 1 pack's own (the narrowest pod there is, when every pack is wider). Reversible: "
-    "the user has seen a drawing of both and may still choose the lightest of all. The cap is no invented margin but the "
-    "width the usual pack shape asks for. The lightest pod of all can be short and wide, and what the weight estimate "
+    "the user has seen a drawing of both and may still choose the lightest of all. The cap is no invented margin but "
+    "the width the usual pack shape asks for. The lightest pod of all can be short and wide, and what the weight estimate "
     "leaves out (room to balance, the boom's root, the camera) favours the longer one")
 WIDTH_EPS_M: Final[float] = 1e-9  # two pods of the same width may differ by rounding
 PACK_SIZE_DECIMALS: Final[int] = 4  # as `pack_envelope` rounds a pack's sides
