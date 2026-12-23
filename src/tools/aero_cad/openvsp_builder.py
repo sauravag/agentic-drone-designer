@@ -202,7 +202,8 @@ def _add_boom(name: str, boom: Boom) -> str:
     pid: str = vsp.AddGeom("POD")
     vsp.SetGeomName(pid, name)
     vsp.SetParmVal(pid, "Length", "Design", boom.length_m)
-    vsp.SetParmVal(pid, "FineRatio", "Design", boom.length_m / boom.diameter_m)
+    # OpenVSP's pod "FineRatio" is its length over its greatest RADIUS, not its diameter.
+    vsp.SetParmVal(pid, "FineRatio", "Design", boom.length_m / (0.5 * boom.diameter_m))
     for axis, value in (("X", boom.x_start_m), ("Y", boom.y_m), ("Z", boom.z_m)):
         vsp.SetParmVal(pid, f"{axis}_Rel_Location", "XForm", value)
     return pid
