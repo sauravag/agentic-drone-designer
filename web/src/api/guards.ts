@@ -10,6 +10,8 @@
  * and a run's `depth` and `status` are any string.
  */
 import { ApiRequestError, BAD_RESPONSE_MESSAGE } from "./client";
+import { orBadResponse } from "./guardPrimitives";
+import { kitFormSchema } from "./kitGuards";
 import type {
   AssumptionFieldSpec,
   AssumptionGroup,
@@ -36,7 +38,7 @@ import type {
 type Json = Record<string, unknown>;
 type Check<T> = (raw: unknown) => T;
 
-const RUN_DEPTHS: readonly RunDepth[] = ["quick", "full_no_flight", "full"];
+export const RUN_DEPTHS: readonly RunDepth[] = ["quick", "full_no_flight", "full"];
 const PARSE_STATUSES: readonly ParseResponse["status"][] = ["ok", "clarification"];
 
 function bad(): never {
@@ -89,7 +91,7 @@ function fieldValue(raw: unknown): FieldValue {
 }
 
 /** A default, requirement or parsed field value: a scalar as `fieldValue` checks it, or a JSON list or object passed through unrendered. */
-function defaultValue(raw: unknown): FieldValue {
+export function defaultValue(raw: unknown): FieldValue {
   if (Array.isArray(raw)) return raw;
   if (typeof raw === "object" && raw !== null) return raw as OpaqueValue;
   return fieldValue(raw);
@@ -168,6 +170,11 @@ function limits(raw: unknown): Schema["limits"] {
     chat_max_chars: o.chat_max_chars === undefined ? null : nullable(num)(o.chat_max_chars) };
 }
 
+function fabrication(raw: unknown): Schema["fabrication"] {
+  const o = obj(raw);
+  return { defaults: obj(o.defaults), form: orBadResponse(() => kitFormSchema(o.form)) };
+}
+
 export function asSchema(raw: unknown): Schema {
   const o = obj(raw);
   return {
@@ -178,7 +185,7 @@ export function asSchema(raw: unknown): Schema {
     labels: dict(str)(o.labels),
     defaults: dict(defaultValue)(o.defaults),
     assumptions: assumptions(o.assumptions),
-    fabrication: { defaults: obj(obj(o.fabrication).defaults) },
+    fabrication: fabrication(o.fabrication),
     limits: limits(o.limits),
   };
 }

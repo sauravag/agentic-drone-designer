@@ -1,15 +1,19 @@
 /**
- * Test data. `schema.json` and `references.json` are written from the real API by `python -m scripts.dump_web_fixtures`
- * (tests/test_web_fixtures.py fails when they go stale); everything else here is hand-made.
+ * Test data. `schema.json`, `references.json` and `rerun_draft.json` are written from the real API by
+ * `python -m scripts.dump_web_fixtures` (tests/test_web_fixtures.py fails when they go stale), and
+ * `explore_response.json` is the route's own answer (tests/test_web_rerun_fixture.py). Everything else here is hand-made.
  */
 import { asReferences, asSchema } from "../../api/guards";
 import { toStreamItem } from "../../api/jobEventGuards";
+import { asRerunDraft } from "../../api/rerunGuards";
 import { asRunDetail } from "../../api/runDetailGuards";
-import type { JobEvent, Meta, ParseResponse, Reference, RunDetail, RunPage, Schema } from "../../api/types";
+import type { JobEvent, Meta, ParseResponse, Reference, RerunDraft, RunDetail, RunPage, Schema } from "../../api/types";
 import { asSceneData } from "../../viewer3d/sceneGuards";
 import type { SceneData } from "../../viewer3d/sceneTypes";
+import exploreResponseJson from "./explore_response.json";
 import jobEventsJson from "./job_events.json";
 import referencesJson from "./references.json";
+import rerunDraftJson from "./rerun_draft.json";
 import runDetailJson from "./run_detail.json";
 import sceneJson from "./scene.json";
 import schemaJson from "./schema.json";
@@ -187,6 +191,32 @@ export const RUN_DETAIL: RunDetail = asRunDetail(RAW_RUN_DETAIL);
 export function rawRunDetail(): Record<string, any> {
   return structuredClone(RAW_RUN_DETAIL);
 }
+
+/** A fresh copy of an explore's raw answer: one alternative that closes and one that does not, both holding markup. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function rawExploreResponse(): Record<string, any> {
+  return structuredClone(exploreResponseJson);
+}
+
+/**
+ * A fresh copy of the raw draft the server gives for a chat proposal on the "Coast watch" run (endurance 2 -> 3, aspect
+ * ratio 12 -> 14, a label holding markup), with its review.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function rawRerunDraft(): Record<string, any> {
+  return structuredClone(rerunDraftJson);
+}
+
+/** The draft of an edit of the same run by hand (tests/test_web_rerun_fixture.py checks it is what the server sends). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function rawManualDraft(): Record<string, any> {
+  const raw = rawRerunDraft();
+  return { ...raw, source: "manual", change: null, sheet: structuredClone(raw.run), knobs: [], review: null };
+}
+
+/** The same drafts after the guard, as the app sees them. */
+export const RERUN_DRAFT: RerunDraft = asRerunDraft(rawRerunDraft());
+export const MANUAL_DRAFT: RerunDraft = asRerunDraft(rawManualDraft());
 
 /**
  * The scene JSON of a planted model (tests/test_web_scene_fixture.py keeps its keys the server's): a one-triangle skin,

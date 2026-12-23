@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { FAILED_ROW_MESSAGE, META_DOCKER, META_HOST, parseResponse, REFERENCES, RUN_PAGE, RUN_PAGE_2, SCHEMA, withExtraChoiceField } from "../test/fixtures";
+import schemaJson from "../test/fixtures/schema.json";
 import { BAD_RESPONSE_MESSAGE } from "./client";
 import { initMission, missionReducer } from "../mission/missionState";
 import { buildRunRequest } from "../mission/selectors";
@@ -225,5 +226,37 @@ describe("Phase 5 list and schema keys", () => {
     expect(typeof SCHEMA.limits.chat_max_chars).toBe("number");
     const limits = { description_max_chars: 2000 };
     expect(asSchema({ ...SCHEMA, limits }).limits.chat_max_chars).toBeNull();
+  });
+});
+
+describe("asSchema: the laser kit form", () => {
+  const { defaults } = SCHEMA.fabrication;
+  const form = SCHEMA.fabrication.form!;
+  const withForm = (changes: object) => ({ ...SCHEMA, fabrication: { defaults, form: { ...form, ...changes } } });
+
+  test("the real schema's form reads whole", () => {
+    expect(form).toEqual(schemaJson.fabrication.form);
+    expect(form.core[0]).toEqual({ key: "bed_width_m", label: "Bed width (mm)", help: "Laser bed width (m).", min: 0,
+      max: null, min_exclusive: true, whole: false });
+    expect(form.tables.map((t) => t.key)).toEqual(["sheets", "tubes"]);
+    expect(form.lists.map((l) => l.key)).toEqual(["rods", "dbox"]);
+    expect([...form.core, ...form.advanced].map((f) => f.key).sort()).toEqual(Object.keys(form.defaults.values).sort());
+  });
+
+  test("a schema without the kit form reads as null", () => {
+    expect(asSchema({ ...SCHEMA, fabrication: { defaults } }).fabrication.form).toBeNull();
+    expect(asSchema({ ...SCHEMA, fabrication: { defaults, form: null } }).fabrication.form).toBeNull();
+  });
+
+  test.each([
+    ["no defaults", { defaults: undefined }],
+    ["a default in text", { defaults: { ...form.defaults, values: { bed_width_m: "600" } } }],
+    ["a field without its bound", { core: [{ ...form.core[0], min: undefined }] }],
+    ["a bound in text", { advanced: [{ ...form.advanced[0], max: "1" }] }],
+    ["an unknown table", { tables: [{ ...form.tables[0], key: "foams" }] }],
+    ["an unknown kind of column", { tables: [{ ...form.tables[0], columns: [{ name: "Name", kind: "date" }] }] }],
+    ["an unknown list", { lists: [{ ...form.lists[0], key: "foams" }] }],
+  ])("a form with %s is a bad response", (_name, changes) => {
+    expect(() => asSchema(withForm(changes))).toThrow(BAD_RESPONSE_MESSAGE);
   });
 });

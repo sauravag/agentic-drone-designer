@@ -1,0 +1,135 @@
+{
+  "options": {
+    "note": null,
+    "explanation": null,
+    "closure": null,
+    "alternatives": {
+      "heading": "Alternatives",
+      "cards": [
+        {
+          "title": "Endurance (h) 2 → 1.5: model estimate: MTOW − 0.6 kg; kit-closed: MTOW − 0.3 kg",
+          "detail": "MTOW 4.2 kg · Group 1 · battery 0.8 kg — kit-closed: checked with sizing + catalog and the kit closure (ranked on the model estimate; kit closure applied to the chosen option)",
+          "label": "Shorter <img src=x onerror=alert(1)>",
+          "source": "option",
+          "change": {
+            "label": "Shorter <img src=x onerror=alert(1)>",
+            "requirements": {
+              "propulsion_type": null,
+              "airframe_topology": null,
+              "airframe_layout": null,
+              "runway_available": null,
+              "launch_method": null,
+              "wing_material": null,
+              "hand_launch_max_mtow_kg": null,
+              "hand_launch_max_stall_speed_ms": null,
+              "group_constraint": null,
+              "payload_mass_kg": null,
+              "payload_power_w": null,
+              "endurance_hours": 1.5,
+              "combat_radius_km": null,
+              "cruise_speed_ms": null,
+              "service_ceiling_m": null,
+              "max_stall_speed_ms": null,
+              "design_wind_ms": null,
+              "takeoff_altitude_m": null,
+              "isa_temperature_offset_c": null,
+              "ground_antenna_height_m": null,
+              "airspeed_sensor_fitted": null,
+              "flight_controller": null,
+              "companion_computer": null,
+              "payload_model": null
+            },
+            "assumptions": {
+              "liion_specific_energy_wh_kg": null,
+              "liion_energy_density_wh_l": null,
+              "liion_max_c_rate": null,
+              "lipo_specific_energy_wh_kg": null,
+              "lipo_energy_density_wh_l": null,
+              "lipo_max_c_rate": null,
+              "battery_reserve_fraction": null,
+              "fuel_reserve_fraction": null,
+              "bsfc_kg_per_kwh": null,
+              "pusher_efficiency_factor": null,
+              "cube_orange_plus_mass_kg": null,
+              "ark_pab_stack_mass_kg": null,
+              "companion_computer_mass_kg": null,
+              "jetson_power_w": null
+            },
+            "knobs": {
+              "aspect_ratio": null,
+              "tail_volume_h": null,
+              "tail_volume_v": null,
+              "fuselage_length_factor": null
+            }
+          }
+        }
+      ],
+      "others_heading": "Other options (checked and not closing, or not checked):",
+      "others": [
+        "Range: radius from base (km): tried down to 7 — too heavy <img src=x onerror=alert(1)>"
+      ],
+      "empty": null
+    },
+    "can_explore": true
+  },
+  "warning": null,
+  "spoken": "Alternatives checked: 1 that closes, 1 that does not.",
+  "suggestions": [
+    {
+      "kind": "review",
+      "text": "Review: Endurance (h) 2 → 1.5",
+      "source": "option",
+      "change": {
+        "label": "Shorter <img src=x onerror=alert(1)>",
+        "requirements": {
+          "propulsion_type": null,
+          "airframe_topology": null,
+          "airframe_layout": null,
+          "runway_available": null,
+          "launch_method": null,
+          "wing_material": null,
+          "hand_launch_max_mtow_kg": null,
+          "hand_launch_max_stall_speed_ms": null,
+          "group_constraint": null,
+          "payload_mass_kg": null,
+          "payload_power_w": null,
+          "endurance_hours": 1.5,
+          "combat_radius_km": null,
+          "cruise_speed_ms": null,
+          "service_ceiling_m": null,
+          "max_stall_speed_ms": null,
+          "design_wind_ms": null,
+          "takeoff_altitude_m": null,
+          "isa_temperature_offset_c": null,
+          "ground_antenna_height_m": null,
+          "airspeed_sensor_fitted": null,
+          "flight_controller": null,
+          "companion_computer": null,
+          "payload_model": null
+        },
+        "assumptions": {
+          "liion_specific_energy_wh_kg": null,
+          "liion_energy_density_wh_l": null,
+          "liion_max_c_rate": null,
+          "lipo_specific_energy_wh_kg": null,
+          "lipo_energy_density_wh_l": null,
+          "lipo_max_c_rate": null,
+          "battery_reserve_fraction": null,
+          "fuel_reserve_fraction": null,
+          "bsfc_kg_per_kwh": null,
+          "pusher_efficiency_factor": null,
+          "cube_orange_plus_mass_kg": null,
+          "ark_pab_stack_mass_kg": null,
+          "companion_computer_mass_kg": null,
+          "jetson_power_w": null
+        },
+        "knobs": {
+          "aspect_ratio": null,
+          "tail_volume_h": null,
+          "tail_volume_v": null,
+          "fuselage_length_factor": null
+        }
+      }
+    }
+  ]
+}

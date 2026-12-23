@@ -70,8 +70,70 @@ export interface Schema {
   labels: Record<string, string>;
   defaults: Record<string, FieldValue>;
   assumptions: { groups: AssumptionGroup[]; json_schema: { properties: Record<string, JsonSchemaNumber> } };
-  fabrication: { defaults: Record<string, unknown> };
+  fabrication: {
+    defaults: Record<string, unknown>;
+    /** Null for a server from before Phase 5b: the sheet then has no kit section. */
+    form: KitFormSchema | null;
+  };
   limits: { description_max_chars: number; mission_name_max_chars: number | null; chat_max_chars: number | null };
+}
+
+// ---- the laser kit --------------------------------------------------------------------------------------------------
+
+/** A table cell in the form's units; null is blank. */
+export type KitCell = string | number | null;
+/** One stock row, keyed by the column names the schema gives ("OD (mm)"). */
+export type KitRow = Record<string, KitCell>;
+
+/** The kit settings as the form shows them (mm, MPa). The server converts and checks them. */
+export interface KitForm {
+  /** The number settings by key; null is a blank box. */
+  values: Record<string, number | null>;
+  sheets: KitRow[];
+  tubes: KitRow[];
+  /** Comma-separated numbers in mm, as typed. */
+  rods: string;
+  dbox: string;
+}
+
+export interface KitFieldSpec {
+  key: string;
+  label: string;
+  help: string;
+  min: number | null;
+  max: number | null;
+  /** True when `min` itself is refused (> 0, not >= 0). */
+  min_exclusive: boolean;
+  whole: boolean;
+}
+
+export interface KitColumn {
+  name: string;
+  kind: "text" | "number";
+}
+
+export interface KitTableSpec {
+  key: "sheets" | "tubes";
+  title: string;
+  help: string;
+  columns: KitColumn[];
+}
+
+export interface KitListSpec {
+  key: "rods" | "dbox";
+  label: string;
+  help: string;
+}
+
+export interface KitFormSchema {
+  caption: string;
+  advanced_title: string;
+  advanced_caption: string;
+  core: KitFieldSpec[];
+  advanced: KitFieldSpec[];
+  tables: KitTableSpec[];
+  lists: KitListSpec[];
+  defaults: KitForm;
 }
 
 export interface DepthOption {
@@ -116,6 +178,8 @@ export interface RunRequestBody {
   parse_notes: string[];
   source: "form" | "description";
   design_assumptions?: Record<string, number>;
+  /** Left out for the default kit settings. */
+  kit?: KitForm;
 }
 
 export interface RunStartResponse {
@@ -145,8 +209,8 @@ export interface ChatProposal {
   label: string;
   text: string;
   source: string;
-  /** Opaque: carried for the "try it" action and never read here. */
-  change: Record<string, unknown>;
+  /** Opaque: carried for "Review this change" and never read here. */
+  change: ChangeJson;
 }
 
 export interface ChatEntry {
@@ -379,5 +443,143 @@ export interface RunDetail {
   stages: StageCard[];
   chat: ChatEntry[];
   chat_info: ChatInfo;
+  options: RunOptions;
+  suggestions: Suggestion[];
   lineage: RunLineageText | null;
+}
+
+// ---- options, follow-ups and explore (POST /api/runs/{id}/explore) -------------------------------------------------
+
+/** A change set as the server worded it. Opaque: the page carries it back and never reads or builds one. */
+export type ChangeJson = Readonly<Record<string, unknown>>;
+export type ProposalSource = "option" | "chat";
+export type RerunSource = "manual" | ProposalSource;
+
+export interface OptionCard {
+  title: string;
+  detail: string;
+  label: string;
+  source: ProposalSource;
+  change: ChangeJson;
+}
+
+export interface OptionCards {
+  heading: string;
+  cards: OptionCard[];
+  others_heading: string | null;
+  others: string[];
+  /** What to say when the search found nothing; null when there is something to show. */
+  empty: string | null;
+}
+
+export interface RunOptions {
+  note: string | null;
+  explanation: string | null;
+  closure: OptionCards | null;
+  /** Null until the run has been explored. */
+  alternatives: OptionCards | null;
+  can_explore: boolean;
+}
+
+export type Suggestion =
+  | { kind: "chat"; text: string; message: string }
+  | { kind: "explore"; text: string }
+  | { kind: "review"; text: string; source: ProposalSource; change: ChangeJson };
+
+export interface ExploreResponse {
+  options: RunOptions;
+  suggestions: Suggestion[];
+  /** Set when the result could not be saved to the run folder. */
+  warning: string | null;
+  /** The result in one sentence, for the status region. */
+  spoken: string;
+}
+
+// ---- edit and re-run (POST /api/runs/{id}/rerun/draft, /rerun/review and /rerun) -----------------------------------
+
+/**
+ * Where a change or a kit came from, for the compiler only (nothing is added to the JSON). The server refuses to run a
+ * draft's change on a run with an approved knob, so a draft's change and a reviewed one are different types, and only
+ * `rerunGuards.ts` makes either.
+ */
+declare const stage: unique symbol;
+/** The proposal as the draft returned it: goes back as the review's `original`, and is never run. */
+export type DraftChange = ChangeJson & { readonly [stage]: "draft" };
+/** The change a review returned: the only one that can be run. */
+export type ReviewedChange = ChangeJson & { readonly [stage]: "reviewed" };
+/** The kit a review returned: runs together with its change. */
+export type ReviewedKit = KitForm & { readonly [stage]: "reviewed" };
+
+/** The mission sheet of a re-run: every requirement, assumption and kit setting. */
+export interface RerunSheet {
+  requirements: Record<string, FieldValue>;
+  design_assumptions: Record<string, number>;
+  kit: KitForm;
+}
+
+export interface KnobField {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  /** What the run itself started from. */
+  run_value: number;
+  value: number;
+}
+
+export interface RerunDepth {
+  /** Null when the run does not say: the user must choose one. */
+  recorded: RunDepth | null;
+  text: string;
+  /** Why this machine cannot run the recorded depth. It blocks the re-run, not the review. */
+  problem: string | null;
+}
+
+export interface RerunReview {
+  rows: DataTable;
+  caption: string;
+  change: ReviewedChange;
+  kit: ReviewedKit;
+}
+
+export interface RerunDraft {
+  run_id: string;
+  source: RerunSource;
+  /** Null for the user's own edit. */
+  change: DraftChange | null;
+  /** The run's own values. */
+  run: RerunSheet;
+  /** The same with the proposal applied: where the form starts. */
+  sheet: RerunSheet;
+  knobs: KnobField[];
+  /** Field key -> why a re-run cannot change it. */
+  locked: Record<string, string>;
+  kit_note: string | null;
+  depth: RerunDepth;
+  /** The review of a proposal that can run as it stands; null for an edit, or when `problems` says why not. */
+  review: RerunReview | null;
+  problems: string[];
+}
+
+export type DraftBody = { source: "manual" } | { source: ProposalSource; change: ChangeJson };
+
+/** The sheet as the user left it. Every key of the draft's sheet and knobs must be there; null is a blank box. */
+export interface EditedSheet {
+  requirements: Record<string, FieldValue>;
+  design_assumptions: Record<string, number | null>;
+  knobs: Record<string, number | null>;
+  kit: KitForm;
+}
+
+export interface ReviewBody extends EditedSheet {
+  source: RerunSource;
+  original: DraftChange | null;
+}
+
+export interface RerunBody {
+  source: RerunSource;
+  change: ReviewedChange;
+  kit: ReviewedKit;
+  /** Only for a run that does not record its depth. */
+  depth?: RunDepth;
 }
