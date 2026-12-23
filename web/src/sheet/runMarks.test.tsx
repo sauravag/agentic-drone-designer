@@ -153,6 +153,15 @@ describe("the marks", () => {
     expect(markOf(SPEED)).toBe("changed, was 27.7778 m/s");
   });
 
+  test("a number too long for its box says the whole of it on hover; one that fits says nothing", async () => {
+    const { enter } = renderRerun();
+    await enter(SPEED, "27.77777777777778");
+    expect(screen.getByLabelText(SPEED)).toHaveAttribute("title", "27.77777777777778");
+    expect(screen.getByLabelText("Endurance (h)")).not.toHaveAttribute("title");
+    await enter("Tube 1 OD (mm)", "6.123456789");
+    expect(screen.getByLabelText("Tube 1 OD (mm)")).toHaveAttribute("title", "6.123456789");
+  });
+
   test("a proposal's long numbers show six digits too, or enough to tell them from the run's", () => {
     const { run } = MANUAL_DRAFT;
     const sheetOf = (cruise: number, reserve: number) => ({ ...run,

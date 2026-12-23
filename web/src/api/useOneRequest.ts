@@ -7,17 +7,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type ReadableFailure, readableFailure } from "./client";
 
-export interface RequestEnds {
-  onFailed?: (failure: ReadableFailure) => void;
-  /** Once a cancelled request has settled; the server may have done what it asked. Called after an unmount too. */
-  onCancelled?: () => void;
-}
-
 export interface OneRequest {
   pending: boolean;
   failure: ReadableFailure | null;
-  /** Sends unless one is in flight. `onDone` gets the answer; a failure goes to `failure` instead. */
-  run: <T>(send: (signal: AbortSignal) => Promise<T>, onDone: (answer: T) => void, ends?: RequestEnds) => void;
+  /** Sends unless one is in flight. `onDone` gets the answer; a failure goes to `failure`, and to `onFailed`. */
+  run: <T>(send: (signal: AbortSignal) => Promise<T>, onDone: (answer: T) => void,
+    onFailed?: (failure: ReadableFailure) => void) => void;
   /** Aborts the request in flight, if any; another can be sent at once. */
   cancel: () => void;
 }
@@ -37,7 +32,7 @@ export function useOneRequest(): OneRequest {
     inFlight.current = null;
   }, []);
 
-  const run = useCallback<OneRequest["run"]>((send, onDone, { onFailed, onCancelled } = {}) => {
+  const run = useCallback<OneRequest["run"]>((send, onDone, onFailed) => {
     if (inFlight.current !== null) return;
     const controller = new AbortController();
     inFlight.current = controller;
@@ -48,18 +43,12 @@ export function useOneRequest(): OneRequest {
     };
     send(controller.signal).then(
       (answer) => {
-        if (controller.signal.aborted) {
-          onCancelled?.();
-          return;
-        }
+        if (controller.signal.aborted) return;
         end(null);
         onDone(answer);
       },
       (error: unknown) => {
-        if (controller.signal.aborted) {
-          onCancelled?.();
-          return;
-        }
+        if (controller.signal.aborted) return;
         const failure = readableFailure(error);
         end(failure);
         onFailed?.(failure);

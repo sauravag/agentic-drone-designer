@@ -17,7 +17,7 @@ import type { RunHistory } from "../rail/useRunHistory";
 import { outcomeOfListedRun } from "../run/runOutcome";
 import type { ActiveJobs } from "../run/useActiveJobs";
 import type { DesignGate } from "../run/useDesignGate";
-import { useStartRun } from "../run/useStartRun";
+import { postRun, useStartRun } from "../run/useStartRun";
 import { focusFieldById } from "../run/focusField";
 import { fieldInputId, MISSION_NAME_KEY, type SheetModel } from "../sheet/sheetModel";
 import { splitFieldErrors, type ServerFieldErrors } from "./serverFieldErrors";
@@ -164,8 +164,7 @@ function useSheetCollapse(showFirstProblem: () => boolean, model: SheetModel) {
 
 export function useRunMoment(input: RunMomentInput) {
   const { state, dispatch, depth, model, gate, scope, activeJobs, history, kitForm = null } = input;
-  const run = useStartRun();
-  const [moment, setMoment] = useState<Moment>(SETUP);
+    const [moment, setMoment] = useState<Moment>(SETUP);
   // For the callbacks that a request holds on to: the moment on screen when it answers.
   const momentNow = useRef(moment);
   momentNow.current = moment;
@@ -174,6 +173,8 @@ export function useRunMoment(input: RunMomentInput) {
   const sheet = useSheetCollapse(gate.showFirstProblem, model);
   const { setSheetCollapsed, openAtFirstField } = sheet;
   const { refresh: refreshJobs } = activeJobs;
+  // Watch or New design can cut a start off before the server has the job: it is listed once the start has settled.
+  const run = useStartRun(refreshJobs);
   const { refresh: refreshHistory } = history;
 
   const designing = useCallback((jobId: string, missionName: string, signal: AbortSignal, isResumed: boolean) => {
@@ -192,7 +193,7 @@ export function useRunMoment(input: RunMomentInput) {
   };
 
   // An edit of the assumptions or the kit alone adds no thread entry, so each is checked on its own. A design that is
-  // starting counts as touched: resuming would renew the scope and abort its accepted POST.
+  // starting counts as touched: resuming would renew the scope and drop its run.
   const isUntouched = moment.kind === "setup" && state.thread.length === 0 && fieldsSetCount(state) === 0
     && assumptionsAtDefault(state) && kitAtDefault(state) && !run.busy && !run.isStarting();
   useAutoResume({ activeJobs, isUntouched, watch: onWatch });
@@ -200,20 +201,15 @@ export function useRunMoment(input: RunMomentInput) {
 
   const onStart = async (): Promise<void> => {
     if (depth === null) return; // the gate blocks Design without a depth; this keeps the type honest
-    // A press that re-enters before React re-renders must not renew the scope: that would abort the accepted POST.
+    // A press that re-enters before React re-renders must not renew the scope: that would drop the accepted run.
     if (run.isStarting()) return;
     const body = buildRunRequest(state, depth);
     const missionName = missionNameOf(state.values);
     clearServerErrors();
     // The start's own signal: it travels into the designing moment and becomes the stream's.
     const signal = scope.renew();
-    const outcome = await run.start(body, signal);
-    if (signal.aborted) {
-      // Watch or New design cut this start off, but the server may already have accepted it: list it under Running
-      // now (the refresh New design made may have run before the server had the job).
-      refreshJobs();
-      return;
-    }
+    const outcome = await run.start(() => postRun(body), signal);
+    if (outcome.kind === "left") return;
     if (outcome.kind === "started") {
       designing(outcome.jobId, missionName, signal, false);
       refreshJobs();
@@ -260,13 +256,14 @@ export function useRunMoment(input: RunMomentInput) {
     setSheetCollapsed(false);
   }, [scope, setSheetCollapsed]);
 
-  // Its button goes with the screen, so the results heading takes the focus.
+  // Its button goes with the screen, so the results heading takes the focus. A re-run being started is left.
   const cancelRerun = useCallback((): void => {
     const now = momentNow.current;
     if (now.kind !== "rerun") return;
+    scope.renew();
     setMoment({ kind: "ended", ended: { ...now.run, shouldTakeFocus: true }, missionName: now.missionName });
     setSheetCollapsed(true);
-  }, [setSheetCollapsed]);
+  }, [scope, setSheetCollapsed]);
 
   /** `signal` is the scope's when the re-run was sent: it becomes the stream's. */
   const rerunStarted = useCallback((jobId: string, signal: AbortSignal): void => {

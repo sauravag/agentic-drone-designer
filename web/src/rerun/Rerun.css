@@ -13,8 +13,13 @@
   overflow-wrap: anywhere;
 }
 
-.rerun .rerun-notice {
+.rerun .rerun-refusal {
   color: var(--red);
+}
+
+/* Something to know, not something wrong. */
+.rerun .rerun-notice {
+  color: var(--muted);
 }
 
 .rerun-problems {

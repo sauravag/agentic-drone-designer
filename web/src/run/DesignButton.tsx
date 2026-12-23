@@ -15,9 +15,9 @@ export interface DesignButtonProps {
 }
 
 /**
- * "Design aircraft", or another button that starts something. While blocked it is `aria-disabled`, not `disabled`: it stays in the Tab order with its reason as
- * its description, and pressing it calls `onBlocked`, never `onStart`. While starting it is `aria-disabled` too, so the
- * focus stays on it, and a press does nothing.
+ * "Design aircraft", or another button that starts something. While blocked it is `aria-disabled`, not `disabled`: it
+ * stays in the Tab order with its reason as its description, and pressing it calls `onBlocked`, never `onStart`. While
+ * starting it is `aria-disabled` too, so the focus stays on it, and a press does nothing.
  */
 export function DesignButton(props: DesignButtonProps) {
   const { blocker, busy, onStart, onBlocked, label = "Design aircraft", busyLabel = "Starting…" } = props;

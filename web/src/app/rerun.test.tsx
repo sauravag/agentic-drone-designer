@@ -7,11 +7,11 @@ import type { FakeRoutes } from "../test/fakeFetch";
 import { ControlledSse } from "../test/fakeStream";
 import { META_HOST, rawManualDraft, rawRerunDraft, SCHEMA } from "../test/fixtures";
 import {
-  CAPTION, DRAFT, EDIT_HEADING, heading, main, mainButton, markOf, openEdit, openResults, postsTo, refusal, RERUN,
-  rerunRoutes, REVIEW, reviewAnswer, said, sheetReview,
+  BAY_ROUTES, CAPTION, DRAFT, EDIT_HEADING, heading, main, mainButton, markOf, openEdit, openResults, postsTo,
+  refusal, RERUN, rerunRoutes, REVIEW, reviewAnswer, said, sheetReview,
 } from "../test/rerunHarness";
 import {
-  designingHeading, ENDURANCE, finishedHeading, holdRoute, JOBS_PATH, pushEvents, setField, sheet,
+  designingHeading, ENDURANCE, finishedHeading, holdRoute, jobOnceTaken, pushEvents, setField, sheet,
   sheetToggle, useShellTestSetup,
 } from "../test/shellHarness";
 
@@ -23,6 +23,7 @@ const RERUN_REASON = "This view follows a re-run; the sheet holds your current d
 const DESCRIBE = "Describe the mission";
 const BED = "Bed width (mm)";
 const coastRow = (): HTMLElement => screen.getByRole("button", { name: /Coast watch/ });
+const bayRow = (): HTMLElement => screen.getByRole("button", { name: /Bay patrol/ });
 const cellTexts = (): string[] => [...main().getByRole("table").querySelectorAll("tbody tr")]
   .map((row) => [...row.children].map((cell) => cell.textContent).join(" | "));
 
@@ -142,9 +143,19 @@ describe("editing", () => {
     expect(screen.getByLabelText(label)).toBeVisible();
   });
 
-  test("Edit the values takes the heading when no sheet field changed", async () => {
+  test("Edit the values finds the solver setting when nothing on the sheet changed", async () => {
     const draft = rawRerunDraft();
     draft.sheet.requirements = draft.run.requirements; // only the aspect ratio moves
+    const { user } = await openResults(rerunRoutes(null, { [`POST ${DRAFT}`]: { status: 200, json: draft } }));
+    await user.click(screen.getByRole("button", { name: /^Select/ }));
+    await heading(REVIEW_HEADING);
+    await user.click(mainButton("Edit the values"));
+    await waitFor(() => expect(screen.getByLabelText("Aspect ratio")).toHaveFocus());
+  });
+
+  test("Edit the values takes the heading when nothing differs from the run", async () => {
+    const raw = rawRerunDraft();
+    const draft = { ...raw, knobs: [], sheet: raw.run };
     const { user } = await openResults(rerunRoutes(null, { [`POST ${DRAFT}`]: { status: 200, json: draft } }));
     await user.click(screen.getByRole("button", { name: /^Select/ }));
     await heading(REVIEW_HEADING);
@@ -222,6 +233,30 @@ test("a button that changes the sheet stops the review on its way too", async ()
   await act(async () => { release(); });
   await waitFor(() => expect(postsTo(calls, REVIEW)).toHaveLength(1));
   expect(postsTo(calls, REVIEW)[0]!.init.signal?.aborted).toBe(true);
+});
+
+test("a refusal without details keeps the problems and marks that still stand", async () => {
+  const problem = "Endurance (h): too long";
+  const answers = [refusal(422, "The mission sheet has invalid values.", [problem]), refusal(409, "Busy.")];
+  const { user } = await openEdit(rerunRoutes(null, { [`POST ${REVIEW}`]: () => answers.shift()! }));
+  await user.click(mainButton("Review changes"));
+  await waitFor(() => expect(main().getByText(problem)).toBeVisible());
+  await user.click(mainButton("Review changes"));
+  await waitFor(() => expect(said()).toBe("Busy."));
+  expect(within(main().getByRole("list", { name: "Fix these first" })).getByText(problem)).toBeVisible();
+  expect(screen.getByLabelText(ENDURANCE)).toHaveAttribute("aria-invalid", "true");
+});
+
+test("why a review went is a notice, a refusal an error", async () => {
+  const { user } = await openEdit(rerunRoutes(null, { [`POST ${REVIEW}`]: refusal(409, "Busy.") }));
+  const release = holdRoute(REVIEW);
+  await user.click(mainButton("Review changes"));
+  await setField(user, ENDURANCE, "5");
+  const shown = (text: RegExp) => main().getAllByText(text).find((el) => !el.classList.contains("visually-hidden"))!;
+  expect(shown(/^The sheet changed/)).not.toHaveClass("rerun-refusal");
+  await act(async () => { release(); });
+  await user.click(mainButton("Review changes"));
+  await waitFor(() => expect(shown(/^Busy\.$/)).toHaveClass("rerun-refusal"));
 });
 
 describe("problems", () => {
@@ -405,10 +440,10 @@ describe("leaving", () => {
     expect(screen.getByLabelText(DESCRIBE)).toHaveValue("half a thought");
   });
 
-  test.each([["opening another run", () => coastRow()],
+  test.each([["opening another run", () => bayRow()],
     ["New design", () => screen.getByRole("button", { name: "New design" })]])(
     "%s leaves the re-run and cancels its requests", async (_name, control) => {
-      const { calls, user } = await openEdit(rerunRoutes(new ControlledSse()));
+      const { calls, user } = await openEdit(rerunRoutes(new ControlledSse(), BAY_ROUTES));
       const releaseReview = holdRoute(REVIEW);
       await user.click(mainButton("Review changes"));
       await user.click(control());
@@ -419,20 +454,47 @@ describe("leaving", () => {
       expect(screen.queryByRole("heading", { name: REVIEW_HEADING })).toBeNull();
     });
 
-  test("leaving while the re-run starts lists the job, and never shows it by itself", async () => {
-    const { calls, user } = await openResults(rerunRoutes(new ControlledSse()));
-    await user.click(screen.getByRole("button", { name: /^Select/ }));
-    await heading(REVIEW_HEADING);
-    const release = holdRoute(RERUN);
-    await user.click(mainButton("Re-run"));
-    await user.click(mainButton("Cancel"));
+  test("opening another run shows that run, and its own values when it is edited", async () => {
+    const { user } = await openEdit(rerunRoutes(null, BAY_ROUTES));
+    await setField(user, ENDURANCE, "3");
+    await user.click(bayRow());
     await finishedHeading();
-    const before = calls.filter((call) => call.path === JOBS_PATH).length;
-    await act(async () => { release(); });
-    await waitFor(() => expect(calls.filter((call) => call.path === JOBS_PATH).length).toBeGreaterThan(before));
-    expect(postsTo(calls, RERUN)[0]!.init.signal?.aborted).toBe(true);
-    expect(screen.queryByRole("heading", { name: "Designing" })).toBeNull();
+    expect(bayRow()).toHaveAttribute("aria-current", "true");
+    expect(coastRow()).not.toHaveAttribute("aria-current");
+    await user.click(await screen.findByRole("button", { name: "Edit and re-run" }));
+    await heading("Edit and re-run: Bay patrol");
+    expect(screen.getByLabelText(ENDURANCE)).toHaveValue("2.5");
   });
+
+  test("an unsent question in the run's chat is still there after Cancel, and only in that run", async () => {
+    const { user } = await openResults(rerunRoutes(null, BAY_ROUTES));
+    const question = () => screen.findByRole("textbox", { name: "Ask about this design" });
+    await user.type(await question(), "Could it fly");
+    await user.click(screen.getByRole("button", { name: "Edit and re-run" }));
+    await heading(EDIT_HEADING);
+    await user.click(mainButton("Cancel"));
+    expect(await question()).toHaveValue("Could it fly");
+    await user.click(bayRow());
+    await waitFor(() => expect(bayRow()).toHaveAttribute("aria-current", "true"));
+    await waitFor(async () => expect(await question()).toHaveValue(""));
+  });
+
+  test.each([["Cancel", () => mainButton("Cancel")],
+    ["New design", () => screen.getByRole("button", { name: "New design" })]])(
+    "leaving by %s while the re-run starts lists the job, and never shows it by itself", async (_name, control) => {
+      const { routes, watch } = jobOnceTaken(RERUN);
+      const { user } = await openResults({ ...rerunRoutes(new ControlledSse()), ...routes });
+      await user.click(screen.getByRole("button", { name: /^Select/ }));
+      await heading(REVIEW_HEADING);
+      const release = holdRoute(RERUN);
+      await user.click(mainButton("Re-run"));
+      await user.click(control());
+      await waitFor(() => expect(screen.queryByRole("heading", { name: REVIEW_HEADING })).toBeNull());
+      expect(watch()).toBeNull();
+      await act(async () => { release(); }); // only now has the server taken it
+      await waitFor(() => expect(watch()).toBeInTheDocument());
+      expect(screen.queryByRole("heading", { name: "Designing" })).toBeNull();
+    });
 });
 
 describe("the screen", () => {

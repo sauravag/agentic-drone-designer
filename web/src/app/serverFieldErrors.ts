@@ -4,11 +4,14 @@
  */
 import type { FieldValue } from "../api/types";
 import type { SheetModel } from "../sheet/sheetModel";
+import { fieldsRead } from "../sheet/sheetRules";
 
-/** A server error on one field, with the value it was about: it shows only while the field still holds that value. */
+/** A server error on one field, with the values it was about: it shows only while they are all still on the sheet. */
 export interface ServerFieldError {
   message: string;
   value: FieldValue;
+  /** For a rule between fields: what else it read. */
+  others?: Readonly<Record<string, FieldValue>>;
 }
 
 export type ServerFieldErrors = ReadonlyMap<string, ServerFieldError>;
@@ -40,15 +43,22 @@ export function splitFieldErrors(details: readonly string[], model: SheetModel,
       continue;
     }
     const { field: { key }, message } = found;
-    onFields.set(key, { message, value: sent[key] ?? null });
+    const others = fieldsRead(key, message).filter((name) => name !== key);
+    onFields.set(key, { message, value: sent[key] ?? null,
+      ...(others.length > 0 && { others: Object.fromEntries(others.map((name) => [name, sent[name] ?? null])) }) });
   }
   return { onFields, rest };
 }
 
-/** The errors the sheet shows: the server's, while their field is unchanged, under the sheet's own (which win). */
+function stillHolds(key: string, { value, others = {} }: ServerFieldError,
+  values: Record<string, FieldValue>): boolean {
+  return Object.entries({ ...others, [key]: value }).every(([name, sent]) => Object.is(values[name] ?? null, sent));
+}
+
+/** What the sheet shows: the server's errors, while what they are about is unchanged, under its own (which win). */
 export function withServerErrors(local: ReadonlyMap<string, string>, server: ServerFieldErrors,
   values: Record<string, FieldValue>): ReadonlyMap<string, string> {
   if (server.size === 0) return local;
-  const current = [...server].filter(([key, error]) => Object.is(values[key] ?? null, error.value));
+  const current = [...server].filter(([key, error]) => stillHolds(key, error, values));
   return new Map([...current.map(([key, error]) => [key, error.message] as const), ...local]);
 }

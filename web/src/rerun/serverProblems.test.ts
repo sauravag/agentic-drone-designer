@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
 
+import type { FieldValue } from "../api/types";
+import { buildSheetModel } from "../sheet/sheetModel";
 import { MANUAL_DRAFT, RERUN_DRAFT, SCHEMA } from "../test/fixtures";
 import { initRerun, rerunReducer, type RerunAction, type RerunState } from "./rerunState";
 import { followProblems, kitProblems, placeProblems, problemErrors, type ProblemFields } from "./serverProblems";
@@ -10,6 +12,7 @@ const FIELDS: ProblemFields = {
   knobs: [{ key: "aspect_ratio", label: "Aspect ratio" }],
   kitForm: SCHEMA.fabrication.form,
 };
+const SHEET = buildSheetModel(SCHEMA);
 const STATE = initRerun(RERUN_DRAFT, null);
 const DETAILS = ["Endurance (h): too long", "Endurance (h): and odd", "Li-ion max discharge rate (C): too high",
   "Aspect ratio: too slim", "Laser kit: Bed width (mm): too small", "No field: here"];
@@ -35,6 +38,18 @@ test("a problem goes with the part it names; one that names none goes with any e
   const { kit } = STATE;
   expect(texts(edit({ type: "setKit", kit: { ...kit, values: { ...kit.values, bed_width_m: 500 } } })))
     .toEqual(DETAILS.slice(0, 4));
+});
+
+test("a rule between fields goes when any field it is about changes; a field's own error does not", () => {
+  const rule = "Design headwind (m/s): must be below the cruise speed (18 m/s), or the aircraft could not make headway";
+  const own = "Design headwind (m/s): Input should be less than or equal to 40";
+  const values = [...SHEET.byKey.values()];
+  const left = (changes: Record<string, FieldValue>) =>
+    followProblems(placeProblems([rule, own], { ...FIELDS, values }, STATE), STATE, edit({ type: "edit", changes }))
+      .map(({ text }) => text);
+  expect(left({ cruise_speed_ms: 40 })).toEqual([own]);
+  expect(left({ design_wind_ms: 3 })).toEqual([]);
+  expect(left({ endurance_hours: 4 })).toEqual([rule, own]);
 });
 
 test("without a kit form a kit problem is kept in words", () => {

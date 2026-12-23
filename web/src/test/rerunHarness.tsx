@@ -5,8 +5,8 @@ import { expect } from "vitest";
 import type { Meta } from "../api/types";
 import type { FakeCall, FakeRoute, FakeRoutes } from "./fakeFetch";
 import type { ControlledSse } from "./fakeStream";
-import { META_DOCKER, RAW_RUN_DETAIL, rawManualDraft, rawRerunDraft, SCHEMA } from "./fixtures";
-import { COAST_ID, EVENTS_J1, finishedHeading, renderShell, sheet } from "./shellHarness";
+import { META_DOCKER, RAW_RUN_DETAIL, rawManualDraft, rawRerunDraft, RUN_PAGE, SCHEMA } from "./fixtures";
+import { COAST_ID, EVENTS_J1, finishedHeading, HISTORY_PATH, renderShell, sheet } from "./shellHarness";
 
 export const DRAFT = `/api/runs/${COAST_ID}/rerun/draft`;
 export const REVIEW = `/api/runs/${COAST_ID}/rerun/review`;
@@ -40,6 +40,18 @@ export function rerunRoutes(sse: ControlledSse | null = null, routes: FakeRoutes
     ...routes,
   };
 }
+
+const BAY_ID = "20261217T120000Z-bay";
+const bay = rawManualDraft();
+const bayRequirements = { ...bay.run.requirements, mission_name: "Bay patrol", endurance_hours: 2.5 };
+/** A second finished run, "Bay patrol", with its own values. */
+export const BAY_ROUTES: FakeRoutes = {
+  [`GET ${HISTORY_PATH}`]: { status: 200, json: { ...RUN_PAGE,
+    items: [RUN_PAGE.items[0]!, { ...RUN_PAGE.items[0]!, run_id: BAY_ID, mission_name: "Bay patrol" }] } },
+  [`GET /api/runs/${BAY_ID}`]: { status: 200, json: { ...RAW_RUN_DETAIL, run_id: BAY_ID } },
+  [`POST /api/runs/${BAY_ID}/rerun/draft`]: { status: 200, json: { ...bay, run_id: BAY_ID,
+    run: { ...bay.run, requirements: bayRequirements }, sheet: { ...bay.sheet, requirements: bayRequirements } } },
+};
 
 export const heading = (name: string): Promise<HTMLElement> => screen.findByRole("heading", { level: 2, name });
 /** The re-run screen's own column, without the sheet. */

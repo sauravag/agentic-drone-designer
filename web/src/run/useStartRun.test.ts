@@ -5,7 +5,7 @@ import { BAD_RESPONSE_MESSAGE, NETWORK_ERROR_MESSAGE, SERVER_FAULT_MESSAGE } fro
 import type { RunRequestBody } from "../api/types";
 import { fakeFetch, type FakeCall, type FakeRoute } from "../test/fakeFetch";
 import { SCHEMA } from "../test/fixtures";
-import { ALREADY_STARTING_MESSAGE, useStartRun, type StartOutcome } from "./useStartRun";
+import { ALREADY_STARTING_MESSAGE, postRun, useStartRun, type StartOutcome } from "./useStartRun";
 
 const RUNS_ROUTE = "POST /api/runs";
 const BODY: RunRequestBody = {
@@ -17,15 +17,18 @@ const BODY: RunRequestBody = {
 const FPV = "FPV quadcopters are not designed here yet. Would a fixed-wing do?";
 const STARTED: FakeRoute = { status: 202, json: { job_id: "j1", clarification: null } };
 
+const SIGNAL = new AbortController().signal;
+const send = () => postRun(BODY);
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 async function startOnce(): Promise<StartOutcome> {
-  const { result } = renderHook(() => useStartRun());
+  const { result } = renderHook(() => useStartRun(vi.fn()));
   let outcome: StartOutcome | undefined;
   await act(async () => {
-    outcome = await result.current.start(BODY);
+    outcome = await result.current.start(send, SIGNAL);
   });
   expect(result.current.busy).toBe(false);
   return outcome!;
@@ -91,14 +94,14 @@ test("is busy while posting and ignores a second start", async () => {
     await gate;
     return response;
   });
-  const { result } = renderHook(() => useStartRun());
+  const { result } = renderHook(() => useStartRun(vi.fn()));
 
   // Act: two presses before the first answer.
   let first: Promise<StartOutcome> | undefined;
   let second: StartOutcome | undefined;
   await act(async () => {
-    first = result.current.start(BODY);
-    second = await result.current.start(BODY);
+    first = result.current.start(send, SIGNAL);
+    second = await result.current.start(send, SIGNAL);
   });
 
   // Assert
@@ -137,14 +140,48 @@ test("an unexpected error is logged, then reported with the generic message", as
   logged.mockRestore();
 });
 
-test("the mission's signal travels with the post, so New design can cancel a start", async () => {
-  const { calls } = fakeFetch({ [RUNS_ROUTE]: STARTED });
-  const { result } = renderHook(() => useStartRun());
+test("a start that is left settles unaborted, frees the next at once, and is reported once settled", async () => {
+  // Arrange: two starts, the first still on its way.
+  let answer: (value: { job_id: string; clarification: null }) => void = () => undefined;
+  const first = vi.fn(() => new Promise<{ job_id: string; clarification: null }>((resolve) => { answer = resolve; }));
+  const onLeft = vi.fn();
+  const { result } = renderHook(() => useStartRun(onLeft));
   const controller = new AbortController();
+  let outcome: Promise<StartOutcome> | undefined;
+  act(() => { outcome = result.current.start(first, controller.signal); });
+  expect(result.current.busy).toBe(true);
 
+  // Act: the person leaves.
+  act(() => { controller.abort(); });
+
+  // Assert
+  expect([result.current.busy, result.current.isStarting()]).toEqual([false, false]);
+  expect(onLeft).not.toHaveBeenCalled(); // the server may not have it yet
+  let second: Promise<StartOutcome> | undefined;
+  act(() => { second = result.current.start(() => new Promise(() => undefined), SIGNAL); });
+  await act(async () => { answer({ job_id: "j1", clarification: null }); });
+  expect(await outcome).toEqual({ kind: "left" });
+  expect(onLeft).toHaveBeenCalledOnce();
+  expect(result.current.busy).toBe(true); // the second is not ended by the first's late answer
+  expect(second).toBeDefined();
+});
+
+test("a left start that fails is reported too: the server may have taken it before the line broke", async () => {
+  const onLeft = vi.fn();
+  const { result } = renderHook(() => useStartRun(onLeft));
+  const controller = new AbortController();
+  fakeFetch({});
+  let outcome: StartOutcome | undefined;
   await act(async () => {
-    await result.current.start(BODY, controller.signal);
+    const started = result.current.start(send, controller.signal);
+    controller.abort();
+    outcome = await started;
   });
+  expect(outcome).toEqual({ kind: "left" });
+  expect(onLeft).toHaveBeenCalledOnce();
+});
 
-  expect(calls[0]!.init.signal).toBe(controller.signal);
+test("the post is sent without a signal, so leaving cannot abort it", async () => {
+  const { calls } = await startWith(STARTED);
+  expect(calls[0]!.init.signal).toBeUndefined();
 });

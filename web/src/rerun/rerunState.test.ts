@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { KitForm, RerunDraft } from "../api/types";
 import { MANUAL_DRAFT, RERUN_DRAFT } from "../test/fixtures";
 import {
-  initRerun, knobErrors, rerunBody, rerunReducer, reviewBody, type RerunAction, type RerunState,
+  initRerun, knobErrors, rerunReducer, type RerunAction, type RerunState,
 } from "./rerunState";
 
 const REVIEW = RERUN_DRAFT.review!;
@@ -30,7 +30,6 @@ describe("where it starts", () => {
     expect(state.review).toBeNull();
     expect(state.values).toEqual(MANUAL_DRAFT.run.requirements);
     expect(state.knobs).toEqual({ aspect_ratio: 14 });
-    expect(reviewBody(state).knobs).toEqual({ aspect_ratio: 14 });
   });
 
   test("the depth is asked for only when the run records none", () => {
@@ -111,37 +110,4 @@ test("a blank or out-of-range knob is an error in the sheet's words", () => {
   expect(at(16)).toEqual([]);
   expect(at(null)).toEqual([["aspect_ratio", "Enter a number."]]);
   expect(at(40)).toEqual([["aspect_ratio", "Enter a value from 4 to 25."]]);
-});
-
-describe("what is sent", () => {
-  test("the review gets the whole sheet as it stands, blanks and the proposal included", () => {
-    const state = run(initRerun(RERUN_DRAFT, null), { type: "edit", changes: { endurance_hours: null } });
-    const body = reviewBody(state);
-    expect(body).toEqual({ source: "chat", original: RERUN_DRAFT.change, kit: state.kit, knobs: { aspect_ratio: 14 },
-      requirements: { ...RERUN_DRAFT.sheet.requirements, endurance_hours: null },
-      design_assumptions: RERUN_DRAFT.sheet.design_assumptions });
-    expect(body.original).toBe(RERUN_DRAFT.change);
-  });
-
-  test("the body to run is the reviewed change, untouched", () => {
-    const body = rerunBody(initRerun(RERUN_DRAFT, null));
-    expect(body.change).toBe(REVIEW.change);
-    expect(body.change).not.toBe(RERUN_DRAFT.change);
-    expect(body.source).toBe("chat");
-    expect(body).not.toHaveProperty("depth");
-  });
-
-  test("the kit to run is the review's, untouched", () => {
-    expect(rerunBody(initRerun(RERUN_DRAFT, null)).kit).toBe(REVIEW.kit);
-  });
-
-  test("a run that records no depth sends the chosen one", () => {
-    expect(rerunBody(reviewed(initRerun(UNRECORDED, "full"))).depth).toBe("full");
-  });
-
-  test("nothing runs without a review", () => {
-    expect(() => rerunBody(initRerun(MANUAL_DRAFT, null))).toThrow("review");
-    expect(() => rerunBody(run(initRerun(RERUN_DRAFT, null), { type: "edit", changes: { endurance_hours: 4 } })))
-      .toThrow("review");
-  });
 });

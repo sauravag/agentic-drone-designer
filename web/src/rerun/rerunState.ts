@@ -2,10 +2,7 @@
  * A re-run being edited: its own copy of the mission sheet, starting from the server's draft, and the review of it.
  * Every edit drops the review, so only a change that was reviewed as it stands can be run.
  */
-import * as rerunClient from "../api/rerunClient";
-import type {
-  FieldValue, KitForm, KnobField, RerunBody, RerunDraft, RerunReview, ReviewBody, RunDepth,
-} from "../api/types";
+import type { FieldValue, KitForm, KnobField, RerunDraft, RerunReview, RunDepth } from "../api/types";
 import { assumptionError, type AssumptionField } from "../sheet/assumptionModel";
 
 export interface RerunState {
@@ -102,14 +99,4 @@ export function knobErrors({ draft, knobs }: RerunState): ReadonlyMap<string, st
     const error = assumptionError(knobField(knob), knobs[knob.key] ?? null);
     return error === null ? [] : [[knob.key, error] as const];
   }));
-}
-
-export function reviewBody({ draft, values, assumptions, knobs, kit }: RerunState): ReviewBody {
-  return rerunClient.reviewBody(draft, { requirements: values, design_assumptions: assumptions, knobs, kit });
-}
-
-/** The reviewed change and kit, as the server returned them. Call it only while a review stands. */
-export function rerunBody({ draft, review, depth }: RerunState): RerunBody {
-  if (review === null) throw new Error("A re-run needs its review first.");
-  return rerunClient.rerunBody(draft, review, depth);
 }

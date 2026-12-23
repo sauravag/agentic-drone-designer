@@ -3,7 +3,7 @@
  * messages, and a capped box. With no LLM, or on a run that cannot chat, the box is off and says why (spec
  * decision 6). New messages are read once through the log; a failed send is spoken once in the box's own status.
  */
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import type { ChatInfo, ChatEntry, ChatOpening, Meta } from "../api/types";
@@ -22,8 +22,15 @@ export interface RunChatProps {
   info: ChatInfo;
   llm: Meta["llm"];
   maxChars: number;
+  /** The question left unsent when this chat was last on screen, and where to keep it when it goes. */
+  unsent?: UnsentQuestion;
   /** The run's follow-up chips and what they and the proposals can open. */
   followUps?: FollowUpActions;
+}
+
+export interface UnsentQuestion {
+  textFor: (runId: string) => string;
+  keep: (runId: string, text: string) => void;
 }
 
 function OpeningView({ opening }: { opening: ChatOpening }) {
@@ -51,9 +58,10 @@ function closedNote(info: ChatInfo, llm: Meta["llm"]): string | null {
   return llm.available ? info.closed_reason : noLlmText();
 }
 
-export function RunChat({ runId, initial, info, llm, maxChars, followUps }: RunChatProps) {
+export function RunChat({ runId, initial, info, llm, maxChars, unsent, followUps }: RunChatProps) {
   const chat = useRunChat(runId, initial);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => unsent?.textFor(runId) ?? "");
+  useEffect(() => { unsent?.keep(runId, text); }, [unsent, runId, text]);
   const box = useRef<HTMLTextAreaElement>(null);
   const headingId = useId();
   const boxId = useId();

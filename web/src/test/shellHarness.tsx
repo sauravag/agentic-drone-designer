@@ -82,18 +82,47 @@ export async function pushEvents(sse: ControlledSse, from: number, to: number): 
   });
 }
 
-/** Holds every answer for `path` until the returned release is called, so that call stays in flight. */
+/** As a browser does it: the page's promise rejects at once on an abort, whatever the server does with the request. */
+function abortable(answer: Promise<Response>, signal: AbortSignal | null | undefined): Promise<Response> {
+  if (signal === null || signal === undefined) return answer;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    const refuse = (): void => reject(new DOMException("The operation was aborted.", "AbortError"));
+    if (signal.aborted) refuse();
+    else signal.addEventListener("abort", refuse, { once: true });
+  });
+  return Promise.race([answer, aborted]);
+}
+
+/**
+ * Holds every request for `path` until the returned release is called: until then the server has not seen it. One the
+ * page aborted still reaches the server on release.
+ */
 export function holdRoute(path: string): () => void {
   let release = (): void => undefined;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   const routed = globalThis.fetch;
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (input === path) await gate;
-    return routed(input, init);
-  });
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    (input === path ? abortable(gate.then(() => routed(input, init)), init?.signal) : routed(input, init)));
   return () => release();
+}
+
+/**
+ * A server that lists the job "j1" under Running now only once it has taken the start posted to `path`, as the real one
+ * does. `watch` finds its row. Merge `routes` last: they answer that post too.
+ */
+export function jobOnceTaken(path: string) {
+  let isTaken = false;
+  const routes: FakeRoutes = {
+    [`POST ${path}`]: () => {
+      isTaken = true;
+      return { status: 202, json: { job_id: "j1", clarification: null } };
+    },
+    [`GET ${JOBS_PATH}`]: () => ({ status: 200, json: { jobs: isTaken
+      ? [{ job_id: "j1", state: "running", run_id: null, mission_name: "Coastal patrol" }] : [] } }),
+  };
+  return { routes, watch: () => screen.queryByRole("button", { name: "Watch Coastal patrol (running)" }) };
 }
 
 export async function setField(user: ReturnType<typeof userEvent.setup>, label: string, text: string): Promise<void> {

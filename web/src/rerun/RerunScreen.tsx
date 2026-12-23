@@ -5,7 +5,6 @@
  */
 import { useEffect, useId, useRef } from "react";
 
-import type { ReadableFailure } from "../api/client";
 import type { RerunDraft, RerunReview } from "../api/types";
 import { DataTableView } from "../results/DataTableView";
 import { DesignButton } from "../run/DesignButton";
@@ -16,7 +15,7 @@ import {
   RERUN_BUSY_LABEL, RERUN_LABEL, REVIEW_HEADING,
 } from "./rerunCopy";
 import type { ServerProblem } from "./serverProblems";
-import type { Rerun } from "./useRerun";
+import type { Notice, Rerun } from "./useRerun";
 
 /** One re-run per page, so a fixed id is unique; "Edit the values" focuses it when no field changed. */
 export const RERUN_HEADING_ID = "rerun-heading";
@@ -35,11 +34,11 @@ interface RerunScreenProps {
 }
 
 /** The refusal's own sentence, then every problem; the status region speaks both. */
-function Problems({ notice, problems }: { notice: ReadableFailure | null; problems: readonly ServerProblem[] }) {
+function Problems({ notice, problems }: { notice: Notice | null; problems: readonly ServerProblem[] }) {
   const headingId = useId();
   return (
     <>
-      {notice !== null && <p className="rerun-notice">{notice.message}</p>}
+      {notice !== null && <p className={notice.isRefusal ? "rerun-refusal" : "rerun-notice"}>{notice.message}</p>}
       {problems.length > 0 && (
         <div className="rerun-problems">
           <h3 id={headingId}>{PROBLEMS_HEADING}</h3>

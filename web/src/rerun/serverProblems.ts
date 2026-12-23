@@ -5,6 +5,7 @@
 import type { KitFormSchema } from "../api/types";
 import { fieldFor } from "../app/serverFieldErrors";
 import { followKit, KIT_ERROR_PREFIX, type ServerKitError, splitKitErrors } from "../app/serverKitErrors";
+import { fieldsRead } from "../sheet/sheetRules";
 import { isSameSheet, type RerunState } from "./rerunState";
 
 /** The parts of a re-run whose fields have a key and a label. */
@@ -49,8 +50,11 @@ export function placeProblems(details: readonly string[], fields: ProblemFields,
 
 function followPlace(place: Place, before: RerunState, after: RerunState): Place | null {
   switch (place.kind) {
-    case "field":
-      return Object.is(before[place.part][place.key], after[place.part][place.key]) ? place : null;
+    case "field": {
+      const { part, key, message } = place;
+      const read = part === "values" ? fieldsRead(key, message) : [key];
+      return read.every((name) => Object.is(before[part][name], after[part][name])) ? place : null;
+    }
     case "kit": {
       const [error] = followKit([place.error], before.kit, after.kit);
       return error === undefined ? null : { kind: "kit", error };

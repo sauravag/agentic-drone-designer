@@ -4,7 +4,7 @@
  * and wires every Setup piece to it; the pieces stay plain props components. A re-run brings its own two columns
  * (RerunWorkspace), so it never touches that store.
  */
-import { useMemo, useReducer, useState } from "react";
+import { useMemo, useReducer, useRef, useState } from "react";
 
 import type { FieldValue, Meta, Reference, RerunDraft, RunDepth, Schema } from "../api/types";
 import { Composer } from "../composer/Composer";
@@ -18,6 +18,7 @@ import { LeftRail } from "../rail/LeftRail";
 import { useRunHistory } from "../rail/useRunHistory";
 import { ReferenceGallery } from "../references/ReferenceGallery";
 import { ResultsScreen } from "../results/ResultsScreen";
+import type { UnsentQuestion } from "../results/RunChat";
 import { DepthPicker } from "../run/DepthPicker";
 import { DesignButton } from "../run/DesignButton";
 import { defaultDepth } from "../run/designRules";
@@ -62,6 +63,15 @@ function isResultsMoment(moment: Moment): boolean {
   return moment.kind === "ended" && moment.ended.outcome.kind === "finished";
 }
 
+/** The last run's half-typed question: the results screen goes while its run is edited, and comes back on Cancel. */
+function useUnsentQuestion(): UnsentQuestion {
+  const held = useRef({ runId: "", text: "" });
+  return useMemo(() => ({
+    textFor: (runId) => (held.current.runId === runId ? held.current.text : ""),
+    keep: (runId, text) => { held.current = { runId, text }; },
+  }), []);
+}
+
 interface MomentViewProps {
   moment: Exclude<Moment, { kind: "rerun" }>;
   onEnded: (ended: EndedRun) => void;
@@ -72,6 +82,7 @@ interface MomentViewProps {
   thread: JSX.Element;
   llm: Meta["llm"];
   chatMaxChars: number;
+  unsentQuestion: UnsentQuestion;
 }
 
 /**
@@ -79,13 +90,15 @@ interface MomentViewProps {
  * once ended any other way. The thread shows in setup. Leaving the moment unmounts the results and their 3D view.
  */
 function MomentView(props: MomentViewProps): JSX.Element {
-  const { moment, onEnded, onBackToSheet, onOpenRerun, sheetCollapsed, thread, llm, chatMaxChars } = props;
+  const { moment, onEnded, onBackToSheet, onOpenRerun, sheetCollapsed, thread, llm, chatMaxChars,
+    unsentQuestion } = props;
   if (moment.kind === "ended") {
     const { outcome } = moment.ended;
     if (isResultsMoment(moment)) {
       return (
         <ResultsScreen key={outcome.runId} run={moment.ended} missionName={moment.missionName} llm={llm}
-          chatMaxChars={chatMaxChars} onBackToSheet={onBackToSheet} onOpenRerun={onOpenRerun} />
+          chatMaxChars={chatMaxChars} unsentQuestion={unsentQuestion} onBackToSheet={onBackToSheet}
+          onOpenRerun={onOpenRerun} />
       );
     }
     // Keyed by run, so a second interrupted or failed run opened right after another mounts afresh and is said.
@@ -122,6 +135,7 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
   const kitErrors = useMemo(() => withServerKitErrors(gate.kitErrors, design.serverKitErrors),
     [gate.kitErrors, design.serverKitErrors]);
 
+  const unsentQuestion = useUnsentQuestion();
   const { moment } = design;
   const isSetup = moment.kind === "setup";
   // A server that does not send the chat's cap gets the description's: the same kind of free text.
@@ -149,7 +163,8 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
     <div className="shell" data-sheet={design.sheetCollapsed ? "collapsed" : "open"}>
       <LeftRail draftName={draftName} history={history.items} historyError={history.error}
         historyHasMore={history.hasMore} meta={meta} onNewDesign={design.newDesign}
-        activeJobs={activeJobs.jobs} activeJobsError={activeJobs.error} watchingJobId={watchingJobId} isDraftCurrent={isSetup}
+        activeJobs={activeJobs.jobs} activeJobsError={activeJobs.error} watchingJobId={watchingJobId}
+        isDraftCurrent={isSetup}
         onWatch={design.onWatch} historyTotal={history.total} openRunId={openRunId} onOpenRun={design.openRun}
         isLoadingMore={history.isLoadingMore} loadMoreError={history.loadMoreError} onLoadMore={history.loadMore} />
       {moment.kind === "rerun" ? (
@@ -162,7 +177,8 @@ export function Shell({ meta, schema, references }: ShellProps): JSX.Element {
             <main className="shell-main">
               <div className="shell-scroll">
                 <MomentView moment={moment} onEnded={design.onEnded} onBackToSheet={design.backToSheet}
-                  onOpenRerun={design.openRerun} sheetCollapsed={design.sheetCollapsed} llm={meta.llm} chatMaxChars={chatMaxChars}
+                  onOpenRerun={design.openRerun} sheetCollapsed={design.sheetCollapsed} llm={meta.llm}
+                  chatMaxChars={chatMaxChars} unsentQuestion={unsentQuestion}
                   thread={(
                     // Shown in setup only, where the draft can be edited, so Undo is never locked here.
                     <Thread entries={state.thread} model={model} canUndo={(id) => canUndo(state, id)}

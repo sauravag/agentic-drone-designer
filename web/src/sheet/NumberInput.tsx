@@ -3,6 +3,10 @@ import { useState, type KeyboardEvent } from "react";
 import { parseNumberText } from "../format/number";
 import type { ControlProps } from "./SheetRow";
 
+/** About how many digits a row's box shows; the kit's cells are narrower. */
+const BOX_CHARS = 14;
+export const CELL_CHARS = 6;
+
 export interface NumberInputProps extends ControlProps {
   /** Text is what the person typed that is no number, given to `onUnreadable` and shown as it was. */
   value: number | string | null;
@@ -10,6 +14,8 @@ export interface NumberInputProps extends ControlProps {
   text: string;
   /** The number that will run when the person leaves the box with this one; left out, it is that number itself. */
   settle?: (typed: number) => number;
+  /** How many characters the box shows: a longer number is cut off, so its title says the whole of it. */
+  boxChars?: number;
   /** The accessible name, for an input without a <label> (a table cell). */
   label?: string;
   onCommit: (value: number | null) => void;
@@ -25,7 +31,8 @@ export interface NumberInputProps extends ControlProps {
  * Junk commits `null`, or goes to `onUnreadable` (the sheet then shows the error); Escape puts the shown value back.
  */
 export function NumberInput(props: NumberInputProps) {
-  const { id, value, text: numberText, settle, invalid, describedBy, label, onCommit, onUnreadable } = props;
+  const { id, value, text: numberText, settle, invalid, describedBy, label, onCommit, onUnreadable,
+    boxChars = BOX_CHARS } = props;
   const shown = typeof value === "number" ? numberText : value ?? "";
   const [draft, setDraft] = useState<string>(shown);
 
@@ -76,6 +83,7 @@ export function NumberInput(props: NumberInputProps) {
       inputMode="decimal"
       className="sheet-number mono"
       value={draft}
+      title={draft.length > boxChars ? draft : undefined}
       aria-label={label}
       aria-invalid={invalid}
       aria-describedby={describedBy || undefined}

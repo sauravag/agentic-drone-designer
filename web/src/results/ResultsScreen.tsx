@@ -22,7 +22,7 @@ import { ReportPanel } from "./ReportPanel";
 import { RESULTS_FAILED_PREFIX, RESULTS_LOADING_TEXT, RESULTS_STILL_WRITING_TEXT, TRY_AGAIN } from "./resultsCopy";
 import { ResultsHeader } from "./ResultsHeader";
 import { ResultsTabs, type ResultsTabId } from "./ResultsTabs";
-import { RunChat } from "./RunChat";
+import { RunChat, type UnsentQuestion } from "./RunChat";
 import { RunDock } from "./RunDock";
 import { type Downloads, useDownloads } from "./useDownloads";
 import { useExplore } from "./useExplore";
@@ -37,6 +37,8 @@ interface ResultsScreenProps {
   llm: Meta["llm"];
   /** The chat box's cap, in characters. */
   chatMaxChars: number;
+  /** Keeps a half-typed question while the run is edited (this screen goes and comes back). */
+  unsentQuestion?: UnsentQuestion;
   onBackToSheet: () => void;
   /** Shows a re-run's draft: the run's sheet to edit, or a proposal with its review. Nothing has run yet. */
   onOpenRerun: (draft: RerunDraft) => void;
@@ -112,7 +114,7 @@ function LoadedResults({ detail, missionName, downloads, optionsPanel, active, o
 }
 
 export function ResultsScreen(props: ResultsScreenProps) {
-  const { run, missionName, llm, chatMaxChars, onBackToSheet, onOpenRerun } = props;
+  const { run, missionName, llm, chatMaxChars, unsentQuestion, onBackToSheet, onOpenRerun } = props;
   const runId = run.outcome.runId ?? "";
   const headingId = useId();
   const heading = endedHeading(run.outcome);
@@ -156,7 +158,8 @@ export function ResultsScreen(props: ResultsScreenProps) {
       <RunDock run={run} chat={detail === null ? null : (
         // Keyed by run id: another run's chat starts over, never showing this one's messages or typed text.
         <RunChat key={detail.run_id} runId={detail.run_id} initial={detail.chat} info={detail.chat_info} llm={llm}
-          maxChars={chatMaxChars} followUps={{ suggestions: explore.suggestions, explore: controlFor("chip"), rerun }} />
+          maxChars={chatMaxChars} unsent={unsentQuestion}
+          followUps={{ suggestions: explore.suggestions, explore: controlFor("chip"), rerun }} />
       )} />
     </div>
   );
