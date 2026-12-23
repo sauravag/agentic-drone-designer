@@ -98,12 +98,18 @@ def test_a_field_states_its_label_help_bounds_and_whole() -> None:
     form = build_schema()["fabrication"]["form"]
     fields = {f["key"]: f for f in (*form["core"], *form["advanced"])}
     bed = fields["bed_width_m"]
-    assert bed["label"] == "Bed width (mm)" and bed["help"] == FabricationSettings.model_fields[
-        "bed_width_m"].description
+    assert bed["label"] == "Bed width (mm)" and bed["help"] == "Laser bed width (mm)."
     assert (bed["min"], bed["max"], bed["min_exclusive"], bed["whole"]) == (kit.bounds("bed_width_m")[0],
                                                                             kit.bounds("bed_width_m")[1], True, False)
     assert fields["overwrap_max_layers"]["whole"] is True
     assert [f["key"] for f in form["core"]] == list(kit.CORE_LABELS)
+
+
+def test_help_names_the_unit_the_form_shows() -> None:
+    """The model's descriptions are in metres and pascals; a box in mm must not be explained as one in m."""
+    for name in kit.SCALAR_FIELDS:
+        assert not {"(m)", "(Pa)"} & set(kit.field_help(name).replace(",", " ").replace(".", " ").split()), name
+    assert kit.field_help("glue_fraction") == FabricationSettings.model_fields["glue_fraction"].description
 
 
 def test_the_streamlit_panel_reuses_the_moved_names() -> None:

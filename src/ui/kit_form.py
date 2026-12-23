@@ -85,14 +85,17 @@ def _to_model(name: str, value: float) -> float:
     return int(value) if is_whole(name) else _round(value / _unit(name)[1])
 
 
-def _label(name: str) -> str:
-    if name in CORE_LABELS:
-        return CORE_LABELS[name]
-    text = (FabricationSettings.model_fields[name].description or name).rstrip(".")
+def field_help(name: str) -> str:
+    """The model's description of a setting, in the unit the form shows it in."""
+    text = FabricationSettings.model_fields[name].description or ""
     if _unit(name)[0]:
         for token, shown in _UNIT_TOKENS.items():
             text = text.replace(token, shown, 1)
     return text
+
+
+def _label(name: str) -> str:
+    return CORE_LABELS.get(name) or field_help(name).rstrip(".") or name
 
 
 def field_label(name: str) -> str:
@@ -260,10 +263,6 @@ def _marks(name: str) -> dict[str, Any]:
 def has_strict_minimum(name: str) -> bool:
     """True when the model refuses the lower bound itself (> 0, not >= 0)."""
     return "Gt" in _marks(name)
-
-
-def field_help(name: str) -> str:
-    return FabricationSettings.model_fields[name].description or ""
 
 
 def bounds(name: str) -> tuple[Optional[float], Optional[float]]:

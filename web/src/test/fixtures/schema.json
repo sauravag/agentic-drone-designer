@@ -1609,7 +1609,7 @@
         {
           "key": "bed_width_m",
           "label": "Bed width (mm)",
-          "help": "Laser bed width (m).",
+          "help": "Laser bed width (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1618,7 +1618,7 @@
         {
           "key": "bed_height_m",
           "label": "Bed height (mm)",
-          "help": "Laser bed height (m).",
+          "help": "Laser bed height (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1627,7 +1627,7 @@
         {
           "key": "margin_m",
           "label": "Margin (mm)",
-          "help": "Clear margin kept around the bed edge and between parts (m).",
+          "help": "Clear margin kept around the bed edge and between parts (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": false,
@@ -1636,7 +1636,7 @@
         {
           "key": "kerf_m",
           "label": "Kerf (mm)",
-          "help": "Laser kerf width (m).",
+          "help": "Laser kerf width (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": false,
@@ -1647,7 +1647,7 @@
         {
           "key": "stringer_side_m",
           "label": "Square balsa stringer side (mm)",
-          "help": "Square balsa stringer side (m).",
+          "help": "Square balsa stringer side (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1665,7 +1665,7 @@
         {
           "key": "le_side_m",
           "label": "Leading-edge square stock side (mm)",
-          "help": "Leading-edge square stock side (m).",
+          "help": "Leading-edge square stock side (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1674,7 +1674,7 @@
         {
           "key": "te_height_m",
           "label": "Trailing-edge stock height (mm)",
-          "help": "Trailing-edge stock height (m).",
+          "help": "Trailing-edge stock height (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1683,7 +1683,7 @@
         {
           "key": "te_chord_m",
           "label": "Trailing-edge stock chordwise width (mm)",
-          "help": "Trailing-edge stock chordwise width (m).",
+          "help": "Trailing-edge stock chordwise width (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1710,7 +1710,7 @@
         {
           "key": "fuselage_cover_thickness_m",
           "label": "Fuselage skin thickness (mm)",
-          "help": "Fuselage skin thickness (m).",
+          "help": "Fuselage skin thickness (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1737,7 +1737,7 @@
         {
           "key": "carbon_modulus_pa",
           "label": "Carbon tube / rod bending (Young's) modulus (MPa), for boom stiffness",
-          "help": "Carbon tube / rod bending (Young's) modulus (Pa), for boom stiffness.",
+          "help": "Carbon tube / rod bending (Young's) modulus (MPa), for boom stiffness.",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1746,7 +1746,7 @@
         {
           "key": "carbon_shear_modulus_pa",
           "label": "Carbon tube / rod shear modulus (MPa), for spar torsional stiffness (R43)",
-          "help": "Carbon tube / rod shear modulus (Pa), for spar torsional stiffness (R43).",
+          "help": "Carbon tube / rod shear modulus (MPa), for spar torsional stiffness (R43).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1755,7 +1755,7 @@
         {
           "key": "balsa_shear_modulus_pa",
           "label": "Balsa sheet in-plane shear modulus (MPa), for the leading-edge D-box torsion (R45)",
-          "help": "Balsa sheet in-plane shear modulus (Pa), for the leading-edge D-box torsion (R45).",
+          "help": "Balsa sheet in-plane shear modulus (MPa), for the leading-edge D-box torsion (R45).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1764,7 +1764,7 @@
         {
           "key": "sigma_allow_pa",
           "label": "Allowable carbon stress (MPa)",
-          "help": "Allowable carbon stress (Pa).",
+          "help": "Allowable carbon stress (MPa).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1800,7 +1800,7 @@
         {
           "key": "fit_clearance_m",
           "label": "Slot / hole clearance for press fits (mm)",
-          "help": "Slot / hole clearance for press fits (m).",
+          "help": "Slot / hole clearance for press fits (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": false,
@@ -1809,7 +1809,7 @@
         {
           "key": "carbon_shear_allow_pa",
           "label": "Allowable in-plane shear of roll-wrapped carbon tube (MPa), for spar torsion",
-          "help": "Allowable in-plane shear of roll-wrapped carbon tube (Pa), for spar torsion.",
+          "help": "Allowable in-plane shear of roll-wrapped carbon tube (MPa), for spar torsion.",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1818,7 +1818,7 @@
         {
           "key": "ply_bearing_allow_pa",
           "label": "Allowable birch-ply edge bearing stress (MPa)",
-          "help": "Allowable birch-ply edge bearing stress (Pa).",
+          "help": "Allowable birch-ply edge bearing stress (MPa).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1827,7 +1827,7 @@
         {
           "key": "ply_shear_allow_pa",
           "label": "Allowable birch aviation-ply panel shear stress (MPa), for shear-out checks",
-          "help": "Allowable birch aviation-ply panel shear stress (Pa), for shear-out checks.",
+          "help": "Allowable birch aviation-ply panel shear stress (MPa), for shear-out checks.",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1836,7 +1836,7 @@
         {
           "key": "overwrap_layer_thickness_m",
           "label": "Cured thickness of one wet-laid carbon cloth layer (mm)",
-          "help": "Cured thickness of one wet-laid carbon cloth layer (m).",
+          "help": "Cured thickness of one wet-laid carbon cloth layer (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1854,7 +1854,7 @@
         {
           "key": "overwrap_allow_pa",
           "label": "Allowable stress of hand-laid 0/90 cloth (MPa)",
-          "help": "Allowable stress of hand-laid 0/90 cloth (Pa).",
+          "help": "Allowable stress of hand-laid 0/90 cloth (MPa).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1881,7 +1881,7 @@
         {
           "key": "epoxy_lap_shear_pa",
           "label": "Epoxy lap-shear strength (MPa); sizes the overwrap lap (the insert and sleeve bonds keep the default)",
-          "help": "Epoxy lap-shear strength (Pa); sizes the overwrap lap (the insert and sleeve bonds keep the default).",
+          "help": "Epoxy lap-shear strength (MPa); sizes the overwrap lap (the insert and sleeve bonds keep the default).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1890,7 +1890,7 @@
         {
           "key": "crutch_rail_min_m",
           "label": "Minimum crutch side-rail width beside a component opening (mm)",
-          "help": "Minimum crutch side-rail width beside a component opening (m).",
+          "help": "Minimum crutch side-rail width beside a component opening (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1899,7 +1899,7 @@
         {
           "key": "epp_max_panel_length_m",
           "label": "Longest EPP foam panel segment; each wing or tail half is split into equal segments (mm)",
-          "help": "Longest EPP foam panel segment; each wing or tail half is split into equal segments (m).",
+          "help": "Longest EPP foam panel segment; each wing or tail half is split into equal segments (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1908,7 +1908,7 @@
         {
           "key": "epp_belly_pad_thickness_m",
           "label": "EPP belly pad thickness under the pod (mm)",
-          "help": "EPP belly pad thickness under the pod (m).",
+          "help": "EPP belly pad thickness under the pod (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1917,7 +1917,7 @@
         {
           "key": "epp_nose_block_length_m",
           "label": "EPP nose block length ahead of the gimbal bay (mm)",
-          "help": "EPP nose block length ahead of the gimbal bay (m).",
+          "help": "EPP nose block length ahead of the gimbal bay (mm).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1926,7 +1926,7 @@
         {
           "key": "epp_panel_crush_allow_pa",
           "label": "Allowable crush stress of the EPP panel foam (MPa)",
-          "help": "Allowable crush stress of the EPP panel foam (Pa).",
+          "help": "Allowable crush stress of the EPP panel foam (MPa).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1935,7 +1935,7 @@
         {
           "key": "epp_block_crush_allow_pa",
           "label": "Allowable crush stress of the EPP block foam (MPa)",
-          "help": "Allowable crush stress of the EPP block foam (Pa).",
+          "help": "Allowable crush stress of the EPP block foam (MPa).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
@@ -1944,7 +1944,7 @@
         {
           "key": "epp_bond_shear_allow_pa",
           "label": "Allowable shear of the EPP foam-to-spar bond (MPa)",
-          "help": "Allowable shear of the EPP foam-to-spar bond (Pa).",
+          "help": "Allowable shear of the EPP foam-to-spar bond (MPa).",
           "min": 0.0,
           "max": null,
           "min_exclusive": true,
