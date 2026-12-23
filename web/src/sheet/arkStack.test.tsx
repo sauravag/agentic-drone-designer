@@ -6,7 +6,7 @@ import { expect, test, vi } from "vitest";
 
 import type { FieldValue, Origin } from "../api/types";
 import { MANUAL_DRAFT, SCHEMA } from "../test/fixtures";
-import { ARK_NOTE } from "./arkStack";
+import { ARK_NOTE, effectiveOrigins } from "./arkStack";
 import { MissionSheet } from "./MissionSheet";
 import type { RunMarks } from "./rowMarks";
 import { buildSheetModel } from "./sheetModel";
@@ -76,4 +76,23 @@ test("choosing the ARK stack on a run with a separate Jetson marks the Jetson as
   await user.selectOptions(screen.getByLabelText(CONTROLLER), ARK);
   expect(jetsonRow().getByText("changed, was yes")).toBeInTheDocument();
   expect(jetson()).not.toBeChecked();
+});
+
+test("the origin beside the switch is the shown value's, not that of a choice the ARK stack overrules", () => {
+  const values = { ...MANUAL_DRAFT.run.requirements, flight_controller: "ark_jetson_pab", companion_computer: true };
+  const origins: Record<string, Origin> = { flight_controller: "user", companion_computer: "user" };
+  render(<MissionSheet model={MODEL} values={values} origins={origins} errors={new Map()} onEdit={vi.fn()}
+    collapsed={false} onToggleCollapsed={vi.fn()} />);
+  expect(jetson()).not.toBeChecked();
+  expect(jetsonRow().getByText("default")).toBeInTheDocument();
+  expect(jetsonRow().queryByText("edited")).toBeNull();
+});
+
+test("only an overruled choice loses its origin", () => {
+  const origins: Record<string, Origin> = { flight_controller: "chat", companion_computer: "user" };
+  const ark = { flight_controller: "ark_jetson_pab", companion_computer: false };
+  expect(effectiveOrigins(origins, ark)).toBe(origins); // turned off by hand, and shown off
+  expect(effectiveOrigins(origins, { flight_controller: "cube_orange_plus", companion_computer: true })).toBe(origins);
+  expect(effectiveOrigins(origins, { ...ark, companion_computer: true }))
+    .toEqual({ flight_controller: "chat", companion_computer: "default" });
 });

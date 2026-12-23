@@ -1,4 +1,5 @@
 import type { KitForm, RunDepth, RunRequestBody } from "../api/types";
+import { effectiveOrigins } from "../sheet/arkStack";
 import { changedKitCount, isKitChanged } from "../sheet/kitModel";
 import type { MissionState, ParseNote } from "./missionState";
 
@@ -28,7 +29,7 @@ export function runSource(state: MissionState): "description" | "form" {
 }
 
 export function fieldsSetCount(state: MissionState): number {
-  return Object.values(state.origins).filter((o) => o !== "default").length;
+  return Object.values(effectiveOrigins(state.origins, state.values)).filter((o) => o !== "default").length;
 }
 
 function isAssumptionChanged(state: MissionState, key: string): boolean {

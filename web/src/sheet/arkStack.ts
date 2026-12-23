@@ -3,7 +3,7 @@
  * (`_ark_carries_the_jetson` in src/schemas/requirements.py, `flight_controller_stack` in
  * src/tools/database/matcher.py). Pinned by tests/test_web_small_edits.py.
  */
-import type { FieldValue } from "../api/types";
+import type { FieldValue, Origin } from "../api/types";
 
 const FLIGHT_CONTROLLER_KEY = "flight_controller";
 const COMPANION_KEY = "companion_computer";
@@ -17,6 +17,12 @@ const hasArkStack = (values: Readonly<Record<string, FieldValue>>): boolean =>
 /** The sheet's values as the server reads them: no separate Jetson with the ARK stack. */
 export function effectiveValues(values: Record<string, FieldValue>): Record<string, FieldValue> {
   return hasArkStack(values) ? { ...values, [COMPANION_KEY]: false } : values;
+}
+
+/** The origins of the values as shown: a Jetson switch turned on but overruled shows off, which nobody chose. */
+export function effectiveOrigins(origins: Record<string, Origin>,
+  values: Readonly<Record<string, FieldValue>>): Record<string, Origin> {
+  return hasArkStack(values) && values[COMPANION_KEY] === true ? { ...origins, [COMPANION_KEY]: "default" } : origins;
 }
 
 /** Why the field does nothing with these values, or null. */

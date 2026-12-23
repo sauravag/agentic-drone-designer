@@ -98,6 +98,12 @@ test("fieldsSetCount counts every field not at its default origin", () => {
   expect(fieldsSetCount(s)).toBe(2);
 });
 
+test("a Jetson switch the ARK stack overrules is not counted: its row reads as default", () => {
+  const s = missionReducer(initMission(SCHEMA), { type: "edit",
+    changes: { companion_computer: true, flight_controller: "ark_jetson_pab" } });
+  expect(fieldsSetCount(s)).toBe(1);
+});
+
 test("changedCount adds the assumptions and the kit to the fields; fieldsSetCount stays the fields alone", () => {
   const defaults = SCHEMA.fabrication.form!.defaults;
   const kit = { ...defaults, rods: "3", values: { ...defaults.values, bed_width_m: 500 } };
