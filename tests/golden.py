@@ -13,7 +13,9 @@ for Task 11c (2026-12-17: the G1 references carry the NextVision Raptor, and a s
 fallback bolt and pin; same notes, section "Task 11c"), then gust-flutter Task 17 (2026-12-20: the V_C wing gust and
 its bonded root inserts; every sizing snapshot gains `root_thickness_scale` and `service_ceiling_m`;
 docs/superpowers/plans/2026-12-16-gust-flutter-notes.md, "Re-baseline record (Task 17)", group (d)), and the
-gust-flutter branch's merge of master (2026-12-21: both together; same notes, "Master merge").
+gust-flutter branch's merge of master (2026-12-21: both together; same notes, "Master merge"), and `vsp_geometry` alone
+for the boom fix (2026-12-23: a boom is a constant-diameter tube, a FUSELAGE rather than a POD, and its built length and
+diameter are recorded).
 
 `snapshot(case)` returns one canonical text per output key; `tests/test_layout_golden.py` compares each with the file
 stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A changed snapshot means the code is wrong.
@@ -221,6 +223,15 @@ def _kit_text(case: str) -> str:
     return canonical({"parts": parts, "tubes": tubes}, KIT_DECIMALS)
 
 
+def _boom_size(gid: str) -> dict[str, float]:
+    """A boom's length and diameter as built: its bounding box, not the parameters asked for, which once read as a
+    diameter and built twice that (boom fix, 2026-12-23)."""
+    import openvsp as vsp
+
+    low, high = vsp.GetGeomBBoxMin(gid, 0, True), vsp.GetGeomBBoxMax(gid, 0, True)
+    return {"length_m": round(high.x() - low.x(), KIT_DECIMALS), "diameter_m": round(high.z() - low.z(), KIT_DECIMALS)}
+
+
 def _vsp_text(case: str) -> str:
     import openvsp as vsp
     from src.tools.aero_cad.openvsp_builder import build_model
@@ -233,7 +244,9 @@ def _vsp_text(case: str) -> str:
         is_wing = vsp.GetGeomTypeName(gid) == "Wing"  # only wings have the XSec_1 planform parameters
         parms = {f"{group}.{name}": vsp.GetParmVal(vsp.FindParm(gid, name, group))
                  for name, group in VSP_PARMS if is_wing or group == "XForm"}
-        comps.append({"name": vsp.GetGeomName(gid), "type": vsp.GetGeomTypeName(gid), "parms": parms})
+        name = vsp.GetGeomName(gid)
+        size = {"size": _boom_size(gid)} if "Boom" in name else {}
+        comps.append({"name": name, "type": vsp.GetGeomTypeName(gid), "parms": parms, **size})
     return canonical(comps, digits=SNAPSHOT_DIGITS)
 
 

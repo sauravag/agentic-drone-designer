@@ -52,6 +52,10 @@
    "XForm.X_Rel_Location": 0.730070001,
    "XForm.Z_Rel_Location": 0.0
   },
-  "type": "Pod"
+  "size": {
+   "diameter_m": 0.028971,
+   "length_m": 0.194786
+  },
+  "type": "Fuselage"
  }
 ]

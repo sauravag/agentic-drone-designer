@@ -125,11 +125,11 @@ def _tail_slivers(layout: AircraftLayout) -> list[bd.Shape]:
 
 
 def _boom_slivers(layout: AircraftLayout) -> list[bd.Shape]:
-    """A short piece of the boom's underside, a tenth of its length behind the pod."""
+    """A short piece of the boom's underside, a tenth of its length behind the pod, or at the end of a shorter one."""
     boom = layout.tail_boom
     if boom is None:
         return []
-    x = max(layout.pod.length_m, boom.x_start_m) + 0.10 * boom.length_m
+    x = min(max(layout.pod.length_m, boom.x_start_m) + 0.10 * boom.length_m, boom.x_end_m - SLIVER_M / 2)
     return [bd.Pos(x, boom.y_m, boom.z_m - 0.85 * boom.diameter_m / 2) * bd.Box(SLIVER_M, SLIVER_M, SLIVER_M)]
 
 

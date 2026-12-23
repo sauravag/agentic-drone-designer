@@ -39,6 +39,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import (NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, FailureKind, FCSArtifacts,
                                OverwrapPodGrowth, SizingOutput)
 from src.schemas.structure import FlutterRecord, StructureChecks
+from src.tools.aero_cad.oml_failures import stations_without_oml_text
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, ld_deviations
 from src.tools.as_built.agreement import as_built_agreement
 from src.tools.fabrication.spar_inserts import MAX_INSERTS_PER_MEMBER
@@ -105,9 +106,11 @@ def evaluate_gates(req: OperationalRequirements, sizing: SizingOutput, bom: Sele
     group: int = req.group_constraint or sizing.dod_group
     limit: float = GROUP_UPPER_KG[group]
     reserve: float = installed_reserve(sizing, bom)
+    is_balanced: bool = band.minimum <= sm <= band.maximum
+    unjudged: str = "" if is_balanced else stations_without_oml_text(cad.stations_without_oml)
     return [
-        GateResult("static_margin", band.minimum <= sm <= band.maximum,
-                   f"SM {sm:.3f} (band {band.minimum}-{band.maximum})"),
+        GateResult("static_margin", is_balanced,
+                   f"SM {sm:.3f} (band {band.minimum}-{band.maximum})" + (f"; {unjudged}" if unjudged else "")),
         _ld_gate(sizing, aero, correction_area_m2),
         GateResult("collisions_and_group", cad.collision_count == 0 and cad.as_built_mass_kg < limit,
                    f"{cad.collision_count} collision(s); as-built mass {cad.as_built_mass_kg:.2f} kg vs Group {group} "

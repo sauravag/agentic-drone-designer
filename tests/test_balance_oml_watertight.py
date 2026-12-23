@@ -7,7 +7,7 @@ import dataclasses
 import math
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Sequence
+from typing import Callable, Sequence
 
 import pytest
 
@@ -15,14 +15,15 @@ pytest.importorskip("build123d")
 
 import build123d as bd  # noqa: E402
 
-from src.tools.aero_cad import build  # noqa: E402
+from src.tools.aero_cad import build, oml_whole  # noqa: E402
 from src.tools.aero_cad.cad_packer import CADPackingError, OmlNotWatertightError  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.aero_cad.oml import _tail_probe, load_aircraft_oml, load_oml  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_oml, boom_rods, tail_slabs  # noqa: E402
 from tests.reference_designs import saved_kit_design  # noqa: E402
-from tests.test_balance_kit_search import BAND, FIRST_STATION, KIT_GROUP, _packing  # noqa: E402
+from tests.test_balance_kit_search import BAND, FIRST_STATION, KIT_GROUP, _layout, _packing  # noqa: E402
+from tests.test_wing_seat import FLAT_PODS, _on  # noqa: E402
 
 
 def _balance(monkeypatch: pytest.MonkeyPatch, leaky: set[float] | None) -> build.BalancedDesign:
@@ -34,8 +35,7 @@ def _balance(monkeypatch: pytest.MonkeyPatch, leaky: set[float] | None) -> build
 
     monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
-    monkeypatch.setattr(build, "layout_from_sizing",
-                        lambda _s, station, *_a, **_k: SimpleNamespace(wing_station=round(station, 6)))
+    monkeypatch.setattr(build, "layout_from_sizing", lambda _s, station, *_a, **_k: _layout(station))
     monkeypatch.setattr(build, "pack_layout", pack)
     sizing = SimpleNamespace(dod_group=KIT_GROUP, fuselage_diameter_m=0.1, kit_pod_anchor_m=None)
     bom = SimpleNamespace(cruise_propeller=SimpleNamespace(diameter_m=0.3))
@@ -52,14 +52,9 @@ def test_a_station_whose_oml_is_not_watertight_is_skipped(monkeypatch: pytest.Mo
 
 
 def test_every_station_leaking_fails_the_build_naming_the_cause(monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(CADPackingError, match="no wing station produced a packable layout.*not watertight"):
+    with pytest.raises(CADPackingError, match="no wing station produced a packable layout.*not watertight") as error:
         _balance(monkeypatch, None)
-
-
-def test_the_watertight_cause_is_named_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(CADPackingError) as failure:
-        _balance(monkeypatch, None)
-    assert str(failure.value).count("has no solid") == 1
+    assert str(error.value).count("has no solid") == 1  # the cause is told once
 
 
 def test_two_separate_oml_solids_load_as_one_shape(tmp_path: Path) -> None:
@@ -90,10 +85,18 @@ def _g1_layout() -> AircraftLayout:
     return layout_from_sizing(saved_kit_design("g1")[1])
 
 
+def _flat_g1_layout() -> AircraftLayout:
+    return layout_from_sizing(_on(saved_kit_design("g1")[1], FLAT_PODS["g1"]))
+
+
+ROUND_AND_FLAT = pytest.mark.parametrize("make_layout", [_g1_layout, _flat_g1_layout], ids=["round", "flat"])
+
+
 def _halves(layout: AircraftLayout) -> dict[str, bd.Shape]:
     """A pod, each wing half as a slab outboard of it, the tail panels and the tail boom."""
     wing, half_width = layout.wing, layout.pod.width_m / 2
-    pod = bd.Pos(layout.pod.length_m / 2, 0.0, 0.0) * bd.Box(layout.pod.length_m, 2 * half_width, 2 * half_width)
+    pod = bd.Pos(layout.pod.length_m / 2, 0.0, 0.0) * bd.Box(layout.pod.length_m, 2 * half_width,
+                                                               layout.pod.height_m)
     span = wing.semi_span_m - half_width
     slabs = {name: bd.Pos(wing.x_le_root_m + wing.root_chord_m / 2, side * (half_width + span / 2), wing.z_root_m)
              * bd.Box(wing.root_chord_m, span, 0.1 * wing.root_chord_m)
@@ -101,10 +104,12 @@ def _halves(layout: AircraftLayout) -> dict[str, bd.Shape]:
     return {"pod": pod, **slabs, **tail_slabs(layout), **boom_rods(layout)}
 
 
+@ROUND_AND_FLAT
 @pytest.mark.parametrize("lost", [("pod",), ("right wing",), ("left wing",), ("right wing", "left wing"), ("vtail",),
                                   ("right htail",), ("left htail",), ("right htail", "left htail"), ("tail boom",)])
-def test_an_oml_without_the_pod_or_the_wing_is_refused_by_name(tmp_path: Path, lost: tuple[str, ...]) -> None:
-    layout = _g1_layout()
+def test_an_oml_without_the_pod_or_the_wing_is_refused_by_name(tmp_path: Path, lost: tuple[str, ...],
+                                                              make_layout: Callable[[], AircraftLayout]) -> None:
+    layout = make_layout()
     step = _written(tmp_path / "oml.step", [s for name, s in _halves(layout).items() if name not in lost])
     with pytest.raises(OmlNotWatertightError, match=f"lacks the {', the '.join(lost)}: "):
         load_aircraft_oml(step, layout)
@@ -127,7 +132,8 @@ def _whole_bodies(layout: AircraftLayout) -> tuple[list[bd.Shape], float]:
     pod, wing, boom = layout.pod, layout.wing, layout.tail_boom
     bodies, root = _halves(layout), CLEAR_OF_THE_POD * layout.pod.width_m
     tails: list[bd.Shape] = []
-    volume = pod.length_m * pod.width_m**2 + 2 * 0.1 * wing.root_chord_m**2 * (wing.semi_span_m - pod.width_m / 2)
+    volume = pod.length_m * pod.width_m * pod.height_m
+    volume += 2 * 0.1 * wing.root_chord_m**2 * (wing.semi_span_m - pod.width_m / 2)
     if boom is not None:
         volume += math.pi * boom.diameter_m**2 / 4 * (boom.x_end_m - pod.length_m)
     for surface in layout.tail_surfaces:
@@ -167,11 +173,27 @@ def test_a_tail_probe_stands_square_to_its_panel() -> None:
         assert math.degrees(math.atan2(-side * along.Y, along.Z)) == pytest.approx(pair.dihedral_deg, abs=1e-6)
 
 
-def test_a_boom_that_hardly_leaves_the_pod_is_not_looked_for(tmp_path: Path) -> None:
-    """OpenVSP's boom ends in a point, too thin there to find."""
+def _boom_past_the_pod(share: float) -> AircraftLayout:
+    """Saved g1 with a tail boom that reaches `share` of its length in the pod past the pod's end."""
     layout = layout_from_sizing(saved_kit_design("g1")[1], 0.40)
-    boom = dataclasses.replace(layout.tail_boom, length_m=1.05 * (layout.pod.length_m - layout.tail_boom.x_start_m))
-    layout = dataclasses.replace(layout, tail_booms=(boom,))
+    boom = dataclasses.replace(layout.tail_boom,
+                               length_m=(1.0 + share) * (layout.pod.length_m - layout.tail_boom.x_start_m))
+    return dataclasses.replace(layout, tail_booms=(boom,))
+
+
+@pytest.mark.parametrize("share", [0.05, 0.10, 0.50])
+def test_a_boom_that_hardly_leaves_the_pod_is_looked_for_up_to_its_end(tmp_path: Path, share: float) -> None:
+    """The boom is a tube of one diameter, so the little that shows is as thick as the rest."""
+    layout = _boom_past_the_pod(share)
+    bodies = _halves(layout)
+    assert load_aircraft_oml(_written(tmp_path / "whole.step", list(bodies.values())), layout).is_valid
+    step = _written(tmp_path / "oml.step", [s for name, s in bodies.items() if name != "tail boom"])
+    with pytest.raises(OmlNotWatertightError, match="lacks the tail boom: "):
+        load_aircraft_oml(step, layout)
+
+
+def test_a_boom_that_ends_in_the_pod_is_not_looked_for(tmp_path: Path) -> None:
+    layout = _boom_past_the_pod(-0.01)
     step = _written(tmp_path / "oml.step", [s for name, s in _halves(layout).items() if name != "tail boom"])
     assert load_aircraft_oml(step, layout).is_valid
 
@@ -203,3 +225,81 @@ def test_the_synthetic_oml_has_the_pods_own_section(tmp_path: Path) -> None:
     size, corner = cut.bounding_box().size, 0.125 * 0.097
     assert (size.Y, size.Z) == (pytest.approx(0.116, abs=1e-9), pytest.approx(0.097, abs=1e-9))
     assert cut.faces()[0].area == pytest.approx(0.116 * 0.097 - (4.0 - math.pi) * corner**2, rel=1e-9)
+
+
+SPLINTER_M: float = 1e-3  # OpenVSP 3.56 left a 1 mm, zero-volume splinter as the only solid of a hand-launched g1
+
+
+def test_a_step_holding_only_part_of_the_aircraft_raises_the_watertight_error(tmp_path: Path) -> None:
+    step = tmp_path / "oml.step"
+    bd.export_step(bd.Box(SPLINTER_M, SPLINTER_M, SPLINTER_M), str(step), unit=bd.Unit.M)
+    with pytest.raises(OmlNotWatertightError, match="lacks the pod, the right wing, the left wing, .* the tail boom: "):
+        oml_whole.check_oml_whole(step, 3.27, _g1_layout())
+
+
+def _whole(layout: AircraftLayout, step: Path) -> tuple[Path, float]:
+    """A STEP with every body of `layout`, and its skin."""
+    _written(step, list(_halves(layout).values()))
+    return step, load_oml(step).area
+
+
+@ROUND_AND_FLAT
+@pytest.mark.parametrize("share_seen", [0.98, 1.02])  # of the skin OpenVSP measures, either side of the 1 % band
+def test_a_solid_with_the_wrong_skin_raises_the_watertight_error(tmp_path: Path, share_seen: float,
+                                                                 make_layout: Callable[[], AircraftLayout]) -> None:
+    layout = make_layout()
+    step, skin = _whole(layout, tmp_path / "oml.step")
+    with pytest.raises(OmlNotWatertightError, match="holds a solid with .* of the aircraft's"):
+        oml_whole.check_oml_whole(step, skin / share_seen, layout)
+
+
+@ROUND_AND_FLAT
+def test_a_boom_that_is_only_partly_there_raises_the_watertight_error(
+        tmp_path: Path, make_layout: Callable[[], AircraftLayout]) -> None:
+    """The loader's small probe finds the front of the boom; the whole check needs its core from end to end."""
+    layout = make_layout()
+    boom, bodies = layout.tail_boom, _halves(layout)
+    front = bd.Pos((boom.x_start_m + 0.9 * boom.length_m) + 1.0, boom.y_m, boom.z_m) * bd.Box(2.0, 0.2, 0.2)
+    step = _written(tmp_path / "oml.step", [*(s for name, s in bodies.items() if name == "pod" or "wing" in name),
+                                            *tail_slabs(layout).values(), bodies["tail boom"] - front])
+    oml = load_aircraft_oml(step, layout)
+    with pytest.raises(OmlNotWatertightError, match="without the whole tail boom"):
+        oml_whole.check_oml_whole(step, oml.area, layout)
+
+
+@ROUND_AND_FLAT
+def test_a_solid_with_invalid_faces_raises_the_watertight_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                                make_layout: Callable[[], AircraftLayout]) -> None:
+    bad = SimpleNamespace(area=0.88, is_valid=False)  # OpenVSP wrote such solids beside V-tail roots and lift booms
+    monkeypatch.setattr(oml_whole, "load_aircraft_oml", lambda _step, _layout: bad)
+    with pytest.raises(OmlNotWatertightError, match="invalid faces"):
+        oml_whole.check_oml_whole(tmp_path / "oml.step", 0.88, make_layout())
+
+
+@ROUND_AND_FLAT
+def test_a_step_holding_the_whole_aircraft_passes(tmp_path: Path, make_layout: Callable[[], AircraftLayout]) -> None:
+    layout = make_layout()
+    step, skin = _whole(layout, tmp_path / "oml.step")
+    oml_whole.check_oml_whole(step, 0.998 * skin, layout)  # OpenVSP's mesh reads a fraction of a per cent low
+
+
+# ------------------------------------------------- a missing solid is retried beside, and never silent (boom fix) ---
+def _near(station: float) -> set[float]:
+    """`station` and the retry station beside it: neither gives a solid."""
+    return {station, round(station + build.RETRY_STATION_STEP, build.STATION_DECIMALS)}
+
+
+def test_the_loaders_missing_solid_is_retried_beside_the_station(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The packer's STEP loader is what finds the missing solid in a real run; `_build` used to swallow its error, so
+    the retry never ran."""
+    design = _balance(monkeypatch, {FIRST_STATION})
+    assert design.layout.wing_station == pytest.approx(FIRST_STATION + build.RETRY_STATION_STEP)
+    assert design.stations_without_oml == ()  # the station beside it answered for it
+
+
+def test_a_station_no_solid_was_found_for_is_reported_and_logged(monkeypatch: pytest.MonkeyPatch,
+                                                                 caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level("WARNING", logger=build.__name__):
+        design = _balance(monkeypatch, _near(FIRST_STATION))
+    assert design.stations_without_oml == (FIRST_STATION,)
+    assert any("no solid" in r.getMessage() and "0.300" in r.getMessage() for r in caplog.records)

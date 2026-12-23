@@ -24,9 +24,8 @@ WING_PROBE_OUTBOARD_CHORDS: Final[float] = 0.10
 PROBE_HALF_HEIGHT_CHORDS: Final[float] = 0.10
 TAIL_PROBE_SPAN_SHARE: Final[float] = 0.5  # a tail panel's bar stands at mid-span, clear of the pod and the boom
 # The tail boom's probe is a small box low in the boom, below a tail surface that crosses its axis, a little way behind
-# the pod. OpenVSP's boom tapers to a point, so there is none on a boom that is nearly all inside the pod.
+# the pod, or just ahead of the boom's end where the boom stops short of that.
 BOOM_PROBE_BEHIND_POD: Final[float] = 0.10  # share of the boom's length
-BOOM_PROBE_LAST: Final[float] = 0.82  # share of the boom's length from its root; the taper is too thin past it
 BOOM_PROBE_DEPTH_RADII: Final[float] = 0.85
 
 
@@ -83,12 +82,13 @@ def _tail_probe(surface: PlacedTailSurface, side: float) -> bd.Shape:
 
 
 def _boom_probe(layout: AircraftLayout) -> Optional[bd.Shape]:
-    """A small box in the tail boom behind the pod; None without a boom, or with one that hardly leaves the pod."""
+    """A small box in the tail boom behind the pod; None without a boom, or with one that ends in the pod."""
     boom = layout.tail_boom
     if boom is None:
         return None
-    x = max(layout.pod.length_m, boom.x_start_m) + BOOM_PROBE_BEHIND_POD * boom.length_m
-    if x > boom.x_start_m + BOOM_PROBE_LAST * boom.length_m:
+    leaves_pod = max(layout.pod.length_m, boom.x_start_m)
+    x = min(leaves_pod + BOOM_PROBE_BEHIND_POD * boom.length_m, boom.x_end_m - PROBE_SIZE_M)
+    if x - PROBE_SIZE_M / 2 <= leaves_pod:  # the pod itself would answer for it
         return None
     low = boom.z_m - BOOM_PROBE_DEPTH_RADII * boom.diameter_m / 2
     return bd.Pos(x, boom.y_m, low) * bd.Box(PROBE_SIZE_M, PROBE_SIZE_M, PROBE_SIZE_M)

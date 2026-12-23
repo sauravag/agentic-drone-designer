@@ -1,0 +1,29 @@
+{
+ "sizing": {
+  "airframe_layout": "single_boom_vtail_pusher",
+  "airframe_topology": "quadplane_vtol",
+  "airfoil": "mh32",
+  "wingspan_m": 4.05470368,
+  "wing_area_m2": 1.58243137,
+  "tail_surfaces": [
+   {
+    "name": "vtail_pair",
+    "control": "ruddervator",
+    "area_m2": 0.572872013,
+    "span_m": 1.51376618,
+    "taper_ratio": 0.6,
+    "dihedral_deg": 44.4153086,
+    "arm_m": 1.00208187,
+    "is_symmetric": true
+   }
+  ],
+  "horizontal_tail_area_m2": 0.283999647,
+  "vertical_tail_area_m2": 0.272639661,
+  "tail_arm_m": 1.00208187,
+  "rotor_diameter_m": 0.723751354,
+  "root_thickness_scale": 1.0
+ },
+ "pod_diameter_m": 0.255382902,
+ "pod_length_m": 1.51095286,
+ "propeller_diameter_m": 0.4064
+}

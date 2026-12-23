@@ -528,6 +528,9 @@ def _sections(inputs: ReportInputs) -> list[str]:
         s += [f"Files: `{Path(inputs.cad.oml_step_path).name}`, `{Path(inputs.cad.assembly_step_path).name}`, "
               f"`{Path(inputs.cad.oml_vsp3_path).name}`"
               + (f", `{VIEWER_FILE}` (3D viewer)" if (inputs.out_dir / VIEWER_FILE).is_file() else "") + "\n"]
+        if inputs.cad.oml_fused_booms:
+            s += [f"OpenVSP could not trim the {inputs.cad.oml_fused_booms} into the outer shape; the CAD kernel fused "
+                  "the same tubes on.\n"]
         s += structure_section(inputs)
     s += as_built_section(inputs)
     if inputs.fcs:

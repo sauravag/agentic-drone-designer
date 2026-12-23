@@ -42,7 +42,9 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # Gust-flutter master merge (2026-12-21): both together, every golden regenerated on the host and in Docker (g1 the
 # Raptor model estimate on its flown pod, its kit refused; g1_kit's tractor kit at root x1.09; g2/g3 sizing as master's
 # plus the branch's keys); notes "Master merge", merge-logs/digest.log.
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "cf3e5c5b41e17b93b600420353f0be405c778e813174d11a5130d70b494fbb12"
+# Boom fix (2026-12-23, Docker): g1 and g2 vsp_geometry.json only: OpenVSP builds each boom as a tube (a FUSELAGE, not a
+# POD, which came out twice as thick), and its built length and diameter are recorded.
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "e220c7ce0c7e28c73ca5d3ddf16e418d72df368907f1450ce6fac2b6545223f1"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})
