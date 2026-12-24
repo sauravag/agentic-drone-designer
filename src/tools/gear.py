@@ -17,8 +17,11 @@ NOSE_LEG_AHEAD_M: Final[float] = 0.010  # its axis, ahead of that face
 NOSE_WHEEL_DIAMETER_M: Final[float] = 0.040
 NOSE_WHEEL_GAP_M: Final[float] = 0.005  # from the wheel to the propeller, the camera and anything else
 NOSE_LEG_TRAVEL_M: Final[float] = 0.035  # how far the spring lets the leg slide up
-NOSE_SPRING_ROOM_M: Final[float] = 0.062  # the longest spring that fits between the lower block and its collar
-NOSE_COLLAR_M: Final[float] = 0.006  # that collar, at or above the wheel's top
+NOSE_SPRING_ROOM_M: Final[float] = 0.062  # the longest spring that fits between its two seats
+NOSE_SEATS_M: Final[tuple[float, float]] = (0.002, 0.003)  # the discs over and under the spring
+NOSE_UNDER_POD_M: Final[float] = 0.0005  # from the pod's belly down to the upper one
+NOSE_COLLAR_M: Final[float] = 0.006  # the collar under the lower seat, soldered on the wire
+NOSE_CRANK_M: Final[float] = 0.024  # below it, where the wire is led past the tyre (6 mm wire bent at 12 mm)
 NOSE_TIP_GROUND_M: Final[float] = 0.010  # from the propeller's tip to the ground with the nose leg all the way in
 NOSE_WHEEL_BASIS: Final[str] = (
     "stand-ins, 2026-12-24: a bought 40 mm wheel, 5 mm clear of everything, on a leg whose axis stands 10 mm ahead of "
@@ -76,13 +79,14 @@ def nose_leg_x_m(pod: PodShape) -> float:
 
 
 def _sprung_leg_height_m(inputs: GearInputs, x_main_m: float) -> float:
-    """The leg that a blunt nose needs: long enough for its spring and wheel under the pod, and for the tip of a
-    propeller in the nose to stay NOSE_TIP_GROUND_M off the ground with the nose leg all the way in and the main wheels,
-    at `x_main_m`, standing; 0 for any other design."""
+    """The leg that a blunt nose needs: long enough for its spring, its crank and its wheel under the pod, and for the
+    tip of a propeller in the nose to stay NOSE_TIP_GROUND_M off the ground with the nose leg all the way in and the
+    main wheels, at `x_main_m`, standing; 0 for any other design."""
     pod, prop = inputs.pod, inputs.propeller
     if not pod.has_blunt_nose:
         return 0.0
-    height: float = 0.5 * pod.height_m + NOSE_SPRING_ROOM_M + NOSE_COLLAR_M + NOSE_WHEEL_DIAMETER_M
+    height: float = (0.5 * pod.height_m + NOSE_UNDER_POD_M + sum(NOSE_SEATS_M) + NOSE_SPRING_ROOM_M + NOSE_COLLAR_M
+                     + NOSE_CRANK_M + NOSE_WHEEL_DIAMETER_M)
     if prop.x_m > pod.nose_length_m:
         return height
     lever: float = (x_main_m - prop.x_m) / (x_main_m - nose_leg_x_m(pod))

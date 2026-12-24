@@ -3,10 +3,12 @@
 The nose falls on its wheel at the sink rate. The spring takes all of that in the leg's travel, and what the nose weighs
 on top. A plain spring's push grows evenly from nothing, so its peak is twice the mean: k x^2 / 2 = m v^2 / 2 + W x,
 peak = k x = m v^2 / x + 2 W. The peak comes with the leg all the way in. The wire then stands out of the lower block by
-its length less the travel. It bends there under the wheel's push aft and because the wheel runs beside it, and more so
-because it also carries the peak along its length: 1 / (1 - P / P_cr) of it, P_cr a pole's that is held at one end. The
-thinnest wire on the list that holds is taken, and the lightest spring that holds and fits. Where none does, the best of
-them stands in the kit with its ratio over 1, and the kit is not ready."""
+its length less the travel. It bends there under the wheel's push aft. Beside the tyre, past which it is cranked, it
+bends because it stands beside the push up, and the push aft twists it. All three are taken together, at one place,
+which is on the safe side, and more so because the wire also carries the peak along its length: 1 / (1 - P / P_cr) of
+it, P_cr a pole's that is held at one end. The thinnest wire on the list that holds is taken, and the lightest spring
+that holds and fits. Where none does, the best of them stands in the kit with its ratio over 1, and the kit is not
+ready."""
 
 import math
 from dataclasses import dataclass
@@ -14,7 +16,7 @@ from typing import Final, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.nose_gear import NoseLeg
-from src.tools.gear import NOSE_LEG_TRAVEL_M, NOSE_SPRING_ROOM_M
+from src.tools.gear import NOSE_COLLAR_M, NOSE_LEG_TRAVEL_M, NOSE_SPRING_ROOM_M
 
 MUSIC_WIRE_PA: Final[tuple[tuple[float, float], ...]] = ((0.0045, 1680e6), (0.005, 1650e6), (0.006, 1600e6),
                                                          (0.007, 1550e6))
@@ -35,7 +37,35 @@ STEEL_E_PA: Final[float] = 203e9
 STEEL_G_PA: Final[float] = 79e9
 STEEL_KG_M3: Final[float] = 7850.0
 STEEL_BASIS: Final[str] = "stand-ins: usual textbook figures of carbon spring steel, not read at a source"
-WHEEL_BESIDE_M: Final[float] = 0.012  # stand-in: the middle of the wheel beside the wire
+WHEEL_HALF_M: Final[float] = 0.0075  # stand-in: half the width of the wheel
+AXLE_GAP_M: Final[float] = 0.001  # from the wheel to the bend of its axle
+BEND_WIRES: Final[float] = 2.0  # stand-in: the wire is bent round a radius of so many times its thickness
+COLLAR_M: Final[float] = 0.007  # the radius of the collar that carries the lower seat
+PIN_M: Final[float] = 0.002  # the steering pin
+PIN_AT_M: Final[float] = 0.008  # its middle from the wire's
+PIN_WIRE_PA: Final[float] = 1950e6  # MUSIC_WIRE_BASIS, 2.0 mm
+SEAT_YIELD_PA: Final[float] = 130e6
+SEAT_KG_M3: Final[float] = 2670.0  # stand-in, a textbook figure
+SEAT_BASIS: Final[str] = (
+    "EN AW-5754 H22 sheet, 0.2 % proof stress at least 130 MPa, a dealer's sheet that cites BS EN 485-2:2008 "
+    "(toros-website.vercel.app, 5754-h22-aluminium-sheet-and-plate, a search excerpt of 2026-12-24)")
+SOLDER_PA: Final[float] = 73.1e6 / 10.0
+SOLDER_BASIS: Final[str] = (
+    "Harris Stay-Brite, tin with 3.3 to 3.7 % of silver: 10,600 psi (73.1 MPa) in shear, a lap joint of copper, by the "
+    "maker's data sheets (ch-delivery.lincolnelectric.com and others, search excerpts of 2026-12-24). They say it "
+    "joins steel but give no figure for it. A tenth is used: a stand-in for steel, for a joint made by hand and for "
+    "solder that creeps")
+FRICTION: Final[float] = 0.2  # of dry nylon on steel, stand-in
+
+
+def bend_radius_m(wire_m: float) -> float:
+    """Of the wire's middle, in every bend."""
+    return BEND_WIRES * wire_m
+
+
+def wheel_beside_m(wire_m: float) -> float:
+    """From the wheel's middle to the wire beside it: the axle's bend needs its radius outside the wheel."""
+    return WHEEL_HALF_M + AXLE_GAP_M + bend_radius_m(wire_m)
 
 
 @dataclass(frozen=True)
@@ -96,7 +126,9 @@ def _wire(wire_m: float, leg: NoseLeg, up_n: float, level_n: float, settings: Fa
     pressed = factor * up_n
     if pressed >= pole:
         return LegWire(wire_m, math.inf, pressed / pole)
-    moment = factor * math.hypot(level_n * below, up_n * WHEEL_BESIDE_M) / (1.0 - pressed / pole)
+    beside = wheel_beside_m(wire_m)
+    turned = math.sqrt((level_n * below) ** 2 + (up_n * beside) ** 2 + 0.75 * (level_n * beside) ** 2)
+    moment = factor * turned / (1.0 - pressed / pole)
     stress = 32.0 * moment / (math.pi * wire_m**3) + pressed / (0.25 * math.pi * wire_m**2)
     return LegWire(wire_m, stress / wire_tensile_pa(wire_m), pressed / pole)
 
@@ -106,3 +138,41 @@ def leg_wire(leg: NoseLeg, up_n: float, level_n: float, settings: FabricationSet
     """The first that holds, else the best there is, under a push `up_n` along it and `level_n` across it."""
     tried = [_wire(wire, leg, up_n, level_n, settings) for wire in wires_m]
     return next((w for w in tried if max(w.bent, w.buckled) <= 1.0), min(tried, key=lambda w: max(w.bent, w.buckled)))
+
+
+def _ring_bent_pa(push_n: float, over_m: float, thick_m: float) -> float:
+    """A disc under the coil's push that rests on a middle of the radius `over_m`, taken as strips that hang over its
+    edge; that the ring also holds itself together is left out."""
+    hung_m = 0.5 * SPRING_COIL_M - over_m
+    return 6.0 * push_n * hung_m / (2.0 * math.pi * over_m) / thick_m**2
+
+
+def seat_ratios(spring: LegSpring, block_half_m: float, seats_m: tuple[float, float],
+                settings: FabricationSettings) -> tuple[float, float]:
+    """(upper, lower) seat bent, over what it may take. The upper hangs over the block's front edge, the lower over the
+    collar."""
+    push = settings.safety_factor * spring.peak_n
+    upper, lower = seats_m
+    return (_ring_bent_pa(push, block_half_m, upper) / SEAT_YIELD_PA,
+            _ring_bent_pa(push, COLLAR_M, lower) / SEAT_YIELD_PA)
+
+
+def solder_ratio(spring: LegSpring, wire_m: float, settings: FabricationSettings) -> float:
+    """The collar's solder all round the wire, under the spring's peak."""
+    return settings.safety_factor * spring.peak_n / (math.pi * wire_m * NOSE_COLLAR_M) / SOLDER_PA
+
+
+def pin_ratio(torque_nm: float, free_m: float, settings: FabricationSettings) -> float:
+    """The steering pin, held in its clamp, under the servo's whole torque `free_m` further down."""
+    moment = settings.safety_factor * torque_nm / PIN_AT_M * free_m
+    return 32.0 * moment / (math.pi * PIN_M**3) / PIN_WIRE_PA
+
+
+def friction_rise(leg: NoseLeg, drag_share: float) -> tuple[float, float]:
+    """(how much more than the spring's own the leg's peak push gets by FRICTION in its blocks, the friction at which
+    it cannot slide). The drag presses the wire on both blocks, most with the leg out. Friction takes part of the push
+    and of the energy, so the peak grows by 1 / sqrt(1 - FRICTION x the mean of that pressing over the travel)."""
+    arm = leg.bearings_z_m[0] - leg.axle_z_m
+    out, pushed_in = (drag_share * (2.0 * (arm - up) / leg.bearing_m + 1.0) for up in (0.0, leg.travel_m))
+    held = 1.0 - FRICTION * 0.5 * (out + pushed_in)
+    return (math.inf if held <= 0.0 else 1.0 / math.sqrt(held)), 1.0 / out

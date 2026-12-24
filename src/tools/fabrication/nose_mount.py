@@ -56,8 +56,8 @@ LEAST_LAP_M: Final[float] = 0.040  # of the cheeks beside the crutch
 HANGER_WIDTH_M: Final[float] = 0.026
 HANGER_TAB_M: Final[float] = 0.010
 HANGER_FROM_ENDS_M: Final[float] = 0.002  # from the camera's front and back
-COOLING_HOLE_M: Final[float] = 0.014
-COOLING_HOLE_YZ_M: Final[tuple[float, float]] = (0.034, 0.032)  # above the speed controller and the servo
+COOLING_HOLE_M: Final[float] = 0.022  # two let out as much as comes in round a 40 mm spinner, 710 mm2
+COOLING_HOLE_YZ_M: Final[tuple[float, float]] = (0.0315, 0.032)  # above the speed controller and the servo
 BOX_INNER_Y_M: Final[float] = 0.016  # of the motor's box: 1 mm beside the leg's blocks
 BOX_HALF_HEIGHT_M: Final[float] = 0.026
 BOX_TABS_Z_M: Final[tuple[tuple[float, float], ...]] = ((-0.020, -0.014), (0.014, 0.020))
@@ -67,7 +67,7 @@ SHELF_AHEAD_M: Final[float] = 0.020
 SHELF_SPARE_M: Final[float] = 0.0002  # round the servo
 SHELF_UP_M: Final[float] = 0.016  # the servo's ears over its foot, stand-in
 SIZES_BASIS: Final[str] = (
-    "design choices, 2026-12-24, held by the checks of `nose_checks`: the cheeks 60 mm high and 3 mm thick as in the "
+    "design choices, 2026-12-24, held by the checks of `nose_checks`: the cheeks 70 mm high and 3 mm thick as in the "
     "study of the pod's ends (option B), the strips, tabs, hangers and holes as small as they can be cut and glued")
 Span = tuple[float, float]
 

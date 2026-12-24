@@ -1,10 +1,13 @@
 """What a blunt nose holds that is not cut from the kit's sheets (SI, aircraft frame): the foam cowl, the spinner, the
-leg's spring, blocks and steering, and the tube of a pitot that stands ahead of the pod. Each has its mass and its
-place, so that they count in the balance. They are booked with the fuselage (`kit_mass`, `as_built.ledger`). The
-steering servo and the motor's speed controller are placed parts (`aero_cad.nose_gear.nose_fittings`)."""
+leg's spring with its seats and collar, its blocks and steering, and the tube of a pitot that stands ahead of the pod.
+Each has its mass and its place, so that they count in the balance. They are booked with the fuselage (`kit_mass`,
+`as_built.ledger`). The steering servo and the motor's speed controller are placed parts
+(`aero_cad.nose_gear.nose_fittings`)."""
 
 import math
 from typing import Final, Optional, Sequence
+
+import build123d as bd
 
 from src.tools.aero_cad import nose_gear
 from src.tools.aero_cad.components import COWL_FRONT_M
@@ -12,7 +15,10 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import BLOCK_WIDTH_M, CRUISE_ESC_NAME, CRUISE_MOTOR_NAME, SERVO_NAME, NoseLeg
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit import BoughtPart
-from src.tools.fabrication.nose_leg_strength import SPRING_COIL_M, LegSpring
+from src.tools.fabrication.nose_leg_parts import PIN_LENGTH_M, leg_solids
+from src.tools.fabrication.nose_leg_strength import (COLLAR_M, SEAT_KG_M3, SPRING_COIL_M, STEEL_KG_M3, LegSpring,
+                                                     bend_radius_m)
+from src.tools.gear import NOSE_COLLAR_M
 
 COWL_KG_M3: Final[float] = 30.0
 COWL_BASIS: Final[str] = "stand-in: soft foam of 30 kg/m3, solid but for what stands in it, 5 mm of air round the motor"
@@ -48,12 +54,36 @@ def _cowl(layout: AircraftLayout, components: Sequence[PlacedComponent], leg: Op
                       f"soft foam of about {COWL_KG_M3:.0f} kg/m³ for the cowl, {left * 1e3:.2f} litres")
 
 
+def _drawn(label: str, solid: bd.Shape, kg_m3: float, words: str) -> BoughtPart:
+    """A piece of the leg with the size, the place and the mass it is drawn with."""
+    box = solid.bounding_box()
+    middle = box.center()
+    return BoughtPart(label, kg_m3 * solid.volume, (middle.X, middle.Y, middle.Z), (box.size.X, box.size.Y, box.size.Z),
+                      words)
+
+
+def _wire_length_m(wire: bd.Shape, wire_m: float) -> float:
+    return float(wire.volume) / (0.25 * math.pi * wire_m**2)
+
+
 def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPart]:
     deep = 2.0 * (leg.front_m - leg.x_m)
     high = nose_gear.LOWER_BLOCK_M + nose_gear.UPPER_BLOCK_M
-    middle = 0.5 * sum(leg.bearings_z_m)
+    middle, solids = 0.5 * sum(leg.bearings_z_m), leg_solids(leg, spring, wire_m)
+    seat_words = f"of 5754 H22 aluminium sheet, {nose_gear.SEAT_M * 1e3:.0f} mm across"
+    turns = f"bent round an inside radius of {(bend_radius_m(wire_m) - 0.5 * wire_m) * 1e3:.1f} mm"
     return [
-        BoughtPart("nose leg spring", spring.mass_kg, (leg.x_m, 0.0, leg.foot_m - 0.5 * spring.free_m),
+        _drawn("upper spring seat", solids["upper seat"], SEAT_KG_M3,
+               f"1 disc {seat_words} and {nose_gear.UPPER_SEAT_M * 1e3:.0f} mm thick, with a hole for the wire and a "
+               "slot "
+               "for the steering pin, and 2 M3 x 8 countersunk screws for it"),
+        _drawn("lower spring seat", solids["lower seat"], SEAT_KG_M3,
+               f"1 disc {seat_words} and {nose_gear.LOWER_SEAT_M * 1e3:.0f} mm thick, with a hole for the wire"),
+        _drawn("spring collar", solids["collar"], STEEL_KG_M3,
+               f"1 plain steel collar {2e3 * COLLAR_M:.0f} mm across and {NOSE_COLLAR_M * 1e3:.0f} mm high for "
+               f"{wire_m * 1e3:.0f} mm wire, without a screw, and tin solder with 3.5 % silver and flux for steel"),
+        BoughtPart("nose leg spring", spring.mass_kg,
+                   (leg.x_m, 0.0, leg.foot_m - nose_gear.UPPER_SEAT_M - 0.5 * spring.free_m),
                    (SPRING_COIL_M, SPRING_COIL_M, spring.free_m),
                    f"1 compression spring of music wire (ASTM A228) for the nose leg: wire {spring.wire_m * 1e3:.1f} "
                    f"mm, {SPRING_COIL_M * 1e3:.0f} mm from wire middle to wire middle, {spring.turns:.1f} turns that "
@@ -65,13 +95,14 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
                    f"{nose_gear.LOWER_BLOCK_M * 1e3:.0f} and {nose_gear.UPPER_BLOCK_M * 1e3:.0f} mm high, drilled for "
                    f"{wire_m * 1e3:.0f} mm wire"),
         BoughtPart("nose steering", STEERING_KG, (leg.x_m - 0.006, 0.020, leg.foot_m + 0.008), (0.012, 0.040, 0.010),
-                   "1 steering set for the nose leg: a 12 mm arm, a clamp with a 40 mm long 2 mm pin, a 2 mm rod with "
-                   "two clevises"),
+                   "1 steering set for the nose leg: a 12 mm arm, a clamp with an M3 grub screw, "
+                   f"a pin of 2 mm music wire {PIN_LENGTH_M * 1e3:.0f} mm long, a 1.5 mm rod with two clevises"),
         BoughtPart(SERVO_NAME.replace("_", " "), 0.0, (leg.x_m, 0.0350, 0.0), nose_gear.SERVO_SIZE_M,
                    "1 micro servo for the nose leg, 23 × 12.2 × 27 mm, 1.6 kg cm or more, 9 g"),
         BoughtPart("nose wheel", 0.0, (leg.x_m, 0.0, leg.axle_z_m), (0.040, 0.015, 0.040),
                    f"1 nose wheel 40 mm and {wire_m * 1e3:.0f} mm music wire (ASTM A228) for its leg, "
-                   f"{(leg.top_m - leg.travel_m - leg.axle_z_m) * 1e3:.0f} mm and the axle's bend"),
+                   f"{_wire_length_m(solids['wire'], wire_m) * 1e3:.0f} mm with its crank and its axle, {turns}; 1 "
+                   "collar and a 1 mm washer to keep the wheel on it"),
     ]
 
 
