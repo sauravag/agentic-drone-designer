@@ -564,7 +564,8 @@ def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude
     cond: FlightCondition = flight_condition(layout, sizing, cruise_altitude_m, temperature_offset_c)
     cases, ref = run_vspaero(model, cond, out_dir / "vspaero")
     cd0: float = parasite_cd0(model, cond, sizing.wing_material, pod_factor=corner_drag_factor(layout.pod))
-    cd0 += nose_drag_area_m2(layout.pod) / sizing.wing_area_m2  # ParasiteDrag knows no blunt nose
+    if layout.pod.has_blunt_nose:  # ParasiteDrag does not know its drag
+        cd0 += nose_drag_area_m2(layout.pod) / sizing.wing_area_m2
     fused: str = ensure_whole_oml(model, layout, step)
     if sizing.cl_cruise is None:
         raise AeroAnalysisError("the sizing record predates the same-CL L/D check; re-run the sizing")

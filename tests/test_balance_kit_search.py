@@ -12,8 +12,9 @@ pytest.importorskip("build123d")
 
 from src.tools.aero_cad import build  # noqa: E402
 from src.tools.fabrication.kit_pod import KitPod  # noqa: E402
-from src.tools.sizing.pod_shape import PodShape  # noqa: E402
+from src.tools.sizing.pod_shape import POD_PROFILE, PodShape  # noqa: E402
 
+POD = SimpleNamespace(profile=POD_PROFILE)
 BAND = SimpleNamespace(minimum=0.08, maximum=0.14, target=0.11)
 FIRST_STATION: float = 0.30
 KIT_GROUP, SHELL_GROUP = 1, 3
@@ -31,7 +32,7 @@ STUB_ROOT_CHORD: float = 0.2  # of the stub's 1 m pod: the root's TE meets no se
 def _layout(station: float) -> SimpleNamespace:
     """A stub layout: a 1 m pod whose wing root starts at `station` (the search keeps the root off section breaks)."""
     wing = SimpleNamespace(x_le_root_m=station, root_chord_m=STUB_ROOT_CHORD)
-    return SimpleNamespace(wing_station=round(station, 6), wing=wing, fuselage_length_m=1.0)
+    return SimpleNamespace(wing_station=round(station, 6), wing=wing, fuselage_length_m=1.0, pod=POD)
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, group: int, kit_stations: set[float],
@@ -73,7 +74,7 @@ def test_group_3_stops_at_the_first_balanced_station(monkeypatch: pytest.MonkeyP
 
 
 # ------------------------------------------------- OML trim failure at a fuselage section break (fix round 2) ---
-BREAK: float = 0.15  # FUSELAGE_PROFILE's first section break; the stub pod is 1 m, so the wing LE fraction = station
+BREAK: float = 0.15  # POD_PROFILE's first section break; the stub pod is 1 m, so the wing LE fraction = station
 
 
 def _trim_search(monkeypatch: pytest.MonkeyPatch, fails: callable) -> tuple[build._Search, list[float]]:
