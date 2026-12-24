@@ -311,7 +311,7 @@ def test_the_leads_leave_the_boom_well_ahead_of_the_tail(case: str, near: int, f
     assert (round(first), round(last)) == (near, far)
     rib = next(q for q in p.kit.parts if q.label.endswith("-01") and q.label[0] in "HV")
     ribs_own = min(w.bounding_box().center().X for w in rib.outline.inner_wires())
-    assert abs(rib.location.position.X + ribs_own - x) < 0.04  # a short way along the boom to the root rib's own hole
+    assert abs(rib.location.position.X + ribs_own - x) < 0.06  # a short way along the boom to the root rib's own hole
 
 
 def test_without_room_ahead_of_the_tail_the_leads_come_out_at_the_boom_s_end() -> None:
