@@ -46,7 +46,7 @@ CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
 PODS: Final[dict[str, PodShape]] = {
     "g1": PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M),
     "g1_vtail": PodShape.flat(0.1161, 0.10733, 0.838, NOSE_LENGTH_M)}
-STATIONS: Final[dict[str, float]] = {"g1": 0.365, "g1_vtail": 0.44}
+STATIONS: Final[dict[str, float]] = {"g1": 0.37, "g1_vtail": 0.44}
 # (the wing's and tail's neutral point behind the wing's quarter chord, in chords; the lift slope per radian): VSPAERO,
 # OpenVSP 3.56, 2026-12-24. They depend on the tail arm alone, not on the pod or the wing's place on it.
 VSPAERO: Final[dict[str, tuple[float, float]]] = {"g1": (0.206, 5.70), "g1_vtail": (0.237, 5.86)}
@@ -232,15 +232,15 @@ def test_cheeks_that_do_not_touch_what_they_join_are_no_path(change: str) -> Non
     by = {"short of the former": (-0.001, 0.0, 0.0), "out of the firewall": (0.001, 0.0, 0.0),
           "outside the crutch": (0.0, 0.002, 0.0)}
     changed = others if change == "one missing" else [*others, _moved(cheek, by[change])]
-    assert "the crutch starts 100 mm behind the firewall" in mount_fault(changed, S, motor)
+    assert "the crutch starts 104 mm behind the firewall" in mount_fault(changed, S, motor)
 
 
 def test_cheeks_need_enough_of_the_crutch_beside_them() -> None:
     parts, motor = packed("g1").kit.parts, packed("g1").part("cruise_motor")
     crutch = [p for p in parts if p.family == "crutch"]
     others = [p for p in parts if p.family != "crutch"]
-    assert mount_fault([*others, *(_moved(p, (0.020, 0.0, 0.0)) for p in crutch)], S, motor) is None  # 40.7 mm left
-    said = mount_fault([*others, *(_moved(p, (0.022, 0.0, 0.0)) for p in crutch)], S, motor)
+    assert mount_fault([*others, *(_moved(p, (0.016, 0.0, 0.0)) for p in crutch)], S, motor) is None  # 40.7 mm left
+    said = mount_fault([*others, *(_moved(p, (0.018, 0.0, 0.0)) for p in crutch)], S, motor)
     assert "the crutch starts 122 mm behind the firewall" in said
 
 
@@ -298,7 +298,7 @@ def test_the_gear_is_tall_enough_for_the_spring_and_for_the_tip_with_the_leg_in(
 
 @pytest.mark.parametrize("name, by, said", [
     ("payload", (-0.030, 0.0, 0.0), "leg or its block stands in the camera"),
-    ("payload", (-0.004, 0.0, -0.030), "comes within 2 mm of the camera"),
+    ("payload", (-0.008, 0.0, -0.030), "comes within 2 mm of the camera"),
     ("cruise_motor", (0.020, 0.0, 0.0), "leg or its block stands in the motor"),
     ("cruise_esc", (0.0, 0.010, 0.0), "leg or its block stands in the speed controller"),
     ("nose_servo", (0.0, -0.010, 0.0), "leg or its block stands in the steering servo")])
@@ -366,26 +366,26 @@ def test_the_wheels_loads_follow_the_regulation(case: str) -> None:
     assert dragged.up_n == pytest.approx(2.25 * loads.static_n) == sideways.up_n
     assert 0.08 < loads.static_n / (packed(case).sizing.mtow_kg * 9.80665) < 0.22
     assert (dragged.along_n, sideways.across_n) == pytest.approx((0.8 * dragged.up_n, 0.7 * sideways.up_n))
-    assert slap.up_n == loads.spring.peak_n and slap.along_n == pytest.approx(0.25 * slap.up_n)
+    assert loads.spring.peak_n < slap.up_n < 1.35 * loads.spring.peak_n
+    assert slap.along_n == pytest.approx(0.25 * slap.up_n)
     assert (loads.motor is None) == (case == "g1_vtail")
 
 
 @pytest.mark.parametrize("case", CASES)
 def test_the_springs_peak_is_that_of_a_plain_spring_in_the_legs_travel(case: str) -> None:
-    """Its energy is the falling nose's and what the nose weighs on the way: twice the mean push at the end of it."""
+    """Its energy is the falling nose's and what the nose weighs on the way; it is fitted 1 mm pressed."""
     loads = _loads(case)
     spring, travel = loads.spring, 0.035
-    taken = 0.5 * spring.rate_n_m * travel**2
-    moving = (spring.peak_n - 2.0 * loads.static_n) * travel / 2.1336**2
-    assert spring.peak_n == pytest.approx(spring.rate_n_m * travel)
-    assert taken == pytest.approx(0.5 * moving * 2.1336**2 + loads.static_n * travel)
+    taken = 0.5 * spring.rate_n_m * ((travel + 0.001) ** 2 - 0.001**2)
+    moving = 2.0 * (taken - loads.static_n * travel) / 2.1336**2
+    assert spring.peak_n == pytest.approx(spring.rate_n_m * (travel + 0.001))
     heavy = loads.run_in_n * 0.030 / 2.1336**2
     assert 0.25 < moving / heavy < 0.6
     assert packed(case).result.mass.mass_kg + 0.095 < heavy < packed(case).result.mass.mass_kg + 0.180
     assert loads.stop_ms2 >= 2.1336**2 / 0.030
     # As wound: k = G d^4 / (8 D^3 n), and it fits between the block and the collar.
     assert spring.rate_n_m == pytest.approx(79e9 * spring.wire_m**4 / (8.0 * 0.045**3 * spring.turns))
-    assert (spring.turns + 1.5) * spring.wire_m + travel < spring.free_m <= 0.062
+    assert (spring.turns + 1.5) * spring.wire_m + travel < spring.free_m - 0.001 <= 0.062
 
 
 @pytest.mark.parametrize("case, wire_mm", [("g1", 5), ("g1_vtail", 6)])
@@ -394,7 +394,7 @@ def test_the_kit_sizes_the_legs_wire(case: str, wire_mm: int) -> None:
     loads, leg = _loads(case), _loads(case).leg
     wire, slap = loads.wire, loads.wheel[2]
     assert wire.wire_m == pytest.approx(wire_mm / 1e3) and max(wire.bent, wire.buckled) <= 1.0
-    below = leg.foot_m - leg.axle_z_m - 0.035
+    below = leg.bearings_z_m[0] - leg.axle_z_m - 0.035
     pole = math.pi**2 * 203e9 * math.pi * wire.wire_m**4 / 64.0 / (4.0 * below**2)
     assert wire.buckled == pytest.approx(1.5 * slap.up_n / pole)
 
@@ -407,7 +407,8 @@ def test_a_wire_or_a_spring_that_does_not_hold_leaves_the_kit_not_ready(monkeypa
     assert max(thin.bent, thin.buckled) > 1.0
     soft = strength.leg_spring(1.3, 2.1336, 6.0, S, (0.002,))
     assert soft.ratio > 1.0
-    monkeypatch.setattr(nose_loads, "leg_wire", lambda *_: thin)
+    weak = dataclasses.replace(thin, wire_m=0.005)  # the thinnest that has bushings
+    monkeypatch.setattr(nose_loads, "leg_wire", lambda *_: weak)
     kit = nose_checks.with_nose(p.kit, p.sizing, components.with_bom_propeller(p.layout, p.bom), p.result.components, S)
     assert "the nose leg's wire" in kit.nose.fault and "Do not build" in kit.nose.fault
 
@@ -537,7 +538,7 @@ def test_the_corner_blocks_that_hold_the_cheeks_square(case: str) -> None:
 
 
 def test_the_buckling_of_a_cheek_by_hand() -> None:
-    limit = math.pi**2 * 6.8e9 * 0.070 * 0.003**3 / 12.0 / 0.100**2
+    limit = math.pi**2 * 6.8e9 * 0.070 * 0.003**3 / 12.0 / 0.104**2
     found = _found("g1", _loads("g1"))["the cheeks buckled beside the camera"]
     assert found.ratio == pytest.approx(1.5 * _loads("g1").run_in_n / 2.0 / limit, rel=1e-3)
 
@@ -591,9 +592,10 @@ def test_a_nose_too_weak_says_so_in_the_kits_fault() -> None:
 def test_the_sheet_says_how_the_nose_is_built_and_what_is_not_checked(case: str) -> None:
     kit = packed(case).kit
     (note,) = [n for n in kit.notes if n.startswith("The nose:")]
-    for words in ("its outline an ellipse", "Leave the belly's cover open from 71 to 166 mm", "every check passes",
+    for words in ("its outline an ellipse", "Leave the belly's cover open from 75 to 170 mm", "every check passes",
                   "Not checked: whether the air", "two nylon blocks", "turns that give", "N/mm", "35 mm of travel",
-                  "A rod joins the arm", "there are 97 mm" if case == "g1" else "there are 101 mm",
+                  "rod with a clevis at each end joins the arm",
+                  "there are 97 mm" if case == "g1" else "there are 101 mm",
                   "one so wide does not fit"):
         assert words in note, words
     assert ("glue MP-C on the front of the box" in note) == (case == "g1")
@@ -650,7 +652,7 @@ def test_a_nose_without_room_for_its_lap_asks_for_length() -> None:
     """The wing so far forward that its first former stands right behind the camera."""
     sizing, bom = contents_design("g1")
     design = flat_design(sizing, bom, PODS["g1"], 0.36)
-    layout = components.with_bom_propeller(flat_layout(design, bom, 0.19), bom)
+    layout = components.with_bom_propeller(flat_layout(design, bom, 0.20), bom)
     from src.tools.aero_cad.airfoil_geometry import load_airfoil
     from src.tools.fabrication.build_kit import build_kit
     held = [components.cruise_motor(bom, layout), chin_payload(bom, layout)]

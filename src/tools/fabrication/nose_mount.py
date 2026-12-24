@@ -61,7 +61,8 @@ COOLING_HOLE_YZ_M: Final[tuple[float, float]] = (0.0315, 0.032)  # above the spe
 BOX_INNER_Y_M: Final[float] = 0.016  # of the motor's box: 1 mm beside the leg's blocks
 BOX_HALF_HEIGHT_M: Final[float] = 0.026
 BOX_TABS_Z_M: Final[tuple[tuple[float, float], ...]] = ((-0.020, -0.014), (0.014, 0.020))
-FORMER_LAP_M: Final[float] = 0.060  # the first former stands so far behind the start of the crutch
+FORMER_LAP_M: Final[float] = 0.056  # the first former stands so far behind the start of the crutch.
+# 4 mm more and g1's cheeks reach the cover's doublers with the wing at DEFAULT_WING_STATION, where pods are searched.
 SHELF_TABS_Y_M: Final[tuple[tuple[float, float], ...]] = ((0.0195, 0.0230), (0.0470, 0.0495))
 SHELF_AHEAD_M: Final[float] = 0.020
 SHELF_SPARE_M: Final[float] = 0.0002  # round the servo

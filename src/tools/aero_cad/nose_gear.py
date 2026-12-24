@@ -42,6 +42,7 @@ ARM_M: Final[tuple[float, float]] = (0.009, 0.013)  # the arm's slot, from the l
 DRIVER_M: Final[float] = 0.005  # the clamp with the pin
 SPARE_M: Final[float] = 0.001  # between the clamp and the upper block with the leg all the way in
 UPPER_BLOCK_M: Final[float] = 0.008
+BUSHING_MIDDLE_M: Final[float] = 0.00275  # half of 5 and 6 mm (`nose_leg_strength.BUSHINGS`)
 BLOCK_BASIS: Final[str] = (
     "design choices, 2026-12-24: two nylon blocks made for this leg, 30 mm wide and 20 mm deep, drilled for the "
     "wire. No bought part is behind them")
@@ -85,8 +86,8 @@ class NoseLeg:
 
     @property
     def bearings_z_m(self) -> tuple[float, float]:
-        """The middles of the two blocks."""
-        return self.foot_m + 0.5 * LOWER_BLOCK_M, self.upper_foot_m + 0.5 * UPPER_BLOCK_M
+        """The middles of the two bushings, in the foot of the lower block and the top of the upper one."""
+        return self.foot_m + BUSHING_MIDDLE_M, self.upper_foot_m + UPPER_BLOCK_M - BUSHING_MIDDLE_M
 
     @property
     def bearing_m(self) -> float:

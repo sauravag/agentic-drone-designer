@@ -377,7 +377,9 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
     solder = strength.solder_ratio(loads.spring, loads.wire.wire_m, settings)
     pin = strength.pin_ratio(SERVO_TORQUE_NM, loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1], settings)
     peak = loads.spring.peak_n
-    return [TabCheck("the upper seat of the nose leg's spring bent", upper, SLAP, peak),
+    bushings = strength.bushing_ratio(loads.leg, loads.wire.wire_m, LANDING_DRAG * loads.wheel[-1].up_n, settings)
+    return [TabCheck("the bushings of the nose leg pressed", bushings, SLAP, peak),
+            TabCheck("the upper seat of the nose leg's spring bent", upper, SLAP, peak),
             TabCheck("the lower seat of the nose leg's spring bent", lower, SLAP, peak),
             TabCheck("the solder of the spring's collar", solder, SLAP, peak),
             TabCheck("the steering pin bent", pin, "the servo pushing with all it has",
@@ -544,7 +546,7 @@ def _drawn_faults(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedC
                 * bd.Box(pod.length_m - front, pod.width_m, cover))]
     around += [(f"the {WORDS.get(c.name, c.name)}", bd.Location(c.center_m) * bd.Box(*c.size_m)) for c in components
                if c.x_min < loads.leg.x_m + SEAT_M]
-    return nose_leg_parts.leg_faults(loads.leg, loads.spring, loads.wire.wire_m, around)
+    return nose_leg_parts.leg_faults(loads.leg, loads.spring, loads.wire.wire_m, LANDING_DRAG, around)
 
 
 def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],

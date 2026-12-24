@@ -8,9 +8,10 @@ g1 that gives about 21 N, where the propeller's table gives 8. The checks have t
 
 **The ground.** The nose wheel's loads of 14 CFR 23.499, and the nose slapping down on it: the part of the aircraft's
 mass that moves with the nose, at the sink rate of 14 CFR 23.473, stopped by the leg's spring in its travel
-(`nose_leg_strength`: the push is the spring's peak). And the whole aircraft running into something nose first at that
-same speed, stopped by what is crushed ahead of the firewall (NOSE_CRUSH_BASIS), whose push is taken to grow evenly too,
-so to peak at twice its mean. No nose survives running in at flying speed, and none is checked for it."""
+(`nose_leg_strength`: the push is the spring's peak and the friction in the leg's bushings). And the whole aircraft
+running into something nose first at that same speed, stopped by what is crushed ahead of the firewall
+(NOSE_CRUSH_BASIS), whose push is taken to grow evenly too, so to peak at twice its mean. No nose survives running in at
+flying speed, and none is checked for it."""
 
 import dataclasses
 import math
@@ -25,7 +26,7 @@ from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, NoseLeg, nose_leg
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit_mass import residual_gear_item
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
-from src.tools.fabrication.nose_leg_strength import LegSpring, LegWire, leg_spring, leg_wire
+from src.tools.fabrication.nose_leg_strength import LegSpring, LegWire, friction_rise, leg_spring, leg_wire
 from src.tools.fabrication.tubes import KitUnavailable
 from src.tools.fabrication.yaw_inertia import pitch_radius_m
 from src.tools.gear import GearInputs, PropellerDisc, landing_gear
@@ -46,11 +47,11 @@ NOSE_WHEEL_BASIS: Final[str] = (
     "https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-499.pdf: at the axle "
     "2.25 times the static load on the wheel, and with it 0.8 of that aft, 0.4 of it forward (the aft push is taken "
     "either way) or 0.7 of it sideways")
-WIRES_SHARE: Final[float] = 0.06
+WIRES_SHARE: Final[float] = 0.065
 WIRES_BASIS: Final[str] = (
     "stand-in, 2026-12-24: the wires and small parts that the packing adds to a kit, its contents and its landing "
     "gear. "
-    "The two designs of Task 11b have 5 and 6 %")
+    "The two designs of Task 11b have 5 to 6.5 %")
 RESERVE_KG: Final[float] = 0.100  # for a heavier root of the tail boom (the plan's Task 11c) and what else comes
 LANDING_DRAG: Final[float] = 0.25
 LANDING_DRAG_BASIS: Final[str] = (
@@ -169,7 +170,7 @@ def nose_loads(sizing: SizingOutput, layout: AircraftLayout, components: Sequenc
     static = heavy * G0 * _static_share([(c.x_m, c.steerable) for c in gear.contacts], x_cg)
     moving = heavy / (1.0 + ((x_cg - leg.x_m) / radius) ** 2)  # what moves with the nose
     spring = leg_spring(moving, speed, static, settings)
-    up, slap = NOSE_WHEEL_VERTICAL * static, spring.peak_n
+    up, slap = NOSE_WHEEL_VERTICAL * static, spring.peak_n * friction_rise(leg, LANDING_DRAG)[0]
     wheel = (WheelLoad("the nose wheel dragged", up, NOSE_WHEEL_AFT * up, 0.0),
              WheelLoad("the nose wheel pushed sideways", up, 0.0, NOSE_WHEEL_SIDE * up),
              WheelLoad("the nose slapping down", slap, LANDING_DRAG * slap, 0.0))
