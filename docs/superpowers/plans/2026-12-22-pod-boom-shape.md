@@ -1082,7 +1082,7 @@ The user, 2026-12-24: "The rudder should be vertical on the back end and slantin
 > - **A fin thicker than its boom** (g1_hand): OpenVSP could not trim the hull any more. `ensure_whole_oml` now asks again
 >   with the fin 1 mm deeper in the boom, for the hull alone (`FIN_SUNK_BASIS`). It also saves the older g1_hand on a 4.5
 >   chord arm, which was refused before. Task 12's long arm needs this.
-> - g1: wing at 0.385, boom 362 mm (392), margin 0.110. g1_vtail: 0.44, 412 mm (446), 0.109. Both ready. OpenVSP's stored
+> - g1: wing at 0.385, boom 362 mm (392), margin 0.110. g1_vtail: 0.44, 412 mm (446), 0.110. Both ready. OpenVSP's stored
 >   neutral points: g1 0.2055 chords and 5.70 a radian (0.206, 5.70), g1_vtail 0.226 and 5.83 (0.237, 5.86).
 > - **For Task 12:** the smaller tail with its longer arm goes through the same rule. On g1 the fin's root now starts right
 >   behind the pod (1 mm): the longer arm gives the wires' hole its room back (4 mm of way are left for it now).
