@@ -11,9 +11,14 @@ keeps clear of anyway:
 - `BS-1`: a hook-and-loop strap over the battery, down through two slots in its tray, between battery and rails, and
   under the tray. It stands as near the battery's middle as the formers and whatever else is under the tray let it.
 
+- `F-nnL2`, `F-nnL3`: more sheets on a lower former whose strip under a tray is too weak (`tray_floor`). Not on a foam
+  aircraft, where the boards behind the belly are let into single formers.
+
 **The loads.** The limit load factor every way, upside down included, with the kit's safety factor. On a foam aircraft
 also a belly landing, which pushes everything down: the figures are stand-ins until the landing's own report has them
-(`LANDING_G_BASIS`). Tray and rails are taken as one stiff beam along the pod, glued to every former the tray crosses.
+(`LANDING_G_BASIS`). Tray and rails are one beam along the pod, glued to every former the tray crosses. Which former
+gets how much depends on whether the beam or the formers give way more. Nobody knows, so both ends of that are looked
+at, a stiff beam on yielding formers and a yielding beam on stiff ones, and the worse counts in every check.
 
 **Not checked** (`NOT_CHECKED`, on the build sheet): what holds each avionics box to its tray, and the mount of a camera
 outside the pod, for which the kit has no part."""
@@ -24,14 +29,18 @@ from dataclasses import dataclass
 from typing import Callable, Final, Optional, Sequence
 
 import build123d as bd
+import numpy as np
 
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.requirements import EPP_WING
 from src.schemas.state import SizingOutput
+from src.tools.aero_cad.camera_fit import nose_leg_fault
 from src.tools.aero_cad.components import PlacedComponent
+from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.electrical.placement import BATTERY_NAME
 from src.tools.fabrication import side_plate_tabs as tabs
+from src.tools.fabrication import tray_floor
 from src.tools.fabrication.formers import plane_location
 from src.tools.fabrication.joint_scene import CLASH_M3, box_solid, boxes_meet, common_m3
 from src.tools.fabrication.kit import Kit, KitPart, Strap, part_solid
@@ -50,16 +59,19 @@ LANDING_G_BASIS: Final[str] = (
 
 STRAP_WIDTH_M: Final[float] = 0.020
 STRAP_THICKNESS_M: Final[float] = 0.00165
-STRAP_LAP_M: Final[float] = 0.050
-STRAP_KG_M2: Final[float] = 0.35
+STRAP_LAP_M: Final[float] = 0.075
+STRAP_KG_M2: Final[float] = 0.55
 STRAP_SHEAR_PA: Final[float] = 70e3
+STRAP_WORN: Final[float] = 0.5  # of STRAP_SHEAR_PA is left after STRAP_CLOSURES
+STRAP_CLOSURES: Final[int] = 100
 STRAP_BREAK_N_M: Final[float] = 12e3
 STRAP_BASIS: Final[str] = (
-    "a 20 mm self-gripping strap, VELCRO brand ONE-WRAP or as strong. Thickness 1.35 +- 0.30 mm and closure shear "
-    "'Minimum 7.0N/cm2': fscables.com/products/velcro-brand-one-wrap-straps.html, read 2026-12-24. The maker's own "
+    "a 20 mm self-gripping strap, VELCRO brand ONE-WRAP or as strong. Thickness 1.35 +- 0.30 mm, weight 550 +- 60 "
+    "g/m2, closure shear 'Minimum 7.0N/cm2' and 'Life Cycle: 50% loss after 100 cycles', the strength that counts: "
+    "fscables.com/products/velcro-brand-one-wrap-straps.html, read 2026-12-24. The maker's own "
     "sheet (General Use ONE-WRAP, revision 5 of 27 August 2019) has 23 psi, 16 N/cm2, as an average and not for "
     "specification, so the distributor's minimum counts. Breaking strength 120 N/cm: a listing of RS Components, read "
-    "only as a search result. Stand-ins without a source: the 50 mm of overlap and 0.35 kg/m2")
+    "only as a search result. A stand-in without a source: the 75 mm of overlap")
 SLOT_WIDTH_M: Final[float] = 0.002  # across the pod, from the battery's side to the rail: the strap at its thickest
 SLOT_SPARE_M: Final[float] = 0.0005  # either side of the strap along the pod
 END_SPARE_M: Final[float] = 0.0005  # between the battery and the strips at its ends
@@ -79,17 +91,21 @@ LANDING: Final[str] = "a belly landing"
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "what holds each avionics box on its tray (tape or ties, which the kit does not name)",
     "what holds a power module that rides above the battery",
-    "the lower formers under the trays, bent and in their glue",
+    "the glue of the lower formers under the trays to the crutch and the pod's cover",
     "the strap when it is worn, wet or cold")
 Span = tuple[float, float]
 
 
 @dataclass(frozen=True)
 class MountReport:
-    """What holds the contents: every check, and why the kit must not be flown (None when all pass)."""
+    """What holds the contents: every check, and each reason why the kit must not be flown."""
 
     checks: tuple[TabCheck, ...]
-    fault: Optional[str]
+    faults: tuple[str, ...] = ()
+
+    @property
+    def fault(self) -> Optional[str]:
+        return ". ".join(self.faults) or None
 
 
 @dataclass(frozen=True)
@@ -152,18 +168,27 @@ def _strap_boxes(item: PlacedComponent, at_m: float, sheet_m: float) -> list[bd.
 
 
 def _strap_place(item: PlacedComponent, tray: KitPart, kit: Kit, settings: FabricationSettings) -> Optional[float]:
-    """Nearest the battery's middle where the strap meets nothing; None when there is no such place."""
+    """Nearest the battery's middle where the strap meets nothing, and if there is one leaves room beside it for two
+    more sheets on a former (`tray_floor`); None when there is no such place."""
     sheet_m = settings.sheet_for(tray.family).thickness_m
     others = [part_solid(p, settings) for p in kit.parts if p.label != tray.label]
     boxed = [(solid, solid.bounding_box()) for solid in others]
     reach = 0.5 * (item.size_m[0] - STRAP_WIDTH_M)
     steps = range(int(reach / PLACE_STEP_M) + 1)
-    for at_m in sorted((s * k * PLACE_STEP_M for k in steps for s in (1.0, -1.0)), key=lambda v: (abs(v), v)):
-        bodies = _strap_boxes(item, at_m, sheet_m)
-        if not any(boxes_meet(body.bounding_box(), box) and common_m3(body, solid) > CLASH_M3
-                   for body in bodies for solid, box in boxed):
-            return at_m
-    return None
+    places = sorted((s * k * PLACE_STEP_M for k in steps for s in (1.0, -1.0)), key=lambda v: (abs(v), v))
+
+    def is_free(at_m: float) -> bool:
+        return not any(boxes_meet(body.bounding_box(), box) and common_m3(body, solid) > CLASH_M3
+                       for body in _strap_boxes(item, at_m, sheet_m) for solid, box in boxed)
+    room_m = (tray_floor.MOST_SHEETS - 1) * settings.sheet_for("former").thickness_m
+    formers = [p.location.position.X for p in kit.parts if p.family == "former"]
+
+    def has_room(at_m: float) -> bool:
+        x0, x1 = (item.center_m[0] + at_m + way * 0.5 * STRAP_WIDTH_M for way in (-1.0, 1.0))
+        former_t = settings.sheet_for("former").thickness_m
+        return all(x + former_t + room_m <= x0 or x - room_m >= x1 for x in formers)
+    free = [at_m for at_m in places if is_free(at_m)]
+    return next((at_m for at_m in free if has_room(at_m)), free[0] if free else None)
 
 
 def _slots(item: PlacedComponent, at_m: float) -> list[bd.Face]:
@@ -228,6 +253,21 @@ def _reactions(seats: Sequence[tuple[float, float]], pushes: Sequence[tuple[floa
     return [force / len(seats) + moment * (x - middle) / spread for x, _ in seats]
 
 
+def _reactions_on_stiff(seats: Sequence[tuple[float, float]], pushes: Sequence[tuple[float, float]]) -> list[float]:
+    """The same for a tray that bends on seats that do not give way: its deflection is a + b x plus the cubes of the
+    distances past every push and seat (a beam of one stiffness throughout), and 0 at each seat."""
+    at = [x for x, _ in seats]
+    count = len(at)
+
+    def cubed(x: float, start: float) -> float:
+        return max(x - start, 0.0) ** 3
+    rows = [[*(-cubed(x, seat) for seat in at), 1.0, x] for x in at]
+    known = [-sum(n * cubed(x, start) for start, n in pushes) for x in at]
+    rows += [[1.0] * count + [0.0, 0.0], [*at, 0.0, 0.0]]
+    known += [sum(n for _, n in pushes), sum(n * x for x, n in pushes)]
+    return [float(n) for n in np.linalg.solve(np.array(rows), np.array(known))[:count]]
+
+
 def _bent(tray: Tray, pushes: Sequence[tuple[float, float]], held: Sequence[float]) -> tuple[float, float, float]:
     """The greatest (bending stress, shear stress in the tray, shear stress in the rails' glue) along the pod."""
     x0, x1 = tray.span_m
@@ -263,24 +303,43 @@ def _tipping(item: PlacedComponent, at_m: Optional[float], weight_n: float) -> l
     return cases
 
 
-def _tray_checks(tray: Tray, strap_at_m: Optional[float], weight_n: float, down_n: float, down_case: str,
-                 settings: FabricationSettings) -> list[TabCheck]:
-    """The tray on its seats: `weight_n`, the item's at the limit load factor, up, along and across the pod, and
-    `down_n` down in the harder `down_case`."""
+@dataclass(frozen=True)
+class _Case:
+    """One load on a tray: the pushes along the pod, up positive, and the push along the pod with them."""
+
+    pushes: tuple[tuple[float, float], ...]
+    along_n: float
+    name: str
+    load_n: float
+
+
+def _cases(item: PlacedComponent, strap_at_m: Optional[float], weight_n: float, down_n: float,
+           down_case: str) -> list[_Case]:
+    """`weight_n`, the item's at the limit load factor, up and along the pod, and `down_n` down in `down_case`."""
+    up = _spread(item, weight_n) if strap_at_m is None else _strap_pull(item, strap_at_m, weight_n)
+    down = [(x, -n) for x, n in _spread(item, down_n)]
+    return [_Case(tuple(up), 0.0, FLIGHT, weight_n), _Case(tuple(down), 0.0, down_case, down_n),
+            *(_Case(tuple(pushes), weight_n, FLIGHT, weight_n) for pushes in _tipping(item, strap_at_m, weight_n))]
+
+
+def _shares(tray: Tray, case: _Case) -> tuple[list[float], list[float]]:
+    """What each seat bears, for a stiff tray on yielding formers and for a yielding tray on stiff ones."""
+    return _reactions(tray.seats, case.pushes), _reactions_on_stiff(tray.seats, case.pushes)
+
+
+def _tray_checks(tray: Tray, cases: Sequence[_Case], weight_n: float, settings: FabricationSettings) -> list[TabCheck]:
+    """The tray on its seats in every case, and pushed across the pod by `weight_n`, which also turns it sideways."""
     factor, glue_pa, item = settings.safety_factor, _glue_pa(settings), tray.item
     glued_m2, box = sum(area for _, area in tray.seats), tray.outline.bounding_box()
-    slid = weight_n / glued_m2  # along the pod, or across it, where the item's height also turns the tray over sideways
     turned = BENDING_FACTOR * weight_n * 0.5 * item.size_m[2] / (glued_m2 * box.size.Y)
-    up = _spread(item, weight_n) if strap_at_m is None else _strap_pull(item, strap_at_m, weight_n)
-    cases = [(up, 0.0, FLIGHT, weight_n), ([(x, -n) for x, n in _spread(item, down_n)], 0.0, down_case, down_n),
-             *((pushes, slid, FLIGHT, weight_n) for pushes in _tipping(item, strap_at_m, weight_n))]
-    rows = [(f"glue of {tray.label} on the formers", math.hypot(slid, turned) / glue_pa, FLIGHT, weight_n)]
-    for pushes, along_pa, of, load in cases:
-        held = _reactions(tray.seats, pushes)
+    glue = f"glue of {tray.label} on the formers"
+    rows = [(glue, math.hypot(weight_n / glued_m2, turned) / glue_pa, FLIGHT, weight_n)]
+    for case, held in ((case, held) for case in cases for held in _shares(tray, case)):
         lifted = max(max(n, 0.0) / area for n, (_, area) in zip(held, tray.seats))
         pressed = max(max(-n, 0.0) / area for n, (_, area) in zip(held, tray.seats))
-        bent_pa, sheared_pa, railed_pa = _bent(tray, pushes, held)
-        rows += [(f"glue of {tray.label} on the formers", math.hypot(lifted, along_pa) / glue_pa, of, load),
+        bent_pa, sheared_pa, railed_pa = _bent(tray, case.pushes, held)
+        of, load = case.name, case.load_n
+        rows += [(glue, math.hypot(lifted, case.along_n / glued_m2) / glue_pa, of, load),
                  (f"{tray.label} crushed on the formers", pressed / BIRCH_FLAT_CRUSH_PA, of, load),
                  (f"{tray.label} bent along the pod", bent_pa / PLY_TENSILE_ALLOW_PA, of, load),
                  (f"{tray.label} sheared", sheared_pa / settings.ply_shear_allow_pa, of, load)]
@@ -288,6 +347,30 @@ def _tray_checks(tray: Tray, strap_at_m: Optional[float], weight_n: float, down_
     names = dict.fromkeys(name for name, *_ in rows)
     worst = [max((row for row in rows if row[0] == name), key=lambda row: row[1]) for name in names]
     return [TabCheck(name, factor * ratio, of, load) for name, ratio, of, load in worst]
+
+
+def _floors(tray: Tray, plate: KitPart, kit: Kit, cases: Sequence[_Case], keep_off: Sequence[bd.Shape],
+            may_double: bool, settings: FabricationSettings) -> tuple[list[KitPart], list[TabCheck], list[str]]:
+    """The lower formers' strips under the tray at the most each seat bears: (the sheets glued on, the checks, in words
+    where they go)."""
+    parts, checks, words = [], [], []
+    half_m, foot_m = 0.5 * plate.outline.bounding_box().size.Y, plate.location.position.Z
+    crutch_foot_m = -0.5 * settings.sheet_for("crutch").thickness_m
+    others = [p for p in kit.parts if p.label != plate.label]
+    for k, (at, _) in enumerate(tray.seats):
+        load, case = max(((abs(held[k]), case.name) for case in cases for held in _shares(tray, case)),
+                         key=lambda one: one[0])
+        x = tray.item.center_m[0] + at - 0.5 * settings.sheet_for("former").thickness_m
+        pieces = [p for p in others if p.family == "former" and abs(p.location.position.X - x) <= FIT_EPS_M
+                  and p.outline.bounding_box().min.Y < foot_m]
+        floor = tray_floor.floor_of(pieces, half_m, foot_m, crutch_foot_m, settings)
+        more, way = (tray_floor.doubled(pieces, floor, load, crutch_foot_m, [*others, *parts], keep_off, settings)
+                     if may_double else ([], 0))
+        parts += more
+        checks += [tray_floor.check(floor, tray.label, load, 1 + len(more) // len(pieces), case, settings)]
+        words += [f"{' and '.join(p.label for p in more)} on the {'front' if way < 0 else 'back'} of {floor.label}"
+                  ] if more else []
+    return parts, checks, words
 
 
 def leg_pull_n(item: PlacedComponent, at_m: float, weight_n: float) -> float:
@@ -317,7 +400,8 @@ def _strap_checks(item: PlacedComponent, tray: Tray, ends: Sequence[KitPart], at
 
     def row(name: str, stress: float, allowable: float, load: float) -> TabCheck:
         return TabCheck(name, factor * stress / allowable, FLIGHT, load)
-    checks = [row(f"strap {STRAP_LABEL} where it closes", pull / (STRAP_WIDTH_M * STRAP_LAP_M), STRAP_SHEAR_PA, pull),
+    checks = [row(f"strap {STRAP_LABEL} where it closes, worn", pull / (STRAP_WIDTH_M * STRAP_LAP_M),
+                  STRAP_WORN * STRAP_SHEAR_PA, pull),
               row(f"strap {STRAP_LABEL} torn", pull / STRAP_WIDTH_M, STRAP_BREAK_N_M, pull),
               row(f"slots of {tray.label} crushed by the strap", pull / (STRAP_WIDTH_M * t),
                   settings.ply_bearing_allow_pa, pull),
@@ -353,19 +437,21 @@ def _camera_line(items: Sequence[PlacedComponent], is_belly_lander: bool, settin
             f"{camera.mass_kg * settings.n_limit * G0:.0f} N in every direction{more}, before the safety factor"]
 
 
-def _note(checks: Sequence[TabCheck], straps: Sequence[Strap], rails: Sequence[str], unchecked: Sequence[str],
-          is_belly_lander: bool, settings: FabricationSettings) -> str:
+def _note(checks: Sequence[TabCheck], straps: Sequence[Strap], rails: Sequence[str], sheets: Sequence[str],
+          unchecked: Sequence[str], is_belly_lander: bool, settings: FabricationSettings) -> str:
     worst = max(checks, key=lambda c: c.ratio, default=None)
     result = "" if worst is None else (f" {'Every check passes' if tabs.passes(checks) else 'Not every check passes'}, "
                                        f"the worst at {worst.ratio:.2f} of its limit ({worst.name}, {worst.case}).")
     glued = "" if not rails else f" Glue {', '.join(rails)} on the trays before that, flush with their edges."
+    doubled = "" if not sheets else f" Before the lower formers go in, glue {', '.join(sheets)}, their edges in line."
     held = "".join(
         f" Thread the strap {s.label}, {s.length_m * MM_PER_M:.0f} x {s.width_m * MM_PER_M:.0f} mm and self-gripping, "
         "through the two slots of the battery's tray before the tray goes in. Pull it tight over the battery with at "
-        f"least {STRAP_LAP_M * MM_PER_M:.0f} mm of overlap, and check it before every flight." for s in straps)
+        f"least {STRAP_LAP_M * MM_PER_M:.0f} mm of overlap, and check it before every flight. It loses half its grip "
+        f"in {STRAP_CLOSURES} openings and is checked at that: fit a new one after {STRAP_CLOSURES}." for s in straps)
     landing = f", and {LANDING_G:.0f} g down in {LANDING} (a provisional figure)" if is_belly_lander else ""
     return ("Battery and avionics: each tray stands on the lower formers and is glued to every one it crosses, the "
-            f"grain of its outer plies along the pod.{glued}{held} Checked at {settings.n_limit:g} g in every "
+            f"grain of its outer plies along the pod.{doubled}{glued}{held} Checked at {settings.n_limit:g} g in every "
             f"direction, upside down too{landing}.{result} Not checked: {'; '.join(unchecked)}")
 
 
@@ -376,6 +462,7 @@ class _Mounted:
     parts: tuple[KitPart, ...]
     checks: tuple[TabCheck, ...]
     strap: Optional[Strap] = None
+    sheets: tuple[str, ...] = ()  # which sheet goes on which former, in words
 
 
 def _with_rails(tray: Tray, plate: KitPart, tries: Sequence[float], checks_at: Callable[[Tray], list[TabCheck]],
@@ -391,11 +478,11 @@ def _with_rails(tray: Tray, plate: KitPart, tries: Sequence[float], checks_at: C
     return (_rails(tray.item, plate, high, tray.thickness_m) if high > 0.0 else []), checks
 
 
-def _mounted(item: PlacedComponent, plate: KitPart, kit: Kit, is_belly_lander: bool,
+def _mounted(item: PlacedComponent, plate: KitPart, kit: Kit, inside: Sequence[bd.Shape], is_belly_lander: bool,
              settings: FabricationSettings) -> tuple[Optional[_Mounted], list[str]]:
-    """The item's tray as it has to be, and what is missing in words."""
+    """The item's tray as it has to be, and what is missing in words. `inside`: everything packed in the pod."""
     sheet_m, weight_n = settings.sheet_for(plate.family).thickness_m, item.mass_kg * settings.n_limit * G0
-    down_g, case = _down_g(item, is_belly_lander, settings)
+    down_g, down_case = _down_g(item, is_belly_lander, settings)
     at_m, ends, strap = 0.0, [], None
     if is_battery(item):
         place = _strap_place(item, plate, kit, settings)
@@ -407,38 +494,42 @@ def _mounted(item: PlacedComponent, plate: KitPart, kit: Kit, is_belly_lander: b
     if len(tray.seats) < LEAST_SEATS:
         return None, [f"{tray.label} stands on {'no former' if not tray.seats else 'one former only'}, so nothing "
                       "keeps it level"]
-
-    def checks_at(railed: Tray) -> list[TabCheck]:
-        return _tray_checks(railed, None if strap is None else at_m, weight_n, item.mass_kg * down_g * G0, case,
-                            settings)
+    cases = _cases(item, None if strap is None else at_m, weight_n, item.mass_kg * down_g * G0, down_case)
     heights = [h for h in RAIL_HEIGHTS_M if h <= item.size_m[2]]
     tries = heights if is_battery(item) else [0.0, *heights]
-    rails, checks = _with_rails(tray, plate, tries, checks_at)
+    rails, checks = _with_rails(tray, plate, tries, lambda railed: _tray_checks(railed, cases, weight_n, settings))
     held = _strap_checks(item, tray, ends, at_m, weight_n, settings) if strap is not None else []
-    return _Mounted((plate, *rails, *ends), (*held, *checks), strap), []
+    keep_off = [*inside, *(_strap_boxes(item, at_m, sheet_m) if strap is not None else [])]
+    sheets, floors, words = _floors(tray, plate, kit, cases, keep_off, not is_belly_lander, settings)
+    return _Mounted((plate, *rails, *ends, *sheets), (*held, *checks, *floors), strap, tuple(words)), []
 
 
-def with_mounts(kit: Kit, sizing: SizingOutput, components: Sequence[PlacedComponent],
+def with_mounts(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
                 settings: FabricationSettings) -> Kit:
-    """A flat pod's `kit` with what holds its contents on their trays, and the report on it. A kit without contents gets
-    neither."""
+    """A flat pod's `kit` with what holds its contents on their trays, and the report on it and on a camera that stands
+    where the nose wheel's leg goes. A kit without any of them stays as it is."""
     is_belly_lander = sizing.wing_material == EPP_WING
     parts = {p.label: p for p in kit.parts}
     items = [c for c in components if c.is_internal and c.mass_kg > 0.0 and f"{TRAY_PREFIX}{c.name}" in parts]
+    leg = nose_leg_fault(components, layout, sizing.launch_method)
     if not items:
-        return kit
-    found, missing = [], []
+        return kit if leg is None else dataclasses.replace(kit, mounts=MountReport((), (leg,)))
+    found, missing, inside = [], [], [c.solid() for c in components if c.is_internal]
     for item in items:
-        mounted, said = _mounted(item, parts[f"{TRAY_PREFIX}{item.name}"], kit, is_belly_lander, settings)
-        found += [mounted] if mounted is not None else []
+        so_far = dataclasses.replace(kit, parts=tuple(parts.values()))
+        mounted, said = _mounted(item, parts[f"{TRAY_PREFIX}{item.name}"], so_far, inside, is_belly_lander, settings)
+        if mounted is not None:
+            found += [mounted]
+            parts.update({part.label: part for part in mounted.parts})
         missing += said
-    parts.update({part.label: part for mounted in found for part in mounted.parts})
     checks = tuple(check for mounted in found for check in mounted.checks)
     straps = tuple(mounted.strap for mounted in found if mounted.strap is not None)
     rails = [label for label in parts if label.startswith(RAIL_PREFIX)]
     unchecked = [*_camera_line(components, is_belly_lander, settings), *NOT_CHECKED]
-    note = _note(checks, straps, rails, unchecked, is_belly_lander, settings)
-    report = MountReport(checks, _fault([c for c in checks if not tabs.passes((c,))], missing))
+    sheets = [words for mounted in found for words in mounted.sheets]
+    note = _note(checks, straps, rails, sheets, unchecked, is_belly_lander, settings)
+    held = _fault([c for c in checks if not tabs.passes((c,))], missing)
+    report = MountReport(checks, tuple(fault for fault in (held, leg) if fault is not None))
     return dataclasses.replace(kit, parts=tuple(parts.values()), straps=straps, mounts=report,
                                notes=(note, *kit.notes))
 
@@ -446,4 +537,6 @@ def with_mounts(kit: Kit, sizing: SizingOutput, components: Sequence[PlacedCompo
 def strap_hardware(straps: Sequence[Strap]) -> tuple[str, ...]:
     """What to buy for the battery's strap; nothing without one."""
     return tuple(f"1 self-gripping strap {s.width_m * MM_PER_M:.0f} × {s.length_m * MM_PER_M:.0f} mm for {s.label}, "
-                 f"closure shear at least {STRAP_SHEAR_PA / 1e4:.0f} N/cm²" for s in straps)
+                 f"closure shear at least {STRAP_SHEAR_PA / 1e4:.0f} N/cm² when new; a spare for every "
+                 f"{STRAP_CLOSURES} openings"
+                 for s in straps)

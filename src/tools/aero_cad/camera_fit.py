@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from typing import Final, Optional, Sequence
 
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
-from src.tools.gear import GearGeometry
+from src.tools.aero_cad.placed import HAND_LAUNCH, PAYLOAD_NAME, PlacedComponent
+from src.tools.gear import NOSE_GEAR_STATION, GearGeometry
 from src.units import MM_PER_M
 
 SEEN_M: Final[float] = 0.0005  # less than this is not worth a word
@@ -26,6 +26,7 @@ class CameraFit:
     under_belly_m: float
     out_of_nose_m: tuple[float, float, float]
     ground_m: Optional[float] = None  # from its underside to the ground with the wheels down; None without wheels
+    leg_inside: bool = False  # the nose wheel's leg stands where the camera is
 
     @property
     def hits_the_ground(self) -> bool:
@@ -34,6 +35,29 @@ class CameraFit:
 
 def _camera(components: Sequence[PlacedComponent]) -> Optional[PlacedComponent]:
     return next((c for c in components if c.name == PAYLOAD_NAME and not c.is_internal), None)
+
+
+def _leg_x_m(layout: AircraftLayout) -> float:
+    """Where the nose wheel's leg comes out of the pod, in its middle (`gear.landing_gear`)."""
+    return NOSE_GEAR_STATION * layout.pod.length_m
+
+
+def _meets_leg(camera: PlacedComponent, layout: AircraftLayout) -> bool:
+    """The leg runs from the pod's underside to the ground through the camera's box."""
+    x, (_, y, z), (_, wide, high) = _leg_x_m(layout), camera.center_m, camera.size_m
+    return (camera.x_min < x < camera.x_max and abs(y) < 0.5 * wide
+            and z - 0.5 * high < -layout.pod.section_at(x).half_height_m)
+
+
+def nose_leg_fault(components: Sequence[PlacedComponent], layout: AircraftLayout, launch: str) -> Optional[str]:
+    """Why a flat pod's kit with this camera cannot be built on wheels; None when it can. A hand-launched aircraft has
+    none."""
+    camera = _camera(components)
+    if camera is None or layout.pod.is_round or launch == HAND_LAUNCH or not _meets_leg(camera, layout):
+        return None
+    return (f"Do not build or fly this kit: the nose wheel's leg, {_leg_x_m(layout) * MM_PER_M:.0f} mm from the nose, "
+            f"stands inside the camera, which reaches from {camera.x_min * MM_PER_M:.0f} to "
+            f"{camera.x_max * MM_PER_M:.0f} mm")
 
 
 def camera_fit(components: Sequence[PlacedComponent], layout: AircraftLayout,
@@ -49,7 +73,8 @@ def camera_fit(components: Sequence[PlacedComponent], layout: AircraftLayout,
     return CameraFit(max(0.0, top - half), max(0.0, -half - low),
                      (max(0.0, top - nose.half_height_m), max(0.0, -nose.half_height_m - low),
                       max(0.0, side - nose.half_width_m)),
-                     gear.leg_height_m + low if gear is not None and has_wheels else None)
+                     gear.leg_height_m + low if gear is not None and has_wheels else None,
+                     has_wheels and _meets_leg(camera, layout))
 
 
 def camera_note(fit: Optional[CameraFit]) -> Optional[str]:
@@ -70,4 +95,6 @@ def camera_note(fit: Optional[CameraFit]) -> Optional[str]:
     if fit.ground_m is not None:
         parts += [f"With the wheels down its underside is {fit.ground_m * MM_PER_M:.0f} mm above the ground"
                   if not fit.hits_the_ground else "With the wheels down it reaches the ground: do not fly this design"]
+    if fit.leg_inside:
+        parts += ["The nose wheel's leg stands inside it: do not fly this design"]
     return ". ".join((*parts, NO_DRAG_TEXT))

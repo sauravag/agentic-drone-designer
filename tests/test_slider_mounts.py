@@ -4,6 +4,7 @@ their formers, the rails, the end strips and the strap, measured on the kit as c
 import dataclasses
 import math
 import random
+import re
 from typing import Any, Final
 
 import build123d as bd
@@ -19,7 +20,8 @@ from src.tools.fabrication.kit import Kit, KitPart, part_solid  # noqa: E402
 from src.tools.fabrication.kit_export import export_kit  # noqa: E402
 from src.tools.fabrication.kit_mass import kit_mass_entries  # noqa: E402
 from src.tools.fabrication.rib_outline import rect_face  # noqa: E402
-from src.tools.fabrication.slider_mounts import Tray, _reactions, leg_pull_n, with_mounts  # noqa: E402
+from src.tools.fabrication.slider_mounts import (Tray, _Case, _reactions, _reactions_on_stiff,  # noqa: E402
+                                                 leg_pull_n, with_mounts)
 from src.tools.fabrication.tubes import plate_loads  # noqa: E402
 from tests.pod_fixtures import FLAT_CASES, FlatKit, S, common_m3, flat_kit, solids  # noqa: E402
 
@@ -50,10 +52,12 @@ def _again(built: FlatKit, components: tuple[PlacedComponent, ...]) -> Kit:
     battery = _battery(built)
     tray = plain["P-battery"].outline.bounding_box()
     whole = dataclasses.replace(plain["P-battery"], outline=rect_face(tray.min.X, tray.min.Y, tray.max.X, tray.max.Y))
-    parts = tuple(p for p in built.kit.parts if not p.label.startswith(own)) + (whole, plain["P-avionics_bay"])
+    parts = tuple(p for p in built.kit.parts
+                  if not p.label.startswith(own) and not re.fullmatch(r"F-\d+L[23]", p.label))
+    parts += (whole, plain["P-avionics_bay"])
     assert battery is not None
     bare = dataclasses.replace(built.kit, parts=parts, straps=(), mounts=None, notes=())
-    return with_mounts(bare, built.sizing, components, S)
+    return with_mounts(bare, built.sizing, built.layout, components, S)
 
 
 # ------------------------------------------------------------------------------------------ the parts as cut ---
@@ -93,7 +97,7 @@ def test_the_battery_is_stopped_on_every_side_and_strapped(case: str) -> None:
                                                    pytest.approx((ly / 2, ly / 2 + 0.002), abs=1e-7)]
     assert all(b.size.X == pytest.approx(0.021) and (b.min.X + b.max.X) / 2 + cx == pytest.approx(strap.foot_m[0])
                for b in slots)
-    assert strap.length_m >= 2 * (ly + lz + 0.003) + 0.050
+    assert strap.length_m >= 2 * (ly + lz + 0.003) + 0.075
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -110,8 +114,8 @@ def test_the_strap_meets_nothing(case: str) -> None:
 
 
 def test_the_strap_moves_off_a_former_under_the_batterys_middle() -> None:
-    """The battery with its middle right over a former: the strap goes as near as its own half width and the former let
-    it, and no further than the next millimetre."""
+    """The battery with its middle right over a former: the strap goes as near as its own half width, the former and
+    room for two more sheets on it let it, and no further than the next millimetre."""
     built = flat_kit("g1", None, True)
     battery, tray = _battery(built), _parts(built.kit)["P-battery"]
     under = next(p.location.position.X for p in built.kit.parts if p.label.startswith("F-") and "L" in p.label
@@ -122,7 +126,7 @@ def test_the_strap_moves_off_a_former_under_the_batterys_middle() -> None:
     bare = dataclasses.replace(built.kit, parts=tuple(p for p in built.kit.parts
                                                       if not p.label.startswith(("P-", "TR-"))))
     place = slider_mounts._strap_place(moved, tray, bare, S)
-    assert place is not None and 0.0115 <= abs(place) <= 0.0125 + 1e-9
+    assert place is not None and 0.0175 <= abs(place) <= 0.0185 + 1e-9
 
 
 def test_a_tray_gets_a_second_former_where_one_can_stand() -> None:
@@ -154,14 +158,15 @@ def test_what_the_strap_holds_by_hand() -> None:
 
 @pytest.mark.parametrize("case", CASES)
 def test_the_straps_figures_on_the_kit(case: str) -> None:
-    """1.5 x the pull over 20 x 50 mm of closure at 70 kPa, and over 20 mm of strap at 12 N a millimetre."""
+    """1.5 x the pull over 20 x 75 mm of closure at half of 70 kPa, which is what the source leaves after 100 closures,
+    and over 20 mm of strap at 12 N a millimetre."""
     built = flat_kit(case, None, True)
     battery, (strap,), found = _battery(built), built.kit.straps, _checks(built.kit)
     pull = leg_pull_n(battery, strap.foot_m[0] - battery.center_m[0], BATTERY_KG * 4 * G)
-    assert found["strap BS-1 where it closes"].load_n == pytest.approx(pull)
-    assert found["strap BS-1 where it closes"].ratio == pytest.approx(1.5 * pull / (0.020 * 0.050) / 70e3)
+    assert found["strap BS-1 where it closes, worn"].load_n == pytest.approx(pull)
+    assert found["strap BS-1 where it closes, worn"].ratio == pytest.approx(1.5 * pull / (0.020 * 0.075) / 35e3)
     assert found["strap BS-1 torn"].ratio == pytest.approx(1.5 * pull / 0.020 / 12e3)
-    assert found["strap BS-1 where it closes"].ratio < 1.0
+    assert found["strap BS-1 where it closes, worn"].ratio < 1.0
 
 
 def test_a_stiff_tray_shares_its_load_between_its_formers() -> None:
@@ -182,6 +187,37 @@ def test_a_stiff_tray_shares_its_load_between_its_formers() -> None:
         assert sum(n * x for n, x in zip(held, at)) == pytest.approx(sum(n * x for x, n in pushes), abs=1e-6)
 
 
+def test_a_bending_tray_on_seats_that_do_not_give_way() -> None:
+    """The textbook's beam on three supports: 100 N in the middle of the first of two equal spans gives 13/32, 22/32 and
+    -3/32 of it. On two seats both models agree. With random loads the force and the moment balance."""
+    seats = ((0.0, 1e-4), (0.1, 1e-4), (0.2, 1e-4))
+    assert _reactions_on_stiff(seats, [(0.05, 100.0)]) == pytest.approx([40.625, 68.75, -9.375])
+    assert _reactions_on_stiff(seats[:2], [(0.03, 100.0)]) == pytest.approx(_reactions(seats[:2], [(0.03, 100.0)]))
+    rng = random.Random(SEED)
+    for _ in range(RANDOM_CASES):
+        at = [0.02 * k + rng.uniform(0.0, 0.01) for k in range(rng.randint(2, 6))]
+        pushes = [(rng.uniform(-0.05, 0.15), rng.uniform(-50.0, 50.0)) for _ in range(4)]
+        held = _reactions_on_stiff([(x, 1e-4) for x in at], pushes)
+        assert sum(held) == pytest.approx(sum(n for _, n in pushes), abs=1e-6)
+        assert sum(n * x for n, x in zip(held, at)) == pytest.approx(sum(n * x for x, n in pushes), abs=1e-6)
+
+
+def test_the_worse_of_the_two_models_counts() -> None:
+    """100 N down in the middle of the first of two spans: 68.75 N on the middle seat of a bending tray, 58.3 on the
+    first of a stiff one. And 100 N right over the middle one of three close ones: all of it, not a third."""
+    item = PlacedComponent("battery", "box", 1.0, (0.200, 0.080, 0.080), (0.3, 0.0, 0.0))
+    tray = Tray("P-x", item, rect_face(-0.12, -0.043, 0.12, 0.043), 0.003, ((-0.1, 1e-4), (0.0, 1e-4), (0.1, 1e-4)))
+
+    def crushed(at_m: float) -> float:
+        cases = [_Case(((at_m, -100.0),), 0.0, "down", 100.0)]
+        found = {c.name: c.ratio for c in slider_mounts._tray_checks(tray, cases, 1.0, S)}
+        return found["P-x crushed on the formers"] * slider_mounts.BIRCH_FLAT_CRUSH_PA * 1e-4 / 1.5
+    assert crushed(-0.05) == pytest.approx(68.75)
+    assert crushed(0.0) == pytest.approx(100.0)
+    assert crushed(-0.12) == pytest.approx(max(-min(_reactions(tray.seats, [(-0.12, -100.0)])),
+                                               -min(_reactions_on_stiff(tray.seats, [(-0.12, -100.0)]))))
+
+
 def test_a_battery_that_tips_pulls_the_tray_by_a_lever() -> None:
     """100 N forward or back at 40 mm over the tray, 200 mm long: 4 N m. The strap in the middle pulls up 40 N against
     40 N on the end; avionics without a strap hold with their other end, 20 N."""
@@ -196,7 +232,7 @@ def test_a_sideways_push_turns_the_tray_on_its_seats() -> None:
     across it; together 0.575 of 3.2 MPa, times 1.5."""
     item = PlacedComponent("avionics_bay", "box", 1.0, (0.100, 0.076, 0.080), (0.3, 0.0, 0.0))
     tray = Tray("P-x", item, rect_face(-0.055, -0.043, 0.055, 0.043), 0.003, ((-0.05, 258e-6), (0.05, 258e-6)))
-    found = {c.name: c for c in slider_mounts._tray_checks(tray, None, 100.0, 1.0, "the limit load factor", S)}
+    found = {c.name: c for c in slider_mounts._tray_checks(tray, [], 100.0, S)}
     assert found["glue of P-x on the formers"].ratio == pytest.approx(1.5 * math.hypot(0.1938, 0.5408) / 3.20, rel=1e-3)
 
 
@@ -220,8 +256,11 @@ def test_rails_stiffen_a_tray_by_hand() -> None:
 # ------------------------------------------------------------------------------------------------ the verdict ---
 @pytest.mark.parametrize("case", CASES)
 def test_every_direction_passes_on_the_four_kits_and_the_sheet_says_what_does_not_count(case: str) -> None:
+    """All but the strips under the foam aircraft's trays in a belly landing (`test_tray_floor`)."""
     kit = flat_kit(case, None, True).kit
-    assert kit.mounts.fault is None, kit.mounts.fault
+    is_foam = case == "g1_epp_hand"
+    assert (kit.mounts.fault is None) != is_foam, kit.mounts.fault
+    assert [c.name for c in kit.mounts.checks if c.ratio > 1.0 and not c.name.startswith("floor of ")] == []
     names = set(_checks(kit))
     for what in ("glue of P-battery on the formers", "P-battery bent along the pod", "P-battery sheared",
                  "P-battery crushed on the formers", "glue of the rails on P-battery",
@@ -230,7 +269,8 @@ def test_every_direction_passes_on_the_four_kits_and_the_sheet_says_what_does_no
                  "P-avionics_bay bent along the pod"):
         assert what in names, what
     note = next(n for n in kit.notes if n.startswith("Battery and avionics"))
-    assert "Checked at 4 g in every direction, upside down too" in note and "Every check passes" in note
+    assert "Checked at 4 g in every direction, upside down too" in note and ("Every check passes" in note) != is_foam
+    assert "It loses half its grip in 100 openings and is checked at that: fit a new one after 100" in note
     assert "Not checked: what holds each avionics box on its tray" in note
 
 
@@ -263,7 +303,7 @@ def test_a_battery_too_heavy_for_what_holds_it_makes_the_kit_not_ready() -> None
     heavy = tuple(dataclasses.replace(c, mass_kg=6.0) if c.name == "battery" else c for c in built.components)
     kit = _again(built, heavy)
     assert "what holds the battery and the avionics is too weak: " in kit.mounts.fault
-    assert "strap BS-1 where it closes" in kit.mounts.fault
+    assert "strap BS-1 where it closes, worn" in kit.mounts.fault
     loads = plate_loads(built.sizing, S)
     chosen = choose_box(built.sizing, built.layout, built.kit.spar, (), S, loads)
     told = with_box_report(kit, built.layout, chosen, heavy, loads, S)
@@ -307,10 +347,11 @@ def test_strap_and_rails_are_booked_and_bought(tmp_path: Any) -> None:
               for e in kit_mass_entries(built.kit, S)}
     assert {booked[label][0] for label in ("BS-1", "TR-batteryR", "TR-batteryF", "P-battery")} == {"fuselage"}
     (strap,) = built.kit.straps
-    assert booked["BS-1"][1] == pytest.approx(0.020 * strap.length_m * 0.35) and 0.001 < booked["BS-1"][1] < 0.005
+    assert booked["BS-1"][1] == pytest.approx(0.020 * strap.length_m * 0.55) and 0.001 < booked["BS-1"][1] < 0.005
     export_kit(built.kit, S, tmp_path)
     text = next(tmp_path.rglob("build_sheet.md")).read_text(encoding="utf-8")
     assert f"1 self-gripping strap 20 × {strap.length_m * 1e3:.0f} mm for BS-1" in text.split("## Hardware")[1]
+    assert "a spare for every 100 openings" in text.split("## Hardware")[1]
     order = next(n for n in built.kit.notes if n.startswith("Order of assembly"))
     assert "glue TR-" in order and "on their trays; let P-" in order
     assert "put the battery in last, pull BS-1 tight over it" in order

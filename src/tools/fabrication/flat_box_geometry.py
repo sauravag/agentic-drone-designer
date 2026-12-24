@@ -170,10 +170,12 @@ def _beside_sleeve_m(plate: KitPart, sheet: KitPart, mount: Mount) -> float:
 
 
 def _bolt_bay_m(parts: Sequence[KitPart], mount: Mount, former_t: float) -> tuple[float, float]:
-    """From the wing bolt to the nearest formers the plate meets, ahead and behind."""
+    """From the wing bolt to the nearest formers the plate meets, ahead and behind. A sheet doubled under a tray ends
+    under the crutch (`tray_floor`) and does not reach the plate."""
     x = mount.holes.bolt.x_m
     fronts = [p.location.position.X for p in parts if p.family == "former"
-              and mount.x_min_m - FIT_EPS_M <= p.location.position.X <= mount.x_max_m]
+              and mount.x_min_m - FIT_EPS_M <= p.location.position.X <= mount.x_max_m
+              and p.outline.bounding_box().max.Y > 0.0]
     return x - max(f + former_t for f in fronts if f < x), min(f for f in fronts if f > x) - x
 
 

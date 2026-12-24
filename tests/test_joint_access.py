@@ -12,7 +12,8 @@ from typing import Final
 import build123d as bd
 import pytest
 
-from src.tools.fabrication import flat_wing_box, joint_assembly
+from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.fabrication import flat_wing_box, joint_access, joint_assembly
 from src.tools.fabrication.flat_box_checks import flat_checks
 from src.tools.fabrication.flat_wing_box import choose_box, with_box_report
 from src.tools.fabrication.joint_scene import Scene, way_in
@@ -28,12 +29,12 @@ RANDOM_CASES: Final[int] = 300
 CASES: Final[list[str]] = list(FLAT_CASES)
 
 
-def _reported(built: FlatKit, **changes: object) -> Kit:
-    """The kit's report made again on changed parts."""
+def _reported(built: FlatKit, more: tuple[PlacedComponent, ...] = (), **changes: object) -> Kit:
+    """The kit's report made again on changed parts, or with `more` components."""
     loads = plate_loads(built.sizing, S)
     chosen = choose_box(built.sizing, built.layout, built.kit.spar, (), S, loads)
     bare = dataclasses.replace(built.kit, notes=(), side_plates=None, tabs=None, **changes)
-    return with_box_report(bare, built.layout, chosen, built.components, loads, S)
+    return with_box_report(bare, built.layout, chosen, (*built.components, *more), loads, S)
 
 
 def _note(kit: Kit, has: str) -> str:
@@ -53,6 +54,36 @@ def test_a_pod_without_an_opening_holds_its_battery_and_its_wings(case: str) -> 
 def _closed(built: FlatKit) -> Kit:
     """The kit as it was before it had hatches."""
     return _reported(built, hatches=())
+
+
+def _gps(x_m: float, over_top_m: float, pod_height_m: float) -> PlacedComponent:
+    """A puck of 68 x 68 x 16 mm with its underside this far over the pod's top."""
+    return PlacedComponent("gps", "box", 0.05, (0.068, 0.068, 0.016), (x_m, 0.0, pod_height_m / 2 + over_top_m + 0.008),
+                           False)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_battery_needs_its_own_height_under_the_gps(case: str) -> None:
+    """The puck half over the battery's front: 105 mm up, as on its mast, the battery comes out whole under it and goes
+    sideways; at the battery's height less 1 mm it does not."""
+    built = flat_kit(case, None, True)
+    battery, high = next(c for c in built.components if c.name == "battery"), built.layout.pod.height_m
+    tall = battery.size_m[2] + joint_access.ABOVE_POD_M
+    assert tall < 0.105
+    for up, is_free in ((0.105, True), (tall + 0.001, True), (tall - 0.001, False)):
+        fault = _reported(built, (_gps(battery.x_min, up, high),)).side_plates.fault or ""
+        assert ("the battery cannot be taken out or put in: gps is in the way" not in fault) is is_free, up
+
+
+def test_a_lid_lifts_by_a_hands_thickness_and_a_mast_on_it_stops_it() -> None:
+    built = flat_kit("g1", None, True)
+    lid, high = built.kit.hatches[0], built.layout.pod.height_m
+    for up, is_free in ((0.056, True), (0.054, False)):
+        fault = _reported(built, (_gps(lid.lid_m[0], up, high),)).side_plates.fault or ""
+        assert (f"the lid {lid.label} cannot be taken off: gps is in the way" not in fault) is is_free, up
+    mast = PlacedComponent("gps_mast", "box", 0.0, (0.012, 0.012, 0.100), (lid.lid_m[0], 0.0, high / 2 + 0.055), False)
+    fault = _reported(built, (mast,)).side_plates.fault or ""  # it is booked without a mass, and is there all the same
+    assert f"the lid {lid.label} cannot be taken off: gps_mast is in the way" in fault
 
 
 def test_the_banner_is_on_the_closed_pods_build_sheet(tmp_path: Path) -> None:

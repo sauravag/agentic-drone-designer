@@ -47,6 +47,7 @@ from src.tools.sizing.wing_seat import WingJoint
 from src.units import MM_PER_M
 
 GATE_CACHE_SIZE: Final[int] = 512
+GPS_NAMES: Final[tuple[str, str]] = ("gps_mast", "gps")
 POD_KEY_DECIMALS: Final[int] = 7  # 0.1 micrometre: well inside the pod bisection tolerance
 
 
@@ -137,10 +138,12 @@ def stand_in_battery(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLay
 def default_station_kit(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
                         settings: FabricationSettings, *, fit_overwrap: bool = True) -> Kit:
     """The kit built on `pod` at DEFAULT_WING_STATION around the fixed parts, in a flat pod with the stand-in battery;
-    raises `KitUnavailable` or `PusherBoomClearanceError` when it cannot be built (`fit_overwrap` as `build_kit`)."""
+    raises `KitUnavailable` or `PusherBoomClearanceError` when it cannot be built (`fit_overwrap` as `build_kit`). A
+    flat pod's comes without the GPS: its mast goes between the lids, which the packer knows, and which checks it."""
     layout = default_station_layout(sizing, bom, pod, settings)
     parts = _fixed_parts(sizing, bom, layout, settings)
     if not layout.pod.is_round:
+        parts = [part for part in parts if part.name not in GPS_NAMES]
         parts = [*parts, stand_in_battery(sizing, bom, layout, settings, parts, fit_overwrap=fit_overwrap)]
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), parts, settings, fit_overwrap=fit_overwrap)
 

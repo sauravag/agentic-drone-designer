@@ -16,7 +16,7 @@ import pytest
 pytest.importorskip("build123d")
 from src.schemas.components import Payload, SelectedBOM  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
-from src.tools.aero_cad import camera_fit, components, placed  # noqa: E402
+from src.tools.aero_cad import camera_fit, components, placed, stability  # noqa: E402
 from src.tools.aero_cad import mass_properties as mp  # noqa: E402
 from src.tools.aero_cad.cad_packer import PackingResult, pack_layout  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout  # noqa: E402
@@ -42,6 +42,7 @@ RANDOM_CASES: Final[int] = 300
 STATIONS: Final[dict[str, float]] = {"g1": 0.40, "g1_vtail": 0.44, "g1_epp_hand": 0.30, "g1_hand": 0.38}
 CASES: Final[tuple[str, ...]] = tuple(STATIONS)
 RUNWAY: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+LEG_FAULT: Final[str] = "the nose wheel's leg, "
 
 
 @dataclasses.dataclass(frozen=True)
@@ -78,6 +79,11 @@ def _pod(case: str) -> PodShape:
     return FLAT_CASES[case].pod.grown_to(sized_pod(contents_design(case)[0]))
 
 
+def _on_pod(case: str, station: float) -> tuple[SizingOutput, SelectedBOM]:
+    sizing, bom = contents_design(case)
+    return flat_design(sizing, bom, _pod(case), station), bom
+
+
 def _with_arm(sizing: SizingOutput, chords: float) -> SizingOutput:
     arm = chords * sizing.mean_chord_m
     tails = tuple(t.model_copy(update={"arm_m": arm}) for t in sizing.tail_surfaces)
@@ -88,13 +94,97 @@ def _with_arm(sizing: SizingOutput, chords: float) -> SizingOutput:
 @pytest.mark.parametrize("case", CASES)
 def test_a_flat_reference_packs_without_collisions(case: str) -> None:
     """Nothing overlaps, nothing pokes through the skin, and the kit is built round what was packed. Its only faults are
-    the nose and the boom's end, which Task 11b builds."""
+    the nose, the boom's end and, on wheels, the nose wheel's leg in the camera, which Task 11b builds, and the strips
+    under the foam aircraft's trays."""
     result = packed(case).result
-    assert result.interference_count == 0 and result.kit is not None, result.kit_warning
+    assert result.interference_count == (case in RUNWAY) and result.kit is not None, result.kit_warning
     report = result.kit.side_plates
     assert report is not None and report.worst is not None and report.worst.ratio <= 1.0
     assert report.fault == report.mount_fault and result.kit.mounts is not None
-    assert result.kit.mounts.fault is None, result.kit.mounts.fault
+    expected = {"g1": LEG_FAULT, "g1_vtail": LEG_FAULT, "g1_epp_hand": "floor of F-", "g1_hand": None}[case]
+    if expected is None:
+        assert result.kit.mounts.fault is None, result.kit.mounts.fault
+        return
+    (fault,) = result.kit.mounts.faults
+    assert expected in fault and fault in report.fault and not report.is_ready
+
+
+@pytest.mark.parametrize("case", RUNWAY)
+def test_the_nose_wheels_leg_in_the_camera_is_counted_and_named(case: str) -> None:
+    """Off the packed parts: the leg comes out of the pod 0.12 of its length behind the nose, in the middle."""
+    p = packed(case)
+    camera, leg_x = p.part("payload"), 0.12 * p.layout.pod.length_m
+    assert camera.x_min < leg_x < camera.x_max and p.result.camera.leg_inside
+    assert p.result.collision_count == 1
+    (fault,) = p.result.kit.mounts.faults
+    assert fault == (f"Do not build or fly this kit: the nose wheel's leg, {leg_x * 1e3:.0f} mm from the nose, stands "
+                     f"inside the camera, which reaches from {camera.x_min * 1e3:.0f} to {camera.x_max * 1e3:.0f} mm")
+    assert "The nose wheel's leg stands inside it: do not fly this design" in camera_fit.camera_note(p.result.camera)
+
+
+def test_a_camera_off_the_leg_or_on_an_aircraft_without_wheels_is_no_clash() -> None:
+    bom, layout = _on("g1", PLAN_POD)
+    camera, gear = chin_payload(bom, layout), GearGeometry("tricycle", (), 0.150, 0.1)
+    leg_x = 0.12 * layout.pod.length_m
+    assert camera_fit.camera_fit([camera], layout, gear).leg_inside
+    assert not camera_fit.camera_fit([camera], layout, None).leg_inside
+    for at, meets in ((leg_x + 0.0424, True), (leg_x + 0.0426, False), (leg_x - 0.0426, False)):
+        moved = camera.at_x(at)
+        assert camera_fit.camera_fit([moved], layout, gear).leg_inside is meets
+        assert (camera_fit.nose_leg_fault([moved], layout, "runway") is not None) is meets
+    assert camera_fit.nose_leg_fault([camera], layout, "hand") is None
+    flush = dataclasses.replace(camera, size_m=(0.085, 0.085, 0.030), center_m=(leg_x, 0.0, 0.0))
+    assert camera_fit.nose_leg_fault([flush], layout, "runway") is None  # above the pod's underside: the leg misses it
+    round_layout = dataclasses.replace(layout, pod=PodShape.round_pod(0.16, 0.687))
+    assert camera_fit.nose_leg_fault([camera], round_layout, "runway") is None
+
+
+# ------------------------------------------------------------------------------------------------- the balance ---
+# VSPAERO's own neutral point of g1 on its flat 687 mm pod: chords behind the quarter chord, without the pod's part,
+# and the lift slope per rad. OpenVSP 3.56 in the app's Docker image, run 2026-12-24 at stations 0.36 and 0.41 (the same
+# to three places): the sweep of `openvsp_builder` and the fit of `stability`. The test after the next runs it again
+# where OpenVSP is installed.
+VSPAERO_G1: Final[tuple[float, float]] = (0.206, 5.70)
+
+
+def _reference(p_sizing: SizingOutput, layout: AircraftLayout) -> stability.ReferenceGeometry:
+    wing = layout.wing
+    return stability.ReferenceGeometry(p_sizing.wing_area_m2, wing.mac_m, 2 * wing.semi_span_m, wing.x_ac_m)
+
+
+@pytest.mark.parametrize(("station", "margin", "balances"), [(0.395, 0.039, False), (0.41, 0.090, True)])
+def test_g1_balances_at_041_by_the_codes_own_neutral_point(station: float, margin: float, balances: bool) -> None:
+    """VSPAERO's figure and the pod's share as `stability` counts it. The rule of thumb used before put the neutral
+    point 0.06 chords further back, and the balance at 0.395."""
+    design, bom = _on_pod("g1", station)
+    layout = flat_layout(design, bom, station)
+    alone, slope = VSPAERO_G1
+    offset = alone - stability.fuselage_cm_alpha_per_rad(layout, _reference(design, layout)) / slope
+    assert offset == pytest.approx(0.158, abs=0.003)
+    result = _packed(*contents_design("g1"), _pod("g1"), station, offset).result
+    assert result.static_margin == pytest.approx(margin, abs=0.006)
+    assert (result.band.minimum <= result.static_margin <= result.band.maximum) is balances
+
+
+def test_the_stored_neutral_point_is_vspaeros(tmp_path: Path) -> None:
+    pytest.importorskip("openvsp")
+    from src.tools.aero_cad import openvsp_builder as builder
+
+    design, bom = _on_pod("g1", 0.41)
+    layout = flat_layout(design, bom, 0.41)
+    model, vsp = builder.build_model(layout, tmp_path), builder.vsp
+    path = tmp_path / "model.vsp3"
+    vsp.WriteVSPFile(str(path))
+    vsp.SetVSP3FileName(str(path))
+    vsp.SetAnalysisInputDefaults(builder.COMPUTE_GEOMETRY)
+    vsp.SetIntAnalysisInput(builder.COMPUTE_GEOMETRY, "GeomSet", [vsp.SET_NONE])
+    vsp.SetIntAnalysisInput(builder.COMPUTE_GEOMETRY, "ThinGeomSet", [builder.LIFT_SET])
+    vsp.ExecAnalysis(builder.COMPUTE_GEOMETRY)
+    sweep, _ = builder._run_sweep(model, builder.flight_condition(layout, design, 1500.0), builder.ALPHA_SWEEP_DEG, 0.0,
+                                  tmp_path / "log")
+    slope, _ = stability._linear_fit(sweep, [case.cl for case in sweep])
+    pitch, _ = stability._linear_fit(sweep, [case.body_moments()[1] for case in sweep])
+    assert (-pitch / slope, slope) == (pytest.approx(VSPAERO_G1[0], abs=0.002), pytest.approx(VSPAERO_G1[1], abs=0.02))
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -166,7 +256,7 @@ def test_both_orders_are_tried() -> None:
     found = {}
     for offset in (0.9, -0.6):
         p = _packed(sizing, bom, pod, 0.46, offset)
-        assert p.result.interference_count == 0 and p.result.kit is not None, p.result.kit_warning
+        assert p.result.interference_count == 1 and p.result.kit is not None, p.result.kit_warning  # the leg
         spar_x = socket_axis_m(p.layout, 0.0)[0]
         found[offset] = p
     behind, ahead = found[0.9], found[-0.6]
@@ -186,15 +276,15 @@ def test_the_hatch_is_over_the_packed_battery(case: str) -> None:
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_the_gps_mast_stands_on_the_flat_top_off_wing_and_hatches(case: str) -> None:
-    """10 mm off the wing's root, the camera and every lid, its foot 5 mm over the pod's top where it stands."""
+def test_the_gps_mast_stands_on_the_flat_top_off_the_hatches(case: str) -> None:
+    """The mast 10 mm off every lid, the puck off the camera too, its foot 5 mm over the pod's top where it stands. The
+    wing is no matter: it ends at the pod's sides, below the top."""
     p = packed(case)
-    gps, mast, wing, pod = p.part("gps"), p.part("gps_mast"), p.layout.wing, p.layout.pod
+    gps, mast, pod = p.part("gps"), p.part("gps_mast"), p.layout.pod
     camera = p.part("payload")
-    bands = [(wing.x_le_root_m, wing.x_le_root_m + wing.root_chord_m), (camera.x_min, camera.x_max),
-             *(h.lid_m for h in p.result.kit.hatches)]
-    x0, x1 = min(gps.x_min, mast.x_min), max(gps.x_max, mast.x_max)
-    assert all(x1 + 0.010 <= a + 1e-6 or x0 >= b + 0.010 - 1e-6 for a, b in bands)
+    assert all(mast.x_max + 0.010 <= a + 1e-6 or mast.x_min >= b + 0.010 - 1e-6
+               for a, b in (h.lid_m for h in p.result.kit.hatches))
+    assert min(gps.x_min, mast.x_min) >= camera.x_max + 0.010 - 1e-6
     top = max(pod.section_at(x).half_height_m for x in (mast.x_min, mast.x_max))
     assert mast.center_m[2] - mast.size_m[2] / 2 == pytest.approx(top + 0.005, abs=1e-6)
     assert mast.x_min >= pod.breaks[0][0]
@@ -204,15 +294,44 @@ def test_a_mast_without_room_on_the_full_section_stands_on_the_taper_ahead() -> 
     sizing, bom = contents_design("g1")
     layout = flat_layout(flat_design(sizing, bom, FLAT_CASES["g1"].pod, 0.30), bom, 0.30)
     start, end = layout.pod.constant_section_m
-    mast, gps = gps_parts(bom, layout, None, [("hatch LID-1", 0.30, end)])
-    assert layout.pod.breaks[0][0] < gps.x_min and gps.x_max < layout.wing.x_le_root_m and mast.center_m[0] < start
+    mast, gps = gps_parts(bom, layout, None, [("hatch LID-1", start + 0.038, end)])
+    assert layout.pod.breaks[0][0] < gps.x_min and gps.x_max < start + 0.038 and mast.center_m[0] < start
     assert mast.center_m[2] < layout.pod.height_m / 2 + 0.005 + 0.050  # lower than on the full section
 
 
+def test_a_mast_stands_between_two_lids_when_the_puck_has_no_place_of_its_own() -> None:
+    """40 mm between the lids: 12 of mast and 10 on each side fit, the puck's 68 stand over both. With 31 mm the mast
+    does not fit either. A place for the whole puck comes first."""
+    sizing, bom = contents_design("g1")
+    layout = flat_layout(flat_design(sizing, bom, FLAT_CASES["g1"].pod, 0.36), bom, 0.36)
+    start, end = layout.pod.constant_section_m
+    lids = [("hatch LID-1", start - 0.05, 0.30), ("hatch LID-2", 0.34, end)]
+    mast, gps = gps_parts(bom, layout, None, lids)
+    assert 0.310 - 1e-6 <= mast.x_min and mast.x_max <= 0.330 + 1e-6
+    assert gps.x_min < 0.30 and gps.x_max > 0.34
+    assert gps.center_m[2] - gps.size_m[2] / 2 == pytest.approx(layout.pod.height_m / 2 + 0.105)
+    with pytest.raises(AvionicsPlacementError):
+        gps_parts(bom, layout, None, [("hatch LID-1", start - 0.05, 0.30), ("hatch LID-2", 0.331, end)])
+    free = gps_parts(bom, layout, None, [("hatch LID-1", start - 0.05, 0.30), ("hatch LID-2", 0.42, end)])[1]
+    assert free.x_min >= 0.310 - 1e-6 and free.x_max <= 0.410 + 1e-6
+
+
 def test_a_station_without_a_place_for_the_gps_says_so() -> None:
+    sizing, bom = contents_design("g1")
+    layout = flat_layout(flat_design(sizing, bom, FLAT_CASES["g1"].pod, 0.36), bom, 0.36)
     with pytest.raises(AvionicsPlacementError, match="no clear spot on the pod top for the GPS mast") as refused:
-        packed("g1", 0.52)
-    assert "hatch LID-1" in str(refused.value) and "wing root" in str(refused.value)
+        gps_parts(bom, layout, None, [("hatch LID-1", 0.05, layout.pod.constant_section_m[1])])
+    assert "hatch LID-1" in str(refused.value) and "wing root" not in str(refused.value)
+
+
+def test_g1_hands_one_place_that_balances_it_is_open() -> None:
+    """Its battery ahead of the tubes and its avionics behind them leave the mast only the strip between the lids."""
+    sizing, bom = contents_design("g1_hand")
+    p = _packed(sizing, bom, FLAT_CASES["g1_hand"].pod.grown_to(_pod("g1_hand")), 0.395, 0.131)
+    assert p.result.interference_count == 0 and p.result.kit is not None, p.result.kit_warning
+    assert p.result.kit.mounts.fault is None, p.result.kit.mounts.fault
+    assert p.battery_x_m[1] < p.part("flight_controller").x_min
+    assert 0.10 < p.result.static_margin < 0.16
 
 
 def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom() -> None:
@@ -318,10 +437,12 @@ def test_a_camera_inside_a_flat_pod_packs_and_is_held() -> None:
     pod = pod_for(components.pod_contents(sizing, inside), True, min_width_m=0.114)
     p = _packed(sizing, inside, pod, 0.40)
     kit, item = p.result.kit, p.part("payload")
-    assert p.result.interference_count == 0 and kit is not None and item.is_internal
+    assert p.result.interference_count == 0 and kit is not None and item.is_internal  # and off the leg
     assert p.result.camera is None  # nothing stands out
     assert kit.mounts.fault is None, kit.mounts.fault
     assert {"P-payload bent along the pod", "glue of P-payload on the formers"} <= {c.name for c in kit.mounts.checks}
+    assert [c for c in kit.mounts.checks if c.name.startswith("floor of F-") and " and F-" in c.name
+            and c.name.endswith("under P-payload") and 0.0 < c.ratio <= 1.0]  # cut in two by the window
     window = kit.windows[0]
     assert window.x0_m == pytest.approx(item.x_min + 0.002) and window.x1_m == pytest.approx(item.x_max - 0.002)
     wood = solids(FlatKit(p.sizing, p.layout, (), kit))

@@ -529,7 +529,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
                                               epp_wing=sizing.wing_material == EPP_WING)
     strikes: int = 1 if clearance.strikes else 0
     camera: Optional[CameraFit] = camera_fit(components, layout, gear)
-    strikes += 1 if camera is not None and camera.hits_the_ground else 0
+    strikes += 0 if camera is None else camera.hits_the_ground + camera.leg_inside
     log_strike(clearance, logging.DEBUG)  # every balance evaluation; the chosen design is warned about once
     result = PackingResult(
         components=components, mass=mass, static_margin=(aero.x_np_m - mass.cg_m[0]) / layout.wing.mac_m, band=band,

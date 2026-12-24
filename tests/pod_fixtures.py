@@ -36,7 +36,8 @@ Box = tuple[float, float, float]
 @dataclasses.dataclass(frozen=True)
 class FlatCase:
     """A reference's flat pod (W x H x L), its wing stations (front, middle, back: where its wing box stands on the
-    full section), the one it is expected to balance at (the plan's table) and its battery as `pod_contents` arranges
+    full section), the one these tests build it at (where the plan's first table expected its balance, by a rule of
+    thumb; the code's own neutral point wants other places, see the plan) and its battery as `pod_contents` arranges
     it."""
 
     pod: PodShape
@@ -145,12 +146,16 @@ def flat_kit(case: str, station: Optional[float] = None, has_contents: bool = Fa
 
 def passes_but_for_its_boom(kit: Kit) -> bool:
     """Every check passes and nothing is stuck; only the tail boom's two mounts do not hold (`boom_end`), until the
-    plan's Task 11b."""
+    plan's Task 11b, nor the strips under a foam aircraft's trays in a belly landing (`tray_floor`)."""
     report = kit.side_plates
     if report is None or report.worst is None or report.fault is None:
         return False
+    strips = [c for c in (kit.mounts.checks if kit.mounts is not None else ()) if c.ratio > 1.0 + 1e-9]
+    if any(not c.name.startswith("floor of ") or c.case != "a belly landing" for c in strips):
+        return False
     return (report.worst.ratio <= 1.0 + 1e-9 and report.fault == report.mount_fault
-            and report.fault.count("Do not build") == 1 and "hold its tail boom are too weak" in report.fault)
+            and report.fault.count("Do not build") == 1 + bool(strips)
+            and "hold its tail boom are too weak" in report.fault)
 
 
 def solids(built: FlatKit, prefixes: Sequence[str] = ()) -> dict[str, bd.Shape]:

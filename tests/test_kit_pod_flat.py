@@ -19,7 +19,7 @@ from src.tools.aero_cad.structure import RIB_PITCH_M  # noqa: E402
 from src.tools.as_built import closure, pod_growth  # noqa: E402
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
 from src.tools.fabrication import (boom_end, crutch, crutch_rails, fuselage_parts, hatch, kit_gate,  # noqa: E402
-                                   kit_pod, wing_parts)
+                                   kit_pod, slider_mounts, wing_parts)
 from src.tools.fabrication.flat_box import WingBoxOffSection  # noqa: E402
 from src.tools.fabrication.flat_wing_box import choose_box  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitUnavailable, part_solid  # noqa: E402
@@ -80,13 +80,15 @@ def _refused(grows: Optional[str], text: str = "a check") -> Any:
 def test_every_kit_found_is_ready_but_for_what_no_pod_cures(found: dict[str, Found], case: str) -> None:
     """None is ready: the tail boom's mounts do not hold on any. Two also have their motor on a firewall ahead of the
     camera, and nothing checks the foam aircraft's boom in a belly landing. They pass every other check and say why they
-    are not ready; the search carries the reason with the pod and builds no more kits for it."""
+    are not ready; the search carries the reason with the pod and builds no more kits for it. The GPS mast, whose place
+    follows the lids, is the packer's question."""
     f = found[case]
     report, refusal = f.kit.side_plates, f.kit_pod.refusal
     assert report is not None and report.worst is not None and report.worst.ratio <= 1.0
     assert f.builds == 1
     assert report.fault == report.mount_fault is not None
-    assert (refusal.text, refusal.grows) == (report.fault, None)
+    assert (refusal.text, refusal.grows) == (report.fault, None) and "gps" not in report.fault
+    assert ("the nose wheel's leg, " in report.fault) is (f.sizing.launch_method == "runway")
     assert "the two bulkheads that hold its tail boom are too weak" in report.fault
     assert ("its nose does not hold the motor" in report.fault) is (case in MOTOR_IN_THE_NOSE)
     assert not f.kit_pod.pod.is_round and f.kit_pod.pod.length_m == f.start.length_m
@@ -408,8 +410,10 @@ def test_a_pod_as_the_contents_leave_it_fits_the_kit_unless_the_wrap_does_not(fi
 
 @pytest.fixture
 def held_boom(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """As if the tail boom's mounts held (the plan's Task 11b); the gate's cache is emptied."""
+    """As if the tail boom's mounts held and the nose wheel's leg stood off the camera (the plan's Task 11b); the gate's
+    cache is emptied."""
     monkeypatch.setattr(boom_end, "fault", lambda _checks: None)
+    monkeypatch.setattr(slider_mounts, "nose_leg_fault", lambda *_: None)
     kit_gate._refusal.cache_clear()
     yield
     kit_gate._refusal.cache_clear()

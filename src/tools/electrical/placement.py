@@ -7,8 +7,10 @@ sizing chose (SelectedBOM, taken from SizingOutput.avionics_set), each a solid w
   packer slides the bay's envelope (with the battery) for static margin, so the pod is sized from the named boxes.
 - GPS (external): on a mast of GPS_MAST_HEIGHT_M on the pod top, in the constant section, clear of the wing root,
   the tail roots, the payload and the propeller disc (`gps_prop_clearance_m`), as near the wing trailing edge as
-  allowed. In a flat pod also clear of the hatches' lids; where wing and lids leave no place there, on the gentle taper
-  just ahead of the constant section, its foot on the top there.
+  allowed. In a flat pod the wing ends at the sides and does not block the top, and the hatches' lids do. Where they
+  leave no place for the whole puck, its mast stands between them and the puck over them: lids and battery come out
+  under it (`fabrication.joint_access` looks). Where that fails too, on the gentle taper just ahead of the constant
+  section, its foot on the top there.
 - Pitot (external, only when an airspeed sensor is fitted): ahead of the nose on the axis for a pusher; for a
   tractor on a mount from the leading edge of the right wing with its tip PITOT_LE_STANDOFF_CHORDS local chords
   ahead (out of the wing's upwash), outboard of the propeller wash and of any lift-rotor disc. The sensor board
@@ -229,7 +231,8 @@ def _blocked_bands(bom: SelectedBOM, layout: AircraftLayout, base_z_m: float,
     packer placed it (default `payload(bom, layout)`). `lids`: the kit's hatches (`fabrication.hatch.Hatch.lid_m`)."""
     wing = layout.wing
     item = payload(bom, layout) if payload_item is None else payload_item
-    bands = [("wing root", wing.x_le_root_m, wing.x_le_root_m + wing.root_chord_m), *lids]
+    root = [("wing root", wing.x_le_root_m, wing.x_le_root_m + wing.root_chord_m)] if layout.pod.is_round else []
+    bands = [*root, *lids]
     if _reaches_the_mast(item, base_z_m):
         bands.append(("payload", item.x_min, item.x_max))
     bands += [(f"{t.name} root", t.planform.x_le_root_m, t.planform.x_le_root_m + t.planform.root_chord_m)
@@ -249,7 +252,7 @@ def gps_prop_clearance_m(propeller_diameter_m: float) -> float:
 def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: float,
            payload_item: Optional[PlacedComponent] = None, lids: Sequence[Band] = ()) -> float:
     """Mast centre x in the constant section clear of every blocked band, nearest the wing trailing edge; in a flat pod
-    without such a place, on the gentle taper just ahead of the constant section."""
+    without such a place, where only the mast is clear of the lids, or on the gentle taper just ahead of the section."""
     start, end = layout.pod.constant_section_m
     lo, hi = start + half_m, end - half_m
     if hi < lo:
@@ -261,12 +264,14 @@ def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: fl
     preferred: float = wing.x_le_root_m + wing.root_chord_m + COMPONENT_GAP_M + half_m
     gap = COMPONENT_GAP_M
 
-    def free_between(x0: float, x1: float) -> list[float]:
+    def free_between(x0: float, x1: float, off_lids_m: float = half_m) -> list[float]:
+        reach = [(off_lids_m if band in lids else half_m, band) for band in bands]
         return [float(x) for x in np.linspace(x0, x1, GPS_SCAN_POINTS)
-                if all(x + half_m + gap <= b0 or x - half_m >= b1 + gap for _, b0, b1 in bands)]
+                if all(x + half + gap <= b0 or x - half >= b1 + gap for half, (_, b0, b1) in reach)]
     free = free_between(lo, hi)
     if not free and not layout.pod.is_round:
-        free = free_between(layout.pod.breaks[0][0] + half_m, lo)
+        free = (free_between(lo, hi, 0.5 * GPS_MAST_SIDE_M)
+                or free_between(layout.pod.breaks[0][0] + half_m, lo))
     if not free:
         names = ", ".join(f"{what} {b0:.3f}-{b1:.3f} m" for what, b0, b1 in bands)
         raise AvionicsPlacementError(

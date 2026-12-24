@@ -4,7 +4,9 @@ top: first the battery straight up, then through the same opening or another a h
 
 Each move is followed through the kit's own solids, stringers and the other components included, as the space it
 sweeps:
-- the battery's box, from its place up to above the pod. It goes back in the same way down;
+- the battery's box, from its place up until all of it is above the pod, from where it goes sideways. It goes back in
+  the same way down;
+- each lid, up by the thickness of the hand that lifts it: the GPS stands on a mast between them;
 - each wing bolt with its washer: along its own line until its tip is clear of the side plate, on inwards until it is
   under the opening, and up;
 - a flat hand (HAND_M), through the opening down to the bolt's height;
@@ -19,7 +21,7 @@ from typing import Final, Mapping, Optional, Protocol, Sequence
 import build123d as bd
 
 from src.tools.aero_cad.placed import PlacedComponent
-from src.tools.electrical.placement import BATTERY_NAME
+from src.tools.electrical.placement import BATTERY_NAME, EXTERNAL_NAMES
 from src.tools.fabrication.bolt_stock import BoltSize
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.joint_scene import CLASH_M3, Scene, box_solid, common_m3, scaled
@@ -50,12 +52,16 @@ Span = tuple[float, float]
 
 
 class Opening(Protocol):
-    """An opening in the pod's flat top, `half_width_m` either side of the middle."""
+    """An opening in the pod's flat top, `half_width_m` either side of the middle, and the lid over it."""
 
     label: str
     x0_m: float
     x1_m: float
     half_width_m: float
+    lid_half_width_m: float
+
+    @property
+    def lid_m(self) -> Span: ...
 
 
 def _within(opening: Opening, x_m: Span, y_m: Span) -> bool:
@@ -64,8 +70,10 @@ def _within(opening: Opening, x_m: Span, y_m: Span) -> bool:
 
 
 def _items(components: Sequence[PlacedComponent]) -> list[tuple[str, bd.Shape]]:
-    """The components that stay in the pod or on it when the battery is out."""
-    return [(c.name, c.solid()) for c in components if not c.name.startswith(BATTERY_NAME) and c.mass_kg > 0.0]
+    """The components that stay in the pod or on it when the battery is out. Without a mass of its own only the GPS mast
+    is a real one: the others are spaces to keep free."""
+    return [(c.name, c.solid()) for c in components
+            if not c.name.startswith(BATTERY_NAME) and (c.mass_kg > 0.0 or c.name in EXTERNAL_NAMES)]
 
 
 class _Pod:
@@ -90,8 +98,17 @@ def _battery_fault(pod: _Pod, battery: PlacedComponent) -> Optional[str]:
     if not any(_within(o, (low[0], high[0]), (low[1], high[1])) for o in pod.openings):
         where = CLOSED_TOP if not pod.openings else "no opening in the pod's top is over all of it"
         return f"{said}: {where}"
-    found = pod.in_the_way(box_solid(low, (*high[:2], pod.top_m + ABOVE_POD_M)))
+    out_m = pod.top_m + ABOVE_POD_M + battery.size_m[2]
+    found = pod.in_the_way(box_solid(low, (*high[:2], out_m)))
     return f"{said}: {', '.join(found)} {'are' if len(found) > 1 else 'is'} in the way" if found else None
+
+
+def _lid_fault(pod: _Pod, opening: Opening) -> Optional[str]:
+    (x0, x1), half = opening.lid_m, opening.lid_half_width_m
+    found = [name for name, solid in pod.items
+             if common_m3(box_solid((x0, -half, pod.top_m), (x1, half, pod.top_m + HAND_M[1])), solid) > CLASH_M3]
+    return (f"the lid {opening.label} cannot be taken off: {', '.join(found)} {'are' if len(found) > 1 else 'is'} "
+            "in the way") if found else None
 
 
 def _bolt_out(start: Vec3, axis: Vec3, bolt: WingBolt, washer_m: float) -> bd.Solid:
@@ -184,6 +201,7 @@ def access_faults(scene: Scene, components: Sequence[PlacedComponent], openings:
     off first."""
     pod = _Pod(scene, components, openings, pod_height_m, lids)
     batteries = [c for c in components if c.is_internal and c.name.startswith(BATTERY_NAME)]
-    faults = [*(_battery_fault(pod, battery) for battery in batteries),
+    faults = [*(_lid_fault(pod, opening) for opening in openings),
+              *(_battery_fault(pod, battery) for battery in batteries),
               *(_bolt_fault(pod, side, tubes, mount, bolt, size) for side in SIDE_NAMES)]
     return tuple(fault for fault in faults if fault is not None)
