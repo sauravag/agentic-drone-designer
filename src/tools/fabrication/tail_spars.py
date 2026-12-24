@@ -7,13 +7,16 @@ strength (the shortfall is reported, never refused), and `tail_flutter_tried` sa
 critic's flutter gate (Task 11 fix round 1). The ribs that carry it are `tail_parts.tail_ribs`.
 """
 
+import math
 from typing import Callable, Mapping, Optional
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.airfoil_geometry import AirfoilShape
-from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
+from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
+from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, AircraftLayout, PlacedTailSurface
+from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.structure_checks import tail_flutter_accept, tail_panel_geometry, tail_tube_flutter
+from src.tools.fabrication.surface_holes import line_lean
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_loads import can_be_joined
 from src.tools.fabrication.tubes import KitUnavailable, boom_tube, elliptic_root_moment_nm, passing_stock, smallest_passing
@@ -37,8 +40,12 @@ def tail_spar_loads(sizing: SizingOutput, layout: AircraftLayout, settings: Fabr
 
     def held_m(surface: PlacedTailSurface) -> float:
         return 0.5 * boom_tube(boom.diameter_m, settings).od_m if is_through else panel_start_m(layout, surface, settings)
+
+    def longer(surface: PlacedTailSurface) -> float:  # a spar that slants is bent by the way along it
+        lean = line_lean(panel_planform(surface), load_airfoil(TAIL_AIRFOIL_NAME), SPAR_CHORD_STATION)
+        return math.hypot(1.0, lean) if is_through else 1.0
     return {t.name: elliptic_root_moment_nm(tail_panel_load_n(sizing, layout, t, settings), t.planform.semi_span_m,
-                                            held_m(t))
+                                            held_m(t)) * longer(t)
             for t in layout.tail_surfaces}
 
 

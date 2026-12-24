@@ -79,7 +79,7 @@ def _wall_m(at: PanelHold) -> float:
 
 def _spar_rows(at: PanelHold, load_n: float, twist_nm: float, settings: FabricationSettings) -> list[_Row]:
     plan, spar = panel_planform(at.surface), at.spar.tube
-    moment = elliptic_root_moment_nm(load_n, plan.semi_span_m, 0.5 * at.boom.tube.od_m)
+    moment = elliptic_root_moment_nm(load_n, plan.semi_span_m, 0.5 * at.boom.tube.od_m) * math.hypot(1.0, at.lean)
     plug = 0.0 if at.plug is None else at.plug.tube.second_moment_m4
     bent = moment * 0.5 * spar.od_m / (spar.second_moment_m4 + plug)
     pressed = _walls_n(moment, load_n, at) / (spar.od_m * _wall_m(at))
@@ -90,7 +90,7 @@ def _spar_rows(at: PanelHold, load_n: float, twist_nm: float, settings: Fabricat
 
 
 def _pin_rows(at: PanelHold, twist_nm: float, settings: FabricationSettings) -> list[_Row]:
-    od, load = at.pin.tube.od_m, twist_nm / abs(at.spar_to_pin_m)
+    od, load = at.pin.tube.od_m, twist_nm / max(at.pin_arm_m, 1e-9)
     bend = load * (at.face_m - 0.5 * at.boom.tube.od_m + 0.5 * at.sheet_m)
     is_shared = not at.pin.label.endswith(f"-{at.name}")  # the other half bends it the same way
     return [(f"the pin {at.pin.label} bent", bend * 0.5 * od / at.pin.tube.second_moment_m4 / settings.sigma_allow_pa,
@@ -110,7 +110,8 @@ def _edge_row(kit: Kit, at: PanelHold, load_n: float, settings: FabricationSetti
     held = [s for s in out if s <= at.spar.length_m]
     gap, past = max((b - a for a, b in zip(held, held[1:])), default=0.0), plan.semi_span_m - held[-1]
     pull = EDGE_SHARE * EDGE_PEAK * load_n / (plan.semi_span_m - held[0])
-    bent = pull * max(gap**2 / 8.0, past**2 / 2.0) * BENDING_FACTOR / settings.le_side_m**3
+    longer = math.hypot(1.0, math.tan(math.radians(plan.sweep_deg)))  # the slanting strip between two ribs
+    bent = pull * longer * max(gap**2 / 8.0, past**2 / 2.0) * BENDING_FACTOR / settings.le_side_m**3
     return f"the edge strips of the tail panel {at.name} between its ribs", bent / BALSA_CRUSH_PA, load_n
 
 

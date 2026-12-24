@@ -45,10 +45,11 @@ CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
 PODS: Final[dict[str, PodShape]] = {
     "g1": PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M),
     "g1_vtail": PodShape.flat(0.1161, 0.10733, 0.838, NOSE_LENGTH_M)}
-STATIONS: Final[dict[str, float]] = {"g1": 0.38, "g1_vtail": 0.44}
+STATIONS: Final[dict[str, float]] = {"g1": 0.385, "g1_vtail": 0.44}
 # (the wing's and tail's neutral point behind the wing's quarter chord, in chords; the lift slope per radian): VSPAERO,
-# OpenVSP 3.56, 2026-12-24. They depend on the tail arm alone, not on the pod or the wing's place on it.
-VSPAERO: Final[dict[str, tuple[float, float]]] = {"g1": (0.206, 5.70), "g1_vtail": (0.237, 5.86)}
+# OpenVSP 3.56, 2026-12-24, with the upright tails (Task 11d; before them 0.206, 5.70 and 0.237, 5.86). They depend on
+# the tail alone, not on the pod or the wing's place on it.
+VSPAERO: Final[dict[str, tuple[float, float]]] = {"g1": (0.2055, 5.70), "g1_vtail": (0.226, 5.83)}
 
 
 @dataclasses.dataclass(frozen=True)

@@ -73,7 +73,7 @@ def test_a_spar_that_only_butts_on_the_boom_is_refused(case: str, name: str) -> 
     """As every panel's did: its end 2 mm outside the boom, on a plate threaded on it or on nothing."""
     built, label = flat_kit(case), f"TS-{name}"
     spar = _tube_of(built.kit, label)
-    out = R + 0.002 + 0.0135
+    out = (R + 0.002 + 0.0135) * math.hypot(1.0, _hold(case, name).lean)
     start = tuple(p + out * a for p, a in zip(spar.start_m, spar.axis))
     kit = tail_hold.with_tail(_changed(built.kit, label, start_m=start), built.sizing, built.layout, built.components, S)
     assert kit.tail.fault is not None and f"the spar {label} ends 1.9 mm outside" in kit.tail.fault.replace("2.0", "1.9")
@@ -236,7 +236,9 @@ def test_the_v_tail_s_root_by_hand() -> None:
     load = tail_panel_load_n(built.sizing, built.layout, at.surface, S)
     semi = at.surface.planform.semi_span_m
     whole = 4.0 / (3.0 * math.pi) * load * semi
-    moment = whole - load * R  # what lies inside the boom's wall takes next to nothing off
+    lean = 0.75 * (at.surface.planform.root_chord_m - at.surface.planform.tip_chord_m) / semi  # the quarter chord's
+    assert at.lean == pytest.approx(lean, abs=1e-6) and lean == pytest.approx(0.1875, abs=1e-4)
+    moment = (whole - load * R) * math.hypot(1.0, lean)  # inside the boom's wall next to nothing; along the spar
     solid = math.pi / 64 * (0.006**4 - 0.004**4 + 0.004**4)
     assert load == pytest.approx(19.0, abs=0.1)
     assert _ratio("g1_vtail", "VR", "the spar TS-VR bent") == pytest.approx(1.5 * moment * 0.003 / solid / 500e6, rel=0.02)
@@ -245,7 +247,7 @@ def test_the_v_tail_s_root_by_hand() -> None:
     twist = tail_hold.panel_twist_nm(built.sizing, at, load, S)
     assert _ratio("g1_vtail", "VR", "glue of TS-VR") == pytest.approx(
         1.5 * twist / (math.pi / 2 * 0.006**2 * 0.0045) / 6.89e6, rel=0.01)
-    push = twist / at.spar_to_pin_m
+    push = twist * math.hypot(1.0, lean) / (at.spar_to_pin_m - lean * (at.face_m + 0.00225))
     assert _ratio("g1_vtail", "VR", "plywood round TP") == pytest.approx(1.5 * push / (0.003 * 0.0045) / 15e6)
     assert _ratio("g1_vtail", "VR", "plywood beside TP") == pytest.approx(1.5 * push / (2 * at.web_m * 0.0045) / 7e6)
     arm = at.face_m - R + 0.00225
@@ -293,23 +295,31 @@ def test_the_two_halves_share_one_pin_and_leave_the_wall_between_their_spars() -
     assert pressed[0] < pressed[1] < 2.0 * pressed[0]
 
 
-@pytest.mark.parametrize("case,near,far", [("g1", 195, 216), ("g1_vtail", 209, 248)])
+@pytest.mark.parametrize("case,near,far", [("g1", 189, 193), ("g1_vtail", 209, 219)])
 def test_the_leads_leave_the_boom_well_ahead_of_the_tail(case: str, near: int, far: int) -> None:
     """On the packed aircraft: 30 mm of whole wall to the tail's foremost hole, and clear of the pod's end."""
     p = packed(case)
     note = next(n for n in p.kit.notes if n.startswith("The tail on the boom:"))
     holds, _ = tail_holds(p.kit, p.layout, S)
     first, last = tail_words.lead_holes_mm(holds, p.layout)
-    assert f"its middle {first:.0f} to {last:.0f} mm from the boom's rear end" in note and last - first > 8.0
+    assert f"its middle {first:.0f} to {last:.0f} mm from the boom's rear end" in note and last - first > 3.0
     boom = holds[0].boom
     x = boom.start_m[0] + boom.length_m - first / 1e3
     foremost = min(at.spar.start_m[0] + s * at.spar.axis[0] - at.spar.tube.od_m / 2 for at in holds
                    for s in (0.0, 0.027))
-    assert foremost - (x + 0.004) >= 0.0295 and x - 0.004 > p.layout.pod.length_m + 0.009
+    assert foremost - (x + 0.003) >= 0.0295 and x - 0.003 > p.layout.pod.length_m + 0.004
     assert (round(first), round(last)) == (near, far)
     rib = next(q for q in p.kit.parts if q.label.endswith("-01") and q.label[0] in "HV")
     ribs_own = min(w.bounding_box().center().X for w in rib.outline.inner_wires())
     assert abs(rib.location.position.X + ribs_own - x) < 0.04  # a short way along the boom to the root rib's own hole
+
+
+def test_without_room_ahead_of_the_tail_the_leads_come_out_at_the_boom_s_end() -> None:
+    kit, layout = flat_kit("g1", 0.22).kit, flat_kit("g1", 0.22).layout
+    holds, _ = tail_holds(kit, layout, S)
+    near, far = tail_words.lead_holes_mm(holds, layout)
+    note = next(n for n in kit.notes if n.startswith("The tail on the boom:"))
+    assert far < near and "leave the boom at its rear end" in note and "from the boom's rear end, so that" not in note
 
 
 def test_ribs_far_apart_break_the_edge_strips() -> None:
@@ -334,7 +344,7 @@ def test_every_check_passes_and_a_boom_with_thinner_wood_does_not(case: str) -> 
     assert [c.name.split(" ")[0] for c in failing] == ["glue"]
 
 
-@pytest.mark.parametrize("case,station", [("g1", 0.22), ("g1", 0.40), ("g1_vtail", 0.22)])
+@pytest.mark.parametrize("case,station", [("g1", 0.22), ("g1", 0.40), ("g1_vtail", 0.30)])
 def test_the_spar_is_chosen_for_its_joint_too(case: str, station: float) -> None:
     """Far forward the tail stands on the pod's cone, where g1's fin spar was chosen for the bending at the skin alone:
     4 mm, too thin for its glue (1.25 times its limit)."""

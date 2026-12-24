@@ -21,11 +21,11 @@ ANGLE_DEG: Final[float] = 0.5
 ANGLE_BASIS: Final[str] = (
     "stand-in, 2026-12-24: half a degree, about a millimetre over a tail's root, what a ruler shows; the trim it costs "
     "is far inside the control's way")
-LEAD_HOLE_M: Final[float] = 0.008  # `boom_end` checks the boom at one
+LEAD_HOLE_M: Final[float] = 0.006  # for the leads of two servos; `boom_end` checks the boom at one of 8 mm
 LEAD_CLEAR_M: Final[float] = 0.030
 LEAD_BASIS: Final[str] = (
     "more than a boom's diameter: what one hole does to the stress in a tube has died away by then (Saint-Venant)")
-POD_CLEAR_M: Final[float] = 0.010
+POD_CLEAR_M: Final[float] = 0.005
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "the tail's hinges, horns and pushrods, and the glue of its servos",
     "the film and its hold on the ribs",
@@ -94,6 +94,11 @@ def lead_holes_mm(holds: Sequence[PanelHold], layout: AircraftLayout) -> tuple[f
 
 def _lead_words(holds: Sequence[PanelHold], layout: AircraftLayout) -> str:
     near, far = lead_holes_mm(holds, layout)
+    if far < near:
+        return (" The leads of the tail's servos leave the boom at its rear end and run forward along its underside to the "
+                "root ribs: between the pod and the tail there is no room for a hole that is "
+                f"{LEAD_CLEAR_M * MM_PER_M:.0f} mm clear of the tail's own. Each goes through the 4 mm hole in the root rib "
+                "to its servo.")
     return (f" The leads of the tail's servos leave the boom ahead of the tail: one hole of "
             f"{LEAD_HOLE_M * MM_PER_M:.0f} mm at most on each side, its middle {near:.0f} to {far:.0f} mm from the "
             f"boom's rear end, so that at least {LEAD_CLEAR_M * MM_PER_M:.0f} mm of whole wall stay between it and "

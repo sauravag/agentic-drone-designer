@@ -15,7 +15,7 @@ pytest.importorskip("build123d")
 from src.tools.aero_cad.layout import layout_from_sizing  # noqa: E402
 from src.tools.electrical import run_set, wiring  # noqa: E402
 from src.tools.electrical.servo_masses import SERVO_PREFIX  # noqa: E402
-from src.tools.fabrication import control_servos, flat_wing_box, tail_measure  # noqa: E402
+from src.tools.fabrication import control_servos, flat_wing_box, servo_fit, tail_measure  # noqa: E402
 from src.tools.fabrication.kit_export import build_sheet_text  # noqa: E402
 from src.tools.fabrication.nesting import nest  # noqa: E402
 from src.tools.fabrication.tail_measure import tail_holds  # noqa: E402
@@ -130,7 +130,8 @@ def test_the_tail_s_servo_has_room_and_a_way_for_its_lead(case: str) -> None:
         spar = tail_measure._hole(rib, at.spar, 0.0015)[0].X
         (hole,) = [b for b in boxes if abs(b.size.X - 0.004) < 1e-4 and b.max.X < spar - 0.004]
         plate = next(p for p in built.kit.parts if p.label == f"{at.name}-RP")
-        assert hole.max.X < plate.outline.bounding_box().min.X
+        further = plate.location.position.X - rib.location.position.X  # each has its own leading edge
+        assert hole.max.X < plate.outline.bounding_box().min.X + further
         assert hole.min.X > 0.005  # behind the leading edge's strip
     if case == "g1":  # far forward the tail's root is short and its spars thin: the pin makes way for the servo
         front, _ = tail_holds(flat_kit("g1", 0.22).kit, flat_kit("g1", 0.22).layout, S)
@@ -175,7 +176,7 @@ def test_the_servo_s_body_and_both_ears_have_a_millimetre_on_each_side(case: str
             edge = spar_x + lean * (out + up) + 0.5 * at.spar.tube.od_m * math.hypot(1.0, lean)
             assert front - edge >= 0.001 - 1e-6, (at.name, up)
         assert back + 0.0047 + 0.001 < at.surface.planform.x_le_root_m + 0.65 * at.surface.planform.root_chord_m
-    assert "ears" in control_servos.SERVO_BASIS
+    assert "ears" in servo_fit.SERVO_BASIS
 
 
 @pytest.mark.parametrize("case", CASES)
