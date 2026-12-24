@@ -155,16 +155,17 @@ def _reference(p_sizing: SizingOutput, layout: AircraftLayout) -> stability.Refe
     return stability.ReferenceGeometry(p_sizing.wing_area_m2, wing.mac_m, 2 * wing.semi_span_m, wing.x_ac_m)
 
 
-@pytest.mark.parametrize(("station", "margin", "balances"), [(0.39, 0.063, False), (0.40, 0.099, True)])
-def test_a_pointed_g1_balances_at_040_by_the_codes_own_neutral_point(station: float, margin: float,
+@pytest.mark.parametrize(("station", "margin", "balances"), [(0.39, 0.044, False), (0.41, 0.110, True)])
+def test_a_pointed_g1_balances_at_041_by_the_codes_own_neutral_point(station: float, margin: float,
                                                                      balances: bool) -> None:
     """VSPAERO's figure and the pod's share as `stability` counts it. The rule of thumb used before put the neutral
-    point 0.06 chords further back. 0.39 balanced while the tail's servos were booked at the avionics bay."""
+    point 0.06 chords further back. 0.39 balanced while the tail's three
+    servos were booked at the avionics bay."""
     design, bom = _on_pod("g1", station)
     layout = flat_layout(design, bom, station)
     alone, slope = VSPAERO_G1
     offset = alone - stability.fuselage_cm_alpha_per_rad(layout, _reference(design, layout)) / slope
-    assert offset == pytest.approx(0.156, abs=0.002)
+    assert offset == pytest.approx(0.156, abs=0.004)  # the pod's share follows the station
     result = _packed(*contents_design("g1"), _pod("g1"), station, offset).result
     assert result.static_margin == pytest.approx(margin, abs=0.006)
     assert (result.band.minimum <= result.static_margin <= result.band.maximum) is balances

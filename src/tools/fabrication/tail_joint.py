@@ -47,6 +47,8 @@ WALL_M: Final[float] = 0.004  # of the boom's wall between two holes that lie in
 LEAD_HOLE_M: Final[float] = 0.004  # in the root rib, for the three thin wires of a servo (26 AWG) without their plug
 PAST_M: Final[float] = 0.001  # a rod stands out this far
 PIN_CHORD: Final[float] = 0.5  # of the root's chord: ahead of the hinge, far behind the spar
+PIN_LAST_CHORD: Final[float] = 0.58  # no further back than this, for the hinge
+SERVO_ROOM_M: Final[float] = 0.0237  # between spar and pin at least, for the servo on the root plate (`control_servos`)
 PIN_OD_M: Final[float] = 0.003  # the thinnest rod in stock
 RIB_GAP_M: Final[float] = 0.100
 PLATE_END_M: Final[float] = 0.005  # of the root plate beyond its holes
@@ -140,8 +142,10 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
     at = _spread([x for x, _ in lines], [0.5 * spars[s.name].od_m for s, _, _ in panels], [k for _, k in lines], reach,
                  ways)
     starts = [panel_start_m(layout, surface, settings) for surface, _, _ in panels]
-    middles = [s.planform.x_le_root_m + PIN_CHORD * s.planform.chord_at(start)
-               for (s, _, _), start in zip(panels, starts)]
+    roots = [(s.planform.x_le_root_m, s.planform.chord_at(start)) for (s, _, _), start in zip(panels, starts)]
+    behind = [x + 0.5 * (spars[s.name].od_m + PIN_OD_M) + SERVO_ROOM_M for x, (s, _, _) in zip(at, panels)]
+    middles = [min(max(front + PIN_CHORD * chord, beyond), front + PIN_LAST_CHORD * chord)
+               for (front, chord), beyond in zip(roots, behind)]
     pins = _pins(middles, [name for _, _, name in panels], reach)
     trim = tail_trim(sizing, layout)
     half, found = 0.5 * settings.sheet_for("rib").thickness_m, []
@@ -165,7 +169,7 @@ def pin_label(name: str) -> str:
 def _pins(wanted: Sequence[float], names: Sequence[str], boom_m: float) -> list[float]:
     """Where each panel's pin stands, one place for those that share one."""
     labels = list(dict.fromkeys(pin_label(name) for name in names))
-    first = [next(x for x, name in zip(wanted, names) if pin_label(name) == label) for label in labels]
+    first = [max(x for x, name in zip(wanted, names) if pin_label(name) == label) for label in labels]
     placed = dict(zip(labels, _spread(first, [0.5 * PIN_OD_M] * len(labels), [0.0] * len(labels), boom_m)))
     return [placed[pin_label(name)] for name in names]
 

@@ -132,6 +132,9 @@ def test_the_tail_s_servo_has_room_and_a_way_for_its_lead(case: str) -> None:
         plate = next(p for p in built.kit.parts if p.label == f"{at.name}-RP")
         assert hole.max.X < plate.outline.bounding_box().min.X
         assert hole.min.X > 0.005  # behind the leading edge's strip
+    if case == "g1":  # far forward the tail's root is short and its spars thin: the pin makes way for the servo
+        front, _ = tail_holds(flat_kit("g1", 0.22).kit, flat_kit("g1", 0.22).layout, S)
+        assert min(abs(at.spar_to_pin_m) - 0.5 * (at.spar.tube.od_m + at.pin.tube.od_m) for at in front) >= 0.0235
     crowded = dataclasses.replace(built.kit, tubes=tuple(
         dataclasses.replace(t, start_m=(t.start_m[0] - 0.014, *t.start_m[1:])) if t.label.startswith("TP-") else t
         for t in built.kit.tubes))
