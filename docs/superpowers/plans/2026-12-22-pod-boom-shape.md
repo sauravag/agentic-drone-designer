@@ -1014,7 +1014,7 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >   hand-launched pair's fail (1.8 to 3.3 times the limit) and stay not ready.
 > - **The lighter tube.** The longer boom took g1_vtail's margin to 0.077. `layouts.pod_boom_diameter_m` gives flat pods a
 >   boom of 0.22 of the pod's diameter instead of 0.25: 25 x 23 mm tube, not 28 x 24. That saves 54 and 60 g behind the
->   balance point and halves the boom's own stiffness. **Task 12** replaces it with its choice of tube.
+>   balance point and leaves the boom 0.4 of its stiffness. **Task 12** replaces it with its choice of tube.
 > - **Balance, by the code's own neutral point:** g1 at 0.36 to 0.38 (0.097 to 0.105), g1_vtail at 0.40 to 0.45 (0.080 to
 >   0.119). Pods 20 to 40 mm shorter balance too: g1 on 705 mm at 0.37, g1_vtail on 798 at 0.43.
 > - **For Task 12 and 13b:** `Kit.boom.stiffness` is the root as one spring in bending and one in twist, at `BM-1`, with
@@ -1022,6 +1022,9 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >   nose-up on g1, the propeller at 14.7 on g1_vtail, against the 12 the gear is made for. With the plan's arm of 4.5
 >   chords `BM-2` on g1_vtail reaches 1.1 times its limit when the nose slaps down (a stand-in for how stiff the sheet is);
 >   a thicker tube cures it.
+> - **With the nose's second fix round** (branch `feat/pod-boom-nose`) the stations move: g1 at 0.365 has 0.108 (0.35 to
+>   0.38 balance), g1_vtail at 0.44 has 0.111 (0.435 to 0.445). The battery's solver runs before trays and lids are
+>   weighed and lands up to 0.03 short of its target.
 > - A pointed flat pod's length still counts its contents alone, without the boom's front end: g1's 687 mm and
 >   g1_epp_hand's 643 no longer pack. Only blunt pods have the room (`pod_contents.pod_for`).
 > - Both kits read ready.
