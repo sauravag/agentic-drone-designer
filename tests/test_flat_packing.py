@@ -370,7 +370,7 @@ def test_a_tall_camera_hangs_below_a_runway_aircraft() -> None:
     assert fit.ground_m == pytest.approx(0.150 + low)
     note = camera_fit.camera_note(fit)
     assert f"The camera stands {fit.under_belly_m * 1e3:.1f} mm below its belly" in note
-    assert "The drag of what stands out is not counted" in note and "above the ground" in note
+    assert "The camera's drag is counted" in note and "above the ground" in note
 
 
 def test_a_hand_launched_camera_stays_flush_with_the_belly() -> None:

@@ -16,7 +16,7 @@ from src.schemas.requirements import EPP_WING
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.root_blend import blend_span_weight, check_root_scale, scaled_section
 from src.tools.sizing.layouts import BoomSet
-from src.tools.sizing.pod_shape import NOSE_DRAG_COEFFICIENT, PodShape
+from src.tools.sizing.pod_shape import NOSE_DRAG, PodShape
 
 RE_LOW_MAX: Final[float] = 3e5  # below: SD7037
 RE_MID_MAX: Final[float] = 1e6  # up to (inclusive): MH 32; above: NACA 4415
@@ -41,6 +41,12 @@ VNE_TO_CRUISE: Final[float] = 1.4
 # area of 0.0017 m^2, about a 0.6 m two-blade propeller edge-on.
 STOPPED_ROTOR_DRAG_COEFF: Final[float] = 0.00481
 MISC_DRAG_FACTOR: Final[float] = 1.15  # gimbal, antennas, cooling, interference
+CAMERA_DRAG_COEFFICIENT: Final[float] = 0.30
+CAMERA_SHARE_OF_MISC: Final[float] = 0.25
+CAMERA_DRAG_BASIS: Final[str] = (
+    "stand-in, controller's ruling of 2026-12-24: 0.30 of the area of a camera that stands out of a flat pod's nose or "
+    "hangs below its belly, across the stream. MISC_DRAG_FACTOR's 15 % already name a gimbal, beside antennas, cooling "
+    "and interference: one of the four is taken to have a quarter of it, and only what goes beyond that is added")
 ROUND_CORNER_TO_WIDTH: Final[float] = 0.5  # a round section's corner radius over its width (Goetten's circle)
 CORNER_DRAG_BASIS: Final[str] = (
     "form factor of a fuselage with rounded corners over that of a round one at the same fineness: Götten, Havermann, "
@@ -231,7 +237,17 @@ def corner_drag_factor(pod: PodShape) -> float:
 
 def nose_drag_area_m2(pod: PodShape) -> float:
     """What a blunt nose adds to the pod's drag area (before the misc factor); 0 for a pointed one."""
-    return NOSE_DRAG_COEFFICIENT * pod.full_section.area_m2 if pod.has_blunt_nose else 0.0
+    if not pod.has_blunt_nose:
+        return 0.0
+    slim: float = pod.nose_length_m / (0.5 * pod.equivalent_diameter_m)
+    return float(np.interp(slim, *zip(*NOSE_DRAG))) * pod.full_section.area_m2
+
+
+def camera_drag_area_m2(open_m2: float, others_m2: float) -> float:
+    """The drag area of a camera that stands `open_m2` in the air stream, beyond what MISC_DRAG_FACTOR holds of it
+    already; `others_m2`: the drag area that factor multiplies. Not to be multiplied by it again."""
+    held: float = CAMERA_SHARE_OF_MISC * (MISC_DRAG_FACTOR - 1.0) * others_m2
+    return max(0.0, CAMERA_DRAG_COEFFICIENT * open_m2 - held)
 
 
 def fuselage_drag_area_m2(pod: PodShape, reynolds: float) -> float:
@@ -256,17 +272,22 @@ def parasite_drag_coefficient(
     rotor_count: int,
     rotor_diameter_m: float,
     wing_profile_delta: float = 0.0,
+    camera_open_m2: float = 0.0,
 ) -> float:
     """CD0 referenced to wing area: lifting surfaces + fuselage + boom tubes + stopped lift rotors, times misc
     factor. The booms see the fuselage's Reynolds number per metre, applied to their own length.
     `wing_profile_delta` is the blended root's addition to the wing's profile drag (`wing_profile_drag_delta`,
-    referenced to the wing area; the tails keep the base polar)."""
+    referenced to the wing area; the tails keep the base polar). `camera_open_m2`: how much of a camera stands out of a
+    flat pod (`camera_fit.camera_open_m2`), outside that factor (`camera_drag_area_m2`)."""
     lifting: float = profile_cd * (wing_area_m2 + tail_area_m2) / wing_area_m2 + wing_profile_delta
     fuselage: float = fuselage_drag_ratio(pod, fuselage_reynolds, wing_area_m2)
     reynolds_per_m: float = fuselage_reynolds / pod.length_m
     boom_drag: float = sum(boom_drag_area_ratio(b, reynolds_per_m, wing_area_m2) for b in booms)
     rotors: float = rotor_count * STOPPED_ROTOR_DRAG_COEFF * rotor_diameter_m**2 / wing_area_m2
-    return MISC_DRAG_FACTOR * (lifting + fuselage + boom_drag + rotors)
+    clean: float = lifting + fuselage + boom_drag + rotors
+    if camera_open_m2 <= 0.0:
+        return MISC_DRAG_FACTOR * clean
+    return MISC_DRAG_FACTOR * clean + camera_drag_area_m2(camera_open_m2, clean * wing_area_m2) / wing_area_m2
 
 
 def lift_to_drag(cl: float, cd0: float, k: float) -> float:

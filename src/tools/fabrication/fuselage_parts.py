@@ -54,7 +54,7 @@ from src.tools.fabrication.formers import (
     yz_opening,
 )
 from src.tools.fabrication.kit import KitPart
-from src.tools.fabrication.nose_mount import nose_parts
+from src.tools.fabrication.nose_mount import nose_former_m, nose_parts
 from src.tools.fabrication.rib_outline import (
     Hole,
     common,
@@ -150,7 +150,7 @@ def firewall_station(layout: AircraftLayout, settings: FabricationSettings,
     booms don't count). In a blunt nose where it becomes full: the camera is placed behind it
     (`placed.chin_payload`)."""
     if layout.pod.has_blunt_nose:
-        return layout.pod.nose_radius_m
+        return layout.pod.nose_length_m
     station = FIRST_FORMER_FRACTION * layout.fuselage_length_m
     in_pod = [c.x_min for c in components if _in_pod(layout, c)]
     if in_pod:
@@ -217,12 +217,15 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
     root), plus the two socket stations and the pin station (`mount_stations`). Regular stations within
     STATION_MERGE_M of those, between the two socket stations, or whose slab meets the wing bolt's band
     (`_bolt_band_m`, R38) are dropped, so no former meets the socket or the bolt.
+    Behind a blunt nose they start where its side plates end (`nose_mount.nose_former_m`).
     In a flat pod also those that a tray needs to stand on two formers (`slider_mounts`).
     The forward socket former's extra sheets (`box`, flat pods) stand ahead of its station and count as part of it.
     Mandatory stations closer than STATION_MERGE_M, a wing box ahead of the firewall or aft of the boom root (or the
     pod's end) raise `KitUnavailable`."""
     length, t = layout.fuselage_length_m, settings.sheet_for("former").thickness_m
     first, last = FIRST_FORMER_FRACTION * length, TAIL_BOOM_START_FRACTION * length
+    if layout.pod.has_blunt_nose:  # the first one closes the nose's side plates, a lap behind the camera
+        first = nose_former_m(layout, settings, components) - FORMER_PITCH_M
     if layout.tail_boom is not None:
         last = min(last, layout.tail_boom.x_start_m - t)  # a former slab never reaches the boom root
     count = math.floor((last - first) / FORMER_PITCH_M + STATION_EPS) + 1

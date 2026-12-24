@@ -18,7 +18,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit import KitPart, part_solid
-from src.tools.fabrication.nose_mount import CHEEK_PREFIX, LEAST_LAP_M
+from src.tools.fabrication.nose_mount import BOX_LABELS, CHEEK_PREFIX, LEAST_LAP_M
 from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M
 from src.units import MM_PER_M
 
@@ -46,6 +46,19 @@ def _is_led_past(parts: Sequence[KitPart], firewall_m: tuple[float, float], crut
                 and any(abs(x - cheek.max.X) <= FIT_EPS_M for x in formers)
                 and max(abs(cheek.min.Y), abs(cheek.max.Y)) <= half_m + FIT_EPS_M)
     return len(cheeks) == 2 and cheeks[0].min.Y * cheeks[1].min.Y < 0.0 and all(holds(cheek) for cheek in cheeks)
+
+
+def _is_on_a_box(parts: Sequence[KitPart], plate: KitPart, firewall: Sequence[KitPart],
+                 settings: FabricationSettings) -> bool:
+    """A box (`nose_mount`) joins the motor's plate to the firewall, as cut: its front lies against the plate, and both
+    its sides reach from that front through all of the firewall."""
+    held = {p.label: _box(p, settings) for p in parts if p.label in BOX_LABELS}
+    if len(held) < len(BOX_LABELS):
+        return False
+    front, sides = held[BOX_LABELS[0]], [held[label] for label in BOX_LABELS[1:]]
+    back_m = max(_box(p, settings).max.X for p in firewall)
+    return abs(front.min.X - _box(plate, settings).max.X) <= FIT_EPS_M and all(
+        side.min.X <= front.min.X + FIT_EPS_M and side.max.X >= back_m - FIT_EPS_M for side in sides)
 
 
 def crutch_gap_m(parts: Sequence[KitPart], settings: FabricationSettings) -> float:
@@ -82,6 +95,10 @@ def mount_fault(parts: Sequence[KitPart], settings: FabricationSettings,
     if abs(off_m) > FIT_EPS_M:
         where = "ahead of" if off_m > 0.0 else "inside"
         faults += [f"the motor stands {abs(off_m) * MM_PER_M:.1f} mm {where} its plate"]
+    ahead_m = min(_box(p, settings).min.X for p in firewall) - _box(plate, settings).max.X
+    if ahead_m > FIT_EPS_M and not _is_on_a_box(parts, plate, firewall, settings):
+        faults += [f"the motor's plate stands {ahead_m * MM_PER_M:.0f} mm ahead of the firewall with nothing between "
+                   "them"]
     gap_m = crutch_gap_m(parts, settings)
     if gap_m > 0.0:
         faults += [f"the crutch starts {gap_m * MM_PER_M:.0f} mm behind the firewall, so nothing carries the motor's "

@@ -115,7 +115,7 @@ def chin_payload(bom: SelectedBOM, layout: AircraftLayout, hand_launched: bool =
     p = bom.built_payload
     front: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m
     if layout.pod.has_blunt_nose:  # behind the firewall's two sheets
-        front = layout.pod.nose_radius_m + 2 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + COMPONENT_GAP_M
+        front = layout.pod.nose_length_m + 2 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + COMPONENT_GAP_M
     x: float = front + p.length_m / 2
     z: float = _chin_z_m(layout, x, p.height_m, hand_launched)
     return PlacedComponent(PAYLOAD_NAME, "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)

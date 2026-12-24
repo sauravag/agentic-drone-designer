@@ -6,9 +6,10 @@ most 1 / throttle^3 as large. The thrust is then under that of an ideal propelle
 g1 that gives about 21 N, where the propeller's table gives 8. The checks have the room for it.
 
 **The ground.** The nose wheel's loads of 14 CFR 23.499, and the nose slapping down on it: the part of the aircraft's
-mass that moves with the nose, at the sink rate of 14 CFR 23.473, stopped by the bending of the wire. And the whole
-aircraft running into something nose first at that same speed. No nose survives running in at flying speed, and none is
-checked for it."""
+mass that moves with the nose, at the sink rate of 14 CFR 23.473, stopped by the leg's spring in its travel
+(`nose_leg_strength`: the push is the spring's peak). And the whole aircraft running into something nose first at that
+same speed, stopped by what is crushed ahead of the firewall (NOSE_CRUSH_BASIS), whose push is taken to grow evenly too,
+so to peak at twice its mean. No nose survives running in at flying speed, and none is checked for it."""
 
 import math
 from dataclasses import dataclass
@@ -16,10 +17,12 @@ from typing import Final, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
+from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, NoseLeg, nose_leg
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
+from src.tools.fabrication.nose_leg_strength import LegSpring, LegWire, leg_spring, leg_wire
 from src.tools.fabrication.tubes import KitUnavailable
 from src.tools.fabrication.yaw_inertia import pitch_radius_m
 from src.tools.gear import GearInputs, PropellerDisc, landing_gear
@@ -27,11 +30,11 @@ from src.tools.sizing.aero_model import air_properties
 from src.units import G0, MIN_TO_S
 
 RPM_TO_RAD_S: Final[float] = 2.0 * math.pi / MIN_TO_S
-STOP_M: Final[float] = 0.020
-STOP_BASIS: Final[str] = (
-    "stand-in, 2026-12-24: the way in which the nose comes to rest at the sink rate, half the 40 mm of the smallest "
-    "foam nose block of the foam kits. No figure for a small nose gear was found "
-    "(`load_case_basis.GEAR_STROKE_M_BASIS`)")
+NOSE_CRUSH_M: Final[float] = 0.030
+NOSE_CRUSH_BASIS: Final[str] = (
+    "stand-in, 2026-12-24: 30 mm. With a motor in the nose its hollow plastic spinner, which the build sheet asks for "
+    "with at least 40 mm of length, crushed by three quarters; without one half of the 60 mm of soft foam. Neither was "
+    "crushed in a test")
 NOSE_WHEEL_VERTICAL: Final[float] = 2.25
 NOSE_WHEEL_AFT: Final[float] = 0.8
 NOSE_WHEEL_SIDE: Final[float] = 0.7
@@ -50,8 +53,7 @@ YAW_RATE_BASIS: Final[str] = (
     "14 CFR 23.371(a)(2), 1-1-11 edition (historical), read 2026-12-24 (govinfo.gov, sec23-371)")
 PROPELLER_SHARE: Final[float] = 0.5
 PROPELLER_SHARE_BASIS: Final[str] = (
-    "stand-in: half the mass of motor, propeller and speed controller turns as the propeller, a slender rod. g1's has "
-    "0.14 of it, g1_vtail's 0.20")
+    "stand-in: half the mass of motor and propeller turns as the propeller, a slender rod. g1's has 0.18 of it")
 
 
 @dataclass(frozen=True)
@@ -78,8 +80,11 @@ class NoseLoads:
     motor: Optional[MotorLoads]
     leg: Optional[NoseLeg]
     wheel: tuple[WheelLoad, ...]
-    run_in_n: float  # all of the aircraft stopped along the pod
-    stop_ms2: float  # the deceleration in both landing cases
+    run_in_n: float  # all of the aircraft stopped along the pod, at its peak
+    stop_ms2: float  # the peak deceleration of what hangs in the nose, in both landing cases
+    static_n: float = 0.0  # what the nose wheel carries standing
+    spring: Optional[LegSpring] = None
+    wire: Optional[LegWire] = None
 
 
 def _hardest_point(sizing: SizingOutput) -> Optional[tuple[float, float, float]]:
@@ -110,11 +115,16 @@ def motor_loads(sizing: SizingOutput, layout: AircraftLayout,
     return MotorLoads(thrust_n, full_w / speed, inertia * speed * YAW_RATE_RAD_S, motor.mass_kg, motor.center_m[0])
 
 
-def _moving_mass_kg(sizing: SizingOutput, layout: AircraftLayout, ahead_m: float) -> float:
-    """The mass that a push `ahead_m` in front of the centre of gravity has to stop; all of it when nothing says how the
-    mass lies."""
+def _balance(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[mp.MassItem]) -> tuple[float, float]:
+    """(centre of gravity, radius of gyration in pitch) of the parts and what is packed, `masses`; what they lack of the
+    aircraft's mass is taken to lie as they do. Without any the centre is taken at the wing's aerodynamic centre, a
+    little ahead of a balanced design's, and the radius from sizing's pieces."""
+    held = [item for item in masses if item.mass_kg > 0.0]
+    if held:
+        whole = mp.combine(held)
+        return whole.cg_m[0], math.sqrt(float(whole.inertia_kgm2[1][1]) / whole.mass_kg)
     radius = pitch_radius_m(sizing, layout)
-    return sizing.mtow_kg if radius is None else sizing.mtow_kg / (1.0 + (ahead_m / radius) ** 2)
+    return layout.wing.x_ac_m, math.inf if radius is None else radius
 
 
 def _static_share(contacts: Sequence[tuple[float, bool]], x_cg_m: float) -> float:
@@ -125,21 +135,25 @@ def _static_share(contacts: Sequence[tuple[float, bool]], x_cg_m: float) -> floa
 
 
 def nose_loads(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
-               settings: FabricationSettings) -> NoseLoads:
-    """The centre of gravity is taken at the wing's aerodynamic centre: a balanced design has it a little behind, which
-    puts less on the nose wheel."""
-    stop = LANDING_SINK_RATE_FLOOR_MS**2 / (2.0 * STOP_M)
-    x_cg, prop = layout.wing.x_ac_m, layout.propeller
+               settings: FabricationSettings, masses: Sequence[mp.MassItem] = ()) -> NoseLoads:
+    """`masses`: the kit's parts and what is packed in it (`_balance`)."""
+    speed = LANDING_SINK_RATE_FLOOR_MS
+    run_in_ms2 = speed**2 / NOSE_CRUSH_M
+    (x_cg, radius), prop = _balance(sizing, layout, masses), layout.propeller
     disc = PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m)
     # On the pod the kit is built on, which the pod search has not written into the sizing yet.
     inputs = GearInputs(sizing.launch_method, layout.pod, sizing.mean_chord_m, sizing.wingspan_m, x_cg, disc)
     gear = landing_gear(inputs)
-    leg = nose_leg(layout, gear)
-    wheel: tuple[WheelLoad, ...] = ()
-    if leg is not None:
-        static = sizing.mtow_kg * G0 * _static_share([(c.x_m, c.steerable) for c in gear.contacts], x_cg)
-        up, slap = NOSE_WHEEL_VERTICAL * static, _moving_mass_kg(sizing, layout, x_cg - leg.x_m) * stop
-        wheel = (WheelLoad("the nose wheel dragged", up, NOSE_WHEEL_AFT * up, 0.0),
-                 WheelLoad("the nose wheel pushed sideways", up, 0.0, NOSE_WHEEL_SIDE * up),
-                 WheelLoad("the nose slapping down", slap, LANDING_DRAG * slap, 0.0))
-    return NoseLoads(motor_loads(sizing, layout, components), leg, wheel, sizing.mtow_kg * stop, stop)
+    leg, motor = nose_leg(layout, gear), motor_loads(sizing, layout, components)
+    if leg is None:
+        return NoseLoads(motor, None, (), sizing.mtow_kg * run_in_ms2, run_in_ms2)
+    static = sizing.mtow_kg * G0 * _static_share([(c.x_m, c.steerable) for c in gear.contacts], x_cg)
+    moving = sizing.mtow_kg / (1.0 + ((x_cg - leg.x_m) / radius) ** 2)  # what moves with the nose
+    spring = leg_spring(moving, speed, static, settings)
+    up, slap = NOSE_WHEEL_VERTICAL * static, spring.peak_n
+    wheel = (WheelLoad("the nose wheel dragged", up, NOSE_WHEEL_AFT * up, 0.0),
+             WheelLoad("the nose wheel pushed sideways", up, 0.0, NOSE_WHEEL_SIDE * up),
+             WheelLoad("the nose slapping down", slap, LANDING_DRAG * slap, 0.0))
+    wire = leg_wire(leg, slap, LANDING_DRAG * slap, settings)
+    stop_ms2 = max(run_in_ms2, slap / moving)
+    return NoseLoads(motor, leg, wheel, sizing.mtow_kg * run_in_ms2, stop_ms2, static, spring, wire)

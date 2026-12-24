@@ -28,6 +28,7 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
+from src.tools.aero_cad.nose_gear import nose_fittings
 from src.tools.aero_cad.placed import HAND_LAUNCH
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, AircraftLayout, layout_from_sizing
 from src.tools.electrical.placement import AvionicsPlacementError, external_avionics
@@ -84,7 +85,7 @@ def _fixed_parts(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
     hybrid = components.hybrid_parts(sizing, bom, layout, layout.wing.x_ac_m)
     motor, lift = components.cruise_motor(bom, layout), components.vtol_motors(bom, layout)
     item = clear_payload(sizing, bom, layout, [motor, *hybrid, *lift], hybrid, settings)
-    parts = [motor, item, *hybrid, *lift]
+    parts = [motor, item, *hybrid, *lift, *nose_fittings(bom, layout)]
     try:
         return [*parts, *external_avionics(bom, layout, item)]
     except AvionicsPlacementError:

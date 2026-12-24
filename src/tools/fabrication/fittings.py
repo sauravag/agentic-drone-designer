@@ -211,6 +211,8 @@ def cruise_motor_plate(
     if at_boom_end:
         return _boom_end_mount(motor, layout, settings)
     front = firewall_station(layout, settings, components) - settings.sheet_for("plate").thickness_m
+    if layout.pod.has_blunt_nose:  # on the box ahead of the firewall (`nose_mount`)
+        front = motor.x_max
     if front < motor.x_max - FIT_EPS_M:
         raise KitUnavailable("MP-C: the cruise motor reaches back into its mount plate")
     outline = motor_plate_outline(motor_plate_diameter_m(motor.size_m[1]))

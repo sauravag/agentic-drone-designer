@@ -176,6 +176,18 @@ class Strap:
 
 
 @dataclass(frozen=True)
+class BoughtPart:
+    """Something in the kit that is bought or shaped by hand: its mass (0 where it is booked elsewhere), its place and
+    what the shopping list says."""
+
+    label: str
+    mass_kg: float
+    center_m: Vec3
+    size_m: Vec3
+    words: str
+
+
+@dataclass(frozen=True)
 class Kit:
     parts: tuple[KitPart, ...]
     tubes: tuple[TubePart, ...]
@@ -199,6 +211,7 @@ class Kit:
     tabs: Optional["TabGeometry"] = None  # a flat pod's wing box as cut (`flat_box_geometry`); None on a round pod
     landing: Optional["LandingReport"] = None  # a flat foam aircraft's belly landing (`landing_checks`)
     straps: tuple[Strap, ...] = ()  # a flat pod's, over the battery
+    extras: tuple[BoughtPart, ...] = ()  # in a blunt nose (`nose_extras`)
     nose: Optional["MountReport"] = None  # what a blunt nose holds (`nose_checks`)
     mounts: Optional["MountReport"] = None  # what holds a flat pod's contents (`slider_mounts`)
 

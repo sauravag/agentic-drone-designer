@@ -46,6 +46,7 @@ from src.tools.aero_cad.camera_fit import CameraFit, camera_fit, camera_note
 from src.tools.aero_cad.clearance import PropClearance, prop_clearance
 from src.tools.aero_cad.layout import AircraftLayout, PropellerStation
 from src.tools.aero_cad.mesh_export import export_viewer_model
+from src.tools.aero_cad.nose_gear import nose_fittings
 from src.tools.aero_cad.oml import load_aircraft_oml
 from src.tools.aero_cad.packing_errors import (  # noqa: F401  (re-exported for callers)
     CADPackingError,
@@ -306,7 +307,8 @@ def _fixed_parts(bom: SelectedBOM, layout: AircraftLayout, item: PlacedComponent
     """Every part at a fixed station with the payload `item` where it was placed (the GPS mast keeps clear of it, and of
     a flat pod's hatch `lids`)."""
     motor, hybrid, lift = others
-    return [motor, item, *hybrid, *lift, *placement.external_avionics(bom, layout, item, lids)]
+    return [motor, item, *hybrid, *lift, *nose_fittings(bom, layout),
+            *placement.external_avionics(bom, layout, item, lids)]
 
 
 def _with_keepouts(airframe: _Airframe, design: _Design, settings: FabricationSettings) -> _Airframe:

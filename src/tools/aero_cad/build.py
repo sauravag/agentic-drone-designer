@@ -24,7 +24,8 @@ from src.tools.aero_cad.cad_packer import (
     log_strike,
     pack_layout,
 )
-from src.tools.aero_cad.components import required_fuselage_length_m
+from src.tools.aero_cad.camera_fit import camera_open_m2
+from src.tools.aero_cad.components import HAND_LAUNCH, payload, required_fuselage_length_m
 from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, WING_STATION_BOUNDS, WING_STATION_SCAN,
                                        AircraftLayout, layout_from_sizing)
 from src.tools.electrical.ampacity import WiringError
@@ -370,8 +371,9 @@ def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: fl
     from src.tools.aero_cad import openvsp_builder  # needs the compiled OpenVSP API
 
     def analyse(layout: AircraftLayout) -> OmlAnalysis:
+        camera = payload(bom, layout, hand_launched=sizing.launch_method == HAND_LAUNCH)
         return OmlAnalysis(*openvsp_builder.analyse_layout(layout, sizing, cruise_altitude_m, out_dir,
-                                                           temperature_offset_c))
+                                                           temperature_offset_c, camera_open_m2([camera], layout)))
 
     design: BalancedDesign = balance_design(sizing, bom, analyse, settings=settings)
     if design.iterations != design.total_iterations:  # best attempt was not the last: rewrite its OML files

@@ -29,10 +29,11 @@ from src.tools.clearances import (COMPONENT_GAP_M, MIN_WEB_M, SHELL_FIT_FRACTION
                                   TANK_SECTION_FRACTION, TANK_ULLAGE_FACTOR, former_reach_m)
 from src.tools.electrical.avionics_boxes import battery_group_size, bay_boxes, bay_layouts
 from src.tools.sizing.aero_model import fuselage_drag_area_m2
-from src.tools.sizing.pod_shape import BLUNT_NOSE_RADIUS_M, POD_PROFILE, PodSection, PodShape
+from src.tools.sizing.pod_shape import NOSE_LENGTH_M, POD_PROFILE, PodSection, PodShape
 
 Box = tuple[float, float, float]  # (length, width, height)
 CONSTANT_SECTION_SHARE: Final[float] = POD_PROFILE[2][0] - POD_PROFILE[1][0]  # of the pod's length
+NOSE_WITHIN_M: Final[float] = 0.022  # of a blunt nose: so much takes no more length than a pointed one's taper
 PAYLOAD_SPARE_GAPS: Final[int] = 1  # beyond the one every part brings: the sliders' run keeps its own end gap beside it
 CORNER_PASSES: Final[int] = 40  # each pass shrinks the height's error by at least a third: far below a micrometre
 ARRANGEMENT_BASIS: Final[str] = (
@@ -65,7 +66,7 @@ class PodContents:
     payload: Optional[Box]
     generator: Optional[Box]
     fuel_m3: float
-    has_nose_camera_on_wheels: bool = False  # such a pod's nose is blunt (`PodShape.nose_radius_m`)
+    has_nose_camera_on_wheels: bool = False  # such a pod's nose is blunt (`PodShape.nose_length_m`)
 
     def __post_init__(self) -> None:
         sides = [side for box in (self.battery_group, self.bay, self.payload, self.generator) if box for side in box]
@@ -184,13 +185,14 @@ def _length_m(contents: PodContents, width_m: float, height_m: float, kit_built:
 def pod_for(contents: PodContents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0) -> PodShape:
     """The smallest flat pod that holds the contents, at least `min_width_m` wide. `length_factor` lengthens it; one
     below 1 changes nothing, since the contents would no longer fit. A kit pod always takes the default fabrication
-    settings' margins (KIT_MARGINS), not the run's own. A blunt nose makes the pod no shorter than a pointed one would:
-    the room it frees goes to the tail boom's root."""
+    settings' margins (KIT_MARGINS), not the run's own. A blunt nose makes the pod as much longer as it reaches past
+    NOSE_WITHIN_M, so that what lies behind the firewall keeps its room, the tail boom's root with it."""
     if not (math.isfinite(length_factor) and length_factor > 0.0):
         raise ValueError(f"the pod's length factor must be positive and finite, got {length_factor!r}")
     width, height = (_kit_section_m if kit_built else _shell_section_m)(contents, min_width_m)
-    return PodShape.flat(width, height, max(1.0, length_factor) * _length_m(contents, width, height, kit_built),
-                         BLUNT_NOSE_RADIUS_M if contents.has_nose_camera_on_wheels else 0.0)
+    has_nose: bool = contents.has_nose_camera_on_wheels
+    return PodShape.flat(width, height, max(1.0, length_factor) * _length_m(contents, width, height, kit_built)
+                         + (NOSE_LENGTH_M - NOSE_WITHIN_M if has_nose else 0.0), NOSE_LENGTH_M if has_nose else 0.0)
 
 
 # ------------------------------------------------------------------------------------- arrangements ---

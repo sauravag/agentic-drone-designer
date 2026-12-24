@@ -31,7 +31,7 @@ from src.tools.fabrication.tubes import TubeStock, all_refused, plate_loads  # n
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.pod_contents import PodContents, best_pod, pod_for  # noqa: E402
 from src.tools.sizing.pod_record import joint_record_of, sized_pod  # noqa: E402
-from src.tools.sizing.pod_shape import BLUNT_NOSE_RADIUS_M, PodShape  # noqa: E402
+from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape  # noqa: E402
 from src.tools.sizing.wing_seat import WingJoint, least_pod_width_m  # noqa: E402
 from tests.pod_fixtures import FLAT_CASES, S, closed_design, contents_design, flat_kit, on_pod  # noqa: E402
 from tests.reference_designs import CASES as REQUIREMENTS  # noqa: E402
@@ -39,9 +39,12 @@ from tests.reference_designs import CASES as REQUIREMENTS  # noqa: E402
 CASES: Final[tuple[str, ...]] = tuple(FLAT_CASES)
 POINTED_WITH_A_MOTOR: Final[tuple[str, ...]] = ("g1_hand",)
 RUNWAY: Final[tuple[str, ...]] = ("g1", "g1_vtail")  # a camera under the nose and wheels: a blunt nose
-# The boom's mounts by hand (pod-ends-study.md): the push on BM-1 and BM-2, N, and BM-2's glue over its limit
+# The boom's mounts by hand (pod-ends-study.md): the push on BM-1 and BM-2, N, and BM-2's glue over its limit. Its two
+# on wheels had pods 38 mm shorter (41 and 65 N, 105 and 146 N). On the longer ones 22.8 mm less boom is free: that
+# takes push x 22.8 mm off the moment, 23.8 N and 0.54 N m of 2.65 on g1, 41.8 N and 0.95 of 6.25 on g1_vtail.
+# Each newton less on BM-2 takes 1.5 / (129 mm of edge x 3 mm x 0.38 MPa) off its glue: 0.17 of 1.49 and 0.30 of 4.3.
 BOOM_END: Final[dict[str, tuple[float, float, float]]] = {
-    "g1": (41.0, 65.0, 1.49), "g1_vtail": (105.0, 146.0, 4.3), "g1_epp_hand": (374.0, 453.0, 15.0),
+    "g1": (24.0, 48.0, 1.32), "g1_vtail": (74.0, 116.0, 4.0), "g1_epp_hand": (374.0, 453.0, 15.0),
     "g1_hand": (456.0, 562.0, 12.8)}
 SEED: Final[int] = 9
 RANDOM_CASES: Final[int] = 300
@@ -59,8 +62,8 @@ class Found:
 
 
 def _blunt(pod: PodShape) -> PodShape:
-    """The pod as the search starts from it on wheels: the fixtures' sizing still gives a pointed one."""
-    return dataclasses.replace(pod, nose_radius_m=BLUNT_NOSE_RADIUS_M)
+    """The pod as the search starts from it on wheels: the fixtures' sizing still gives a pointed one, 38 mm shorter."""
+    return dataclasses.replace(pod, nose_length_m=NOSE_LENGTH_M, length_m=pod.length_m + 0.038)
 
 
 @pytest.fixture(scope="module")
@@ -415,8 +418,9 @@ def test_the_growth_for_the_wrap_is_a_flat_pods_width_and_costs_skin(found: dict
 @pytest.mark.parametrize("fit", [True, False])
 def test_a_pod_as_the_contents_leave_it_fits_the_kit_unless_the_wrap_does_not(fit: bool) -> None:
     sizing, bom = contents_design("g1")
-    assert kit_pod.pod_fits_kit(sizing, bom, sized_pod(sizing), S, fit_overwrap=fit) is not fit
-    assert kit_pod.pod_fits_kit(sizing, bom, sized_pod(sizing).widened_to(0.1123), S, fit_overwrap=fit)
+    pod = _blunt(sized_pod(sizing))
+    assert kit_pod.pod_fits_kit(sizing, bom, pod, S, fit_overwrap=fit) is not fit
+    assert kit_pod.pod_fits_kit(sizing, bom, pod.widened_to(0.1123), S, fit_overwrap=fit)
 
 
 @pytest.fixture

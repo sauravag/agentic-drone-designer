@@ -86,14 +86,23 @@ def fits_section(item: PlacedComponent, layout: AircraftLayout) -> bool:
 PROPELLER_HUB_M: Final[float] = 0.005  # stand-in: half a propeller's hub, on the front of the motor
 
 
+COWL_FRONT_M: Final[float] = 0.028  # half the height of the cowl where it opens for the air: 5 mm round a 40 mm spinner
+MOTOR_AHEAD_M: Final[float] = 0.005  # the motor's front, and the spinner's back, ahead of that
+LEG_ROOM_M: Final[float] = 0.020  # ahead of the firewall, for the blocks of the nose wheel's leg
+
+
 def _motor_group_kg(bom: SelectedBOM) -> float:
     esc_kg: float = bom.cruise_esc.mass_kg if bom.cruise_esc is not None else 0.0
     return bom.cruise_motor.mass_kg + bom.cruise_propeller.mass_kg + esc_kg
 
 
-def _nose_motor_back_m(layout: AircraftLayout) -> float:
-    """The front face of the motor's plate, on the firewall of a blunt nose."""
-    return layout.pod.nose_radius_m - DEFAULT_FABRICATION.sheet_for("plate").thickness_m
+def _nose_motor_back_m(bom: SelectedBOM, layout: AircraftLayout) -> float:
+    """The back of a motor in a blunt nose, on the plate of its box (`fabrication.nose_mount`): so far forward that its
+    spinner goes on with the cowl's outline, and never nearer to the firewall than the nose wheel's leg lets it."""
+    pod, sheet = layout.pod, DEFAULT_FABRICATION.sheet_for("plate").thickness_m
+    share: float = min(2.0 * COWL_FRONT_M / min(pod.width_m, pod.height_m), 1.0)
+    front: float = pod.nose_length_m * (1.0 - math.sqrt(1.0 - share**2)) - MOTOR_AHEAD_M
+    return min(front + bom.cruise_motor.length_m, pod.nose_length_m - LEG_ROOM_M - 2.0 * sheet)
 
 
 def with_bom_propeller(layout: AircraftLayout, bom: SelectedBOM) -> AircraftLayout:
@@ -101,20 +110,20 @@ def with_bom_propeller(layout: AircraftLayout, bom: SelectedBOM) -> AircraftLayo
     a blunt nose the propeller on the front of its motor."""
     station = replace(layout.propeller, diameter_m=bom.cruise_propeller.diameter_m)
     if layout.pod.has_blunt_nose and not station.is_pusher:
-        station = replace(station, x_m=_nose_motor_back_m(layout) - bom.cruise_motor.length_m - PROPELLER_HUB_M)
+        station = replace(station, x_m=_nose_motor_back_m(bom, layout) - bom.cruise_motor.length_m - PROPELLER_HUB_M)
     return replace(layout, propeller=station)
 
 
 def cruise_motor(bom: SelectedBOM, layout: AircraftLayout) -> PlacedComponent:
-    """Cruise motor + propeller + ESC just ahead of the propeller station: a tractor's ahead of the nose bulkhead
-    (x = 0; on a blunt nose on the firewall's plate), a boom-end pusher's between the boom end and the hub (the mount
-    length leaves room for any catalog motor; a longer one runs into the boom and counts as a collision). A
+    """Cruise motor + propeller + ESC just ahead of the propeller station: a tractor's ahead of the nose bulkhead (x =
+    0; on a blunt nose on its box ahead of the firewall), a boom-end pusher's between the boom end and the hub (the
+    mount length leaves room for any catalog motor; a longer one runs into the boom and counts as a collision). A
     pre-matching bom.json has no ESC."""
     m = bom.cruise_motor
     station = layout.propeller
     if layout.pod.has_blunt_nose and not station.is_pusher:
-        x_m = _nose_motor_back_m(layout) - m.length_m / 2
-        return PlacedComponent("cruise_motor", "cylinder", _motor_group_kg(bom),
+        x_m = _nose_motor_back_m(bom, layout) - m.length_m / 2  # its speed controller: `nose_gear.nose_fittings`
+        return PlacedComponent("cruise_motor", "cylinder", m.mass_kg + bom.cruise_propeller.mass_kg,
                                (m.length_m, m.diameter_m, m.diameter_m), (x_m, station.y_m, station.z_m), False)
     mass: float = _motor_group_kg(bom)
     aft_face: float = station.x_m if station.is_pusher else station.x_m - COMPONENT_GAP_M

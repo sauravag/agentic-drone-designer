@@ -157,9 +157,11 @@ def _result_note(report: TabReport, has_test: bool = True) -> str:
 
 
 def _load_test_notes(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geometry: TabGeometry, mount: Mount,
-                     loads: PlateLoads, settings: FabricationSettings) -> tuple[str, ...]:
+                     loads: PlateLoads, settings: FabricationSettings,
+                     components: Sequence[PlacedComponent] = ()) -> tuple[str, ...]:
     try:
-        held = stand(kit.parts, kit.hatches, kit.spar, layout, mount, loads.shear_n, chosen.weight_n, settings)
+        held = stand(kit.parts, kit.hatches, kit.spar, layout, mount, loads.shear_n, chosen.weight_n, settings,
+                     components)
     except NoBlock as exc:
         return (no_load_test_note(exc),)
     blocks = sorted(part.label for part in kit.foam if part.kind in ("nose_block", "belly_pad"))
@@ -194,7 +196,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
     faults += [mount_reason] if mount_reason else []
     report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None, mount_reason)
     return report, geometry, (joint_assembly.order_note(moves),
-                              *_load_test_notes(kit, layout, chosen, geometry, mount, loads, settings))
+                              *_load_test_notes(kit, layout, chosen, geometry, mount, loads, settings, components))
 
 
 def with_box_report(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],

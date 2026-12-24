@@ -11,7 +11,7 @@ loop is added (none is sourced).
 
 import csv
 from pathlib import Path
-from typing import Final, Optional, Sequence
+from typing import Collection, Final, Optional, Sequence
 
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import SelectedBOM
@@ -19,6 +19,7 @@ from src.schemas.propulsion import PropulsionMatch
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.nose_gear import SERVO_NAME as NOSE_SERVO_NAME
 from src.tools.aero_cad.placed import COMPONENT_GAP_M, PlacedComponent
 from src.tools.electrical import placement
 from src.tools.electrical.ampacity import awg_text
@@ -56,6 +57,12 @@ def servo_stations(layout: AircraftLayout) -> dict[str, Vec3]:
     return stations
 
 
+def _servos(layout: AircraftLayout, names: Collection[str]) -> tuple[str, ...]:
+    """Every servo: the surfaces', and the one that steers a nose wheel, where it is packed."""
+    tails = (n for t in layout.tail_surfaces for n in servo_names(t.name, t.control, t.planform.is_symmetric))
+    return (*AILERON_SERVOS, *tails, *((NOSE_SERVO_NAME,) if NOSE_SERVO_NAME in names else ()))
+
+
 def _positions(components: Sequence[PlacedComponent], layout: AircraftLayout) -> dict[str, Vec3]:
     """Every end part's packed position (module docstring)."""
     by_name = {c.name: c for c in components}
@@ -77,8 +84,7 @@ def route_wiring(components: Sequence[PlacedComponent], layout: AircraftLayout, 
     carries, a bus above the wire's insulation rating or a missing end part."""
     names = {c.name for c in components}
     lifts = tuple(sorted(n for n in names if n.startswith("vtol_motor_")))
-    servos = (*AILERON_SERVOS, *(n for t in layout.tail_surfaces
-                                 for n in servo_names(t.name, t.control, t.planform.is_symmetric)))
+    servos = _servos(layout, names)
     inputs = RunInputs(match, avionics, payload_power_w, "generator" in names, lifts, servos, payload_supply)
     return wire_runs(inputs, _positions(components, layout), strict)
 

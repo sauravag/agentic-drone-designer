@@ -46,7 +46,8 @@ from src.tools.aero_cad.stability import (
     VspaeroCases,
     derive_stability,
 )
-from src.tools.sizing.aero_model import (corner_drag_factor, nose_drag_area_m2, surface_drag_factor,
+from src.tools.sizing.aero_model import (MISC_DRAG_FACTOR, camera_drag_area_m2, corner_drag_factor,
+                                         nose_drag_area_m2, surface_drag_factor,
                                          with_surface_drag_factor)
 from src.tools.sizing.pod_shape import PodSection
 from src.tools.sizing.topology import surface_laminar_fraction
@@ -553,7 +554,8 @@ def parasite_cd0(model: VspModel, cond: FlightCondition, wing_material: str = BU
 
 
 def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude_m: float,
-                   out_dir: Path, temperature_offset_c: float = 0.0) -> tuple[AeroStabilityOutput, Path, Path, str]:
+                   out_dir: Path, temperature_offset_c: float = 0.0,
+                   camera_open_m2: float = 0.0) -> tuple[AeroStabilityOutput, Path, Path, str]:
     """Build the OML, export vsp3/STEP, run VSPAERO + ParasiteDrag and derive the stability set. The last
     item names the booms the CAD kernel fused on (`ensure_whole_oml`). Raises
     `packing_errors.OmlNotWatertightError` when the STEP does not hold the whole aircraft."""
@@ -564,8 +566,12 @@ def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude
     cond: FlightCondition = flight_condition(layout, sizing, cruise_altitude_m, temperature_offset_c)
     cases, ref = run_vspaero(model, cond, out_dir / "vspaero")
     cd0: float = parasite_cd0(model, cond, sizing.wing_material, pod_factor=corner_drag_factor(layout.pod))
-    if layout.pod.has_blunt_nose:  # ParasiteDrag does not know its drag
-        cd0 += nose_drag_area_m2(layout.pod) / sizing.wing_area_m2
+    clean: float = cd0  # ParasiteDrag knows neither a blunt nose nor a camera: both as sizing books them
+    if layout.pod.has_blunt_nose:
+        cd0 += MISC_DRAG_FACTOR * nose_drag_area_m2(layout.pod) / sizing.wing_area_m2
+    if camera_open_m2 > 0.0:
+        others_m2: float = clean * sizing.wing_area_m2 / MISC_DRAG_FACTOR
+        cd0 += camera_drag_area_m2(camera_open_m2, others_m2) / sizing.wing_area_m2
     fused: str = ensure_whole_oml(model, layout, step)
     if sizing.cl_cruise is None:
         raise AeroAnalysisError("the sizing record predates the same-CL L/D check; re-run the sizing")

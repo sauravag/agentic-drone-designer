@@ -270,6 +270,7 @@ def _mass_breakdown_kg(kit: Kit, items: Mapping[str, mp.MassItem]) -> list[tuple
     kinds = {**{p.label: "Sheet parts" for p in kit.parts}, **{t.label: "Tubes and rods" for t in kit.tubes},
              **{s.label: "Linear stock" for s in kit.linear}, **{c.label: "Covering" for c in kit.covering},
              **{f.label: "Foam parts" for f in kit.foam}, **{s.label: "Battery strap" for s in kit.straps},
+             **{e.label: "Nose: cowl, leg's spring and steering" for e in kit.extras},
              OVERWRAP_LABEL: "Centreline overwrap", GLUE_NAME: "Glue and hardware allowance"}
     totals: dict[str, float] = {}
     for item in items.values():
@@ -422,7 +423,7 @@ def _hardware(kit: Kit, settings: FabricationSettings) -> list[str]:
     steps = [f"{n}. {step.format(size=bolt.size_name)}" for n, step in enumerate(RETENTION_STEPS, 1)]
     nuts = WING_NUTS.format(size=bolt.size_name)
     fallbacks = fallback_stock_lines(kit, settings)
-    lids = *lid_hardware(kit.hatches), *strap_hardware(kit.straps)
+    lids = *lid_hardware(kit.hatches), *strap_hardware(kit.straps), *(extra.words for extra in kit.extras)
     return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS, *lids)), "", where, "", *steps, "",
             _bolt_strength(kit, settings), *(["", *fallbacks] if fallbacks else [])]
 

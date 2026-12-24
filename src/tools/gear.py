@@ -11,14 +11,19 @@ from src.tools.sizing.pod_shape import PodShape
 
 GEAR_CLEARANCE_FRACTION: Final[float] = 0.25  # extra ground clearance, fraction of the larger radius
 NOSE_GEAR_STATION: Final[float] = 0.12  # fraction of fuselage length
-# A blunt nose (`PodShape.nose_radius_m`): the leg stands in blocks on the firewall's front face (`aero_cad.nose_gear`).
-NOSE_LEG_AHEAD_M: Final[float] = 0.008  # its axis, ahead of that face
-NOSE_WIRE_DIAMETER_M: Final[float] = 0.004
+# A blunt nose (`PodShape.nose_length_m`): the leg slides and turns in blocks on the firewall's front face, a spring
+# round it below them (`aero_cad.nose_gear`).
+NOSE_LEG_AHEAD_M: Final[float] = 0.010  # its axis, ahead of that face
 NOSE_WHEEL_DIAMETER_M: Final[float] = 0.040
 NOSE_WHEEL_GAP_M: Final[float] = 0.005  # from the wheel to the propeller, the camera and anything else
+NOSE_LEG_TRAVEL_M: Final[float] = 0.035  # how far the spring lets the leg slide up
+NOSE_SPRING_ROOM_M: Final[float] = 0.062  # the longest spring that fits between the lower block and its collar
+NOSE_COLLAR_M: Final[float] = 0.006  # that collar, at or above the wheel's top
+NOSE_TIP_GROUND_M: Final[float] = 0.010  # from the propeller's tip to the ground with the nose leg all the way in
 NOSE_WHEEL_BASIS: Final[str] = (
-    "stand-ins, 2026-12-24: a bought 40 mm wheel on a 4 mm steel wire, its axis 8 mm ahead of the firewall, 5 mm clear "
-    "of everything. No rule for the wheel of an aircraft of 3 to 4 kg was found; a larger one needs a taller gear")
+    "stand-ins, 2026-12-24: a bought 40 mm wheel, 5 mm clear of everything, on a leg whose axis stands 10 mm ahead of "
+    "the firewall; 35 mm of travel, 10 mm left under the propeller's tip at the end of it. No rule for the wheel of an "
+    "aircraft of 3 to 4 kg was found; a larger one needs a taller gear")
 MAIN_GEAR_AFT_OF_CG_CHORDS: Final[float] = 0.15
 TIP_BACK_ANGLE_DEG: Final[float] = 15.0  # main gear aft of the CG by at least h_cg * tan(15 deg)
 MAIN_GEAR_TRACK_FRACTION: Final[float] = 0.15  # of wingspan, each side
@@ -67,16 +72,21 @@ class GearInputs:
 
 def nose_leg_x_m(pod: PodShape) -> float:
     """Where the nose wheel's leg stands."""
-    return pod.nose_radius_m - NOSE_LEG_AHEAD_M if pod.has_blunt_nose else NOSE_GEAR_STATION * pod.length_m
+    return pod.nose_length_m - NOSE_LEG_AHEAD_M if pod.has_blunt_nose else NOSE_GEAR_STATION * pod.length_m
 
 
-def _wheel_under_propeller_m(inputs: GearInputs) -> float:
-    """The leg with which a propeller ahead of a blunt nose clears the top of the nose wheel right behind it, standing
-    level; 0 for any other design."""
-    prop = inputs.propeller
-    if not inputs.pod.has_blunt_nose or prop.x_m > inputs.pod.nose_radius_m:
+def _sprung_leg_height_m(inputs: GearInputs, x_main_m: float) -> float:
+    """The leg that a blunt nose needs: long enough for its spring and wheel under the pod, and for the tip of a
+    propeller in the nose to stay NOSE_TIP_GROUND_M off the ground with the nose leg all the way in and the main wheels,
+    at `x_main_m`, standing; 0 for any other design."""
+    pod, prop = inputs.pod, inputs.propeller
+    if not pod.has_blunt_nose:
         return 0.0
-    return prop.diameter_m / 2 - prop.z_m + NOSE_WHEEL_DIAMETER_M + NOSE_WHEEL_GAP_M
+    height: float = 0.5 * pod.height_m + NOSE_SPRING_ROOM_M + NOSE_COLLAR_M + NOSE_WHEEL_DIAMETER_M
+    if prop.x_m > pod.nose_length_m:
+        return height
+    lever: float = (x_main_m - prop.x_m) / (x_main_m - nose_leg_x_m(pod))
+    return max(height, 0.5 * prop.diameter_m - prop.z_m + NOSE_TIP_GROUND_M + NOSE_LEG_TRAVEL_M * lever)
 
 
 def _rotation_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
@@ -100,7 +110,7 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
     """The one landing-gear rule, in structural axes (x aft of nose, y right, z up; fuselage axis at z = 0).
     hand launch: no gear. Otherwise a tricycle whose leg is the tallest of: the ground clearance of the larger of
     the pod's height and the propeller (`base`), the level propeller clearance (vertical), or the clearance at
-    the rotation angle (runway); with a propeller ahead of a blunt nose also tall enough for the nose wheel under it."""
+    the rotation angle (runway); under a blunt nose also tall enough for the nose leg's spring and its travel."""
     if inputs.launch == "hand":
         return GearGeometry("none", (), 0.0)
     radius: float = max(inputs.pod.height_m, inputs.propeller.diameter_m) / 2
@@ -111,7 +121,7 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
         needed: float = (1 + PROP_TIP_CLEARANCE_FRACTION) * prop.diameter_m / 2 - prop.z_m
     else:
         needed = _rotation_leg_height_m(inputs, x_main_min)
-    height: float = max(base, needed, _wheel_under_propeller_m(inputs))
+    height: float = max(base, needed, _sprung_leg_height_m(inputs, x_main_min))
     aft: float = max(MAIN_GEAR_AFT_OF_CG_CHORDS * inputs.mean_chord_m,
                      height * math.tan(math.radians(TIP_BACK_ANGLE_DEG)))
     x_main: float = inputs.x_cg_m + aft

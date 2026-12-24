@@ -1,9 +1,10 @@
 """How far a camera outside the pod stands out of a flat-sided one, in words for the build sheet and the CAD record (SI,
 aircraft frame). Nothing here moves the camera: `placed.chin_payload` puts it where it is.
 
-No drag is booked for what stands out: sizing's and the CAD step's drag sums know the pod, the wing, the tails and the
-booms, but no payload (`sizing.aero_model`). So the words say that too."""
+The CAD step books drag for what stands out of a flat pod (`camera_open_m2`, `sizing.aero_model.CAMERA_DRAG_BASIS`).
+Sizing takes the same area once it designs flat pods. A round pod's camera has no drag of its own."""
 
+import math
 from dataclasses import dataclass
 from typing import Final, Optional, Sequence
 
@@ -12,11 +13,12 @@ from src.tools.aero_cad.placed import HAND_LAUNCH, PAYLOAD_NAME, PlacedComponent
 from src.tools.gear import GearGeometry, nose_leg_x_m
 from src.units import MM_PER_M
 
+OPEN_LOOKS: Final[int] = 400  # slices of the camera's silhouette
 SEEN_M: Final[float] = 0.0005  # less than this is not worth a word
 CAMERA_GROUND_M: Final[float] = 0.040
 CAMERA_GROUND_BASIS: Final[str] = "a design choice, controller's brief of 2026-12-24 (Task 11b): no source for it"
-NO_DRAG_TEXT: Final[str] = ("The drag of what stands out is not counted anywhere: speed and endurance are a little "
-                            "optimistic")
+DRAG_TEXT: Final[str] = "The camera's drag is counted, by a stand-in: 0.30 of the area that stands out"
+
 
 
 @dataclass(frozen=True)
@@ -81,11 +83,30 @@ def camera_fit(components: Sequence[PlacedComponent], layout: AircraftLayout,
     top, low, side = z + 0.5 * high, z - 0.5 * high, abs(y) + 0.5 * wide
     nose, half = pod.min_section(camera.x_min, camera.x_max), pod.full_section.half_height_m
     has_wheels = gear is not None and gear.kind != "none"
-    return CameraFit(max(0.0, top - half), max(0.0, -half - low),
-                     (max(0.0, top - nose.half_height_m), max(0.0, -nose.half_height_m - low),
-                      max(0.0, side - nose.half_width_m)),
+    out = (max(0.0, top - nose.half_height_m), max(0.0, -nose.half_height_m - low), max(0.0, side - nose.half_width_m))
+    is_full = pod.has_blunt_nose  # behind its nose: what hangs below the pod is said once
+    return CameraFit(max(0.0, top - half), max(0.0, -half - low), (0.0, 0.0, 0.0) if is_full else out,
                      gear.leg_height_m + low if gear is not None and has_wheels else None,
                      has_wheels and _meets_leg(camera, layout))
+
+
+def camera_open_m2(components: Sequence[PlacedComponent], layout: AircraftLayout) -> float:
+    """How much of a camera outside a flat pod stands in the air stream: its silhouette from ahead, a box with a ball as
+    wide as itself at the bottom, less the pod's own section where the camera starts. 0 in a round pod, whose drag never
+    counted it."""
+    camera = _camera(components)
+    if camera is None or layout.pod.is_round:
+        return 0.0
+    (_, y, z), (_, wide, high) = camera.center_m, camera.size_m
+    radius, low = 0.5 * wide, z - 0.5 * high
+    section, step = layout.pod.section_at(camera.x_min), high / OPEN_LOOKS
+    open_m2 = 0.0
+    for k in range(OPEN_LOOKS):
+        at = low + (k + 0.5) * step
+        below = max(low + radius - at, 0.0)
+        half, hidden = math.sqrt(max(radius**2 - below**2, 0.0)), section.half_width_at(at)
+        open_m2 += step * (max(half - y - hidden, 0.0) + max(half + y - hidden, 0.0))
+    return open_m2
 
 
 def camera_note(fit: Optional[CameraFit]) -> Optional[str]:
@@ -108,4 +129,4 @@ def camera_note(fit: Optional[CameraFit]) -> Optional[str]:
                   if not fit.hits_the_ground else "With the wheels down it reaches the ground: do not fly this design"]
     if fit.leg_inside:
         parts += ["The nose wheel's leg stands inside it: do not fly this design"]
-    return ". ".join((*parts, NO_DRAG_TEXT))
+    return ". ".join((*parts, DRAG_TEXT))

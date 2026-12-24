@@ -8,7 +8,12 @@ wheel's leg and the camera, and leads their loads into the pod past the camera, 
   Their tabs go through both sheets of the firewall. They stand in notches in the crutch's edges, which starts behind
   the camera, and are glued to it, to the former and in their whole length to the cover.
 - `NS-R1`... `NS-L6`: strips in the corners between a cheek and the firewall (1, 2), the first former (3, 4) and the
-  crutch (5, 6).
+  crutch (5, 6). The upright ones are three sheets thick (`NS-R1`, `NS-R1b`, `NS-R1c`): they hold the cheeks square to
+  the firewall and the former when the nose is pushed sideways.
+- `MB-F`, `MB-R`, `MB-L`: the box that holds a motor in the nose ahead of the firewall: a front plate, on which `MP-C`
+  is glued, and two sides on edge, tabbed into it and through the firewall. The wire of the nose wheel's leg passes
+  between them.
+- `NV-1`: the shelf of the steering servo, tabbed through the firewall.
 - `CM-1`: the camera's plate, flat above it, on four hangers `CM-R1`, `CM-R2`, `CM-L1`, `CM-L2` glued on the cheeks,
   whose tabs go up through it. The camera is screwed on from above through holes in the cover.
 
@@ -19,7 +24,9 @@ from typing import Final, Optional, Sequence
 
 import build123d as bd
 
-from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME
+from src.schemas.fabrication import FabricationSettings
+from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, SERVO_NAME, pitot_tube
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
 from src.tools.clearances import COMPONENT_GAP_M, MIN_WEB_M
 from src.tools.fabrication.formers import Frame, overlaps, plane_location, station_location
@@ -36,17 +43,29 @@ CAMERA_PLATE: Final[str] = "CM-1"
 HANGER_PREFIXES: Final[tuple[str, str]] = ("CM-R", "CM-L")
 FIREWALL_LABELS: Final[tuple[str, str]] = ("FW-1a", "FW-1b")
 FAMILY: Final[str] = "plate"
+BOX_LABELS: Final[tuple[str, str, str]] = ("MB-F", "MB-R", "MB-L")
+SHELF: Final[str] = "NV-1"
+SHEET_LETTERS: Final[str] = " bc"
 
-CHEEK_HEIGHT_M: Final[float] = 0.060
+CHEEK_HEIGHT_M: Final[float] = 0.070
 CHEEK_TABS_Z_M: Final[tuple[tuple[float, float], ...]] = ((-0.027, -0.013), (0.013, 0.027))
 RELIEF_M: Final[float] = 0.003  # at the first former the crutch keeps its edge: its slot for the former's tab is there
 STRIP_WIDTH_M: Final[float] = 0.010
+UPRIGHT_SHEETS: Final[int] = 3
 LEAST_LAP_M: Final[float] = 0.040  # of the cheeks beside the crutch
-HANGER_WIDTH_M: Final[float] = 0.016
+HANGER_WIDTH_M: Final[float] = 0.026
 HANGER_TAB_M: Final[float] = 0.010
 HANGER_FROM_ENDS_M: Final[float] = 0.002  # from the camera's front and back
 COOLING_HOLE_M: Final[float] = 0.014
-COOLING_HOLE_Y_M: Final[float] = 0.034
+COOLING_HOLE_YZ_M: Final[tuple[float, float]] = (0.034, 0.032)  # above the speed controller and the servo
+BOX_INNER_Y_M: Final[float] = 0.016  # of the motor's box: 1 mm beside the leg's blocks
+BOX_HALF_HEIGHT_M: Final[float] = 0.026
+BOX_TABS_Z_M: Final[tuple[tuple[float, float], ...]] = ((-0.020, -0.014), (0.014, 0.020))
+FORMER_LAP_M: Final[float] = 0.060  # the first former stands so far behind the start of the crutch
+SHELF_TABS_Y_M: Final[tuple[tuple[float, float], ...]] = ((0.0195, 0.0230), (0.0470, 0.0495))
+SHELF_AHEAD_M: Final[float] = 0.020
+SHELF_SPARE_M: Final[float] = 0.0002  # round the servo
+SHELF_UP_M: Final[float] = 0.016  # the servo's ears over its foot, stand-in
 SIZES_BASIS: Final[str] = (
     "design choices, 2026-12-24, held by the checks of `nose_checks`: the cheeks 60 mm high and 3 mm thick as in the "
     "study of the pod's ends (option B), the strips, tabs, hangers and holes as small as they can be cut and glued")
@@ -103,13 +122,77 @@ def _flat(outline: bd.Face, label: str, foot_z_m: float) -> KitPart:
     return KitPart(label, FAMILY, outline, bd.Location((0.0, 0.0, foot_z_m)))
 
 
+def nose_former_m(layout: AircraftLayout, settings: FabricationSettings,
+                  components: Sequence[PlacedComponent]) -> float:
+    """Where the first former stands: a lap behind the camera, or behind the firewall without one."""
+    back = layout.pod.nose_length_m + 2.0 * settings.sheet_for("bulkhead").thickness_m
+    camera = camera_of(components)
+    return max([back, *([camera.x_max + 0.5 * COMPONENT_GAP_M] if camera is not None else [])]) + FORMER_LAP_M
+
+
+def _held(frame: Frame, name: str) -> Optional[PlacedComponent]:
+    return next((c for c in frame.components if c.name == name), None)
+
+
+def _nose_motor(frame: Frame) -> Optional[PlacedComponent]:
+    return None if frame.layout.propeller.is_pusher else _held(frame, CRUISE_MOTOR_NAME)
+
+
+def _shelf_foot_m(servo: PlacedComponent) -> float:
+    return servo.center_m[2] - 0.5 * servo.size_m[2] + SHELF_UP_M
+
+
+def _firewall_cuts(frame: Frame) -> tuple[list[bd.Face], list[Hole]]:
+    """(slots, holes) for what is fixed on the firewall's front."""
+    slots, holes, sheet = [], [], frame.settings.sheet_for(FAMILY).thickness_m
+    if _nose_motor(frame) is not None:
+        inner, outer = BOX_INNER_Y_M, BOX_INNER_Y_M + sheet
+        slots += [rect_face(min(s * inner, s * outer), z0, max(s * inner, s * outer), z1)
+                  for s in SIDES for z0, z1 in BOX_TABS_Z_M]
+        y, z = COOLING_HOLE_YZ_M
+        holes += [Hole(s * y, z, COOLING_HOLE_M) for s in SIDES]
+    servo = _held(frame, SERVO_NAME)
+    if servo is not None:
+        foot = _shelf_foot_m(servo)
+        slots += [rect_face(y0, foot, y1, foot + sheet) for y0, y1 in SHELF_TABS_Y_M]
+    tube = pitot_tube(frame.components, frame.layout)
+    if tube is not None:
+        (_, y0, z0), (_, y1, z1) = tube
+        holes += [Hole(0.5 * (y0 + y1), 0.5 * (z0 + z1), y1 - y0 + frame.settings.fit_clearance_m)]
+    return slots, holes
+
+
+def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
+    """`MP-C` stands on the motor's back (`fittings.cruise_motor_plate`), the box's front plate behind it."""
+    sheet, wall, half = frame.settings.sheet_for(FAMILY).thickness_m, frame.stations[0], BOX_HALF_HEIGHT_M
+    front, outer = motor.x_max + sheet, BOX_INNER_Y_M + sheet
+    plate = rect_face(-half, -half, half, half).cut(*(rect_face(min(s * BOX_INNER_Y_M, s * outer), z0,
+                                                                max(s * BOX_INNER_Y_M, s * outer), z1)
+                                                      for s in SIDES for z0, z1 in BOX_TABS_Z_M))
+    body = rect_face(front + sheet, -half, wall, half)
+    tabs = [rect_face(x0, z0, x1, z1) for z0, z1 in BOX_TABS_Z_M
+            for x0, x1 in ((front, front + sheet), (wall, wall + 2.0 * frame.bulkhead_t_m))]
+    side = single_face(body.fuse(*tabs).clean(), "MB")
+    return [KitPart(BOX_LABELS[0], FAMILY, single_face(plate, BOX_LABELS[0]), station_location(front)),
+            *(_on_edge(side, f"MB-{name}", s, outer, sheet) for s, name in SIDES.items())]
+
+
+def _servo_shelf(frame: Frame, servo: PlacedComponent) -> KitPart:
+    wall, spare = frame.stations[0], SHELF_SPARE_M
+    (x, y, _), (deep, wide, _) = servo.center_m, servo.size_m
+    body = rect_face(wall - SHELF_AHEAD_M, SHELF_TABS_Y_M[0][0], wall, SHELF_TABS_Y_M[1][1])
+    tabs = [rect_face(wall, y0, wall + 2.0 * frame.bulkhead_t_m, y1) for y0, y1 in SHELF_TABS_Y_M]
+    hole = rect_face(x - 0.5 * deep - spare, y - 0.5 * wide - spare, wall, y + 0.5 * wide + spare)
+    return _flat(single_face(body.fuse(*tabs).clean().cut(hole), SHELF), SHELF, _shelf_foot_m(servo))
+
+
 def firewall(frame: Frame) -> tuple[KitPart, KitPart]:
     at, t, name = nose_places(frame), frame.bulkhead_t_m, FIREWALL_LABELS
     slots = [rect_face(min(s * at.y_m[0], s * (at.y_m[1] + t)), z0, max(s * at.y_m[0], s * (at.y_m[1] + t)), z1)
              for s in SIDES for z0, z1 in CHEEK_TABS_Z_M]
-    sheet = single_face(section_face(frame.inner_section(at.firewall_m[0])).cut(*slots), name[0])
-    if any(c.name == CRUISE_MOTOR_NAME for c in frame.components) and not frame.layout.propeller.is_pusher:
-        sheet = drill(sheet, [Hole(s * COOLING_HOLE_Y_M, 0.0, COOLING_HOLE_M) for s in SIDES], name[0])
+    more, holes = _firewall_cuts(frame)
+    sheet = single_face(section_face(frame.inner_section(at.firewall_m[0])).cut(*slots, *more), name[0])
+    sheet = drill(sheet, holes, name[0]) if holes else sheet
     return (KitPart(name[0], "bulkhead", sheet, station_location(at.firewall_m[0])),
             KitPart(name[1], "bulkhead", sheet, station_location(at.firewall_m[0] + t)))
 
@@ -131,8 +214,9 @@ def _strips(frame: Frame, at: NosePlaces, side: int) -> list[KitPart]:
     upright = [(at.firewall_m[1], z) for z in ((low, half), (-half, -low))]
     upright += [(at.former_m - STRIP_WIDTH_M, z) for z in ((low, half), (-half, -low))]
     prefix = f"{STRIP_PREFIX}{SIDES[side]}"
-    parts = [_on_edge(rect_face(x, z0, x + STRIP_WIDTH_M, z1), f"{prefix}{n}", side, at.y_m[0], sheet)
-             for n, (x, (z0, z1)) in enumerate(upright, start=1)]
+    parts = [_on_edge(rect_face(x, z0, x + STRIP_WIDTH_M, z1), f"{prefix}{n}{SHEET_LETTERS[k].strip()}", side,
+                      at.y_m[0] - k * sheet, sheet)
+             for n, (x, (z0, z1)) in enumerate(upright, start=1) for k in range(UPRIGHT_SHEETS)]
     y0, y1 = sorted((side * (at.y_m[0] - STRIP_WIDTH_M), side * at.y_m[0]))
     lying = rect_face(at.crutch_m, y0, at.former_m - STRIP_WIDTH_M, y1)
     return [*parts, _flat(lying, f"{prefix}5", half_t), _flat(lying, f"{prefix}6", -half_t - sheet)]
@@ -177,9 +261,12 @@ def nose_parts(frame: Frame) -> list[KitPart]:
     _check_room(at, frame.components)
     parts = [*firewall(frame), *(_cheek(frame, at, side) for side in SIDES),
              *(strip for side in SIDES for strip in _strips(frame, at, side))]
+    motor, servo = _nose_motor(frame), _held(frame, SERVO_NAME)
+    parts += [] if motor is None else _motor_box(frame, motor)
+    parts += [] if servo is None else [_servo_shelf(frame, servo)]
     return parts if at.camera is None else [*parts, *_camera_mount(frame, at, at.camera)]
 
 
 def nose_label(label: str) -> bool:
     """A part that this module cuts."""
-    return label.startswith((CHEEK_PREFIX, STRIP_PREFIX, "CM-")) or label in FIREWALL_LABELS
+    return label.startswith((CHEEK_PREFIX, STRIP_PREFIX, "CM-", "MB-", SHELF)) or label in FIREWALL_LABELS

@@ -27,7 +27,8 @@ from src.tools.fabrication.joint_access import SIDE_NAMES
 from src.tools.fabrication.joint_scene import CLASH_M3, Scene, common_m3, scaled, way_in
 from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt, part_solid
 from src.tools.fabrication.motor_mount import crutch_gap_m
-from src.tools.fabrication.nose_mount import (CAMERA_PLATE, CHEEK_PREFIX, FIREWALL_LABELS, STRIP_PREFIX, nose_label)
+from src.tools.fabrication.nose_mount import (BOX_LABELS, CAMERA_PLATE, CHEEK_PREFIX, FIREWALL_LABELS, SHELF,
+                                               STRIP_PREFIX, nose_label)
 from src.tools.fabrication.tubes import FIT_EPS_M
 from src.tools.fabrication.wing_box_bosses import PIN_BOSS_LABELS
 from src.units import MM_PER_M
@@ -111,17 +112,25 @@ def _nose(parts: Sequence[KitPart]) -> list[Move]:
         first = f"glue {_and(hangers)} on the inner face of {cheek}, right above its middle; " if hangers else ""
         moves += [Move(f"{first}glue {cheek} into the notch in the crutch's edge, its end against the first former",
                        (cheek, *hangers), (0.0, side * 2.0 * CLEAR_M, 0.0))]
-        strips = [of(*(f"{STRIP_PREFIX}{name}{n}" for n in numbers)) for numbers in ((5,), (6,), (3, 4))]
+        strips = [of(*(f"{STRIP_PREFIX}{name}{n}" for n in numbers))
+                  for numbers in (("5",), ("6",), ("3", "3b", "3c", "4", "4b", "4c"))]
         ways = ((0.0, 0.0, 2.0 * CLEAR_M), (0.0, 0.0, -2.0 * CLEAR_M), (0.0, -side * 2.0 * CLEAR_M, 0.0))
         words = ("on the crutch", "under it", "against the former")
         moves += [Move(f"glue {_and(labels)} in the corner of {cheek} {where}", labels, way)
                   for labels, way, where in zip(strips, ways, words)]
-    corners = of(*(f"{STRIP_PREFIX}{name}{n}" for name in SIDE_NAMES.values() for n in (1, 2)))
+    behind = ("1", "1b", "1c", "2", "2b", "2c")
+    corners = of(*(f"{STRIP_PREFIX}{name}{n}" for name in SIDE_NAMES.values() for n in behind))
     moves += [Move(f"glue {_and(FIREWALL_LABELS)} together and from ahead onto the tabs of both cheeks",
                    FIREWALL_LABELS, (-2.0 * CLEAR_M, 0.0, 0.0))]
     moves += [Move(f"glue {_and([c for c in corners if c.startswith(STRIP_PREFIX + name)])} in the corners behind the "
                    "firewall", tuple(c for c in corners if c.startswith(STRIP_PREFIX + name)),
                    (0.0, -side * 2.0 * CLEAR_M, 0.0)) for side, name in SIDE_NAMES.items()]
+    box, shelf = of(*BOX_LABELS), of(SHELF)
+    if shelf:  # first: the box's front would stand in its way
+        moves += [Move(f"from ahead push {SHELF} through the firewall and glue it", shelf, (-2.0 * CLEAR_M, 0.0, 0.0))]
+    if box:
+        moves += [Move(f"glue {_and(box[1:])} into {box[0]} on the bench, square, and from ahead push them through the "
+                       "firewall and glue them", box, (-2.0 * CLEAR_M, 0.0, 0.0))]
     plate = of(CAMERA_PLATE)
     return [*moves, *([Move(f"glue {CAMERA_PLATE} from above onto the hangers' tabs", plate, (0.0, 0.0, 2.0 * CLEAR_M))]
                       if plate else [])]

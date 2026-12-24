@@ -150,6 +150,8 @@ def kit_mass_entries(kit: Kit, settings: FabricationSettings) -> list[KitMassEnt
     glued_wood = [e.item for e in covering if e.family_or_role == "dbox"]  # glued, not ironed on
     foam = [KitMassEntry("foam", part.kind, foam_item(part)) for part in kit.foam]
     straps = [KitMassEntry("strap", "strap", strap_item(strap)) for strap in kit.straps]
+    straps += [KitMassEntry("strap", "extra", mp.box_item(e.label, e.mass_kg, e.center_m, e.size_m))
+               for e in kit.extras if e.mass_kg > 0.0]
     glue = KitMassEntry("glue", GLUE_NAME, _glue([e.item for e in structure] + glued_wood, settings))
     return [*structure, KitMassEntry("overwrap", OVERWRAP_ROLE, overwrap_item(kit)), *covering, *foam, *straps, glue]
 

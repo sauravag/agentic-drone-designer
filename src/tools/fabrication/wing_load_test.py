@@ -29,6 +29,7 @@ from typing import Final, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.hatch import Hatch
 from src.tools.fabrication.kit import KitPart
@@ -51,6 +52,7 @@ STAND_BASIS: Final[str] = (
     "factor of 1.5 against rolling, which is the kit's own safety factor. 2026-12-24: a post's base also takes a push "
     "of 40 N on the side of the pod, as from an elbow, by the weight on it alone; no source was looked up for it")
 STAND_FACTOR: Final[float] = 1.5
+COMES_OFF: Final[tuple[str, ...]] = ("gps", "gps_mast")  # what the sheet has taken off the pod's top for the test
 BOARD_M: Final[float] = 0.018
 BASE_WIDTH_M: Final[float] = 0.6  # holds the first bag, on the inner mark, by that bag's own weight
 BESIDE_WING_M: Final[float] = 0.005
@@ -202,14 +204,23 @@ def _bulkhead_x_m(parts: Sequence[KitPart]) -> float:
 
 
 def stand(parts: Sequence[KitPart], hatches: Sequence[Hatch], spar: SparPlan, layout: AircraftLayout, mount: Mount,
-          wing_n: float, weight_n: float, settings: FabricationSettings) -> Stand:
+          wing_n: float, weight_n: float, settings: FabricationSettings,
+          components: Sequence[PlacedComponent] = ()) -> Stand:
     """Boards at the nearest whole formers, clear of every lid and of the wing's root, ahead of the wing box and behind
-    it; without such a pair a block from the fore former to the next one (`_block`)."""
+    it; without such a pair a block from the fore former to the next one (`_block`). The aircraft lies upside down in
+    them, so what stands on its top comes off first when it can (COMES_OFF), and a board keeps clear of the rest."""
     t, wing = settings.sheet_for("former").thickness_m, layout.wing
     at = {p.label[:-1]: p.location.position.X for p in sorted(parts, key=lambda p: p.location.position.X)
           if WHOLE_UPPER.match(p.label)}
 
+    half_m = 0.5 * layout.pod.height_m
+    on_top = [c for c in components if not c.is_internal and c.center_m[2] + 0.5 * c.size_m[2] > half_m + FIT_EPS_M
+              and c.name not in COMES_OFF and c.x_max > 0.0 and abs(c.center_m[1]) - 0.5 * c.size_m[1] < half_m]
+
     def is_clear(x: float) -> bool:
+        middle, half = x + 0.5 * t, 0.5 * BOARD_M
+        if any(c.x_min < middle + half and c.x_max > middle - half for c in on_top):
+            return False
         return all(x + t <= h.lid_m[0] + FIT_EPS_M or x >= h.lid_m[1] - FIT_EPS_M for h in hatches)
     reach = 0.5 * (BOARD_M - t) + BESIDE_WING_M
     ahead = [n for n, x in at.items() if x < mount.x_min_m - FIT_EPS_M and is_clear(x)
@@ -362,7 +373,8 @@ def _stand_note(test: LoadTest, blocks: Sequence[str]) -> str:
     return (f"{STAND_TITLE}. The makers of comparable aircraft use two tubes; this wing has one tube and a pin, "
             f"and the pod's side of it is unproven. Test it with sandbags before the first flight.{first} They give the "
             "limit load, the most the wing should see in flight, without the safety factor: a pass shows no reserve. "
-            f"Take the battery out{lids}, and turn the aircraft upside down. {hold}. "
+            f"Take the battery out{lids}, take the GPS off the pod's top with its mast, and turn the aircraft upside "
+            f"down. {hold}. "
             f"That height is for the tail, and for the wing tips: they bend down by about {tips} mm under the full "
             "load")
 

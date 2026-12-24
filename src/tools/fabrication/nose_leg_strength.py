@@ -1,0 +1,108 @@
+"""The spring and the wire of a blunt nose's wheel leg (SI), sized for the nose coming down on it (`nose_loads`).
+
+The nose falls on its wheel at the sink rate. The spring takes all of that in the leg's travel, and what the nose weighs
+on top. A plain spring's push grows evenly from nothing, so its peak is twice the mean: k x^2 / 2 = m v^2 / 2 + W x,
+peak = k x = m v^2 / x + 2 W. The peak comes with the leg all the way in. The wire then stands out of the lower block by
+its length less the travel. It bends there under the wheel's push aft and because the wheel runs beside it, and more so
+because it also carries the peak along its length: 1 / (1 - P / P_cr) of it, P_cr a pole's that is held at one end. The
+thinnest wire on the list that holds is taken, and the lightest spring that holds and fits. Where none does, the best of
+them stands in the kit with its ratio over 1, and the kit is not ready."""
+
+import math
+from dataclasses import dataclass
+from typing import Final, Sequence
+
+from src.schemas.fabrication import FabricationSettings
+from src.tools.aero_cad.nose_gear import NoseLeg
+from src.tools.gear import NOSE_LEG_TRAVEL_M, NOSE_SPRING_ROOM_M
+
+MUSIC_WIRE_PA: Final[tuple[tuple[float, float], ...]] = ((0.0045, 1680e6), (0.005, 1650e6), (0.006, 1600e6),
+                                                         (0.007, 1550e6))
+MUSIC_WIRE_BASIS: Final[str] = (
+    "ASTM A228/A228M-02, least tensile strength of 4.5, 5.0 and 6.0 mm music wire 1,680, 1,650 and 1,600 MPa; 7.0 mm "
+    "1,550 MPa, A228/A228M-16. Read as search excerpts of the samples at cdn.standards.iteh.ai, 2026-12-24, not in the "
+    "standard itself. Thinner wire is stronger (2.0 mm: 1,950); the figure for 4.5 mm counts for it")
+LEG_WIRES_M: Final[tuple[float, ...]] = (0.005, 0.006, 0.007)
+SPRING_WIRES_M: Final[tuple[float, ...]] = (0.003, 0.0035, 0.0038, 0.004, 0.0045)
+SPRING_COIL_M: Final[float] = 0.045  # from the middle of the wire to the middle of the wire
+SPRING_SHEAR: Final[float] = 0.45
+SPRING_SHEAR_BASIS: Final[str] = (
+    "stand-in: the usual share of a music wire's tensile strength that the coils of a pressed spring may take in "
+    "shear, from textbooks, not read at a source")
+END_TURNS: Final[float] = 1.5  # turns that lie flat at the two ends and give nothing
+RESERVE_M: Final[float] = 0.002  # left between the coils with the leg all the way in
+STEEL_E_PA: Final[float] = 203e9
+STEEL_G_PA: Final[float] = 79e9
+STEEL_KG_M3: Final[float] = 7850.0
+STEEL_BASIS: Final[str] = "stand-ins: usual textbook figures of carbon spring steel, not read at a source"
+WHEEL_BESIDE_M: Final[float] = 0.012  # stand-in: the middle of the wheel beside the wire
+
+
+@dataclass(frozen=True)
+class LegSpring:
+    wire_m: float
+    turns: float  # that give
+    rate_n_m: float
+    peak_n: float
+    free_m: float
+    ratio: float  # its worst stress over what it may take, the safety factor in it; more than its room counts too
+
+    @property
+    def mass_kg(self) -> float:
+        long = math.pi * SPRING_COIL_M * (self.turns + END_TURNS)
+        return long * 0.25 * math.pi * self.wire_m**2 * STEEL_KG_M3
+
+
+@dataclass(frozen=True)
+class LegWire:
+    wire_m: float
+    bent: float  # ratios, the safety factor in them
+    buckled: float
+
+
+def wire_tensile_pa(wire_m: float) -> float:
+    """The least tensile strength of music wire at least as thick."""
+    return next((pa for size, pa in MUSIC_WIRE_PA if wire_m <= size + 1e-9), 0.0)
+
+
+def _second_m4(wire_m: float) -> float:
+    return math.pi * wire_m**4 / 64.0
+
+
+def _spring(wire_m: float, moving_kg: float, speed_ms: float, weight_n: float,
+            settings: FabricationSettings) -> LegSpring:
+    travel = NOSE_LEG_TRAVEL_M
+    peak = moving_kg * speed_ms**2 / travel + 2.0 * weight_n
+    rate = peak / travel
+    turns = STEEL_G_PA * wire_m**4 / (8.0 * SPRING_COIL_M**3 * rate)
+    index = SPRING_COIL_M / wire_m
+    curved = (4.0 * index - 1.0) / (4.0 * index - 4.0) + 0.615 / index  # Wahl's factor
+    shear = curved * 8.0 * peak * SPRING_COIL_M / (math.pi * wire_m**3)
+    free = (turns + END_TURNS) * wire_m + travel + RESERVE_M
+    ratio = settings.safety_factor * shear / (SPRING_SHEAR * wire_tensile_pa(wire_m))
+    return LegSpring(wire_m, turns, rate, peak, free, max(ratio, free / NOSE_SPRING_ROOM_M))
+
+
+def leg_spring(moving_kg: float, speed_ms: float, weight_n: float, settings: FabricationSettings,
+               wires_m: Sequence[float] = SPRING_WIRES_M) -> LegSpring:
+    """The first that holds and fits, else the best there is."""
+    tried = [_spring(wire, moving_kg, speed_ms, weight_n, settings) for wire in wires_m]
+    return next((s for s in tried if s.ratio <= 1.0), min(tried, key=lambda s: s.ratio))
+
+
+def _wire(wire_m: float, leg: NoseLeg, up_n: float, level_n: float, settings: FabricationSettings) -> LegWire:
+    factor, below = settings.safety_factor, leg.foot_m - leg.axle_z_m - leg.travel_m
+    pole = math.pi**2 * STEEL_E_PA * _second_m4(wire_m) / (4.0 * below**2)
+    pressed = factor * up_n
+    if pressed >= pole:
+        return LegWire(wire_m, math.inf, pressed / pole)
+    moment = factor * math.hypot(level_n * below, up_n * WHEEL_BESIDE_M) / (1.0 - pressed / pole)
+    stress = 32.0 * moment / (math.pi * wire_m**3) + pressed / (0.25 * math.pi * wire_m**2)
+    return LegWire(wire_m, stress / wire_tensile_pa(wire_m), pressed / pole)
+
+
+def leg_wire(leg: NoseLeg, up_n: float, level_n: float, settings: FabricationSettings,
+             wires_m: Sequence[float] = LEG_WIRES_M) -> LegWire:
+    """The first that holds, else the best there is, under a push `up_n` along it and `level_n` across it."""
+    tried = [_wire(wire, leg, up_n, level_n, settings) for wire in wires_m]
+    return next((w for w in tried if max(w.bent, w.buckled) <= 1.0), min(tried, key=lambda w: max(w.bent, w.buckled)))
