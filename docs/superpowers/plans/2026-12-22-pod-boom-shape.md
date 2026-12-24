@@ -1105,9 +1105,16 @@ The user, 2026-12-24: "The rudder should be vertical on the back end and slantin
 > - **Flutter of the tail on its boom:** `structures/boom_flutter.py`, a rough estimate, reported and never a gate.
 > - **For Task 13a:** the closure's `build` has to put battery and avionics in, for their masses load the boom in a landing.
 >   Pass the tube to `size_geometry`'s result as well, or sizing books today's rule.
-> - **Longest arm that builds, on these pods:** g1 4.0 chords (above it the tail's servo has no room: 0.6 mm short at 4.25,
->   1.6 at 4.5); g1_vtail 3.75 (above it the nose wheel's wire: 1.11 of its limit at 4.0). So 4.5 is out of reach for both
->   without a smaller servo and a stronger nose leg. Recommended: 4.0 and 3.5; **the user picks before Task 13b.**
+> - **Fix round (2026-12-25): longer arms build too.** The tail's spars make way for its servos (`tail_joint`, 1 mm to
+>   spare, 10 mm off their line at most). The nose leg gets a 7 mm wire where 6 mm does not hold (igus GFM-0709-06, its
+>   flange cut beside the steering pin). g1 is ready up to 5.0 chords on its 725 mm pod, g1_vtail at 4.0 on its 838 mm pod
+>   and at 4.5 on 908 mm; at 5.0 its firewall's glue is at 1.06.
+> - The choice also asks for 40 N at the boom's end (`HANDLING_PUSH_N`, a stand-in), as far as the tube decides it. On g1
+>   the cone's cover holds 38 N at 4.5 chords and 33 at 5.0 with every tube.
+> - `TabCheck.by_tube` says how the tube enters a check. From one kit the choice works out most other tubes: 1 to 3 kits.
+>   For the closure: `BoomChoice.kit` is the kit built with the tube chosen, and it need not be ready.
+> - What a longer arm brings is damping, not flight time: +20 % at 4.0 chords and +35 % at 4.5 on g1, +24 % and +39 % on
+>   g1_vtail. Recommended: 4.0 for both. **The user picks before Task 13b.**
 
 **Files:**
 - Create: `src/tools/fabrication/boom_choice.py`
