@@ -4,7 +4,7 @@ check it before the battery's place is fixed."""
 import dataclasses
 from typing import TYPE_CHECKING, Final
 
-from src.tools.fabrication.slider_mounts import RAIL_PREFIX
+from src.tools.fabrication.slider_mounts import RAIL_PREFIX, STOP_ENDS
 from src.units import MM_PER_M
 
 if TYPE_CHECKING:  # the packer imports this module
@@ -22,15 +22,19 @@ def balance_note(result: "PackingResult", root_x_m: float, chord_m: float) -> st
     neutral = x + margin * chord_m
     fore, aft = neutral - band.maximum * chord_m, neutral - band.minimum * chord_m
     battery = next(c for c in result.components if c.name == BATTERY)
+    stops = [p.label for p in result.kit.parts if p.label.startswith(RAIL_PREFIX) and p.label.endswith(STOP_ENDS)]
     moved = STEP_M * battery.mass_kg / result.mass.mass_kg
+
+    has_spinner = result.pod is not None and result.pod.has_blunt_nose and not result.propeller.is_pusher
+    cowl = " (the front of the foam cowl, not the spinner's tip)" if has_spinner else ""
 
     def mm(value: float) -> str:
         return f"{value * MM_PER_M:.0f}"
     return (f"{BALANCE_TITLE} ready to fly, with its battery and its payload in, the aircraft of "
-            f"{result.mass.mass_kg:.2f} kg must balance {mm(x)} mm behind the pod's front, which is "
+            f"{result.mass.mass_kg:.2f} kg must balance {mm(x)} mm behind the pod's front{cowl}, which is "
             f"{mm(x - root_x_m)} mm behind the front edge of the wing at the pod's middle line. It may lie between "
             f"{mm(fore)} and {mm(aft)} mm; further back it cannot be flown. Check it before you glue the battery's "
-            f"stops ({RAIL_PREFIX}{BATTERY}F and {RAIL_PREFIX}{BATTERY}B): put everything in, propeller, tail, film "
+            f"stops ({' and '.join(stops)}): put everything in, propeller, tail, film "
             "and wires too, mark the place under both wing roots, and lift the aircraft there on two fingertips or on "
             "two round rods. It has to hang level or a little nose-heavy. If it does not, slide the battery on its "
             f"tray: {mm(STEP_M)} mm of battery moves the balance point by {moved * MM_PER_M:.1f} mm, "

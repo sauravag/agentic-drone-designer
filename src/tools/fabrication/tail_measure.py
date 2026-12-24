@@ -94,6 +94,7 @@ def panel_hold(kit: Kit, surface: PlacedTailSurface, name: str,
     """(the panel's root as cut, what is missing or loose, in words); no hold when it could not be measured."""
     tubes, parts = {t.label: t for t in kit.tubes}, {p.label: p for p in kit.parts}
     boom, spar, pin = (tubes.get(label) for label in (BOOM_LABEL, f"{SPAR_PREFIX}{name}", f"{PIN_PREFIX}{name}"))
+    pin = tubes.get(f"{PIN_PREFIX}{name[:-1]}") if pin is None and len(name) > 1 else pin  # two halves on one pin
     if boom is None or spar is None:
         gone = [label for label, tube in ((BOOM_LABEL, boom), (f"{SPAR_PREFIX}{name}", spar)) if tube is None]
         return None, [f"{' and '.join(gone)}, which the kit does not have"]

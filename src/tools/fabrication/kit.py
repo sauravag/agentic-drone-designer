@@ -212,10 +212,11 @@ class Kit:
     tabs: Optional["TabGeometry"] = None  # a flat pod's wing box as cut (`flat_box_geometry`); None on a round pod
     landing: Optional["LandingReport"] = None  # a flat foam aircraft's belly landing (`landing_checks`)
     straps: tuple[Strap, ...] = ()  # a flat pod's, over the battery
-    extras: tuple[BoughtPart, ...] = ()  # in a blunt nose (`nose_extras`)
+    extras: tuple[BoughtPart, ...] = ()  # in a blunt nose (`nose_extras`); a flat pod's control servos
     nose: Optional["MountReport"] = None  # what a blunt nose holds (`nose_checks`)
     boom: Optional["BoomReport"] = None  # what holds a flat pod's tail boom (`boom_end`)
     tail: Optional["MountReport"] = None  # what holds the tail on a flat pod's boom (`tail_hold`)
+    controls: Optional["MountReport"] = None  # what moves a flat pod's control surfaces (`control_servos`)
     mounts: Optional["MountReport"] = None  # what holds a flat pod's contents (`slider_mounts`)
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:

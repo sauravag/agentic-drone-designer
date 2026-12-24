@@ -13,7 +13,10 @@ from src.tools.aero_cad.layout import layout_from_sizing  # noqa: E402
 from src.tools.electrical import placement, servo_masses  # noqa: E402
 from src.tools.electrical.wiring import servo_stations  # noqa: E402
 from src.tools.fabrication.balance_words import BALANCE_TITLE, with_balance_note  # noqa: E402
-from tests.pod_fixtures import closed_design  # noqa: E402
+from src.tools.fabrication import joint_assembly  # noqa: E402
+from src.tools.fabrication.fuselage_parts import wing_box_mount  # noqa: E402
+from src.tools.fabrication.joint_scene import Scene  # noqa: E402
+from tests.pod_fixtures import S, closed_design  # noqa: E402
 from tests.test_nose_mount import Packed, packed  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
@@ -36,7 +39,7 @@ def test_each_control_servo_weighs_where_it_sits_and_nothing_is_added(case: str)
     booked = p.sizing.empty_mass_breakdown["systems"]
     assert items["systems"].mass_kg + SERVO_KG * len(stations) == pytest.approx(booked)
     tail = min(t.planform.x_le_root_m for t in p.layout.tail_surfaces)
-    assert sum(at[0] > tail for at in stations.values()) == 2
+    assert sum(at[0] > tail for at in stations.values()) == {"g1": 3, "g1_vtail": 2}[case]
 
 
 def test_a_round_design_books_its_servos_as_before() -> None:
@@ -74,14 +77,37 @@ def test_the_sheet_says_where_the_aircraft_balances_and_how_to_check(case: str) 
     root = p.layout.wing.x_le_root_m
     for words in (f"{1e3 * x:.0f} mm behind the pod's front", f"between {1e3 * fore:.0f} and {1e3 * aft:.0f} mm",
                   f"{1e3 * (x - root):.0f} mm behind the front edge of the wing", "before you glue the battery's stops",
-                  "TR-batteryF", "TR-batteryB", "nose-heavy", "10 mm"):
+                  "TR-battery_groupF", "TR-battery_groupB", "nose-heavy", "10 mm"):
         assert words in note, words
     battery = p.part("battery").mass_kg
     assert f"{1e3 * 0.010 * battery / p.result.mass.mass_kg:.1f} mm" in note
     assert fore < x < aft and p.result.is_balanced
+    assert ("the front of the foam cowl, not the spinner's tip" in note) is (case == "g1")
 
 
 def test_a_kit_with_a_round_pod_gets_no_such_note() -> None:
     p = packed("g1")
     result = dataclasses.replace(p.result, pod=layout_from_sizing(closed_design("g1")[0], 0.36).pod)
     assert with_balance_note(result, 0.2, 0.1) is result
+
+
+# ------------------------------------------------------------------------------------------- the battery's stops ---
+@pytest.mark.parametrize("case", CASES)
+def test_the_battery_s_stops_go_on_last_everywhere_on_the_sheet(case: str) -> None:
+    """The balance note had them last, and the order of assembly and the note on the trays had them first."""
+    p = packed(case)
+    stops = ("TR-battery_groupF", "TR-battery_groupB")
+    mount = wing_box_mount(p.layout, p.kit.spar, S)
+    moves = joint_assembly.steps(p.kit.parts, p.kit.tubes, mount, p.kit.wing_bolt, p.layout.pod.height_m, S,
+                                 [h.label for h in p.kit.hatches], [s.label for s in p.kit.straps])
+    with_them = [k for k, move in enumerate(moves) if any(stop in move.text or stop in move.labels for stop in stops)]
+    assert with_them == [len(moves) - 1] and set(moves[-1].labels) == set(stops)
+    assert "balance the aircraft" in moves[-1].text and "put the battery in" in moves[-2].text
+    scene = Scene(p.kit.parts, p.kit.tubes, p.kit.overwrap_halves(), p.kit.linear, S)
+    assert joint_assembly.blocked(moves, scene, p.kit.tubes, p.result.components) == ()
+    order = next(n for n in p.kit.notes if n.startswith("Order of assembly"))
+    trays = next(n for n in p.kit.notes if n.startswith("Battery and avionics:"))
+    assert order.index(stops[0]) > order.index("put the battery in")
+    before, after = trays.split("Leave ", 1)
+    assert not any(stop in before for stop in stops) and all(stop in after for stop in stops)
+    assert "until the aircraft is balanced" in after and "TR-battery_groupR" in before

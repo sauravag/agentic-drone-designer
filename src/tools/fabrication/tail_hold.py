@@ -44,6 +44,11 @@ CARBON_CROSSWISE_BASIS: Final[str] = (
     "boom's wall where a rod presses it round the boom, across the fibres of a tube that has them all along: pressed, "
     "not pulled, such a wall holds more. The maker of the kit's tubes is not known, so this is a stand-in for them")
 BENT_HOLE_FACTOR: Final[float] = 3.0  # `boom_end.HOLE_BASIS`: three times a pull, four times a pure shear
+ONE_PLACE_BASIS: Final[str] = (
+    "on the safe side: the boom counts as if every spar's two holes lay at one station of it. They stand one behind the "
+    "other, on g1_vtail 8.5 mm apart along the boom and a quarter turn round it. Counting one spar's holes at a time "
+    "gives about 0.8 there where this gives 0.98. Kept because the holes are drilled by hand and the full load twists the "
+    "boom right through all of them; a tube chosen by this check has that room")
 EDGE_SHARE: Final[float] = 0.75
 EDGE_PEAK: Final[float] = 4.0 / math.pi
 EDGE_BASIS: Final[str] = (
@@ -87,10 +92,11 @@ def _spar_rows(at: PanelHold, load_n: float, twist_nm: float, settings: Fabricat
 def _pin_rows(at: PanelHold, twist_nm: float, settings: FabricationSettings) -> list[_Row]:
     od, load = at.pin.tube.od_m, twist_nm / abs(at.spar_to_pin_m)
     bend = load * (at.face_m - 0.5 * at.boom.tube.od_m + 0.5 * at.sheet_m)
+    is_shared = not at.pin.label.endswith(f"-{at.name}")  # the other half bends it the same way
     return [(f"the pin {at.pin.label} bent", bend * 0.5 * od / at.pin.tube.second_moment_m4 / settings.sigma_allow_pa,
              load),
             (f"the boom's wall pressed by {at.pin.label}",
-             _walls_n(bend, load, at) / (od * _wall_m(at)) / CARBON_CROSSWISE_PA, load),
+             _walls_n((1.0 + is_shared) * bend, load, at) / (od * _wall_m(at)) / CARBON_CROSSWISE_PA, load),
             (f"plywood round {at.pin.label}", load / (od * at.sheet_m) / settings.ply_bearing_allow_pa, load),
             (f"plywood beside {at.pin.label} sheared out",
              load / (2.0 * max(at.web_m, 1e-9) * at.sheet_m) / settings.ply_shear_allow_pa, load)]
@@ -121,7 +127,7 @@ def panel_checks(kit: Kit, at: PanelHold, sizing: SizingOutput, layout: Aircraft
 def boom_check(holds: Sequence[PanelHold], kit: Kit, sizing: SizingOutput, layout: AircraftLayout,
                components: Sequence[PlacedComponent], settings: FabricationSettings) -> TabCheck:
     """The boom where the holes are, under all that lies behind the first of them (`boom_loads`): the edge of a hole
-    (`boom_end.HOLE_BASIS`) in a wall that has lost the width of every hole of the tail at one station."""
+    (`boom_end.HOLE_BASIS`) in a wall that has lost the width of every spar's holes at one station (ONE_PLACE_BASIS)."""
     rods = [rod for at in holds for rod in (at.spar, at.pin)]
     tube, first = holds[0].boom.tube, min(r.start_m[0] + crossing_m(r, holds[0].boom)[0] * r.axis[0] for r in rods)
     lost = 2.0 * sum(at.spar.tube.od_m for at in holds) / (math.pi * (tube.od_m - _wall_m(holds[0])))

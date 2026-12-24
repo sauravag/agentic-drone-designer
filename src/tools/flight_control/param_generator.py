@@ -47,7 +47,8 @@ from src.schemas.state import SizingOutput
 from src.tools.database.packs import loaded_min_voltage_v
 from src.tools.flight_control.avionics_params import avionics_comments, avionics_params, sitl_avionics_overrides
 from src.tools.flight_control.control_channels import (ELEVATOR_SURFACE, LIFT_MOTOR_SERVOS, RUDDERVATOR_SURFACES,
-                                                       THROTTLE_SERVO, THROTTLE_SERVO_FUNCTION, ControlChannel)
+                                                       STEERING_SURFACE, THROTTLE_SERVO, THROTTLE_SERVO_FUNCTION,
+                                                       ControlChannel, servo_outputs)
 from src.tools.flight_control.flight_model import (ROTOR_TORQUE_PER_THRUST_DIAMETER, SERVO_TIME_CONSTANT_S,
                                                    FlightModel, transition_time_s)
 from src.tools.flight_control.propulsion_plant import charged_cell_voltage_v, pack_series
@@ -284,6 +285,9 @@ def fw_servo_functions(model: FlightModel) -> ParamSet:
     if clashes:
         raise ValueError(f"servo output(s) {clashes} are assigned to more than one function")
     functions: dict[int, int] = {c.servo: c.servo_function for c in model.channels}
+    if not model.pod.is_round:  # each moving half has its own servo there, and each servo its own output
+        surfaces = [c.surface for c in model.channels if c.surface != STEERING_SURFACE]
+        functions |= dict(servo_outputs(surfaces, model.is_quadplane, model.gear.kind != "none").values())
     functions[THROTTLE_SERVO] = THROTTLE_SERVO_FUNCTION
     return {f"SERVO{servo}_FUNCTION": functions[servo] for servo in sorted(functions)}
 

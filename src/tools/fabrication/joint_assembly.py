@@ -30,13 +30,13 @@ from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, W
 from src.tools.fabrication.motor_mount import crutch_gap_m
 from src.tools.fabrication.nose_mount import (BOX_LABELS, CAMERA_PLATE, CHEEK_PREFIX, FIREWALL_LABELS, SHELF,
                                                STRIP_PREFIX, nose_label)
+from src.tools.fabrication.slider_mounts import RAIL_PREFIX, STOP_ENDS
 from src.tools.fabrication.tubes import FIT_EPS_M
 from src.tools.fabrication.wing_box_bosses import PIN_BOSS_LABELS
 from src.units import MM_PER_M
 
 CLEAR_M: Final[float] = 0.010  # a part starts this far clear of what it slides onto
 TRAY_PREFIX: Final[str] = "P-"  # `fittings._tray`
-RAIL_PREFIX: Final[str] = "TR-"  # what is glued on a tray (`slider_mounts`)
 BOOM_MOUNT_PREFIX: Final[str] = "BM-"
 
 
@@ -167,9 +167,14 @@ def _boom(parts: Sequence[KitPart], tubes: Sequence[TubePart], pod_height_m: flo
                  "until the glue is hard keep the boom through all of them, its end wrapped in thin film", tuple(rings),
                  (0.0, 0.0, pod_height_m)),
             Move(f"glue {_and(strips)} on the front of {cone}, thread it on the front end of {boom.label}, the tail on "
-                 f"the other end, and push the boom from behind through {full} and the collar until 2 mm of it stand out; "
-                 "glue it there and set the tail square, as the note on the tail boom says",
+                 f"the other end, and push the boom from behind through {full} and the collar until 2 mm of it stand "
+                 "out; glue it there and set the tail square, as the note on the tail boom says",
                  (boom.label, cone, *strips), (out_m, 0.0, 0.0))]
+
+
+def _stops(parts: Sequence[KitPart]) -> tuple[str, ...]:
+    """What keeps the battery from sliding fore and aft: its place is known only when the aircraft balances."""
+    return tuple(p.label for p in parts if p.label.startswith(RAIL_PREFIX) and p.label.endswith(STOP_ENDS))
 
 
 def _in_the_pod(parts: Sequence[KitPart], pod_height_m: float, bench: Iterable[Move],
@@ -179,7 +184,7 @@ def _in_the_pod(parts: Sequence[KitPart], pod_height_m: float, bench: Iterable[M
     below = tuple(p.label for p in parts if not later(p.label) and not p.label.startswith(BOOM_MOUNT_PREFIX)
                   and (p.family in ("crutch", "bulkhead") or (p.family == "former" and not _is_upper(p))))
     trays = tuple(p.label for p in parts if p.label.startswith(TRAY_PREFIX))
-    on_trays = tuple(p.label for p in parts if p.label.startswith(RAIL_PREFIX))
+    on_trays = tuple(p.label for p in parts if p.label.startswith(RAIL_PREFIX) and p.label not in _stops(parts))
     first = f"glue {_and(on_trays)} on their trays; " if on_trays else ""
     others = tuple(p.label for p in sorted(parts, key=_station) if _is_upper(p) and p.label not in joined)
     down = (0.0, 0.0, pod_height_m)
@@ -233,11 +238,16 @@ def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bol
                        scaled(sleeve[side].axis, reach))]
     close, clear = (f", and bolt {_and(lids)} on", f"take off {', '.join(lids)}, take the battery out") if lids else (
         "", "take the battery out")
+    stops = _stops(parts)
+    last = [Move(f"balance the aircraft with everything in it, as the note on balance says; then mark the battery's ends on "
+                 f"its tray, take {_and(lids) if lids else 'the lid'} off and the battery out, glue {_and(stops)} on "
+                 "the tray at the marks from above, put the battery back, and close the pod", stops,
+                 (0.0, 0.0, pod_height_m))] if stops else []
     tied = f", pull {_and(straps)} tight over it" if straps else ""
     return (*moves, Move(f"from inside the pod put the {bolt.size_name} wing bolts with their washers through WM-R and "
                          "WM-L into the wings", ()),
             Move(f"put the battery in last{tied}{close}. To take the wings off, {clear}, undo the two bolts and "
-                 "pull", ()))
+                 "pull", ()), *last)
 
 
 def order_note(moves: Sequence[Move]) -> str:

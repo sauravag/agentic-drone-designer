@@ -122,7 +122,7 @@ def boom_note(report: "BoomReport", at: "BoomHold", sizing: SizingOutput, layout
     bend_m, twist_m = as_free_boom_m(report.stiffness, at.tube, settings)
     deeper = (layout.pod.length_m - layout.tail_boom.x_start_m) * MM_PER_M
     apart = (at.cone_m - at.full_m) * MM_PER_M - at.sheet_m * MM_PER_M
-    unchecked = [*(["the motor's plate MP-B and its clamp on the boom's end"] if layout.propeller.is_pusher else []),
+    unchecked = [*(["the motor's plate MP-B and its clamp on the boom's end"] if report.has_motor_plate else []),
                  *NOT_CHECKED]
     motor = (" The wires of the motor and of the tail's servos run inside the boom and come out of its open end, over "
              "and under the crutch, in the slot ahead of the collar" if layout.propeller.is_pusher else
@@ -136,8 +136,8 @@ def boom_note(report: "BoomReport", at: "BoomHold", sizing: SizingOutput, layout
             f"at all. {_tail_words(layout)}.{_block_words(at, layout, settings)} Once glued the boom does not come "
             f"out again: the aircraft is carried with its wings off and its tail on.{motor}. Pull them in before the "
             f"boom goes in, with a thread left beside them. Where they leave the boom at the tail, drill holes "
-            f"{WIRE_HOLE_WORDS}, on its side, and round their edges. Leave the cover 1 mm clear of the boom where it "
-            "ends, and tape the gap. Checked with the tail's greatest load in pitch and yaw at once and its full "
+            f"{WIRE_HOLE_WORDS}, on its side and at least 30 mm from any other hole, and round their edges. Leave "
+            "the cover 1 mm clear of the boom where it ends, and tape the gap. Checked with the tail's greatest load in pitch and yaw at once and its full "
             f"twist, {'the motor at full thrust, ' if layout.propeller.is_pusher else ''}{settings.n_limit:g} g, a "
             f"landing at {LANDING_SINK_RATE_FLOOR_MS:.1f} m/s on the nose wheel and one at "
             f"{LANDING_LOAD_FACTOR_FLOOR:g} g on the main wheels: "

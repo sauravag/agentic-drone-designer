@@ -20,7 +20,7 @@ from src.tools.fabrication import joint_assembly
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
 from src.tools.fabrication.cover_joint import FORE_SPOT
-from src.tools.fabrication.flat_box import COVER_SHEET_M, FORE_SHEET_LABELS, WingBox
+from src.tools.fabrication.flat_box import CLEAT_PREFIXES, COVER_SHEET_M, FORE_SHEET_LABELS, WingBox
 from src.tools.fabrication.flat_box_checks import (DOWN, FORMER_OPTIONS, UP, SleevePlaces, flat_checks,
                                                    flat_tab_checks, least_wood_m)
 from src.tools.fabrication.flat_box_geometry import flat_geometry
@@ -63,6 +63,7 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
 
 UNSEEN_BOOM: Final[str] = "Do not build or fly this kit: nothing has checked what holds its tail boom"
 UNSEEN_TAIL: Final[str] = "Do not build or fly this kit: nothing has checked what holds its tail on the boom"
+UNSEEN_CONTROLS: Final[str] = "Do not build or fly this kit: nothing has checked what moves its control surfaces"
 
 
 @dataclass(frozen=True)
@@ -138,7 +139,8 @@ def _sheets_note(geometry: TabGeometry, parts: Sequence[KitPart], settings: Fabr
         text += f". Glue {' and '.join(extra)} to the front face of {geometry.fore_former}, the slots in line"
     last = sum(part.label.startswith(COVER_PREFIXES[1]) for part in parts)
     on_sheet = "glue CD-R1 on CD-R4 and CD-L1 on CD-L4 at their aft ends, " if last > COVER_DOUBLERS else ""
-    return (f"{text}. The strips WM-RC and WM-LC go in the corners between the plates and the formers, on the plates' "
+    corners = " and ".join(sorted(p.label for p in parts if p.label.startswith(tuple(CLEAT_PREFIXES.values()))))
+    return (f"{text}. The strips {corners} go in the corners between the plates and the formers, on the plates' "
             f"inner side. CD-R1 to CD-R{last} and CD-L1 to CD-L{last} lead the wing's lift from the formers into the "
             f"balsa cover: {on_sheet}glue them to the formers' faces, flush with the formers' edges, and glue the "
             "cover to all of them. Lay the cover's grain along the pod and use balsa of at least 160 kg/m3")
@@ -190,6 +192,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
               kit.nose.fault if kit.nose is not None else None,
               kit.boom.fault if kit.boom is not None else UNSEEN_BOOM if layout.tail_boom is not None else None,
               kit.tail.fault if kit.tail is not None else UNSEEN_TAIL if layout.tail_boom is not None else None,
+              kit.controls.fault if kit.controls is not None else UNSEEN_CONTROLS,
               kit.mounts.fault if kit.mounts is not None else None,
               *(kit.landing.faults if kit.landing is not None else ())]
     mount_reason = ". ".join(reason for reason in mounts if reason) or None

@@ -129,3 +129,31 @@ def channels_with_steering(channels: tuple[ControlChannel, ...], quad_motors: bo
     if any(c.steers_nose_wheel for c in channels):
         return channels
     return (*channels, steering_channel(channels, quad_motors))
+
+
+HALVES: Final[dict[str, tuple[str, str]]] = {"aileron": ("right", "left"), ELEVATOR_SURFACE: ("right", "left")}
+
+
+def servo_outputs(surfaces: Sequence[str], quad_motors: bool, steers: bool) -> dict[str, tuple[int, int]]:
+    """(output, SERVOn_FUNCTION) for each servo of an aircraft with a servo in every moving half: `aileron right`,
+    `elevator left`, `rudder`, `ruddervator_left`, `steering`. The right half has its surface's own output, as one
+    servo has. Without a rudder the steering comes next (`steering_channel`), then every left half and, where a rudder
+    has its own, the steering, each on the first output that is free."""
+    taken: set[int] = {SURFACE_SPECS[s].servo for s in surfaces} | {THROTTLE_SERVO}
+    taken |= set(LIFT_MOTOR_SERVOS) if quad_motors else set()
+
+    def free() -> int:
+        output = next((n for n in range(1, MAX_SERVO_OUTPUT + 1) if n not in taken), None)
+        if output is None:
+            raise ValueError(f"no free servo output (outputs 1-{MAX_SERVO_OUTPUT} are all in use)")
+        taken.add(output)
+        return output
+    found = {f"{s} {HALVES[s][0]}" if s in HALVES else s: (SURFACE_SPECS[s].servo, SURFACE_SPECS[s].servo_function)
+             for s in surfaces}
+    if steers and RUDDER_SURFACE not in surfaces:
+        found[STEERING_SURFACE] = free(), STEERING_SERVO_FUNCTION
+    for s in (s for s in surfaces if s in HALVES):
+        found[f"{s} {HALVES[s][1]}"] = free(), SURFACE_SPECS[s].servo_function
+    if steers and STEERING_SURFACE not in found:
+        found[STEERING_SURFACE] = free(), STEERING_SERVO_FUNCTION
+    return found

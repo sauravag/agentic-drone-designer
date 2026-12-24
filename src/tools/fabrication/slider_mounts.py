@@ -84,6 +84,7 @@ SEAT_LOOK_M: Final[float] = 0.0005  # how far under a tray a former's top edge i
 STRAP_LABEL: Final[str] = "BS-1"
 TRAY_PREFIX: Final[str] = "P-"
 RAIL_PREFIX: Final[str] = "TR-"
+STOP_ENDS: Final[tuple[str, str]] = ("F", "B")  # fore and aft of the battery (`_ends`): glued last, once it balances
 LEGS: Final[int] = 2  # of the strap, one on each side
 RAILS: Final[int] = 2
 FLIGHT: Final[str] = "the limit load factor"
@@ -443,7 +444,11 @@ def _note(checks: Sequence[TabCheck], straps: Sequence[Strap], rails: Sequence[s
     worst = max(checks, key=lambda c: c.ratio, default=None)
     result = "" if worst is None else (f" {'Every check passes' if tabs.passes(checks) else 'Not every check passes'}, "
                                        f"the worst at {worst.ratio:.2f} of its limit ({worst.name}, {worst.case}).")
-    glued = "" if not rails else f" Glue {', '.join(rails)} on the trays before that, flush with their edges."
+    stops = [label for label in rails if label.endswith(STOP_ENDS)]
+    sides = [label for label in rails if label not in stops]
+    glued = "" if not sides else f" Glue {', '.join(sides)} on the trays before that, flush with their edges."
+    glued += "" if not stops else (f" Leave {' and '.join(stops)}, which stop the battery fore and aft, until the aircraft "
+                                   "is balanced: the battery's place is found first, and then they are glued against it.")
     doubled = "" if not sheets else f" Before the lower formers go in, glue {', '.join(sheets)}, their edges in line."
     held = "".join(
         f" Thread the strap {s.label}, {s.length_m * MM_PER_M:.0f} x {s.width_m * MM_PER_M:.0f} mm and self-gripping, "

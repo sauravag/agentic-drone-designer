@@ -98,6 +98,7 @@ class BoomReport:
     strike: Optional[TailStrike] = None
     end_push_n: float = 0.0
     tap_hz: float = 0.0  # how often the tail swings when it is tapped
+    has_motor_plate: bool = False  # on the boom's end
 
     @property
     def fault(self) -> Optional[str]:
@@ -374,5 +375,6 @@ def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     root = stiff.root_stiffness(layout, at.tube, (at.full_m, at.cone_m), openings, settings)
     report = BoomReport(found, (said,) if said is not None else (), root, strike,
                         end_push_n(at, layout, openings, settings),
-                        stiff.tap_hz(root, at.tube, carried_behind(masses, layout, at.cone_m), settings))
+                        stiff.tap_hz(root, at.tube, carried_behind(masses, layout, at.cone_m), settings),
+                        any(part.label == "MP-B" for part in kit.parts))
     return dataclasses.replace(kit, boom=report, notes=(boom_note(report, at, sizing, layout, settings), *kit.notes))

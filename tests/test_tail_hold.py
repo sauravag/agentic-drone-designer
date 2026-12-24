@@ -14,7 +14,7 @@ from src.schemas.fabrication import TubeStock  # noqa: E402
 from src.tools.aero_cad import tail_trim  # noqa: E402
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, layout_from_sizing  # noqa: E402
 from src.tools.as_built.ledger import _part, _tube  # noqa: E402
-from src.tools.fabrication import flat_wing_box, kit_gate, tail_hold, tail_joint, tail_loads, tail_measure  # noqa: E402
+from src.tools.fabrication import flat_wing_box, kit_gate, tail_hold, tail_joint, tail_loads, tail_measure, tail_words  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, TubePart, part_solid, tube_solid  # noqa: E402
 from src.tools.fabrication.tail_boom import tail_panel_load_n  # noqa: E402
 from src.tools.fabrication.tail_measure import PanelHold, tail_holds  # noqa: E402
@@ -22,6 +22,7 @@ from src.tools.fabrication.tubes import plate_loads  # noqa: E402
 from src.tools.flight_control import flight_model  # noqa: E402
 from src.tools.sizing.aero_model import airfoil_cm0, airfoil_zero_lift_deg  # noqa: E402
 from tests.pod_fixtures import FlatKit, S, closed_design, flat_kit  # noqa: E402
+from tests.test_nose_mount import packed  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
 PANELS: Final[dict[str, tuple[str, ...]]] = {"g1": ("HR", "HL", "V"), "g1_vtail": ("VR", "VL")}
@@ -82,7 +83,7 @@ def test_a_spar_that_only_butts_on_the_boom_is_refused(case: str, name: str) -> 
 
 
 @pytest.mark.parametrize("label,said", [
-    ("TP-HR", "no pin behind the spar TS-HR"), ("HR-RP", "HR-RP, which the kit does not have"),
+    ("TP-H", "no pin behind the spar TS-HL"), ("HR-RP", "HR-RP, which the kit does not have"),
     ("HR-01", "HR-01, which the kit does not have"), ("TJ-V", "TS-V is hollow where the boom's walls press it"),
     ("TS-V", "TS-V, which the kit does not have"), ("TB-1", "TB-1, which the kit does not have")])
 def test_a_missing_part_is_named(label: str, said: str) -> None:
@@ -121,7 +122,8 @@ def test_spar_and_pin_go_through_both_walls_and_the_root_rib(case: str, name: st
     for rod in (at.spar, at.pin):
         far = [math.hypot(*(rod.start_m[k] + s * rod.length_m * rod.axis[k] for k in (1, 2))) for s in (0.0, 1.0)]
         middle = tail_measure.crossing_m(rod, at.boom)
-        assert middle[1] < 1e-6 and far[0] == pytest.approx(R + 0.001, abs=1e-6) and far[1] > R + 0.004
+        reach = R + (0.0064 if rod.label == "TP-H" else 0.001)  # one pin for both halves goes through both root plates
+        assert middle[1] < 1e-6 and far[0] == pytest.approx(reach, abs=1e-4) and far[1] > R + 0.004
     assert at.has_rod and at.sheet_m == pytest.approx(0.0045) and at.web_m >= 0.0018
     assert (at.plug is None) == (at.spar.tube.id_m == 0.0)
     rods = [t for t in built.kit.tubes if t.label.endswith(f"-{name}") and t.role == "tail_spar"]
@@ -132,7 +134,7 @@ def test_spar_and_pin_go_through_both_walls_and_the_root_rib(case: str, name: st
 
 @pytest.mark.parametrize("case", CASES)
 def test_no_two_rods_touch_in_the_boom(case: str) -> None:
-    rods = [r for name in PANELS[case] for r in (_hold(case, name).spar, _hold(case, name).pin)]
+    rods = {r.label: r for name in PANELS[case] for r in (_hold(case, name).spar, _hold(case, name).pin)}.values()
     solids = [(r.label, tube_solid(r)) for r in rods]
     gaps = [a.distance_to(b) for k, (_, a) in enumerate(solids) for _, b in solids[k + 1:]]
     assert min(gaps) >= 0.0008
@@ -269,6 +271,42 @@ def test_a_panel_s_twist_is_that_of_its_control_at_the_stop() -> None:
     assert tail_hold.panel_twist_nm(built.sizing, at, 19.0, S) == pytest.approx(flap + 19.0 * off, rel=0.01)
 
 
+def test_the_two_halves_share_one_pin_and_leave_the_wall_between_their_spars() -> None:
+    """Two pins stood 4 mm apart in one line of the wall, with 1 mm of carbon between hand-drilled holes."""
+    kit, right, left = flat_kit("g1").kit, _hold("g1", "HR"), _hold("g1", "HL")
+    assert right.pin is left.pin and right.pin.label == "TP-H"
+    assert [t.label for t in kit.tubes if t.label.startswith("TP-")] == ["TP-H", "TP-V"]
+    ends = [right.pin.start_m[1], right.pin.start_m[1] + right.pin.length_m]
+    assert min(-ends[0], ends[1]) > 0.0134 + 0.0045
+    for y in (R, -R):  # at both walls, between the holes' edges
+        at = [rod.start_m[0] + (y - rod.start_m[1]) / rod.axis[1] * rod.axis[0] for rod in (right.spar, left.spar)]
+        assert abs(at[1] - at[0]) - 0.004 >= 0.0038
+    alone = dataclasses.replace(right, pin=dataclasses.replace(right.pin, label="TP-HR"))
+    built = flat_kit("g1")
+    pressed = [next(c.ratio for c in tail_hold.panel_checks(built.kit, at, built.sizing, built.layout, S)
+                    if c.name.startswith("the boom's wall pressed by TP")) for at in (alone, right)]
+    assert pressed[0] < pressed[1] < 2.0 * pressed[0]
+
+
+@pytest.mark.parametrize("case,near,far", [("g1", 195, 216), ("g1_vtail", 209, 248)])
+def test_the_leads_leave_the_boom_well_ahead_of_the_tail(case: str, near: int, far: int) -> None:
+    """On the packed aircraft: 30 mm of whole wall to the tail's foremost hole, and clear of the pod's end."""
+    p = packed(case)
+    note = next(n for n in p.kit.notes if n.startswith("The tail on the boom:"))
+    holds, _ = tail_holds(p.kit, p.layout, S)
+    first, last = tail_words.lead_holes_mm(holds, p.layout)
+    assert f"its middle {first:.0f} to {last:.0f} mm from the boom's rear end" in note and last - first > 8.0
+    boom = holds[0].boom
+    x = boom.start_m[0] + boom.length_m - first / 1e3
+    foremost = min(at.spar.start_m[0] + s * at.spar.axis[0] - at.spar.tube.od_m / 2 for at in holds
+                   for s in (0.0, 0.027))
+    assert foremost - (x + 0.004) >= 0.0295 and x - 0.004 > p.layout.pod.length_m + 0.009
+    assert (round(first), round(last)) == (near, far)
+    rib = next(q for q in p.kit.parts if q.label.endswith("-01") and q.label[0] in "HV")
+    ribs_own = min(w.bounding_box().center().X for w in rib.outline.inner_wires())
+    assert abs(rib.location.position.X + ribs_own - x) < 0.04  # a short way along the boom to the root rib's own hole
+
+
 def test_ribs_far_apart_break_the_edge_strips() -> None:
     """As g1's horizontal tail was cut: one rib at the root, and a spar that touched nothing beyond it."""
     built = flat_kit("g1")
@@ -354,6 +392,28 @@ def test_the_sheet_gives_the_holes_the_angle_and_the_load_test() -> None:
 
 
 @pytest.mark.parametrize("case", CASES)
+def test_the_last_load_test_twists_the_boom_as_hard_as_its_check(case: str) -> None:
+    """One panel at a time twists g1_vtail's boom with 2.6 N m; both together, one up and one down, with 5.3, and the
+    check has the motor's on top. g1's horizontal tail does not twist it: there the fin does, with both halves loaded."""
+    p = packed(case)
+    note = next(n for n in p.kit.notes if n.startswith("The tail on the boom:"))
+    last = note.split("Then all of it at once", 1)[1].split("Nothing may crack", 1)[0]
+    assert "holds the pod, not the boom" in last and "a minute each" in last
+    if case == "g1_vtail":
+        assert "Lay 1.94 kg on one panel" in last and "pull the other up" in last and "until it shows 1.94 kg" in last
+    else:
+        assert "Lay 0.93 kg on HR and on HL at once" in last and "pull the fin sideways" in last and "1.56 kg" in last
+
+
+def test_the_sheet_says_what_a_repair_takes_and_the_check_what_it_leaves_out() -> None:
+    note = next(n for n in packed("g1").kit.notes if n.startswith("The tail on the boom:"))
+    for words in ("To repair a broken tail", "cannot be taken off whole", "drill the stubs out", "do not heat them out",
+                  "built new"):
+        assert words in note, words
+    assert "safe side" in tail_hold.ONE_PLACE_BASIS and "8.5 mm" in tail_hold.ONE_PLACE_BASIS
+
+
+@pytest.mark.parametrize("case", CASES)
 def test_the_holes_on_the_sheet_are_where_the_rods_leave_the_boom(case: str) -> None:
     built = flat_kit(case)
     note = next(n for n in built.kit.notes if n.startswith("The tail on the boom:"))
@@ -363,7 +423,8 @@ def test_the_holes_on_the_sheet_are_where_the_rods_leave_the_boom(case: str) -> 
         g = math.radians(at.surface.dihedral_deg)
         turn = (math.pi / 2 - g) if name.endswith("R") else (math.tau - (math.pi / 2 - g)) if name.endswith("L") else 0.0
         from_end = boom.start_m[0] + boom.length_m - at.pin.start_m[0]
-        assert (f"TP-{name} (3 mm) {1e3 * from_end:.1f} and {1e3 * R * turn:.1f}, on the far side {1e3 * from_end:.1f} and "
+        turn = math.pi / 2 if at.pin.label == "TP-H" else turn  # listed once, from the right
+        assert (f"{at.pin.label} (3 mm) {1e3 * from_end:.1f} and {1e3 * R * turn:.1f}, on the far side {1e3 * from_end:.1f} and "
                 f"{1e3 * R * ((turn + math.pi) % math.tau):.1f}") in note
 
 

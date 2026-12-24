@@ -18,7 +18,7 @@ from src.schemas.components import SelectedBOM
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
-from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.aero_cad.nose_gear import SERVO_NAME as NOSE_SERVO_NAME
 from src.tools.aero_cad.placed import COMPONENT_GAP_M, PlacedComponent
 from src.tools.electrical import placement
@@ -27,7 +27,9 @@ from src.tools.electrical.run_set import (AILERON_SERVO_SPAN_FRACTION, AILERON_S
                                           DISTRIBUTION,
                                           POWER_MODULE, RunInputs, Vec3, WireRun, servo_names, wire_runs)
 from src.tools.electrical.supply_rails import UNKNOWN, SupplyRange, supply_of
+from src.tools.fabrication.tail_parts import panel_planform, panel_point, tail_panels
 from src.tools.fabrication.wing_parts import SERVO_CHORD_FRACTION
+from src.tools.flight_control.control_channels import STEERING_SURFACE, servo_outputs
 
 WIRING_ITEM_PREFIX: Final[str] = "wiring:"
 # Ruling A2/T5-1: estimate and routed wiring share the run set and mass basis, so they differ by geometry only (pod
@@ -38,6 +40,8 @@ CONNECTIONS_COLUMNS: Final[tuple[str, ...]] = ("from", "to", "voltage_v", "curre
                                                "connector", "peak_current_a", "drop_pct", "conductors", "mass_kg",
                                                "kind", "note")
 CSV_DECIMALS: Final[int] = 4
+FLAT_TAIL_SERVO_CHORD: Final[float] = 0.375  # between a tail panel's spar and the pin half a chord back
+FLAT_TAIL_SERVO_OUT_M: Final[float] = 0.030  # from the boom's axis: rib, plate and half a servo beyond its wall
 G_PER_KG: Final[float] = 1e3
 
 
@@ -52,14 +56,50 @@ def servo_stations(layout: AircraftLayout) -> dict[str, Vec3]:
         stations[name] = (x, y, wing.z_at(y))
     for tail in layout.tail_surfaces:
         p = tail.planform
+        if not layout.pod.is_round:
+            stations.update(_tail_servos_on_the_boom(tail))
+            continue
         for name in servo_names(tail.name, tail.control, p.is_symmetric):
             stations[name] = (p.x_le_root_m + SERVO_CHORD_FRACTION * p.root_chord_m, 0.0, p.z_root_m)
     return stations
 
 
+def _tail_servos_on_the_boom(tail: PlacedTailSurface) -> dict[str, Vec3]:
+    """A flat pod's: one for each half, on the outer face of its root rib's plate (`fabrication.control_servos`)."""
+    plan = panel_planform(tail)
+    x: float = plan.x_le_root_m + FLAT_TAIL_SERVO_CHORD * plan.root_chord_m
+    by_side = {name.rsplit("_", 1)[-1]: name for name in servo_names(
+        tail.name, tail.control, plan.is_symmetric, each_half=True)}
+    return {by_side.get("right" if side > 0.0 else "left", f"{tail.name}_servo"):
+            panel_point(tail, side, FLAT_TAIL_SERVO_OUT_M, x, 0.0) for side, _ in tail_panels(tail)}
+
+
+def servo_roles(layout: AircraftLayout, names: Collection[str]) -> dict[str, str]:
+    """What each servo is to the flight controller (`control_channels.servo_outputs`' names)."""
+    roles = {servo: f"aileron {servo.rsplit('_', 1)[-1]}" for servo in AILERON_SERVOS}
+    for tail in layout.tail_surfaces:
+        for servo in servo_names(tail.name, tail.control, tail.planform.is_symmetric, not layout.pod.is_round):
+            half = servo.rsplit("_", 1)[-1]
+            roles[servo] = {"ruddervator": f"ruddervator_{half}", "rudder": "rudder"}.get(
+                tail.control, f"elevator {'left' if half == 'left' else 'right'}")
+    return {**roles, **({NOSE_SERVO_NAME: STEERING_SURFACE} if NOSE_SERVO_NAME in names else {})}
+
+
+def output_numbers(layout: AircraftLayout, names: Collection[str], quad_motors: bool) -> dict[str, int]:
+    """The controller's output for each servo of a flat pod's aircraft, as the parameter file sets them
+    (`param_generator.fw_servo_functions`); none on a round pod, whose servos of one surface share its output."""
+    if layout.pod.is_round:
+        return {}
+    roles = servo_roles(layout, names)
+    surfaces = tuple(dict.fromkeys(role.split(" ")[0] for role in roles.values() if role != STEERING_SURFACE))
+    outputs = servo_outputs(surfaces, quad_motors, STEERING_SURFACE in roles.values())
+    return {name: outputs[role][0] for name, role in roles.items()}
+
+
 def _servos(layout: AircraftLayout, names: Collection[str]) -> tuple[str, ...]:
     """Every servo: the surfaces', and the one that steers a nose wheel, where it is packed."""
-    tails = (n for t in layout.tail_surfaces for n in servo_names(t.name, t.control, t.planform.is_symmetric))
+    tails = (n for t in layout.tail_surfaces 
+             for n in servo_names(t.name, t.control, t.planform.is_symmetric, not layout.pod.is_round))
     return (*AILERON_SERVOS, *tails, *((NOSE_SERVO_NAME,) if NOSE_SERVO_NAME in names else ()))
 
 
@@ -85,7 +125,8 @@ def route_wiring(components: Sequence[PlacedComponent], layout: AircraftLayout, 
     names = {c.name for c in components}
     lifts = tuple(sorted(n for n in names if n.startswith("vtol_motor_")))
     servos = _servos(layout, names)
-    inputs = RunInputs(match, avionics, payload_power_w, "generator" in names, lifts, servos, payload_supply)
+    inputs = RunInputs(match, avionics, payload_power_w, "generator" in names, lifts, servos, payload_supply,
+                       output_numbers(layout, names, bool(lifts)))
     return wire_runs(inputs, _positions(components, layout), strict)
 
 

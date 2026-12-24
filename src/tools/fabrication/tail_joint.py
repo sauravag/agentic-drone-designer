@@ -5,7 +5,8 @@ aircraft frame; `tail_hold` checks them).
   walls take the panel's bending as a pair of pushes, and no part has to be bent or bought. All the spars want the same
   place on the boom, so they stand one behind the other, as near to their own lines as they fit (`_spread`).
 - **A rod in the spar's bore** (`TJ-<panel>`), where the walls press it: a thin tube would crack along its length there.
-- **A pin behind the spar** (`TP-<panel>`), through both walls too, keeps the panel from turning about the spar.
+- **A pin behind the spar** (`TP-<panel>`), through both walls too, keeps the panel from turning about the spar. The two
+  halves of a flat horizontal tail lie in one line and share one pin right through, `TP-H`.
 - **A plate on the root rib** (`<panel>-RP`), 3 mm plywood round both: it brings the panel's twist from the spar to the
   pin.
 - **The tail's angle** is in the root ribs: the pin's hole lies off the chord line, so a panel pushed onto its spar and
@@ -42,6 +43,8 @@ from src.tools.fabrication.tail_parts import (RibSeat, TailSpars, mirrored_tail_
 from src.tools.fabrication.wing_parts import FLAT_ROTATION_DEG
 
 APART_M: Final[float] = 0.001  # between two rods that cross in the boom, at their closest
+WALL_M: Final[float] = 0.004  # of the boom's wall between two holes that lie in one line along it
+LEAD_HOLE_M: Final[float] = 0.004  # in the root rib, for the three thin wires of a servo (26 AWG) without their plug
 PAST_M: Final[float] = 0.001  # a rod stands out this far
 PIN_CHORD: Final[float] = 0.5  # of the root's chord: ahead of the hinge, far behind the spar
 PIN_OD_M: Final[float] = 0.003  # the thinnest rod in stock
@@ -50,7 +53,9 @@ PLATE_END_M: Final[float] = 0.005  # of the root plate beyond its holes
 PLUG_PAST_M: Final[float] = 0.005  # of the rod in the spar beyond the root plate
 STEP_M: Final[float] = 0.001
 SIZES_BASIS: Final[str] = (
-    "chosen, 2026-12-24, and checked by `tail_hold` on every kit: the gaps, the pin's place and size, the ribs' distance")
+    "chosen, 2026-12-24, and checked by `tail_hold` on every kit: the gaps, the pin's place and size, the ribs' distance. "
+    "The wall between two holes is as wide as the wider hole of g1's horizontal tail, so that hand-drilled holes half a "
+    "millimetre out still leave 3 mm")
 
 
 @dataclass(frozen=True)
@@ -74,13 +79,17 @@ class PanelSeat:
         return self.point(s_m, self.spar_x_m + self.lean * s_m)
 
 
-def _spread(wanted: Sequence[float], radii: Sequence[float], leans: Sequence[float], boom_m: float) -> list[float]:
+def _spread(wanted: Sequence[float], radii: Sequence[float], leans: Sequence[float], boom_m: float,
+            ways: Sequence[float] = ()) -> list[float]:
     """Places along the boom for rods that would stand at `wanted`: in that order, clear of each other to the boom's far
-    wall, `boom_m` from its axis, and moved as little as that allows."""
+    wall, `boom_m` from its axis, and moved as little as that allows. `ways`: each rod's angle round the boom; two in one
+    line leave WALL_M of the wall between their holes."""
+    def gap(a: int, b: int) -> float:
+        return WALL_M if ways and math.isclose(math.sin(ways[a] - ways[b]), 0.0, abs_tol=1e-6) else APART_M
     order = sorted(range(len(wanted)), key=lambda k: (wanted[k], k))
     offsets = [0.0]
     for a, b in zip(order, order[1:]):
-        offsets += [offsets[-1] + radii[a] + radii[b] + APART_M + boom_m * (abs(leans[a]) + abs(leans[b]))]
+        offsets += [offsets[-1] + radii[a] + radii[b] + gap(a, b) + boom_m * (abs(leans[a]) + abs(leans[b]))]
     # The nearest places that keep the order: neighbours that would overlap share what they move by.
     groups: list[tuple[float, int]] = []
     for k, off in zip(order, offsets):
@@ -127,11 +136,13 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
     panels = [(surface, side, name) for surface in layout.tail_surfaces for side, name in tail_panels(surface)]
     lines = [_spar_line(surface, airfoil) for surface, _, _ in panels]
     reach = 0.5 * boom_tube(boom.diameter_m, settings).od_m
-    at = _spread([x for x, _ in lines], [0.5 * spars[s.name].od_m for s, _, _ in panels], [k for _, k in lines], reach)
+    ways = [side * math.radians(s.dihedral_deg) + (math.pi if side < 0.0 else 0.0) for s, side, _ in panels]
+    at = _spread([x for x, _ in lines], [0.5 * spars[s.name].od_m for s, _, _ in panels], [k for _, k in lines], reach,
+                 ways)
     starts = [panel_start_m(layout, surface, settings) for surface, _, _ in panels]
     middles = [s.planform.x_le_root_m + PIN_CHORD * s.planform.chord_at(start)
                for (s, _, _), start in zip(panels, starts)]
-    pins = _spread(middles, [0.5 * PIN_OD_M] * len(panels), [0.0] * len(panels), reach)
+    pins = _pins(middles, [name for _, _, name in panels], reach)
     trim = tail_trim(sizing, layout)
     half, found = 0.5 * settings.sheet_for("rib").thickness_m, []
     for (surface, side, name), (line_x, lean), x, pin_x, start in zip(panels, lines, at, pins, starts):
@@ -140,8 +151,32 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
         tube = spars[surface.name]
         found += [PanelSeat(name, side, surface, tube, x, lean, pin_x, turn, RibSeat(
             _stations(surface, airfoil, tube, start, x - line_x, settings), x - line_x,
-            (_pin_hole(surface, x + lean * (start + half), pin_x, turn, settings),)))]
+            (_pin_hole(surface, x + lean * (start + half), pin_x, turn, settings),
+             *_lead_hole(airfoil, surface.planform.chord_at(start), x + lean * start - surface.planform.x_le_root_m,
+                         tube.od_m, settings))))]
     return tuple(found)
+
+
+def pin_label(name: str) -> str:
+    """The panel's pin; the halves of a flat horizontal tail have one between them."""
+    return f"{PIN_PREFIX}{'H' if name in ('HR', 'HL') else name}"
+
+
+def _pins(wanted: Sequence[float], names: Sequence[str], boom_m: float) -> list[float]:
+    """Where each panel's pin stands, one place for those that share one."""
+    labels = list(dict.fromkeys(pin_label(name) for name in names))
+    first = [next(x for x, name in zip(wanted, names) if pin_label(name) == label) for label in labels]
+    placed = dict(zip(labels, _spread(first, [0.5 * PIN_OD_M] * len(labels), [0.0] * len(labels), boom_m)))
+    return [placed[pin_label(name)] for name in names]
+
+
+def _lead_hole(airfoil: AirfoilShape, chord_m: float, spar_m: float, od_m: float,
+               settings: FabricationSettings) -> tuple[Hole, ...]:
+    """For the lead of the servo outside the root rib: right ahead of the root plate, whose spar stands `spar_m` behind
+    the leading edge, where the rib is deep enough for it."""
+    plate_m = spar_m - 0.5 * od_m - settings.fit_clearance_m - PLATE_END_M
+    hole = Hole(plate_m - PAST_M - 0.5 * LEAD_HOLE_M, 0.0, LEAD_HOLE_M)
+    return (hole,) if keeps_web(notched_profile(airfoil, chord_m, settings), hole, []) else ()
 
 
 def _pin_hole(surface: PlacedTailSurface, spar_x_m: float, pin_x_m: float, turn_rad: float,
@@ -192,7 +227,8 @@ def _rods(seat: PanelSeat, boom_m: float, settings: FabricationSettings) -> list
     back = -boom_m - PAST_M
     pin = TubeStock(od_m=PIN_OD_M, id_m=0.0)
     found = [_rod(f"{SPAR_PREFIX}{seat.name}", seat.spar, seat.on_spar(back), seat.on_spar(end)),
-             _rod(f"{PIN_PREFIX}{seat.name}", pin, seat.point(back, seat.pin_x_m),
+             _rod(pin_label(seat.name), pin, seat.point(back if pin_label(seat.name).endswith(seat.name) else
+                                                       -outer - PAST_M, seat.pin_x_m),
                   seat.point(outer + PAST_M, seat.pin_x_m))]
     fill = next((r for r in settings.rods_m if abs(r - seat.spar.id_m) <= 1e-9), None)
     if fill is not None:
@@ -228,7 +264,8 @@ def joined_rods(layout: AircraftLayout, found: Sequence[PanelSeat],
     boom = layout.tail_boom
     assert boom is not None
     reach = 0.5 * boom_tube(boom.diameter_m, settings).od_m
-    return tuple(rod for seat in found for rod in _rods(seat, reach, settings))
+    rods = {rod.label: rod for seat in reversed(found) for rod in reversed(_rods(seat, reach, settings))}
+    return tuple(reversed(rods.values()))  # a shared pin once
 
 
 def turned_edges(edges: Sequence[LinearStock], found: Sequence[PanelSeat]) -> tuple[LinearStock, ...]:

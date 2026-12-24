@@ -91,7 +91,8 @@ def wiring_geometry(geom: Geometry, booms: Iterable[BoomSet], spec: LayoutSpec, 
     if lift is not None and rotor_count > 0:
         lateral: float = geom.pod.width_m / 2 + rotor_diameter_m * (0.5 + ROTOR_CLEARANCE_FRACTION)
         lift_run = lateral + lift.length_m / 2
-    tails = tuple(n for t in geom.tail_surfaces for n in servo_names(t.name, t.control, t.is_symmetric))
+    each_half: bool = not geom.pod.is_round
+    tails = tuple(n for t in geom.tail_surfaces for n in servo_names(t.name, t.control, t.is_symmetric, each_half))
     return WiringGeometry(geom.fuselage_length_m, geom.wingspan_m / 2, geom.tail_arm_m,
                           _cruise_run_m(geom, boom_list, spec, propeller_diameter_m), lift_run,
                           rotor_count if lift_run > 0 else 0, tails or DEFAULT_TAIL_SERVOS,

@@ -1050,6 +1050,21 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >   times the stress at a hole's edge; a thinner tube would fail there. `boom_stiffness.tap_hz` has the first swing (116
 >   and 41 a second). The flutter estimate is still to be made, for the new arm.
 
+> **Fix round 2 (2026-12-24)**
+> - **A servo for each moving half** on flat pods, for nothing in a kit joins two halves: g1's elevator has two. Run set,
+>   leads, masses, shopping list and the controller's outputs follow one rule (`wiring.servo_stations`,
+>   `control_channels.servo_outputs`); each servo has an output of its own. `control_servos.py` holds the moving parts as
+>   cut against the servos: a half without one makes the kit not ready. Round pods keep one servo and one output for an
+>   elevator, and **every round design with a horizontal tail has the same fault** (g1, g1_hand, g2 and Group 3; the
+>   V-tails do not).
+> - g1's two halves share one pin (`TP-H`), and 4 mm of wall stay between its spars' holes. The servos' leads leave the
+>   boom 30 mm ahead of the tail's holes. The battery's stops go on last, after balancing, everywhere on the sheet, and a
+>   test holds every name on every flat kit's sheet to a part of that kit.
+> - The load test ends with both panels at once, one down and one up, the pod held.
+> - **For Task 12:** `tail_hold.ONE_PLACE_BASIS`: the check of the boom at the tail's holes counts all of them at one
+>   station. That is about a fifth on the safe side.
+> - `wing_parts.py` has lost its tail to `tail_parts.py` (a pure move).
+
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 
 **Files:**

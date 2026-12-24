@@ -9,6 +9,7 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.fabrication import side_plate_tabs as tabs
+from src.tools.fabrication.boom_mounts import FULL_MOUNT
 from src.tools.fabrication.kit import TubePart
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.tail_boom import tail_panel_load_n
@@ -20,8 +21,13 @@ ANGLE_DEG: Final[float] = 0.5
 ANGLE_BASIS: Final[str] = (
     "stand-in, 2026-12-24: half a degree, about a millimetre over a tail's root, what a ruler shows; the trim it costs "
     "is far inside the control's way")
+LEAD_HOLE_M: Final[float] = 0.008  # `boom_end` checks the boom at one
+LEAD_CLEAR_M: Final[float] = 0.030
+LEAD_BASIS: Final[str] = (
+    "more than a boom's diameter: what one hole does to the stress in a tube has died away by then (Saint-Venant)")
+POD_CLEAR_M: Final[float] = 0.010
 NOT_CHECKED: Final[tuple[str, ...]] = (
-    "the tail's hinges, horns and pushrods, and how its servos are fastened: the kit cuts no place for them",
+    "the tail's hinges, horns and pushrods, and the glue of its servos",
     "the film and its hold on the ribs",
     "a tail that is dropped or knocked",
     "a boom whose fibres run round it badly or hardly at all")
@@ -40,7 +46,8 @@ def _round_mm(rod: TubePart, boom: TubePart, way: float) -> tuple[float, float]:
 
 def hole_table(holds: Sequence[PanelHold]) -> str:
     said = []
-    for rod, boom in ((r, at.boom) for at in holds for r in (at.spar, at.pin)):
+    rods = {rod.label: (rod, at.boom) for at in holds for rod in (at.spar, at.pin)}  # a shared pin once
+    for rod, boom in rods.values():
         (x0, r0), (x1, r1) = (_round_mm(rod, boom, way) for way in (1.0, -1.0))
         said += [f"{rod.label} ({rod.tube.od_m * MM_PER_M:g} mm) {x0:.1f} and {r0:.1f}, on the far side {x1:.1f} and "
                  f"{r1:.1f}"]
@@ -74,18 +81,59 @@ def _angle_words(holds: Sequence[PanelHold], sizing: SizingOutput, layout: Aircr
             "them with thick epoxy.")
 
 
+def lead_holes_mm(holds: Sequence[PanelHold], layout: AircraftLayout) -> tuple[float, float]:
+    """(nearest, farthest) from the boom's rear end for the middle of a hole for the servos' leads: LEAD_CLEAR_M of whole
+    wall ahead of the tail's foremost hole, and clear of the pod."""
+    boom = holds[0].boom
+    front = max(_round_mm(at.spar, boom, way)[0] + 0.5 * at.spar.tube.od_m * MM_PER_M
+                for at in holds for way in (1.0, -1.0))
+    nearest = front + (LEAD_CLEAR_M + 0.5 * LEAD_HOLE_M) * MM_PER_M
+    end = boom.start_m[0] + boom.length_m
+    return nearest, (end - layout.pod.length_m - POD_CLEAR_M - 0.5 * LEAD_HOLE_M) * MM_PER_M
+
+
+def _lead_words(holds: Sequence[PanelHold], layout: AircraftLayout) -> str:
+    near, far = lead_holes_mm(holds, layout)
+    return (f" The leads of the tail's servos leave the boom ahead of the tail: one hole of "
+            f"{LEAD_HOLE_M * MM_PER_M:.0f} mm at most on each side, its middle {near:.0f} to {far:.0f} mm from the "
+            f"boom's rear end, so that at least {LEAD_CLEAR_M * MM_PER_M:.0f} mm of whole wall stay between it and "
+            "the tail's own holes. Each lead goes from there through the 4 mm hole in the root rib to its servo.")
+
+
 def _test_words(holds: Sequence[PanelHold], sizing: SizingOutput, layout: AircraftLayout,
                 settings: FabricationSettings) -> str:
-    said = []
+    said, load_kg = [], {}
     for at in holds:
-        load = tail_panel_load_n(sizing, layout, at.surface, settings)
+        load_kg[at.name] = tail_panel_load_n(sizing, layout, at.surface, settings) / G0
         out = panel_planform(at.surface).y_mac_m
-        said += [f"{load / G0:.2f} kg on {at.name}, {out * MM_PER_M:.0f} mm out from the boom's middle"]
-    return (" Test every joint before the first flight, with the glue hard and before the film goes on: hold the boom "
-            "right ahead of the tail, turn it until the panel lies level, and lay a bag of sand on its spar: "
-            f"{'; '.join(said)}. That is the greatest load the kit is made for, on one panel at a time. Hold it for a "
-            "minute, then turn the boom half round and do it again. Nothing may crack, and the panel has to come back "
-            "to where it was.")
+        said += [f"{load_kg[at.name]:.2f} kg on {at.name}, {out * MM_PER_M:.0f} mm out from the boom's middle"]
+    first = holds[0].name
+    if first.startswith("V") and len(holds) == 2:  # working against each other they turn the boom the same way
+        both = (f"one helper holds the pod, not the boom. Lay {load_kg[first]:.2f} kg on one panel, on its spar at "
+                f"the same place, and at the same time pull the other up there with a spring balance until it shows "
+                f"{load_kg[first]:.2f} kg. Then change over")
+    else:
+        fin = holds[-1].name
+        both = (f"one helper holds the pod, not the boom, right side up. Lay {load_kg[first]:.2f} kg on "
+                f"{holds[0].name} and on {holds[1].name} at once, each at its place, and at the same time pull the "
+                f"fin sideways with a spring balance at its place until it shows {load_kg[fin]:.2f} kg. Then pull it "
+                "to the other side")
+    return (" Test every joint before the first flight, with the glue hard and before the film goes on. First each "
+            "panel: hold the boom right ahead of the tail, turn it until the panel lies level, and lay a bag of sand "
+            f"on its spar: {'; '.join(said)}. That is the greatest load the kit is made for. Hold it for a minute, "
+            f"then turn the boom half round and do it again. Then all of it at once, which twists the boom most where "
+            f"the holes are and tests its mounts too: {both}, a minute each. Nothing may crack, and the panels have "
+            "to come back to where they were.")
+
+
+REPAIR: Final[str] = (
+    " To repair a broken tail: the spars and pins are glued through the boom, and the boom does not come out of the "
+    "pod, so a panel cannot be taken off whole. Cut its spar and pin flush with the boom outside, pull the wires "
+    "clear, and drill the stubs out from both sides, 2 mm first, then in steps to the rod's own size; do not heat "
+    "them out, for the heat that softens the glue softens the boom. Glue the new panel in as the first. If a hole has "
+    f"torn, or its rod rattles in it by more than half a millimetre, the boom is finished. It is glued into "
+    f"{FULL_MOUNT} and its collar, which hold the cover and the crutch, so in practice the pod's tail end has to be "
+    "built new.")
 
 
 def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: SizingOutput, layout: AircraftLayout,
@@ -93,6 +141,9 @@ def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: Siz
     worst = max(found, key=lambda check: check.ratio)
     plugs = [f"{at.plug.label} into {at.spar.label}" for at in holds if at.plug is not None]
     plugged = f" Glue the short rods in first, flush at the inner end: {', '.join(plugs)}." if plugs else ""
+    pins = [at.pin.label for at in holds]
+    shared = "".join(f" {label} is one pin for both halves: push it through the first half and the boom, then slide the "
+                     "other half on." for label in dict.fromkeys(pins) if pins.count(label) > 1)
     return ("The tail on the boom: each panel's spar goes right through the boom and is glued in both walls, and so "
             "is a pin behind it. Drill the holes before the boom goes into the pod: wrap a strip of paper round it, "
             "mark the places on the strip, start with 2 mm, drill from both sides and never through, and open each "
@@ -102,9 +153,10 @@ def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: Siz
             f"({', '.join(f'{at.name}{ROOT_PLATE}' for at in holds)}) on the outer face of its root rib "
             f"({', '.join(f'{at.name}{ROOT_RIB}' for at in holds)}) with the rods through both. Then push spar and "
             "pin through the boom until they stand out a millimetre on the far side, with slow epoxy in both walls, "
-            f"in the ribs and in the gap between rib and boom, and leave a fillet round each. Pull the wires past the "
-            f"spars afterwards: each quarter of the bore lets {quarter_mm(holds):.1f} mm "
-            f"through.{_angle_words(holds, sizing, layout)}{_test_words(holds, sizing, layout, settings)} Checked "
+            f"in the ribs and in the gap between rib and boom, and leave a fillet round each.{shared} Pull the wires "
+            f"past the spars afterwards: each quarter of the bore lets {quarter_mm(holds):.1f} mm "
+            f"through.{_angle_words(holds, sizing, layout)}{_lead_words(holds, layout)}"
+            f"{_test_words(holds, sizing, layout, settings)}{REPAIR} Checked "
             f"with each panel's greatest load and its control at the stop: "
             f"{'every check passes' if tabs.passes(found) else 'not every check passes'}, the worst at "
             f"{worst.ratio:.2f} of its limit ({worst.name}). Not checked: {'; '.join(NOT_CHECKED)}")
