@@ -178,7 +178,8 @@ def test_app_designs_from_a_description_when_claude_is_configured(tmp_path: Path
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM())
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
     monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
-    at = AppTest.from_file(str(APP_PATH), default_timeout=180)
+    # a whole design run: about 160 s alone, more beside other work
+    at = AppTest.from_file(str(APP_PATH), default_timeout=600)
     at.run()
     _quick(at)
     at.text_area(key="prompt").set_value(SRS_PROMPT)
