@@ -32,7 +32,7 @@ A flat-sided pod's kit has more checks (`flat_box_checks`), built with the funct
 import dataclasses
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable, Final, Iterable, Optional, Sequence
+from typing import TYPE_CHECKING, Callable, Final, Iterable, Literal, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.load_case_basis import PLY_ROLLING_SHEAR_ALLOW_PA, PLY_TENSILE_ALLOW_PA
@@ -137,6 +137,12 @@ class TabGeometry:
             raise ValueError(f"the spar's axis must lie between the two tabbed formers: {self}")
 
 
+# How the tail boom's tube enters a check, for the choice of that tube (`boom_choice`): by the boom's slope, by the
+# stress in the tube, by the pressure on its wall, or only a little, through the loads. None: another tube changes
+# nothing.
+ByTube = Literal["slope", "stress", "wall", "part"]
+
+
 @dataclass(frozen=True)
 class TabCheck:
     """A check at its worst case: the stress over its allowable, the safety factor included, and the load behind it."""
@@ -145,6 +151,7 @@ class TabCheck:
     ratio: float
     case: str
     load_n: float
+    by_tube: Optional[ByTube] = None
 
 
 ChecksOf = Callable[[TabGeometry, Sequence[JointCase], FabricationSettings], tuple[TabCheck, ...]]

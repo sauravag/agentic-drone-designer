@@ -1,11 +1,11 @@
 """Boom tubes, boom clamps and motor mount plates for the laser-cut kit (frame convention: see `kit.py`).
 
 - Boom tubes: the tail boom `TB-1` is the design's own tube or R13's (`tail_boom_tube`) where the layout puts it.
-  Each lift boom is the smallest stock tube that carries one lift motor's thrust at its farthest hub from the clamp (R21).
-  `LB-R` / `LB-L` keep their layout x, y and length; its top sits one plate thickness under the rotor hub plane
-  (the layout boom's top), so the motor plates carry the motors at the layout height. Where the spar member is too
-  low for that (the clamp needs a MIN_WEB_M web between the two tubes), the boom drops further and the motor plates
-  sit under the hub plane by the difference.
+  Each lift boom is the smallest stock tube that carries one lift motor's thrust at its farthest hub from the clamp
+  (R21). `LB-R` / `LB-L` keep their layout x, y and length; its top sits one plate thickness under the rotor hub plane
+  (the layout boom's top), so the motor plates carry the motors at the layout height. Where the spar member is too low
+  for that (the clamp needs a MIN_WEB_M web between the two tubes), the boom drops further and the motor plates sit
+  under the hub plane by the difference.
 - Boom clamps `BC-R1`/`BC-R2` (`BC-L…` mirrored), quadplane only: a laminated pair of 3 mm plates in the boom's
   yz-plane at the spar's x, BC-x1 just ahead of the spar axis and BC-x2 just aft of it (local X -> y, local Y -> z,
   extruded aft like a former). Each plate rings the boom tube (hole = boom OD + fit clearance) and its top edge is the

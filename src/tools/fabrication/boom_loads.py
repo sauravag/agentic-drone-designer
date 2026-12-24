@@ -38,7 +38,8 @@ WIRES_KG_M: Final[float] = 0.09
 SERVO_LEAD_KG_M: Final[float] = 0.02
 UNBOOKED_BASIS: Final[str] = (
     "stand-in, 2026-12-24: what runs along the boom and the kit's own list leaves out. A servo at the tail for each of "
-    "its control surfaces, 9 g as the one of the nose wheel (`nose_gear.SERVO_KG`), its lead at 19 g/m, and for a motor "
+    "its control surfaces, 9 g as the one of the nose wheel (`nose_gear.SERVO_KG`), its lead at 19 g/m, and for a "
+    "motor "
     "behind the tail the pair of 12 AWG wires that the wiring table gives g1_vtail, 86 g/m; both rounded up")
 
 
@@ -64,18 +65,21 @@ class TailStrike:
     bent_deg: float  # `angle_deg` in a landing whose main legs give LEG_GIVE_M
 
 
+def tail_servos(layout: AircraftLayout) -> list[tuple[float, float]]:
+    """(kg, x) of the servos at the tail and of their leads (UNBOOKED_BASIS)."""
+    boom, found = layout.tail_boom, []
+    for surface in (() if boom is None else layout.tail_surfaces):
+        servos, x = tail_panel_count(surface) if surface.dihedral_deg not in (0.0,) else 1, surface.planform.x_ac_m
+        found += [(servos * SERVO_KG, x), (servos * SERVO_LEAD_KG_M * (x - boom.x_start_m), 0.5 * (x + boom.x_start_m))]
+    return found
+
+
 def _unbooked(layout: AircraftLayout) -> list[tuple[float, float]]:
     """(kg, x) of servos and wires (UNBOOKED_BASIS)."""
     boom = layout.tail_boom
-    if boom is None:
-        return []
-    found = []
-    for surface in layout.tail_surfaces:
-        servos, x = tail_panel_count(surface) if surface.dihedral_deg not in (0.0,) else 1, surface.planform.x_ac_m
-        found += [(servos * SERVO_KG, x), (servos * SERVO_LEAD_KG_M * (x - boom.x_start_m), 0.5 * (x + boom.x_start_m))]
-    if layout.propeller.is_pusher:
-        found += [(WIRES_KG_M * boom.length_m, 0.5 * (boom.x_start_m + boom.x_end_m))]
-    return found
+    if boom is None or not layout.propeller.is_pusher:
+        return tail_servos(layout)
+    return [*tail_servos(layout), (WIRES_KG_M * boom.length_m, 0.5 * (boom.x_start_m + boom.x_end_m))]
 
 
 def carried_behind(masses: Sequence[mp.MassItem], layout: AircraftLayout, at_m: float) -> list[tuple[float, float]]:

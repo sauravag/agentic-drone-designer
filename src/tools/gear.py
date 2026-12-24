@@ -107,8 +107,8 @@ def _rotation_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
 
 def _tail_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
     """Smallest leg height at which nothing at the back touches ROTATION_ANGLE_DEG nose-up while the main legs bend by
-    LEG_GIVE_M: the end of the tail boom and, behind it, the tip of a pusher's propeller. To just clear is enough: no rule
-    for more was found. 0 without a tail point."""
+    LEG_GIVE_M: the end of the tail boom and, behind it, the tip of a pusher's propeller. To just clear is enough: no
+    rule for more was found. 0 without a tail point."""
     if inputs.tail_point is None:
         return 0.0
     prop = inputs.propeller
@@ -141,8 +141,8 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
     """The one landing-gear rule, in structural axes (x aft of nose, y right, z up; fuselage axis at z = 0).
     hand launch: no gear. Otherwise a tricycle whose leg is the tallest of: the ground clearance of the larger of
     the pod's height and the propeller (`base`), the level propeller clearance (vertical), or the clearance at
-    the rotation angle (runway), of the propeller and of the tail; under a blunt nose also tall enough for the nose leg's
-    spring and its travel."""
+    the rotation angle (runway), of the propeller and of the tail; under a blunt nose also tall enough for the nose
+    leg's spring and its travel."""
     if not has_wheels(inputs.launch):
         return GearGeometry("none", (), 0.0)
     radius: float = max(inputs.pod.height_m, inputs.propeller.diameter_m) / 2

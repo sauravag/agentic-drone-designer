@@ -45,7 +45,8 @@ STRIP_WIDTH_M: Final[float] = 0.008
 WIRE_ROOM_M: Final[float] = 0.015
 WIRE_HOLE_M: Final[float] = 0.006  # the widest hole for wires in the boom: the leads of two servos
 SIZES_BASIS: Final[str] = (
-    "design choices, 2026-12-24, held by the checks of `boom_end`: the 12 mm collar and the 8 mm strips are those of the "
+    "design choices, 2026-12-24, held by the checks of `boom_end`: the 12 mm collar and the 8 mm strips are those of "
+    "the "
     "study of the pod's ends (section 3), the rings 6 mm wide where a wider one would only weigh more; 15 mm ahead of "
     "the boom for its wires")
 Span = tuple[float, float]
@@ -120,7 +121,8 @@ def _rings(at: BoomPlaces, sheet_m: float) -> list[KitPart]:
 
 
 def cone_rim_m(layout: AircraftLayout, at: BoomPlaces, settings: FabricationSettings) -> float:
-    """The wood that a hole for the boom leaves of the cone's mount at its thinnest; under MIN_WEB_M the boom is too fat."""
+    """The wood that a hole for the boom leaves of the cone's mount at its thinnest; under MIN_WEB_M the boom is too
+    fat."""
     section = inner_section(layout, settings, at.cone_m[1])
     middle_m = min(section.half_width_m - abs(at.bore.x_m), section.half_height_m - abs(at.bore.y_m))
     return middle_m - 0.5 * at.bore.diameter_m

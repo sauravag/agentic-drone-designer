@@ -1,19 +1,23 @@
 """Which stock tube the centre tail boom is made of (SI), and how far it bends.
 
-**The rule:** the lightest tube that passes every check of the boom, not the thickest that a share of the pod allows. The
-tubes are tried from the lightest up:
+**The rule:** the lightest tube that passes every check of the boom, not the thickest that a share of the pod allows:
 
-- one too fat for the tail cone's mount, or too weak for the tail's bending and twist along the free boom (R26), is out
-  before a kit is built with it;
-- with each other one the caller builds the kit, and the kit's own reports judge the tube as cut: the root and both
-  mounts, the wires' holes, the pod round them, and the boom at the holes for its tail (`boom_end`, `tail_hold`).
+- the wood left round it in the tail cone's mount, and the tail's bending and twist along the free boom (R26), both
+  worked out before a kit is built with it;
+- on the finished kit the checks that a tube enters (`TabCheck.by_tube`): the root and both mounts, the wires' holes,
+  the pod round them, and the boom at the holes for its tail (`boom_end`, `tail_hold`);
+- HANDLING_PUSH_N at the boom's end, as far as the tube decides it: with a long arm the cone's cover may hold less with
+  every tube, which `BoomChoice.push_n` and the sheet then say.
 
-What no tube cures is left out (`is_the_tubes`): the tail's way to the ground, which the gear settles, and a panel's own
-spar and pin. A kit refused for the same reason with every tube keeps that reason.
+**Few kits are built.** The caller's `build` may balance the whole aircraft each time. So the first kit is on the tube
+that the layout has already, and tells how the lighter and the heavier ones would do (`tube_share`). A tube that would
+fail by more than SURE is out without a kit; the one chosen is always built and judged on its own parts.
+
+What no tube cures is left out: the tail's way to the ground, which the gear settles, and a panel's own spar and pin.
+A kit refused for the same reason with every tube keeps that reason.
 
 **How far it bends** is worked out and reported, not limited: no rule for a boom's stiffness was found (the pod shape
-plan, decision 5). Flutter of the tail on its boom has an estimate of its own (`structures.boom_flutter`), which is not
-sure enough to choose by.
+plan, decision 5). Nor does the estimate of its flutter (`structures.boom_flutter`) count; it is not sure enough.
 
 `with_tube` writes the choice into the design; layout, sizing's kit model and kit read it from there. Sizing asks for no
 choice before that plan's Task 13."""
@@ -21,22 +25,33 @@ choice before that plan's Task 13."""
 import dataclasses
 import math
 from dataclasses import dataclass
-from typing import Callable, Final, Optional, Sequence
+from types import MappingProxyType
+from typing import Callable, Final, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, AircraftLayout
 from src.tools.clearances import MIN_WEB_M
-from src.tools.fabrication.boom_mounts import boom_places, cone_rim_m
+from src.tools.fabrication.boom_mounts import RING_WIDTH_M, boom_places, cone_rim_m
 from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.fabrication.kit import Kit
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_loads, tail_boom_push_n, tail_boom_ratio
-from src.tools.fabrication.tubes import FIT_EPS_M, RATIO_EPS, KitUnavailable, lightest_first
+from src.tools.fabrication.tubes import FIT_EPS_M, RATIO_EPS, KitUnavailable, lightest_first, tail_boom_tube
 from src.units import G0, MM_PER_M
 
 TAIL_RULE: Final[str] = "the free boom bent and twisted by its tail"
-WALL_CHECK: Final[str] = "the boom's wall pressed by "  # a panel's rod, but the tube's own wall
+HANDLING_PUSH_N: Final[float] = 40.0
+HANDLING_BASIS: Final[str] = (
+    "stand-in, 2026-12-25: what a knock or a grip at the boom's end may come to on the ground and in transport, "
+    "about 4 kg, "
+    "as much as the whole aircraft weighs. No rule was found")
+SURE: Final[Mapping[str, float]] = MappingProxyType({"slope": 1.05, "stress": 1.05, "wall": 1.2, "part": 1.3})
+SURE_BASIS: Final[str] = (
+    "measured on g1 and g1_vtail, 2026-12-25: for the tubes beside the built one no figure comes out more than so much "
+    "above the built kit's (tests/test_boom_choice.py), so none is ruled out that would pass. For softer tubes slope "
+    "and "
+    "stress come out up to a fifth too low, which only costs a kit")
 Failed = tuple[TubeStock, str]
 BuildKit = Callable[[AircraftLayout], Kit]
 
@@ -50,12 +65,18 @@ class TailBoomRefusal(KitUnavailable):
 
 @dataclass(frozen=True)
 class BoomChoice:
-    """The tube, its worst check with its ratio, and each lighter one with the reason why not."""
+    """The tube, its worst check with its ratio, the push that its mounts hold at the boom's end, each lighter tube with
+    the reason why not, and the kit built with the one chosen.
+
+    **The tube passing does not make the kit ready.** Checks that no tube changes do not count here: a kit with a nose
+    too weak or a servo without room gets its tube all the same. Ask `kit.side_plates.is_ready` for that."""
 
     tube: TubeStock
     ratio: float
     check: str
+    push_n: float
     failed: tuple[Failed, ...]
+    kit: Kit
 
 
 def boom_tubes(settings: FabricationSettings) -> tuple[TubeStock, ...]:
@@ -72,10 +93,14 @@ def with_tube(sizing: SizingOutput, tube: TubeStock) -> SizingOutput:
     return sizing.model_copy(update={"tail_boom_od_m": tube.od_m, "tail_boom_id_m": tube.id_m})
 
 
-def is_the_tubes(check: str) -> bool:
-    """Whether another tube changes this check of `Kit.boom` or `Kit.tail`."""
-    is_of_a_panel = any(word in check for word in ("the spar ", "glue of TS-", "pin ", "TP-", "TS-", "edge strips"))
-    return check.startswith(WALL_CHECK) or not (is_of_a_panel or check.startswith("the way of "))
+def tube_share(check: TabCheck, old: TubeStock, new: TubeStock) -> float:
+    """What `check` would come to with the tube `new` over what it is with `old`, its loads the same."""
+    def enters(tube: TubeStock) -> float:
+        wall = 0.5 * (tube.od_m - tube.id_m)
+        by = {"slope": 1.0 / (tube.second_moment_m4 * (tube.od_m + 2.0 * RING_WIDTH_M)),
+              "stress": tube.od_m / tube.second_moment_m4, "wall": 1.0 / (wall * (tube.od_m - wall))}
+        return by.get(check.by_tube or "", 1.0)
+    return enters(new) / enters(old)
 
 
 def _size(tube: TubeStock) -> str:
@@ -96,47 +121,107 @@ def _before_the_kit(sizing: SizingOutput, layout: AircraftLayout, settings: Fabr
     return None if ratio <= 1.0 + RATIO_EPS else _too_much(TAIL_RULE, ratio)
 
 
-def _judged(kit: Kit) -> tuple[Optional[TabCheck], Optional[str]]:
-    """(the worst of the tube's checks, why it won't do). Raises KitUnavailable for a report without checks: a part that
-    is missing or loose hides what the boom has to carry."""
+def _tubes_checks(kit: Kit) -> list[TabCheck]:
+    """What the tube enters. Raises KitUnavailable for a report without checks: a part that is missing or loose hides
+    what the boom has to carry."""
     reports = [report for report in (kit.boom, kit.tail) if report is not None]
-    if not reports:
-        return None, None  # a round pod's kit has only R26
     for report in reports:
         if not report.checks:
             raise KitUnavailable(report.fault or "nobody looked at what holds the tail boom", grows=None)
-    rows = [check for report in reports for check in report.checks if is_the_tubes(check.name)]
-    worst = max(rows, key=lambda check: check.ratio)
-    return worst, None if worst.ratio <= 1.0 + RATIO_EPS else f"{_too_much(worst.name, worst.ratio)} in {worst.case}"
+    return [check for report in reports for check in report.checks if check.by_tube is not None]
+
+
+def _why_not(rows: Sequence[TabCheck], push_n: float) -> Optional[str]:
+    """Why a tube with these checks won't do."""
+    worst = max(rows, key=lambda check: check.ratio, default=None)
+    if worst is not None and worst.ratio > 1.0 + RATIO_EPS:
+        return f"{_too_much(worst.name, worst.ratio)} in {worst.case}"
+    if push_n < HANDLING_PUSH_N:
+        return (f"with it the mounts hold a push of only {push_n:.0f} N at the boom's end, {HANDLING_PUSH_N:.0f} asked "
+                "for knocks in the hand and in transport")
+    return None
+
+
+def _worked_out(kit: Kit, old: TubeStock, new: TubeStock) -> Optional[str]:
+    """Why `new` surely won't do, by the kit built with `old`; None when a kit has to show it."""
+    def scaled(checks: Sequence[TabCheck]) -> list[TabCheck]:
+        mine = [check for check in checks if check.by_tube is not None]
+        return [dataclasses.replace(check, ratio=check.ratio * tube_share(check, old, new)) for check in mine]
+    if kit.boom is None:
+        return None
+    rows, pushed = scaled(_tubes_checks(kit)), scaled(_decided_by_the_tube(kit.boom.end_checks))
+    sure = [row for row in rows if row.ratio > SURE[row.by_tube or "part"]]
+    push = _held_n(pushed)
+    at_most = _held_n([dataclasses.replace(row, ratio=row.ratio / SURE[row.by_tube or "part"]) for row in pushed])
+    why = _why_not(sure, math.inf) or (_why_not((), push) if at_most < HANDLING_PUSH_N else None)
+    return None if why is None else f"{why} (worked out from the kit with {_size(old)})"
 
 
 def tail_boom_choice(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
                      tip_mass: Optional[BoomTipMass], build: BuildKit) -> BoomChoice:
-    """The lightest stock tube that passes (module docstring). `build`: the kit on a layout, with everything in it that
-    the caller knows of, because the masses behind the mounts and the aircraft's balance load the boom too."""
+    """The lightest stock tube that passes (module docstring); the kit it comes with may not be ready for other reasons
+    (`BoomChoice`). `build`: the kit on a layout, with everything in it that the caller knows of, because the masses
+    behind the mounts and the aircraft's balance load the boom too."""
     if layout.tail_boom is None:
         raise ValueError("this design has no tail boom to choose a tube for")
-    failed: list[Failed] = []
-    refusals: list[KitUnavailable] = []
-    built = 0
-    for tube in boom_tubes(settings):
-        on = on_tube(layout, tube)
-        why = _before_the_kit(sizing, on, settings, tip_mass, tube)
-        if why is None:
-            built += 1
+    stock = boom_tubes(settings)
+    out = {tube: _before_the_kit(sizing, on_tube(layout, tube), settings, tip_mass, tube) for tube in stock}
+    fit = [tube for tube in stock if out[tube] is None]
+    built: dict[TubeStock, Kit | KitUnavailable] = {}
+
+    def kit_on(tube: TubeStock) -> Kit | KitUnavailable:
+        if tube not in built:
             try:
-                worst, why = _judged(build(on))
+                kit = build(on_tube(layout, tube))
+                _tubes_checks(kit)
+                built[tube] = kit
             except KitUnavailable as refusal:
-                refusals, why = [*refusals, refusal], str(refusal)
+                built[tube] = refusal
+        return built[tube]
+    start = _first(layout, settings, fit)
+    failed: list[Failed] = []
+    for tube in stock:
+        why = out[tube]
+        first = None if start is None or why is not None else kit_on(start)
+        if isinstance(first, Kit) and tube != start:
+            why = _worked_out(first, start, tube)
+        if why is None:
+            kit = kit_on(tube)
+            why = str(kit) if isinstance(kit, KitUnavailable) else _why_not(_tubes_checks(kit), _tubes_push_n(kit))
             if why is None:
-                plain = tail_boom_ratio(tube, sizing, on, settings, tip_mass)
-                if worst is None or worst.ratio < plain:
-                    return BoomChoice(tube, plain, TAIL_RULE, tuple(failed))
-                return BoomChoice(tube, worst.ratio, worst.name, tuple(failed))
+                ratio = tail_boom_ratio(tube, sizing, on_tube(layout, tube), settings, tip_mass)
+                worst = max((TabCheck(TAIL_RULE, ratio, "", 0.0), *_tubes_checks(kit)), key=lambda check: check.ratio)
+                return BoomChoice(tube, worst.ratio, worst.name, _push_n(kit), tuple(failed), kit)
         failed += [(tube, why)]
-    if refusals and len(refusals) == built and len({str(refusal) for refusal in refusals}) == 1:
+    refusals = [kit for kit in built.values() if isinstance(kit, KitUnavailable)]
+    if refusals and len(refusals) == len(built) and len({str(refusal) for refusal in refusals}) == 1:
         raise refusals[0]  # the same words for every tube that a kit was built with: it is not about the tube
     raise _refusal(sizing, layout, settings, tip_mass, failed)
+
+
+def _first(layout: AircraftLayout, settings: FabricationSettings, fit: Sequence[TubeStock]) -> Optional[TubeStock]:
+    """The tube to build the first kit with: the one the layout has, or the nearest of those that fit."""
+    assert layout.tail_boom is not None
+    has = tail_boom_tube(layout.tail_boom, settings)
+    return min(fit, key=lambda tube: abs(tube.second_moment_m4 - has.second_moment_m4), default=None)
+
+
+def _push_n(kit: Kit) -> float:
+    return math.inf if kit.boom is None else kit.boom.end_push_n
+
+
+def _decided_by_the_tube(checks: Sequence[TabCheck]) -> list[TabCheck]:
+    return [check for check in checks if check.by_tube not in (None, "part")]
+
+
+def _held_n(checks: Sequence[TabCheck]) -> float:
+    """The push that passes all these `checks` of a push of 1 N."""
+    worst = max((check.ratio for check in checks), default=0.0)
+    return math.inf if worst <= 0.0 else 1.0 / worst
+
+
+def _tubes_push_n(kit: Kit) -> float:
+    return math.inf if kit.boom is None else _held_n(_decided_by_the_tube(kit.boom.end_checks))
 
 
 def _refusal(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
@@ -152,8 +237,8 @@ def _refusal(sizing: SizingOutput, layout: AircraftLayout, settings: Fabrication
 def boom_tip_deflection_m(tube: TubeStock, sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
                           tip_mass: Optional[BoomTipMass], root: Optional[RootStiffness] = None) -> float:
     """How far the boom's end moves across under the tail's greatest push (`tail_boom.tail_boom_push_n`, at the limit
-    load, no factor) and a motor's weight at its end. `root`: what gives behind the wing (`boom_stiffness`), and where the
-    free boom then starts; without it the boom is held rigidly at its front end."""
+    load, no factor) and a motor's weight at its end. `root`: what gives behind the wing (`boom_stiffness`), and where
+    the free boom then starts; without it the boom is held rigidly at its front end."""
     boom = layout.tail_boom
     if boom is None:
         return 0.0

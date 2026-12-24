@@ -83,7 +83,8 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
     return [
         _drawn("upper spring seat", solids["upper seat"], SEAT_KG_M3,
                f"1 disc {seat_words} and {nose_gear.UPPER_SEAT_M * 1e3:.0f} mm thick, with a hole of "
-               f"{(wire_m + 2.0 * CLEAR_M) * 1e3:.1f} mm for the wire and a slot for the steering pin, and 2 M3 x 8 countersunk screws for it"),
+               f"{(wire_m + 2.0 * CLEAR_M) * 1e3:.1f} mm for the wire and a slot for the steering "
+               "pin, and 2 M3 x 8 countersunk screws for it"),
         _drawn("lower spring seat", solids["lower seat"], SEAT_KG_M3,
                f"1 disc {seat_words} and {nose_gear.LOWER_SEAT_M * 1e3:.0f} mm thick, with a hole of "
                f"{(wire_m + 2.0 * FIT_M) * 1e3:.1f} mm for the wire"),
@@ -117,7 +118,8 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
                    "thread lock"),
         BoughtPart(SERVO_NAME.replace("_", " "), 0.0, (leg.x_m, 0.0350, 0.0), nose_gear.SERVO_SIZE_M,
                    "1 micro servo for the nose leg, 23 × 12.2 × 27 mm, 1.6 kg cm or more, 9 g"),
-        BoughtPart("nose wheel", _more_wire_kg(solids["wire"], wire_m), (leg.x_m, 0.0, leg.axle_z_m), (0.040, 0.015, 0.040),
+        BoughtPart("nose wheel", _more_wire_kg(solids["wire"], wire_m), (leg.x_m, 0.0, leg.axle_z_m),
+                   (0.040, 0.015, 0.040),
                    f"1 nose wheel 40 mm and {wire_m * 1e3:.0f} mm music wire (ASTM A228) for its leg, "
                    f"{_wire_length_m(solids['wire'], wire_m) * 1e3:.0f} mm with its crank and its axle, {turns}; 1 "
                    "collar and a 1 mm washer to keep the wheel on it"),

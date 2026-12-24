@@ -16,7 +16,9 @@ from src.tools.fabrication.formers import inner_section
 from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR, LANDING_SINK_RATE_FLOOR_MS
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
 from src.tools.gear import LEG_GIVE_M
-from src.units import MM_PER_M
+from src.tools.structures.boom_flutter import FASTEST_MS
+from src.tools.structures.flutter import required_flutter_speed_ms
+from src.units import G0, MM_PER_M
 
 if TYPE_CHECKING:  # boom_end imports this module
     from src.tools.fabrication.boom_end import BoomHold, BoomReport
@@ -98,15 +100,28 @@ def _strike_words(report: "BoomReport", sizing: SizingOutput) -> str:
             f"touchdown. If it bounces, go around. The wing stalls at about {stall:.0f} degrees. Standing on its main "
             f"wheels, {strike.what} touches the ground at {strike.angle_deg:.1f} degrees nose-up, and at "
             f"{strike.bent_deg:.1f} when the legs of the main wheels bend up by {LEG_GIVE_M * MM_PER_M:.0f} mm in a "
-            f"firm landing{later}. The mounts hold a push of {report.end_push_n:.0f} N at the boom's end and no more. "
+            f"firm landing{later}. The mounts hold a push of {report.end_push_n:.0f} N at the boom's end and no more, "
+            f"about {report.end_push_n / G0:.1f} kg hung on it: never lift, hold or push the aircraft by its tail, "
+            "and pack "
+            "it so that nothing leans on the boom. "
             "After a tail strike look at both mounts and at the cone's cover from inside before the next flight.")
 
 
 def _flutter_words(report: "BoomReport", sizing: SizingOutput) -> str:
-    """Flutter of the tail on its boom: no tool of the kit can judge it, so the builder has to feel for it."""
+    """Flutter of the tail on its boom: no tool of the kit can judge it, only guess, so the builder has to feel for
+    it."""
     first = FIRST_SPEED * sizing.v_stall_ms
     top = VNE_TO_CRUISE * (sizing.v_cruise_ms or sizing.v_loiter_ms)
-    return (" Flutter of the tail on its boom has not been checked. Before the first flight hold the pod down, tap the "
+    guess, asked = report.flutter, required_flutter_speed_ms(sizing.v_cruise_ms or sizing.v_loiter_ms, 0.0)
+    said = "" if guess is None else (
+        f" A rough estimate finds {'no flutter up to' if guess.speed_ms is None else 'flutter at'} "
+        f"{guess.speed_ms or FASTEST_MS:.0f} m/s where {asked:.0f} m/s are asked for. It is an order of magnitude, "
+        "not a "
+        "margin, and it cannot see the commonest flutter of a small tail, a control surface that flaps because its "
+        "hinge "
+        "or its linkage is loose or its balance point lies behind the hinge.")
+    return (f" Flutter of the tail on its boom has not been checked.{said} Before the first flight hold the pod down, "
+            "tap the "
             f"boom's end up and down and from the side, and read the pitch with a sound meter on a phone held beside "
             f"it: it should swing about {report.tap_hz:.0f} times a second and die away. Below "
             f"{SLOW_SHARE * report.tap_hz:.0f} something is loose or cracked: do not fly. Tap it again after every "
@@ -137,7 +152,8 @@ def boom_note(report: "BoomReport", at: "BoomHold", sizing: SizingOutput, layout
             f"out again: the aircraft is carried with its wings off and its tail on.{motor}. Pull them in before the "
             f"boom goes in, with a thread left beside them. Where they leave the boom at the tail, drill holes "
             f"{WIRE_HOLE_M * MM_PER_M:.0f} mm across at most, on its side and at least 30 mm from any other hole, and "
-            "round their edges. Leave the cover 1 mm clear of the boom where it ends, and tape the gap. Checked with the tail's greatest load "
+            "round their edges. Leave the cover 1 mm clear of the boom where it ends, and tape the gap. Checked with "
+            "the tail's greatest load "
             f"in pitch and yaw at once and its full twist, "
             f"{'the motor at full thrust, ' if layout.propeller.is_pusher else ''}{settings.n_limit:g} g, a landing "
             f"at {LANDING_SINK_RATE_FLOOR_MS:.1f} m/s on the nose wheel and one at {LANDING_LOAD_FACTOR_FLOOR:g} g on "

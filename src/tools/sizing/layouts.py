@@ -51,8 +51,10 @@ TAILED_BAND: Final[StaticMarginBand] = StaticMarginBand(0.08, 0.14, 0.11)
 TAIL_ARM_FRACTION: Final[float] = 0.6  # of fuselage length, centre boom
 TAIL_ARM_CHORDS: Final[float] = DEFAULT_TAIL_ARM_CHORDS
 TAIL_ARM_CHORDS_BASIS: Final[str] = (
-    "the approved design, 2026-12-22, a stand-in until the user picks from Task 12's comparison: our own trial found 3 to "
-    "5 chords about equal in weight on g1. docs/research/2026-12-23-reference-aircraft-proportions.md: real single-boom "
+    "the approved design, 2026-12-22, a stand-in until the user picks from Task 12's comparison: our own trial found "
+    "3 to "
+    "5 chords about equal in weight on g1. docs/research/2026-12-23-reference-aircraft-proportions.md: real "
+    "single-boom "
     "aircraft have 2.7 to 4.7, gliders and solar aircraft 3.8 to 4.7, foam drones 2.5 to 2.7")
 HTAIL_ASPECT_RATIO: Final[float] = 4.0  # span^2 / area of the horizontal tail
 HTAIL_TAPER_RATIO: Final[float] = 0.6
@@ -86,7 +88,8 @@ BOOM_ROOT_BASIS: Final[str] = (
 TAIL_BOOM_DIAMETER_FRACTION: Final[float] = 0.25  # of fuselage diameter
 FLAT_POD_BOOM_FRACTION: Final[float] = 0.22
 FLAT_POD_BOOM_BASIS: Final[str] = (
-    "stand-in, 2026-12-24, until sizing asks `fabrication.boom_choice` for the lightest tube that passes (Task 13): on g1 "
+    "stand-in, 2026-12-24, until sizing asks `fabrication.boom_choice` for the lightest tube that passes (Task 13): "
+    "on g1 "
     "and g1_vtail it makes the stock tube 25 x 23 mm instead of 28 x 24, 0.12 kg a metre instead of 0.26. The boom now "
     "reaches 90 to 101 mm further into the pod, and all of it lies behind the balance point")
 MIN_BOOM_DIAMETER_M: Final[float] = 0.02
@@ -171,7 +174,8 @@ def trapezoid_mac_station_m(length_m: float, taper_ratio: float) -> float:
 
 
 UPRIGHT_TAIL_BASIS: Final[str] = (
-    "the user, 2026-12-24: 'The rudder should be vertical on the back end and slanting on the front end.' For the fin and "
+    "the user, 2026-12-24: 'The rudder should be vertical on the back end and slanting on the front end.' For the "
+    "fin and "
     "the V-tail's panels on flat pods; the horizontal tail, the wing and every round pod keep a straight leading edge")
 
 
@@ -194,8 +198,10 @@ def tail_root_leading_edge_m(x_ac_m: float, root_chord_m: float, taper_ratio: fl
 
 BOOM_PAST_TAIL_M: Final[float] = 0.003
 BOOM_PAST_TAIL_BASIS: Final[str] = (
-    "chosen, 2026-12-24: a boom that ends exactly at an upright trailing edge has its flat end in the plane of that edge, "
-    "and OpenVSP then loses the whole tail when it trims the hull (stations 0.37 to 0.42 of g1). 1, 3 and 5 mm more all "
+    "chosen, 2026-12-24: a boom that ends exactly at an upright trailing edge has its flat end in the plane of that "
+    "edge, "
+    "and OpenVSP then loses the whole tail when it trims the hull (stations 0.37 to 0.42 of g1). 1, 3 and 5 mm more "
+    "all "
     "cure it. It also keeps the fin's root whole on the boom")
 
 

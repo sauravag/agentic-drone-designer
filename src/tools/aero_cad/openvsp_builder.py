@@ -358,8 +358,10 @@ def _trim_without(geoms: Sequence[str], step: Path) -> None:
 
 FIN_SUNK_M: Final[float] = 0.001
 FIN_SUNK_BASIS: Final[str] = (
-    "measured in OpenVSP 3.56, 2026-12-25: an upright fin's root begins ahead of the horizontal tail. Where it is thicker "
-    "than the boom, its open underside there lies in the very plane of the horizontal tail's leading edge, and the trim "
+    "measured in OpenVSP 3.56, 2026-12-25: an upright fin's root begins ahead of the horizontal tail. Where it is "
+    "thicker "
+    "than the boom, its open underside there lies in the very plane of the horizontal tail's leading edge, and the "
+    "trim "
     "fails. With the fin 0.5, 1, 2 or 3 mm deeper in the boom all 13 hulls of g1_hand tried close, 12 of which did not")
 
 

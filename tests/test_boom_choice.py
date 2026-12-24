@@ -145,15 +145,27 @@ def test_half_a_tube_in_a_record_is_refused(lone: dict[str, float]) -> None:
 
 
 # ----------------------------------------------------------------------------------------------- the choice ---
-def _stub(ratios: Callable[[TubeStock], dict[str, float]]) -> Callable[[AircraftLayout], Kit]:
+OTHERS: Final[tuple[str, ...]] = ("the way of", "the spar", "plywood round TP", "the edge strips")
+
+
+def _check(name: str, ratio: float) -> TabCheck:
+    return TabCheck(name, ratio, "a case", 1.0, None if name.startswith(OTHERS) else "part")
+
+
+def _stub(ratios: Callable[[TubeStock], dict[str, float]],
+          push_n: Callable[[TubeStock], float] = lambda _: 100.0, cover_n: float = 100.0,
+          ) -> Callable[[AircraftLayout], Kit]:
     """A stand-in for the kit's build: the real g1 kit with these ratios in its reports."""
     real = flat_kit("g1").kit
 
     def build(layout: AircraftLayout) -> Kit:
-        found = ratios(tail_boom_tube(layout.tail_boom, S))
-        root = tuple(TabCheck(n, r, "a case", 1.0) for n, r in found.items() if "tail" not in n)
-        tail = tuple(TabCheck(n, r, "a case", 1.0) for n, r in found.items() if "tail" in n)
-        return dataclasses.replace(real, boom=BoomReport(root), tail=MountReport(tail or (LOOSE_END,), ()))
+        tube = TubeStock(od_m=layout.tail_boom.diameter_m, id_m=layout.tail_boom.bore_m)
+        found = ratios(tube)
+        root = tuple(_check(n, r) for n, r in found.items() if "tail" not in n)
+        tail = tuple(_check(n, r) for n, r in found.items() if "tail" in n)
+        pushed = TabCheck("BM-2", 1.0 / push_n(tube), "", 1.0, "slope"), _check("the cone's cover", 1.0 / cover_n)
+        report = BoomReport(root, end_push_n=min(push_n(tube), cover_n), end_checks=pushed)
+        return dataclasses.replace(real, boom=report, tail=MountReport(tail or (LOOSE_END,), ()))
     return build
 
 
@@ -161,6 +173,16 @@ def _choose(build: Callable[[AircraftLayout], Kit], case: str = "g1",
             layout: Optional[AircraftLayout] = None) -> BoomChoice:
     built: FlatKit = flat_kit(case)
     return tail_boom_choice(built.sizing, layout or built.layout, S, None, build)
+
+
+def _real(case: str, seen: Optional[list[TubeStock]] = None) -> Callable[[AircraftLayout], Kit]:
+    built = flat_kit(case)
+
+    def build(layout: AircraftLayout) -> Kit:
+        if seen is not None:
+            seen.append(tail_boom_tube(layout.tail_boom, S))
+        return build_kit(built.sizing, layout, load_airfoil(layout.airfoil), built.components, S)
+    return build
 
 
 def test_the_stock_is_tried_lightest_first() -> None:
@@ -174,6 +196,7 @@ def test_the_lightest_passing_tube_is_chosen_not_the_largest() -> None:
     assert _named(choice.tube) == (25, 23) and choice.ratio == 0.6 and choice.check == "BM-2"
     assert [_named(tube) for tube, _ in choice.failed] == [(20, 18), (22, 20)]
     assert "1.10 times its limit" in choice.failed[0][1]
+    assert _named(tail_boom_tube(boom_choice.on_tube(flat_kit("g1").layout, choice.tube).tail_boom, S)) == (25, 23)
 
 
 @pytest.mark.parametrize("name", ["the tail boom at the holes for its tail", "the boom's wall pressed by TS-V, the tail"])
@@ -188,6 +211,33 @@ def test_what_no_tube_cures_does_not_drive_the_choice() -> None:
              "plywood round TP-V, tail", "the edge strips of the tail panel V between its ribs")
     choice = _choose(_stub(lambda _: {"BM-2": 0.3, **dict.fromkeys(names, 1.5)}))
     assert _named(choice.tube) == (20, 18) and choice.ratio == 0.3
+
+
+@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+def test_every_check_of_a_real_kit_says_whether_the_tube_enters_it(case: str) -> None:
+    """By a flag on the check, not by the words of its name."""
+    kit = flat_kit(case).kit
+    assert not any(c.by_tube for c in kit.boom.checks if c.name.startswith("the way of"))
+    assert all(c.by_tube for c in kit.boom.checks if not c.name.startswith("the way of"))
+    of_tail = {c.name for c in kit.tail.checks if c.by_tube}
+    assert of_tail == {c.name for c in kit.tail.checks if c.name.startswith(("the boom's wall", "the tail boom at"))}
+    assert {c.by_tube for c in kit.boom.checks} == {None, "part", "slope", "stress"}
+    assert next(c for c in kit.boom.checks if "slope in it" in c.name).by_tube == "slope"
+
+
+def test_a_boom_that_breaks_its_mounts_in_the_hand_is_no_choice() -> None:
+    """A knock or a grip at the boom's end, 40 N, a labelled stand-in."""
+    assert boom_choice.HANDLING_PUSH_N == 40.0 and "stand-in" in boom_choice.HANDLING_BASIS
+    choice = _choose(_stub(lambda _: {"BM-2": 0.3}, lambda tube: 43.0 if tube.od_m > 0.0225 else 24.0))
+    assert _named(choice.tube) == (25, 23) and choice.push_n == 43.0
+    assert "a push of only 26 N at the boom's end, 40 asked" in choice.failed[1][1]  # by the 25x23's kit: 24 when built
+    assert "worked out from the kit with 25x23 mm" in choice.failed[1][1]
+
+
+def test_a_push_that_the_pod_s_cover_limits_is_not_the_tube_s_to_cure() -> None:
+    """On g1 at 4.5 chords the tail cone's cover holds 38 N whatever the tube. The figure is handed on, not hidden."""
+    choice = _choose(_stub(lambda _: {"BM-2": 0.3}, lambda tube: 60.0 if tube.od_m > 0.0225 else 24.0, cover_n=38.0))
+    assert _named(choice.tube) == (25, 23) and choice.push_n == 38.0
 
 
 def test_a_boom_that_is_loose_in_its_mounts_is_no_choice() -> None:
@@ -208,6 +258,7 @@ def test_no_passing_tube_names_the_loads_and_the_arm() -> None:
     said = str(refused.value)
     assert f"{built.sizing.tail_arm_m / built.sizing.mean_chord_m:.2f} wing chords" in said
     assert f"{moment:.1f} N·m" in said and f"{torque:.1f} N·m" in said and "BM-2's glue" in said and "1.70" in said
+    assert all(f"{1e3 * t.od_m:g}x{1e3 * t.id_m:g} mm" in said for t in boom_tubes(S))
     assert refused.value.cause == "tail_boom" and refused.value.grows is None
 
 
@@ -215,10 +266,11 @@ def test_a_tube_too_fat_for_the_tail_cone_is_skipped() -> None:
     """Not built at all: a hole for it leaves the cone's mount less than its web. Every tube that fits is still tried."""
     built, seen = flat_kit("g1"), []
     stock = S.model_copy(update={"tubes": (*S.tubes, TubeStock(od_m=0.060, id_m=0.058))})
+    stub = _stub(lambda _: {"BM-2": 1.02})
 
     def build(layout: AircraftLayout) -> Kit:
         seen.append((round(1e3 * layout.tail_boom.diameter_m), round(1e3 * layout.tail_boom.bore_m)))
-        return dataclasses.replace(built.kit, boom=BoomReport((TabCheck("BM-2", 2.0, "a case", 1.0),)))
+        return stub(layout)
     with pytest.raises(TailBoomRefusal, match="60x58 mm: the tail cone"):
         tail_boom_choice(built.sizing, built.layout, stock, None, build)
     assert (60, 58) not in seen and len(seen) == len(boom_tubes(stock)) - 1
@@ -226,16 +278,15 @@ def test_a_tube_too_fat_for_the_tail_cone_is_skipped() -> None:
 
 def test_a_tube_too_weak_by_the_plain_rule_is_not_built() -> None:
     """The tail's bending and twist along the free boom (R26) are worked out before a kit is."""
-    built = flat_kit("g1")
+    built, seen = flat_kit("g1"), []
     heavy = built.sizing.model_copy(update={"v_stall_ms": 9.0 * built.sizing.v_stall_ms})
     weak = [t for t in boom_tubes(S) if tail_boom_ratio(t, heavy, built.layout, S) > 1.0]
-    seen: list[TubeStock] = []
 
     def build(layout: AircraftLayout) -> Kit:
         seen.append(tail_boom_tube(layout.tail_boom, S))
         return _stub(lambda _: {"BM-2": 0.5})(layout)
     choice = tail_boom_choice(heavy, built.layout, S, None, build)
-    assert weak and not set(weak) & set(seen) and seen == [choice.tube]
+    assert weak and not set(weak) & set(seen) and choice.tube == seen[-1]
 
 
 def test_a_kit_refused_for_something_else_keeps_its_own_words() -> None:
@@ -261,19 +312,37 @@ def test_without_a_tail_boom_there_is_nothing_to_choose() -> None:
         _choose(_stub(lambda _: {}), layout=layout)
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
-def test_the_choice_on_the_real_kit_passes_all_its_boom_checks(case: str) -> None:
-    built = flat_kit(case)
+def _passes(kit: Kit) -> bool:
+    rows = [c for c in (*kit.boom.checks, *kit.tail.checks) if c.by_tube]
+    held = 1.0 / max(c.ratio for c in kit.boom.end_checks if c.by_tube != "part")
+    return max(c.ratio for c in rows) <= 1.0 + 1e-9 and held >= 40.0
 
-    def build(layout: AircraftLayout) -> Kit:
-        return build_kit(built.sizing, layout, load_airfoil(layout.airfoil), built.components, S)
-    choice = _choose(build, case)
-    layout = boom_choice.on_tube(built.layout, choice.tube)
-    kit = build(layout)
-    rows = [c for c in (*kit.boom.checks, *kit.tail.checks) if boom_choice.is_the_tubes(c.name)]
-    assert choice.ratio == max(c.ratio for c in rows) <= 1.0 + 1e-9
-    lighter = [t for t in boom_tubes(S) if t.area_m2 < choice.tube.area_m2]
-    assert [tube for tube, _ in choice.failed] == lighter
+
+@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+def test_few_kits_find_what_building_every_one_would(case: str) -> None:
+    """The first kit, on the tube the layout has, tells how the others would do; only what it can't rule out is built."""
+    seen: list[TubeStock] = []
+    choice = _choose(_real(case, seen), case)
+    built = flat_kit(case)
+    every = [(t, _real(case)(boom_choice.on_tube(built.layout, t))) for t in boom_tubes(S)[:6]]
+    assert choice.tube == next(tube for tube, kit in every if _passes(kit))
+    assert len(seen) <= 3 and choice.kit is not None and _passes(choice.kit)
+    rows = [c for c in (*choice.kit.boom.checks, *choice.kit.tail.checks) if c.by_tube]
+    assert choice.ratio == max(c.ratio for c in rows) and choice.push_n == choice.kit.boom.end_push_n
+    assert [tube for tube, _ in choice.failed] == [t for t in boom_tubes(S) if t.area_m2 < choice.tube.area_m2]
+
+
+@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+def test_the_figures_worked_out_for_another_tube_rule_none_out_wrongly(case: str) -> None:
+    kits = {t: _real(case)(boom_choice.on_tube(flat_kit(case).layout, t)) for t in (_of(25, 23), _of(22, 20), _of(24, 20))}
+    start = _of(25, 23)
+    for tube in (_of(22, 20), _of(24, 20)):
+        real = {c.name: c.ratio for c in (*kits[tube].boom.checks, *kits[tube].tail.checks)}
+        for check in (*kits[start].boom.checks, *kits[start].tail.checks):
+            if check.by_tube is not None:
+                guess = check.ratio * boom_choice.tube_share(check, start, tube)
+                assert guess <= boom_choice.SURE[check.by_tube] * real[check.name], (check.name, tube)
+                assert check.by_tube == "part" or guess >= 0.75 * real[check.name], (check.name, tube)
 
 
 # --------------------------------------------------------------------------------------------- how far it bends ---

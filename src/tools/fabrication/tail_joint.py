@@ -58,8 +58,10 @@ PLUG_PAST_M: Final[float] = 0.005  # of the rod in the spar beyond the root plat
 STEP_M: Final[float] = 0.001
 SERVO_ROOM_M: Final[float] = 0.001  # beyond what a servo needs (`servo_fit`): a servo a little longer still fits
 SIZES_BASIS: Final[str] = (
-    "chosen, 2026-12-24, and checked by `tail_hold` on every kit: the gaps, the pin's place and size, the ribs' distance. "
-    "The wall between two holes is as wide as the wider hole of g1's horizontal tail, so that hand-drilled holes half a "
+    "chosen, 2026-12-24, and checked by `tail_hold` on every kit: the gaps, the pin's place and size, the ribs' "
+    "distance. "
+    "The wall between two holes is as wide as the wider hole of g1's horizontal tail, so that hand-drilled holes "
+    "half a "
     "millimetre out still leave 3 mm")
 
 
@@ -239,8 +241,8 @@ def _plate(seat: PanelSeat, airfoil: AirfoilShape, settings: FabricationSettings
     bore = oblique_hole(plan, airfoil, SPAR_CHORD_STATION, middle, middle, seat.spar.od_m, t, settings)
     bore = dataclasses.replace(bore, x_m=bore.x_m + plan.x_le_at(middle) - front + seat.ribs.shift_m)
     pin = _pin_hole(seat.spar_x_m + seat.lean * middle, seat.pin_x_m, front, seat.pitch_rad, settings)
-    wide = rect_face(bore.x_m - 0.5 * bore.diameter_m - PLATE_END_M, -chord, pin.x_m + 0.5 * pin.diameter_m + PLATE_END_M,
-                     chord)
+    fore, aft = bore.x_m - 0.5 * bore.diameter_m - PLATE_END_M, pin.x_m + 0.5 * pin.diameter_m + PLATE_END_M
+    wide = rect_face(fore, -chord, aft, chord)
     label = f"{seat.name}{ROOT_PLATE}"
     outline = common(notched_profile(airfoil, chord, settings), wide)
     faces = [] if outline is None else outline.faces()

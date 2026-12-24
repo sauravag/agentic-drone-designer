@@ -370,8 +370,8 @@ class CADArtifacts(_Frozen):
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None
     propeller_z_m: Optional[Finite] = None
-    # (x, z) of the underside of the tail boom's end, for the landing gear's height (`gear.GearInputs.tail_point`). None,
-    # and left out of the record, for a round pod, whose gear does not look at it.
+    # (x, z) of the underside of the tail boom's end, for the landing gear's height (`gear.GearInputs.tail_point`).
+    # None, and left out of the record, for a round pod, whose gear does not look at it.
     tail_point_m: Optional[tuple[Finite, Finite]] = Field(None, exclude_if=lambda value: value is None)
     # What the propeller strikes (tail or ground, with the gap), counted in collision_count; None when it clears and in
     # records saved before it existed. needs_folding_prop: shown with or without a kit (False in older records).

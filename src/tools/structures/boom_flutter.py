@@ -1,19 +1,20 @@
-"""A rough estimate of flutter of a stiff tail on its flexible boom (SI). It is reported, never used to pass a design.
+"""A rough estimate of flutter of a stiff tail on its flexible boom (SI). A flat kit's sheet gives it beside the words
+that it has not been checked (`boom_words`); no design passes or fails by it.
 
 **The method.** The pod and the wing stand still. The boom is a row of beam elements that bend up and down and sideways,
-held at the tail cone's mount by an angular spring, the root's stiffness (`fabrication.boom_stiffness.RootStiffness`): the
-two are in series. It twists in one shape: the root's give, then evenly along the boom to the tail. Everything the boom
-carries is a mass at its own place, above or beside the boom's axis too, which ties twist to sideways bending. The tail
-is rigid. Each panel lifts by strip theory without delay (quasi-steady): in proportion to the angle that the boom's slope
-and its own speed give it, taken at three quarters of the chord, the force acting at a quarter; what a turning panel feels
-besides, by thin-aerofoil theory, acts at three quarters. The structure damps each swing by OWN_DAMPING. The flutter speed
-is the lowest at which a swing of this system grows.
+held at the tail cone's mount by an angular spring, the root's stiffness (`fabrication.boom_stiffness.RootStiffness`):
+the two are in series. It twists in one shape: the root's give, then evenly along the boom to the tail. Everything the
+boom carries is a mass at its own place, above or beside the boom's axis too, which ties twist to sideways bending.
+The tail is rigid. Each panel lifts by strip theory without delay (quasi-steady): in proportion to the angle that the
+boom's slope and its own speed give it, taken at three quarters of the chord, the force acting at a quarter; what a
+turning panel feels besides, by thin-aerofoil theory, acts at three quarters. The structure damps each swing by
+OWN_DAMPING. The flutter speed is the lowest at which a swing of this system grows.
 
-**How far to trust it.** Against closed forms for simple booms it is right (its tests). For a real tail it is an order of
-magnitude, not a margin: no wind-tunnel or flight result for a boom of this size was found to hold it against, the lag of
-the lift is left out, and so are the pod's and the wing's own movement, the propeller's wash, and slack. **It cannot see
-the commonest flutter of a small tail, a control surface that flaps because its balance point lies behind its hinge or its
-linkage is loose.** Take a result under twice the speed asked for as not shown to be safe."""
+**How far to trust it.** Against closed forms for simple booms it is right (its tests). For a real tail it is an order
+of magnitude, not a margin: no wind-tunnel or flight result for a boom of this size was found to hold it against, the
+lag of the lift is left out, and so are the pod's and the wing's own movement, the propeller's wash, and slack. **It
+cannot see the commonest flutter of a small tail, a control surface that flaps because its balance point lies behind
+its hinge or its linkage is loose.** Take a result under twice the speed asked for as not shown to be safe."""
 
 import math
 from dataclasses import dataclass
@@ -22,15 +23,20 @@ from typing import Final, Optional, Sequence
 import numpy as np
 from scipy.linalg import eigh
 
-from src.tools.aero_cad.layout import PlacedTailSurface
+from src.schemas.fabrication import FabricationSettings, TubeStock
+from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.aero_cad.mass_properties import MassItem
+from src.tools.fabrication.boom_loads import WIRES_KG_M
+from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.sizing.aero_model import helmbold_lift_slope
 
+BOOM_LABEL: Final[str] = "TB-1"  # `boom_parts`
 ELEMENTS: Final[int] = 16
 FASTEST_MS: Final[float] = 200.0  # nothing faster is looked at
 SPEED_STEP_MS: Final[float] = 1.0
 OWN_DAMPING: Final[float] = 0.01
-OWN_DAMPING_BASIS: Final[str] = "stand-in, 2026-12-25, of the critical damping: low for a glued wood and carbon structure"
+OWN_DAMPING_BASIS: Final[str] = (
+    "stand-in, 2026-12-25, of the critical damping: low for a glued wood and carbon structure")
 HIGHEST_HZ: Final[float] = 1000.0  # faster swings belong to the elements, not the boom
 AFT: Final[float] = 0.5  # of the chord: three quarters of it, from the quarter-chord point
 TURNING: Final[float] = 0.25  # of chord and lift slope: pi c / 2 for the thin aerofoil's 2 pi
@@ -77,6 +83,18 @@ class BoomFlutter:
     lift_kept: float
 
 
+def flexible_boom(layout: AircraftLayout, tube: TubeStock, root: RootStiffness,
+                  settings: FabricationSettings) -> FlexibleBoom:
+    """The free boom of a kit, a pusher's motor wires in it."""
+    boom = layout.tail_boom
+    if boom is None:
+        raise ValueError("no tail boom to swing")
+    second, wires = tube.second_moment_m4, WIRES_KG_M if layout.propeller.is_pusher else 0.0
+    return FlexibleBoom(root.at_m, boom.x_end_m, settings.carbon_modulus_pa * second,
+                        settings.carbon_shear_modulus_pa * 2.0 * second,
+                        tube.area_m2 * settings.carbon_density_kg_m3 + wires, root.bending_nm_rad, root.twist_nm_rad)
+
+
 def tail_panels_of(surfaces: Sequence[PlacedTailSurface], boom_z_m: float) -> tuple[TailPanel, ...]:
     found = []
     for surface in surfaces:
@@ -96,7 +114,7 @@ class _System:
     twist."""
 
     def __init__(self, boom: FlexibleBoom, masses: Sequence[MassItem], panels: Sequence[TailPanel]) -> None:
-        carried = [m for m in masses if m.cg_m[0] > boom.at_m and m.mass_kg > 0.0]
+        carried = [m for m in masses if m.cg_m[0] > boom.at_m and m.mass_kg > 0.0 and m.name != BOOM_LABEL]
         end = max([boom.end_m, *(p.x_m for p in panels), *(m.cg_m[0] for m in carried)])
         self.x = np.linspace(boom.at_m, end, ELEMENTS + 1)
         self.boom, self.size = boom, _PER_NODE * len(self.x) + 1
@@ -193,7 +211,8 @@ def _swings(stiff: np.ndarray, damp: np.ndarray) -> np.ndarray:
 
 def boom_flutter(boom: FlexibleBoom, masses: Sequence[MassItem], panels: Sequence[TailPanel], density_kg_m3: float,
                  asked_ms: float) -> BoomFlutter:
-    """`masses`: all of the aircraft's but the boom itself; those behind the mount count."""
+    """`masses`: all of the aircraft's; those behind the mount count, but for the boom's own tube (BOOM_LABEL), which
+    `boom` has already."""
     system = _System(boom, masses, panels)
     keep = np.ix_(system.free, system.free)
     omega, shapes = _own_swings(system.stiff[keep], system.mass[keep])

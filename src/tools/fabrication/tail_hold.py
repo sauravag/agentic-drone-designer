@@ -45,9 +45,11 @@ CARBON_CROSSWISE_BASIS: Final[str] = (
     "not pulled, such a wall holds more. The maker of the kit's tubes is not known, so this is a stand-in for them")
 BENT_HOLE_FACTOR: Final[float] = 3.0  # `boom_end.HOLE_BASIS`: three times a pull, four times a pure shear
 ONE_PLACE_BASIS: Final[str] = (
-    "on the safe side: the boom counts as if every spar's two holes lay at one station of it. They stand one behind the "
+    "on the safe side: the boom counts as if every spar's two holes lay at one station of it. They stand one behind "
+    "the "
     "other, on g1_vtail 7.2 mm apart along the boom and a quarter turn round it. Counting one spar's holes at a time "
-    "gives about 0.8 there where this gives 0.98. Kept because the holes are drilled by hand and the full load twists the "
+    "gives about 0.8 there where this gives 0.98. Kept because the holes are drilled by hand and the full load "
+    "twists the "
     "boom right through all of them; a tube chosen by this check has that room")
 EDGE_SHARE: Final[float] = 0.75
 EDGE_PEAK: Final[float] = 4.0 / math.pi
@@ -82,21 +84,29 @@ def _spar_rows(at: PanelHold, load_n: float, twist_nm: float, settings: Fabricat
     moment = elliptic_root_moment_nm(load_n, plan.semi_span_m, 0.5 * at.boom.tube.od_m) * math.hypot(1.0, at.lean)
     plug = 0.0 if at.plug is None else at.plug.tube.second_moment_m4
     bent = moment * 0.5 * spar.od_m / (spar.second_moment_m4 + plug)
-    pressed = _walls_n(moment, load_n, at) / (spar.od_m * _wall_m(at))
     return [(f"the spar {at.spar.label} bent at the boom's wall", bent / settings.sigma_allow_pa, load_n),
-            (f"the boom's wall pressed by {at.spar.label}", pressed / CARBON_CROSSWISE_PA, load_n),
             (f"glue of {at.spar.label} in its root rib and plate",
              glue_ratio(spar.od_m, twist_nm, at.sheet_m, settings), load_n)]
+
+
+def _wall_rows(at: PanelHold, load_n: float, twist_nm: float) -> list[_Row]:
+    """The boom's wall under the panel's spar and pin."""
+    plan, push = panel_planform(at.surface), twist_nm / max(at.pin_arm_m, 1e-9)
+    moment = elliptic_root_moment_nm(load_n, plan.semi_span_m, 0.5 * at.boom.tube.od_m) * math.hypot(1.0, at.lean)
+    bend = push * (at.face_m - 0.5 * at.boom.tube.od_m + 0.5 * at.sheet_m)
+    is_shared = not at.pin.label.endswith(f"-{at.name}")  # the other half bends it the same way
+    found = []
+    for rod, bent_nm, across_n in ((at.spar, moment, load_n), (at.pin, (1.0 + is_shared) * bend, push)):
+        pressed = _walls_n(bent_nm, across_n, at) / (rod.tube.od_m * _wall_m(at))
+        found += [(f"the boom's wall pressed by {rod.label}", pressed / CARBON_CROSSWISE_PA, across_n)]
+    return found
 
 
 def _pin_rows(at: PanelHold, twist_nm: float, settings: FabricationSettings) -> list[_Row]:
     od, load = at.pin.tube.od_m, twist_nm / max(at.pin_arm_m, 1e-9)
     bend = load * (at.face_m - 0.5 * at.boom.tube.od_m + 0.5 * at.sheet_m)
-    is_shared = not at.pin.label.endswith(f"-{at.name}")  # the other half bends it the same way
     return [(f"the pin {at.pin.label} bent", bend * 0.5 * od / at.pin.tube.second_moment_m4 / settings.sigma_allow_pa,
              load),
-            (f"the boom's wall pressed by {at.pin.label}",
-             _walls_n((1.0 + is_shared) * bend, load, at) / (od * _wall_m(at)) / CARBON_CROSSWISE_PA, load),
             (f"plywood round {at.pin.label}", load / (od * at.sheet_m) / settings.ply_bearing_allow_pa, load),
             (f"plywood beside {at.pin.label} sheared out",
              load / (2.0 * max(at.web_m, 1e-9) * at.sheet_m) / settings.ply_shear_allow_pa, load)]
@@ -121,8 +131,9 @@ def panel_checks(kit: Kit, at: PanelHold, sizing: SizingOutput, layout: Aircraft
     load = tail_panel_load_n(sizing, layout, at.surface, settings)
     twist = panel_twist_nm(sizing, at, load, settings)
     rows = [*_spar_rows(at, load, twist, settings), *_pin_rows(at, twist, settings), _edge_row(kit, at, load, settings)]
-    return [TabCheck(name, settings.safety_factor * ratio, "the panel's greatest load with its control at the stop", n)
-            for name, ratio, n in rows]
+    case, factor = "the panel's greatest load with its control at the stop", settings.safety_factor
+    return [*(TabCheck(name, factor * ratio, case, n) for name, ratio, n in rows),
+            *(TabCheck(name, factor * ratio, case, n, "wall") for name, ratio, n in _wall_rows(at, load, twist))]
 
 
 def boom_check(holds: Sequence[PanelHold], kit: Kit, sizing: SizingOutput, layout: AircraftLayout,
@@ -138,7 +149,7 @@ def boom_check(holds: Sequence[PanelHold], kit: Kit, sizing: SizingOutput, layou
     for case in boom_cases(sizing, layout, components, masses, first, settings):
         load = BENT_HOLE_FACTOR * abs(case.moment_nm) / left, HOLE_FACTOR * case.torque_nm / left
         found += [TabCheck("the tail boom at the holes for its tail", tube_ratio(tube, (load,), settings), case.name,
-                           abs(case.push_n))]
+                           abs(case.push_n), "stress")]
     return max(found, key=lambda check: check.ratio)
 
 

@@ -23,11 +23,13 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
+from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication import boom_stiffness as stiff
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.boom_loads import BoomCase, TailStrike, boom_cases, carried_behind, tail_strike
+from src.tools.fabrication.boom_loads import (BoomCase, TailStrike, boom_cases, carried_behind, tail_servos,
+                                                tail_strike)
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, STRIP_PREFIX, WIRE_HOLE_M, labelled
 from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.fabrication.boom_words import boom_note
@@ -42,7 +44,9 @@ from src.tools.fabrication.tubes import tube_ratio
 from src.tools.fabrication.wood_basis import (BALSA_CRUSH_PA, BALSA_ROLLING_SHEAR_PA, BALSA_SHEAR_PA,
                                               BIRCH_PLY_BENDING_WORST_PA, BIRCH_PLY_PLANAR_SHEAR_PA)
 from src.tools.gear import ROTATION_ANGLE_DEG
+from src.tools.sizing.aero_model import VNE_TO_CRUISE, air_properties
 from src.tools.sizing.pod_shape import PodSection
+from src.tools.structures.boom_flutter import BoomFlutter, boom_flutter, flexible_boom, tail_panels_of
 from src.units import MM_PER_M
 
 BOOM_LABEL: Final[str] = "TB-1"  # `boom_parts`
@@ -60,7 +64,8 @@ HOLE_BASIS: Final[str] = (
     "(the textbook result for an even sheet). Carbon tube is not even; the check has room for that")
 FIT_STIFFNESS: Final[float] = 2.0
 FIT_STIFFNESS_BASIS: Final[str] = (
-    "stand-in, on the high side: `BM-2` round the collar taken as strips that run out to the cover and are hinged there, "
+    "stand-in, on the high side: `BM-2` round the collar taken as strips that run out to the cover and are hinged "
+    "there, "
     "and doubled for what one strip gives the next. The stiffer it is, the harder the boom's slope there bends it")
 
 
@@ -96,7 +101,9 @@ class BoomReport:
     stiffness: Optional[RootStiffness] = None
     strike: Optional[TailStrike] = None
     end_push_n: float = 0.0
+    end_checks: tuple[TabCheck, ...] = ()  # of a push of 1 N there, which `end_push_n` comes from
     tap_hz: float = 0.0  # how often the tail swings when it is tapped
+    flutter: Optional[BoomFlutter] = None  # a rough estimate, no check
     has_motor_plate: bool = False  # on the boom's end
 
     @property
@@ -275,9 +282,8 @@ def _tilt_nm(at: BoomHold, case: BoomCase, reach_m: float, settings: Fabrication
 
 
 def _wood_rows(at: BoomHold, case: BoomCase, settings: FabricationSettings) -> list[_Row]:
-    """The plywood round the boom, both mounts bent in their own plane between the pod's walls, and `BM-2` bent out of
-    it by the boom's slope there. A motor's pull does not bend it: the crutch's fingers stand right beside the collar
-    (`_glue_rows` has their glue)."""
+    """The plywood round the boom, and both mounts bent in their own plane between the pod's walls. A motor's pull does
+    not bend them: the crutch's fingers stand right beside the collar (`_glue_rows` has their glue)."""
     t, od, full_n = at.sheet_m, at.tube.od_m, case.moment_nm / at.apart_m
     cone_n, rows = full_n + case.push_n, []
     size = at.full.outline.bounding_box().size
@@ -292,6 +298,14 @@ def _wood_rows(at: BoomHold, case: BoomCase, settings: FabricationSettings) -> l
         worst = max(push * free / 4.0 / max(_modulus_m3(part.outline, way, o, t), 1e-15)
                     for way, free, o in ((True, wide.X, 0.0), (False, wide.Y, off)))
         rows += [(f"{part.label} bent in its own plane", worst / PLY_TENSILE_ALLOW_PA, case.name, push)]
+    return rows
+
+
+def _slope_row(at: BoomHold, case: BoomCase, settings: FabricationSettings) -> _Row:
+    """`BM-2` bent out of its plane by the boom's slope in it: the softer the boom, the more."""
+    size = at.full.outline.bounding_box().size
+    reach = 0.5 * max(size.X, size.Y)
+    tilt, t = _tilt_nm(at, case, reach, settings), at.sheet_m
     inner, worst = 0.5 * at.ring_od_m, 0.0
     for k in range(LOOKS):
         r = inner + (reach - inner) * (k + 0.5) / LOOKS
@@ -301,16 +315,17 @@ def _wood_rows(at: BoomHold, case: BoomCase, settings: FabricationSettings) -> l
         turned = tilt / (math.pi * reach) * (reach - r)  # N m a radian of the plate
         if wood > 0.25 * whole:  # further out only the corners are left, and the cover holds the edge
             worst = max(worst, BENDING_FACTOR * turned * 2.0 * math.pi / (wood * t**2))
-    return [*rows, (f"{FULL_MOUNT} bent by the boom's slope in it", worst / BIRCH_PLY_BENDING_WORST_PA, case.name,
-                    full_n)]
+    return (f"{FULL_MOUNT} bent by the boom's slope in it", worst / BIRCH_PLY_BENDING_WORST_PA, case.name,
+            case.moment_nm / at.apart_m)
 
 
 def _tube_checks(at: BoomHold, case: BoomCase, settings: FabricationSettings) -> list[TabCheck]:
     """The tube where it is bent most, at `BM-1`; and with a wire's hole in it, wherever that is. The factor is in it."""
     plain = tube_ratio(at.tube, ((case.moment_nm, case.torque_nm),), settings)
     holed = tube_ratio(at.tube, ((HOLE_FACTOR * case.moment_nm, HOLE_FACTOR * case.torque_nm),), settings)
-    return [TabCheck(f"the tail boom bent and twisted at {CONE_MOUNT}", plain, case.name, case.push_n),
-            TabCheck(f"the tail boom at a {WIRE_HOLE_M * MM_PER_M:.0f} mm hole for its wires", holed, case.name, case.push_n)]
+    hole = f"the tail boom at a {WIRE_HOLE_M * MM_PER_M:.0f} mm hole for its wires"
+    return [TabCheck(f"the tail boom bent and twisted at {CONE_MOUNT}", plain, case.name, case.push_n, "stress"),
+            TabCheck(hole, holed, case.name, case.push_n, "stress")]
 
 
 def checks(at: BoomHold, cases: Sequence[BoomCase], layout: AircraftLayout, hatches: Sequence[stiff.Span],
@@ -321,24 +336,27 @@ def checks(at: BoomHold, cases: Sequence[BoomCase], layout: AircraftLayout, hatc
     rows = [row for case in cases for row in (*_glue_rows(at, case, share, settings),
                                              *_cover_rows(at, case, share, layout, hatches, settings),
                                              *_wood_rows(at, case, settings))]
-    found = [TabCheck(name, settings.safety_factor * ratio, case, load) for name, ratio, case, load in rows]
+    found = [TabCheck(name, settings.safety_factor * ratio, case, load, "part") for name, ratio, case, load in rows]
+    slopes = [_slope_row(at, case, settings) for case in cases]
+    found += [TabCheck(name, settings.safety_factor * ratio, case, load, "slope") for name, ratio, case, load in slopes]
     found += [check for case in cases for check in _tube_checks(at, case, settings)]
     names = dict.fromkeys(check.name for check in found)
     return tuple(max((c for c in found if c.name == name), key=lambda c: c.ratio) for name in names)
 
 
-def end_push_n(at: BoomHold, layout: AircraftLayout, hatches: Sequence[stiff.Span],
-               settings: FabricationSettings) -> float:
-    """The greatest push up on the boom's end that passes every check, with nothing else on it."""
+def end_checks(at: BoomHold, layout: AircraftLayout, hatches: Sequence[stiff.Span],
+               settings: FabricationSettings) -> tuple[TabCheck, ...]:
+    """Every check under a push of 1 N on the boom's end with nothing else on it: the greatest push that passes them all
+    is one over the worst."""
     boom = layout.tail_boom
     assert boom is not None
     one = BoomCase("", 1.0, boom.x_end_m - at.cone_m)
-    return 1.0 / max(check.ratio for check in checks(at, (one,), layout, hatches, settings))
+    return checks(at, (one,), layout, hatches, settings)
 
 
 def strike_check(strike: TailStrike) -> TabCheck:
-    """The nose-up angle the gear is made for over the one at which the tail touches with the main legs bent: endless when
-    it touches level."""
+    """The nose-up angle the gear is made for over the one at which the tail touches with the main legs bent: endless
+    when it touches level."""
     ratio = math.inf if strike.bent_deg <= 0.0 else ROTATION_ANGLE_DEG / strike.bent_deg
     return TabCheck(f"the way of {strike.what} to the ground", ratio,
                     f"{ROTATION_ANGLE_DEG:.0f} degrees nose-up on the main wheels, their legs bent", 0.0)
@@ -366,6 +384,7 @@ def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
         assert said is not None
         return dataclasses.replace(kit, boom=BoomReport((), (said,)))
     masses = [*(e.item for e in kit_mass_entries(kit, settings)), *(c.mass_item() for c in components)]
+    masses = [item for item in masses if item.mass_kg > 0.0]
     openings = [(h.x0_m, h.x1_m) for h in kit.hatches]
     found = checks(at, boom_cases(sizing, layout, components, masses, at.cone_m, settings), layout, openings, settings)
     strike = tail_strike(sizing, layout, masses, at.tube.od_m)
@@ -373,8 +392,13 @@ def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
         found = (*found, strike_check(strike))
     said = fault(found)
     root = stiff.root_stiffness(layout, at.tube, (at.full_m, at.cone_m), openings, settings)
+    pushed = end_checks(at, layout, openings, settings)
+    swung = [*masses, *(mp.point_item("servo", kg, (x, 0.0, layout.tail_boom.z_m)) for kg, x in tail_servos(layout))]
+    flutter = boom_flutter(flexible_boom(layout, at.tube, root, settings), swung,
+                           tail_panels_of(layout.tail_surfaces, layout.tail_boom.z_m), air_properties(0.0)[0],
+                           VNE_TO_CRUISE * (sizing.v_cruise_ms or sizing.v_loiter_ms))
     report = BoomReport(found, (said,) if said is not None else (), root, strike,
-                        end_push_n(at, layout, openings, settings),
-                        stiff.tap_hz(root, at.tube, carried_behind(masses, layout, at.cone_m), settings),
+                        1.0 / max(check.ratio for check in pushed), pushed,
+                        stiff.tap_hz(root, at.tube, carried_behind(masses, layout, at.cone_m), settings), flutter,
                         any(part.label == "MP-B" for part in kit.parts))
     return dataclasses.replace(kit, boom=report, notes=(boom_note(report, at, sizing, layout, settings), *kit.notes))

@@ -574,3 +574,29 @@ def test_a_kit_whose_boom_nobody_looked_at_is_not_ready() -> None:
     bare = dataclasses.replace(p.kit, boom=None, notes=(), side_plates=None, tabs=None)
     kit = flat_wing_box.with_box_report(bare, layout, chosen, p.result.components, loads, S)
     assert not kit.side_plates.is_ready and flat_wing_box.UNSEEN_BOOM in kit.side_plates.fault
+
+
+# --------------------------------------------------------------------------------------- handling, and the flutter ---
+@pytest.mark.parametrize("case", CASES)
+def test_the_sheet_says_what_the_boom_s_end_takes_in_the_hand(case: str) -> None:
+    report = packed(case).kit.boom
+    (note,) = [n for n in packed(case).kit.notes if n.startswith("The tail boom:")]
+    assert f"a push of {report.end_push_n:.0f} N at the boom's end" in note
+    assert f"about {report.end_push_n / G:.1f} kg" in note and "never lift, hold or push the aircraft by its tail" in note
+    assert report.end_push_n == pytest.approx(1.0 / max(c.ratio for c in report.end_checks))
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_sheet_gives_the_flutter_estimate_and_how_little_it_is_worth(case: str) -> None:
+    from src.tools.structures.flutter import required_flutter_speed_ms  # noqa: PLC0415
+    p = packed(case)
+    (note,) = [n for n in p.kit.notes if n.startswith("The tail boom:")]
+    asked = required_flutter_speed_ms(p.sizing.v_cruise_ms, 0.0)
+    assert p.kit.boom.flutter is not None
+    if case == "g1":
+        assert p.kit.boom.flutter.speed_ms is None and "no flutter up to 200 m/s" in note
+    else:
+        assert 70.0 < p.kit.boom.flutter.speed_ms < 110.0 and f"flutter at {p.kit.boom.flutter.speed_ms:.0f} m/s" in note
+    assert f"{asked:.0f} m/s are asked for" in note and "an order of magnitude, not a margin" in note
+    assert "a control surface that flaps" in note and "has not been checked" in note
+    assert "whether the tail and the boom can flutter" in note.split("Not checked", 1)[1]
