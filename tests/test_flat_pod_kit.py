@@ -13,7 +13,7 @@ import pytest
 from src.schemas.fabrication import DEFAULT_FABRICATION as S
 from src.tools.aero_cad.layout import AircraftLayout, Boom, PlacedTailSurface, SurfacePlanform
 from src.tools.aero_cad.placed import PlacedComponent
-from src.tools.fabrication import build_kit, fittings, fuselage_parts, wing_parts
+from src.tools.fabrication import build_kit, covering, fittings, fuselage_parts, wing_parts
 from src.tools.fabrication.belly_window import VIEW_COLUMN_REACH_M, view_columns
 from src.tools.fabrication.crutch import crutch_part
 from src.tools.fabrication.formers import Frame, half_formers, notch_sliver_m, stringer_points
@@ -315,7 +315,7 @@ def _lateral_area(pod: PodShape) -> float:
 
 def test_flat_cover_area_is_the_lateral_area_of_the_pod_solid(layout: AircraftLayout, pod: PodShape) -> None:
     solid = pod_solid(pod)
-    cover = build_kit._fuselage_cover(layout)
+    cover = covering.fuselage_cover(layout)
     assert solid.is_valid
     assert cover.area_m2 == pytest.approx(solid.area, abs=1e-6)  # closed to points: the solid has no end faces
     assert cover.area_m2 == pytest.approx(_lateral_area(pod), abs=1e-6)
@@ -332,7 +332,7 @@ def test_sizings_wetted_area_is_about_a_tenth_under_the_cover(layout: AircraftLa
     length is 0.8375. That alone makes 0.75 / 0.8375 = 0.896; the slant of the tapers, which neither figure counts, adds
     about 2 % to the cover and takes it to 0.88."""
     tube = pod.full_section.perimeter_m * pod.length_m
-    cover = build_kit._fuselage_cover(layout).area_m2
+    cover = covering.fuselage_cover(layout).area_m2
     assert sum((x1 - x0) * (s0 + s1) / 2 for (x0, s0), (x1, s1) in zip(PROFILE, PROFILE[1:])) == pytest.approx(0.8375)
     assert 0.8375 < cover / tube < 0.8375 * 1.025
     assert pod.wetted_area_m2 / cover == pytest.approx(0.88, abs=0.005)

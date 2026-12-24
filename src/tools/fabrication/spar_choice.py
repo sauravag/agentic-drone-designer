@@ -167,7 +167,7 @@ def wing_box_overwrap(layout: AircraftLayout, spar: SparPlan, loads: PlateLoads,
 def _built_up_spar_mass_kg(spar: SparPlan, overwrap: Overwrap, layout: AircraftLayout, airfoil: AirfoilShape,
                            settings: FabricationSettings) -> float:
     """What a root choice costs (K-36): the spar members and sockets, the centreline overwrap and the D-box sheet
-    (its ladder sheet over the area `build_kit._dbox` books)."""
+    (its ladder sheet over the area `covering._dbox` books)."""
     mass = wing_spar_mass_kg(spar, settings) + overwrap.mass_kg
     if spar.dbox_thickness_m is None:
         return mass

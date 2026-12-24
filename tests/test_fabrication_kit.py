@@ -11,7 +11,8 @@ from src.tools.aero_cad import components
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import FUSELAGE_PROFILE, TAIL_AIRFOIL_NAME, fuselage_radius_at
-from src.tools.fabrication.build_kit import MITRE_LABELS, _covering, build_kit, socket_end_m, spar_tubes
+from src.tools.fabrication.build_kit import MITRE_LABELS, build_kit, socket_end_m, spar_tubes
+from src.tools.fabrication.covering import kit_covering
 from src.tools.fabrication.fittings import join_notes
 from src.tools.fabrication.formers import STRINGER_COUNT
 from src.tools.fabrication.fuselage_parts import former_stations, socket_axis_m
@@ -452,7 +453,7 @@ def test_kit_without_dbox_has_no_dbox_covering(g1_hand_kit_inputs, g1_hand_kit):
     layout, airfoil, spar, settings = g1_hand_kit_inputs
     plain_spar = dataclasses.replace(spar, dbox_thickness_m=None)
     # Act
-    covering = _covering(layout, airfoil, plain_spar, settings)
+    covering = kit_covering(layout, airfoil, plain_spar, settings)
     plain = dataclasses.replace(g1_hand_kit, spar=plain_spar, covering=covering)
     # Assert
     assert "dbox" not in {c.kind for c in covering} and plain.dbox_area_m2 == 0.0

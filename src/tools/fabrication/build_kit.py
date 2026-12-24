@@ -80,6 +80,7 @@ from src.tools.fabrication.belly_window import (
     window_note,
 )
 from src.tools.fabrication.boom_parts import lift_boom_keep_out, tail_root_blocks
+from src.tools.fabrication.covering import LE_FRACTION, TE_FRACTION, fuselage_cover, kit_covering
 from src.tools.fabrication.fittings import (
     CRUISE_MOTOR_NAME,
     boom_parts,
@@ -116,7 +117,6 @@ from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.landing_checks import with_landing
 from src.tools.fabrication.side_plate_geometry import check_side_plates
 from src.tools.fabrication.side_plate_tabs import report_note
-from src.tools.fabrication.skin import pod_skin
 from src.tools.fabrication.slider_mounts import with_mounts
 from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
@@ -143,16 +143,11 @@ from src.tools.fabrication.wing_parts import (
     fin_mounts,
     panel_rib_stations,
     wing_rib_stations,
-    spar_member_at,
     wing_ribs,
 )
 from src.tools.fabrication.wing_retention import (
     BOLT_THREAD_MARGIN_M,
     bolt_length_m,
-)
-from src.tools.fabrication.wing_stiffness import (
-    dbox_material_m2,
-    dbox_web_x_m,
 )
 from src.tools.fabrication.spar_choice import (
     wing_box_overwrap,
@@ -175,8 +170,6 @@ MITRE_LABELS: Final[tuple[str, ...]] = ("SK-R", "SK-L", "SP-R1", "SP-L1")
 CENTRELINE_ROLES: Final[frozenset[str]] = frozenset({"spar", "spar_insert", "spar_sleeve", "socket"})
 INSERT_LABEL: Final[re.Pattern[str]] = re.compile(r"^SP-([LR])(\d+)-I(\d+)$")  # `spar_inserts.insert_label`
 SIDES: Final[tuple[tuple[float, str], ...]] = ((1.0, "R"), (-1.0, "L"))
-LE_FRACTION: Final[float] = 0.0
-TE_FRACTION: Final[float] = 1.0
 
 Line = Callable[[float], Vec3]  # a straight 3D line by its span (or fin height) parameter
 
@@ -470,69 +463,6 @@ def _edge_strips(layout: AircraftLayout, spar: SparPlan, airfoil: AirfoilShape, 
     return strips
 
 
-# ---------------------------------------------------------------------------------------- covering ---
-def _planform_face(surface: SurfacePlanform, side: float, start_m: float, fore: float = LE_FRACTION,
-                   aft: float = TE_FRACTION) -> bd.Face:
-    """One wing panel's exposed planform between the chord fractions `fore` and `aft`, from span station `start_m`
-    to the tip, in its dihedral plane."""
-    def at(s: float, fraction: float) -> Vec3:
-        return surface.x_le_root_m + fraction * surface.chord_at(s), side * s, surface.z_at(s)
-    span = surface.semi_span_m
-    corners = [at(start_m, fore), at(start_m, aft), at(span, aft), at(span, fore)]
-    return bd.Face(bd.Wire.make_polygon(corners, close=True))
-
-
-def _panel_face(surface: PlacedTailSurface, side: float, start_m: float) -> bd.Face:
-    """One tail panel's exposed planform from `start_m` (its panel station) to the tip, in the panel's plane."""
-    plan = surface.planform
-
-    def at(s: float, fraction: float) -> Vec3:
-        return panel_point(surface, side, s, plan.x_le_root_m + fraction * plan.chord_at(s), 0.0)
-    span = plan.semi_span_m
-    corners = [at(start_m, LE_FRACTION), at(start_m, TE_FRACTION), at(span, TE_FRACTION), at(span, LE_FRACTION)]
-    return bd.Face(bd.Wire.make_polygon(corners, close=True))
-
-
-def _film(label: str, faces: bd.Compound) -> CoverSurface:
-    """Film over both faces of an exposed planform (M3: none inside the fuselage or over the boom)."""
-    return CoverSurface(label, "film", faces, 2.0 * faces.area)  # film on both faces
-
-
-def _tail_film(layout: AircraftLayout, surface: PlacedTailSurface, settings: FabricationSettings) -> CoverSurface:
-    start = panel_start_m(layout, surface, settings)
-    faces = bd.Compound([_panel_face(surface, side, start) for side, _ in tail_panels(surface)])
-    return _film(f"film_{surface.name}", faces)
-
-
-def _fuselage_cover(layout: AircraftLayout) -> CoverSurface:
-    """The pod's skin (`skin.pod_skin`, lateral area only)."""
-    shell = pod_skin(layout.pod)
-    return CoverSurface("fuselage_cover", "fuselage", shell, shell.area)
-
-
-def _dbox(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings
-          ) -> CoverSurface:
-    """The leading-edge D-box (R45): the planform strip from the leading edge back to the web, on both panels."""
-    wing, root = layout.wing, spar.joint_y_m
-    chord = wing.chord_at(root)
-    web_fraction = dbox_web_x_m(chord, spar_member_at(spar, root).od_m, settings) / chord
-    faces = bd.Compound([_planform_face(wing, side, root, LE_FRACTION, web_fraction) for side in (1.0, -1.0)])
-    area_m2 = dbox_material_m2(spar, airfoil, wing.semi_span_m, wing.chord_at, settings,
-                               section_of=functools.partial(layout.wing_section_at, airfoil))
-    return CoverSurface("dbox_wing", "dbox", faces, area_m2)
-
-
-def _covering(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings
-              ) -> tuple[CoverSurface, ...]:
-    """Film over the exposed wing (from the skin joint) and each tail surface (from its panels' root station: the
-    tail root, R20, the fin start, or the V-tail root block), the fuselage cover, and the balsa D-box when the spar
-    has one."""
-    wing = bd.Compound([_planform_face(layout.wing, side, spar.joint_y_m) for side in (1.0, -1.0)])
-    covering = (_film("film_wing", wing), *(_tail_film(layout, t, settings) for t in layout.tail_surfaces),
-                _fuselage_cover(layout))
-    return (*covering, _dbox(layout, airfoil, spar, settings)) if spar.dbox else covering
-
-
 # ----------------------------------------------------------------------------------- surfaces ---
 @dataclass(frozen=True)
 class KitSurfaces:
@@ -553,7 +483,7 @@ def _built_up_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: Ai
     ribs = (*wing_ribs(layout, airfoil, spar, settings), *tail_ribs(layout, tail, tails, settings))
     return KitSurfaces(ribs, tails, tuple(_tail_spars(layout, tail, tails, settings)),
                      tuple(_edge_strips(layout, spar, airfoil, tail, settings)),
-                     _covering(layout, airfoil, spar, settings))
+                     kit_covering(layout, airfoil, spar, settings))
 
 
 def _root_member(members: Sequence[SparSegment], start_m: float, surface: str) -> TubeStock:
@@ -573,7 +503,7 @@ def _foam_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: Airfoi
              for t in layout.tail_surfaces}
     parts = (*epp_kit.root_rib_parts(wing_ribs(layout, airfoil, spar, settings)), *fin_mounts(layout))
     return KitSurfaces(parts, roots, tuple(_epp_tail_spars(layout, tail, members, settings)), (),
-                     (_fuselage_cover(layout),), members)
+                     (fuselage_cover(layout),), members)
 
 
 def kit_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
