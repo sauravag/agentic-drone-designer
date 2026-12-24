@@ -242,7 +242,8 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
 
         def is_free(x: float) -> bool:
             is_apart = all(abs(x - m) >= STATION_MERGE_M for m in taken)
-            return is_apart and layout.pod.constant_section_m[0] <= x < last and not (fore < x < aft or x < bolt_hi and x + t > bolt_lo)
+            in_the_way = fore < x < aft or x < bolt_hi and x + t > bolt_lo
+            return is_apart and layout.pod.constant_section_m[0] <= x < last and not in_the_way
         stations = sorted((*stations, *under_trays(components, stations, is_free, t)))
     return (firewall, *stations)
 
