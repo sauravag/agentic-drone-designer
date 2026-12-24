@@ -3,7 +3,7 @@ references with their contents arranged as sizing will hand them over. No design
 
 import dataclasses
 import random
-from typing import Any, Final, Optional
+from typing import Any, Final, Iterator, Optional
 from unittest import mock
 
 import build123d as bd
@@ -18,7 +18,7 @@ from src.tools.aero_cad.layout import AILERON_ETA, DEFAULT_WING_STATION, layout_
 from src.tools.aero_cad.structure import RIB_PITCH_M  # noqa: E402
 from src.tools.as_built import closure, pod_growth  # noqa: E402
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
-from src.tools.fabrication import (crutch, crutch_rails, fuselage_parts, hatch, kit_gate,  # noqa: E402
+from src.tools.fabrication import (boom_end, crutch, crutch_rails, fuselage_parts, hatch, kit_gate,  # noqa: E402
                                    kit_pod, wing_parts)
 from src.tools.fabrication.flat_box import WingBoxOffSection  # noqa: E402
 from src.tools.fabrication.flat_wing_box import choose_box  # noqa: E402
@@ -38,7 +38,10 @@ from tests.reference_designs import CASES as REQUIREMENTS  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = tuple(FLAT_CASES)
 MOTOR_IN_THE_NOSE: Final[tuple[str, ...]] = ("g1", "g1_hand")
-NOT_READY: Final[tuple[str, ...]] = (*MOTOR_IN_THE_NOSE, "g1_epp_hand")  # and an unchecked boom
+# The boom's mounts by hand (pod-ends-study.md): the push on BM-1 and BM-2, N, and BM-2's glue over its limit
+BOOM_END: Final[dict[str, tuple[float, float, float]]] = {
+    "g1": (41.0, 65.0, 1.49), "g1_vtail": (105.0, 146.0, 4.3), "g1_epp_hand": (374.0, 453.0, 15.0),
+    "g1_hand": (456.0, 562.0, 12.8)}
 SEED: Final[int] = 9
 RANDOM_CASES: Final[int] = 300
 JOINT: Final[WingJoint] = WingJoint(socket_od_m=0.014, wrap_length_m=0.080, boss_m=0.003, wood_over_m=0.011)
@@ -75,18 +78,17 @@ def _refused(grows: Optional[str], text: str = "a check") -> Any:
 # ------------------------------------------------------------------------------------------- the four designs ---
 @pytest.mark.parametrize("case", CASES)
 def test_every_kit_found_is_ready_but_for_what_no_pod_cures(found: dict[str, Found], case: str) -> None:
-    """g1_vtail is ready. The two with the motor on a firewall ahead of the camera, and the foam aircraft, whose boom
-    nothing checks in a belly landing, pass every other check and say why they are not ready; the search carries the
-    reason with the pod and builds no more kits for it."""
+    """None is ready: the tail boom's mounts do not hold on any. Two also have their motor on a firewall ahead of the
+    camera, and nothing checks the foam aircraft's boom in a belly landing. They pass every other check and say why they
+    are not ready; the search carries the reason with the pod and builds no more kits for it."""
     f = found[case]
     report, refusal = f.kit.side_plates, f.kit_pod.refusal
     assert report is not None and report.worst is not None and report.worst.ratio <= 1.0
     assert f.builds == 1
-    if case in NOT_READY:
-        assert report.fault == report.mount_fault is not None
-        assert (refusal.text, refusal.grows) == (report.fault, None)
-    else:
-        assert report.is_ready and refusal is None
+    assert report.fault == report.mount_fault is not None
+    assert (refusal.text, refusal.grows) == (report.fault, None)
+    assert "the two bulkheads that hold its tail boom are too weak" in report.fault
+    assert ("its nose does not hold the motor" in report.fault) is (case in MOTOR_IN_THE_NOSE)
     assert not f.kit_pod.pod.is_round and f.kit_pod.pod.length_m == f.start.length_m
 
 
@@ -161,6 +163,18 @@ def test_the_battery_needs_a_place_beside_the_tubes_not_under_them(found: dict[s
     assert start < battery.x_min and battery.x_max < end
 
 
+@pytest.mark.parametrize("case", CASES)
+def test_the_boom_s_mounts_fail_by_as_much_as_by_hand(found: dict[str, Found], case: str) -> None:
+    """The study took the pod's section at the mounts' middle; as cut the glued edge is their smaller aft face's."""
+    f, (fore_n, aft_n, glue) = found[case], BOOM_END[case]
+    layout = kit_gate.default_station_layout(f.sizing, f.bom, f.kit_pod.pod, S)
+    load = boom_end.boom_load(f.sizing, layout, (components.cruise_motor(f.bom, layout),), S)
+    checks = {check.name: check for check in boom_end.checks(f.kit.parts, layout, load, S)}
+    fore, aft = (checks[f"glue of the boom's mount BM-{n} to the cover"] for n in (1, 2))
+    assert (fore.load_n, aft.load_n) == (pytest.approx(fore_n, abs=2.0), pytest.approx(aft_n, abs=2.0))
+    assert glue < aft.ratio < 1.15 * glue
+
+
 def _mount_fault(nose: Any, kit: Kit, **changes: Any) -> Optional[str]:
     parts = {p.label: p for p in kit.parts}
     return nose.mount_fault([changes.get(label.replace("-", "_"), part) for label, part in parts.items()], S)
@@ -182,7 +196,7 @@ def test_a_firewall_wide_enough_and_on_the_crutch_holds_the_motor() -> None:
     is then broken by itself."""
     from src.tools.fabrication import motor_mount  # noqa: PLC0415
     kit = flat_kit("g1", None, True).kit
-    assert kit.side_plates.is_ready and _mount_fault(motor_mount, kit) is None
+    assert _mount_fault(motor_mount, kit) is None and "nose does not hold" not in kit.side_plates.fault
     parts = {p.label: p for p in kit.parts}
     small = [dataclasses.replace(parts[label], outline=rect_face(-0.015, -0.015, 0.015, 0.015))
              for label in ("FW-1a", "FW-1b")]
@@ -207,7 +221,7 @@ def test_the_bulkheads_step_says_what_can_be_built(found: dict[str, Found], case
     assert f"BM-1 and BM-2 stand {behind * 1e3:.0f} mm and more behind the crutch" in note
     fixture = next(n for n in flat_kit(case).kit.notes if n.startswith("Order of assembly"))
     assert "glue FW-1a and FW-1b together and onto the crutch's front end" in fixture
-    assert "the tail boom's loads, and a pusher motor's: they reach the crutch through the cover alone" in \
+    assert "the way from the tail boom's mounts to the crutch: it leads through the cover of the tail cone alone" in \
         found[case].kit.notes[0]
 
 
@@ -392,7 +406,16 @@ def test_a_pod_as_the_contents_leave_it_fits_the_kit_unless_the_wrap_does_not(fi
     assert kit_pod.pod_fits_kit(sizing, bom, sized_pod(sizing).widened_to(0.1123), S, fit_overwrap=fit)
 
 
-def test_the_closure_books_a_flat_kit_with_its_joint(found: dict[str, Found]) -> None:
+@pytest.fixture
+def held_boom(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """As if the tail boom's mounts held (the plan's Task 11b); the gate's cache is emptied."""
+    monkeypatch.setattr(boom_end, "fault", lambda _checks: None)
+    kit_gate._refusal.cache_clear()
+    yield
+    kit_gate._refusal.cache_clear()
+
+
+def test_the_closure_books_a_flat_kit_with_its_joint(found: dict[str, Found], held_boom: None) -> None:
     f = found["g1_vtail"]
     built, refusal = closure._kit_built(f.sizing, f.bom, f.start.width_m, S)
     assert refusal is None and built is not None

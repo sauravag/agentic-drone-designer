@@ -6,7 +6,7 @@ is thinner than the plate, and the crutch starts only behind the camera, which i
 other size of pod cures that, so the kit is not ready to build until it has another mount.
 
 A motor at the end of the tail boom has no plate here. Its load, like the tail's, goes through the boom mounts into the
-cover of the tail cone, which stays closed. No check follows it there, and the build sheet says so.
+cover of the tail cone, which stays closed: `boom_end` checks the mounts and the cover beside them.
 """
 
 from typing import Final, Optional, Sequence

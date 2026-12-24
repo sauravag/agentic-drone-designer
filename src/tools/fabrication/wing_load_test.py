@@ -146,7 +146,9 @@ class Stand:
     tips_bend_m: float
     aircraft_kg: float
     pod_middle_m: float  # from the pod's top to its middle, where a push on its side acts
-    aft_x_m: float  # the packed former's front, from the nose
+    aft_x_m: float  # the front of the former `aft`, from the nose
+    fore_x_m: float  # and of the former `fore`
+    former_t_m: float
 
     @property
     def ballast_kg(self) -> float:
@@ -219,7 +221,7 @@ def stand(parts: Sequence[KitPart], hatches: Sequence[Hatch], spar: SparPlan, la
     lids = tuple(h.label for h in hatches)
     if ahead and boards:
         return Stand(f"former {ahead[-1]}", f"former {boards[0]}", (), lids, None, clear, bend, weight_n / G0,
-                     0.5 * layout.pod.height_m, at[boards[0]])
+                     0.5 * layout.pod.height_m, at[boards[0]], at[ahead[-1]], t)
     fore = next((n for n, x in at.items() if abs(x + t - mount.body_x_m[0]) <= FIT_EPS_M), None)
     aft = f"former {behind[0]}" if behind else "bulkhead BM-1" if layout.tail_boom is not None else None
     if fore is None or aft is None:
@@ -227,7 +229,7 @@ def stand(parts: Sequence[KitPart], hatches: Sequence[Hatch], spar: SparPlan, la
     off = tuple(h.label for h in hatches if h.lid_m[0] < mount.body_x_m[0] and h.lid_m[1] > mount.x_min_m)
     return Stand(f"former {fore}", aft, off, tuple(label for label in lids if label not in off),
                  _block(at, hatches, off, fore, mount, layout, t), clear, bend, weight_n / G0,
-                 0.5 * layout.pod.height_m, at[behind[0]] if behind else _bulkhead_x_m(parts))
+                 0.5 * layout.pod.height_m, at[behind[0]] if behind else _bulkhead_x_m(parts), at[fore], t)
 
 
 # ----------------------------------------------------------------------------------------------- the test ---
@@ -313,8 +315,11 @@ def _and(words: Sequence[str]) -> str:
 
 
 def _boards_text(held: Stand, high: str) -> str:
+    fore_mm, aft_mm = ((x + 0.5 * held.former_t_m) * MM_PER_M for x in (held.fore_x_m, held.aft_x_m))
     return (f"Stand it in two upright boards, {BOARD_M * MM_PER_M:.0f} mm thick, one at the {held.fore} and "
-            f"one at the {held.aft}: both are whole, and clear of the hatch and of the wings. Cut each "
+            f"one at the {held.aft}: both are whole, and clear of the hatch and of the wings. The cover hides them, "
+            "so measure from the tip of the nose along the pod and mark the middle of each former on the cover: "
+            f"{fore_mm:.0f} and {aft_mm:.0f} mm. The middle of each board goes on its mark. Cut each "
             "board to the pod's outline there, as deep as half the pod, and line the cut with 3 mm of rubber, so "
             "that the pod cannot turn in it. Strap the pod into both. Screw the boards to one base at least "
             f"{held.base_m * MM_PER_M:.0f} mm wide across the pod and clamp that down. The pod has to lie at "

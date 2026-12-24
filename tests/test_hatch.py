@@ -30,7 +30,7 @@ from src.tools.fabrication.kit_mass import kit_mass_entries
 from src.tools.fabrication.tubes import KitUnavailable, plate_loads
 from src.tools.fabrication.wing_joint_loads import joint_cases
 from src.tools.sizing.pod_shape import PodShape
-from tests.pod_fixtures import FLAT_CASES, FlatKit, S, closed_design, common_m3, flat_kit, solids
+from tests.pod_fixtures import FLAT_CASES, FlatKit, S, closed_design, common_m3, flat_kit, passes_but_for_its_boom, solids
 
 CASES: Final[list[str]] = list(FLAT_CASES)
 CLASH_M3: Final[float] = 1e-10
@@ -84,9 +84,9 @@ def test_the_battery_lifts_straight_out(case: str) -> None:
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_the_kit_is_ready_with_its_hatches_and_not_without_them(case: str) -> None:
+def test_the_kit_has_no_fault_but_its_boom_with_its_hatches_and_more_without_them(case: str) -> None:
     built = flat_kit(case, None, True)
-    assert built.kit.side_plates is not None and built.kit.side_plates.is_ready, built.kit.side_plates
+    assert passes_but_for_its_boom(built.kit), built.kit.side_plates
     loads = plate_loads(built.sizing, S)
     chosen = choose_box(built.sizing, built.layout, built.kit.spar, (), S, loads)
     closed = dataclasses.replace(built.kit, hatches=(), notes=(), side_plates=None, tabs=None)
@@ -378,7 +378,7 @@ def test_a_kit_without_a_battery_has_no_battery_hatch() -> None:
     for case in CASES:
         built = flat_kit(case)
         assert [h.over for h in built.kit.hatches] == [("wing bolts",)]
-        assert built.kit.side_plates is not None and built.kit.side_plates.is_ready
+        assert passes_but_for_its_boom(built.kit)
 
 
 def test_a_round_pod_has_no_hatch(g1_kit_inputs: tuple) -> None:
@@ -407,7 +407,7 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
     built = flat_kit(case, None, True)
     export_kit(built.kit, S, tmp_path)
     text = next(tmp_path.rglob("build_sheet.md")).read_text(encoding="utf-8")
-    assert NOT_READY_BANNER not in text
+    assert NOT_READY_BANNER in text  # the tail boom's mounts, until Task 11b
     to_bolts = built.kit.hatches[-1].label
     battery_out = ", the battery out" if len(built.kit.hatches) == 1 else ""
     lids = ", ".join(h.label for h in built.kit.hatches)

@@ -143,6 +143,16 @@ def flat_kit(case: str, station: Optional[float] = None, has_contents: bool = Fa
     return FlatKit(sizing, layout, placed, kit)
 
 
+def passes_but_for_its_boom(kit: Kit) -> bool:
+    """Every check passes and nothing is stuck; only the tail boom's two mounts do not hold (`boom_end`), until the
+    plan's Task 11b."""
+    report = kit.side_plates
+    if report is None or report.worst is None or report.fault is None:
+        return False
+    return (report.worst.ratio <= 1.0 + 1e-9 and report.fault == report.mount_fault
+            and report.fault.count("Do not build") == 1 and "hold its tail boom are too weak" in report.fault)
+
+
 def solids(built: FlatKit, prefixes: Sequence[str] = ()) -> dict[str, bd.Shape]:
     """Every solid of the kit inside or through the pod, by label: parts, tubes, the wrap's halves and the stringers;
     only those whose label starts with one of `prefixes`, when there are any."""

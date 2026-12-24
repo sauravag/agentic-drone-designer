@@ -15,7 +15,7 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.fabrication import joint_assembly
+from src.tools.fabrication import boom_end, joint_assembly
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
 from src.tools.fabrication.cover_joint import FORE_SPOT
@@ -56,7 +56,8 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the balsa cover away from the formers that hold the side plates' tabs",
     "the pod's bending where its two upper side stringers stop at the wing box",
     "the pod's shell round a hatch, and its lid's bolts",
-    "the tail boom's loads, and a pusher motor's: they reach the crutch through the cover alone",
+    "the way from the tail boom's mounts to the crutch: it leads through the cover of the tail cone alone",
+    "a pusher motor's pull and torque on the boom's mounts",
     "fatigue",
     "the aileron case of 14 CFR 23.349(b)",
     "a nose-first crash")
@@ -71,6 +72,7 @@ class ChosenBox:
     cases: tuple[JointCase, ...]
     weight_n: float  # the aircraft's
     wings_kg: float  # both wings, the spars in them
+    boom: boom_end.BoomLoad  # what the tail does to the boom's mounts
 
 
 def _has_room_for_the_sheet(layout: AircraftLayout, spar: SparPlan, components: Sequence[PlacedComponent],
@@ -113,7 +115,8 @@ def choose_box(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan, com
         box = dataclasses.replace(box, has_cover_sheet=True)
         parts = fuselage_parts(layout, spar, components, settings, loads=loads, box=box, box_only=True)
         geometry = flat_geometry(layout, spar, settings, parts, box)
-    return ChosenBox(box, geometry, cases, sizing.mtow_kg * G0, sizing.empty_mass_breakdown.get(WING_KEY, 0.0))
+    return ChosenBox(box, geometry, cases, sizing.mtow_kg * G0, sizing.empty_mass_breakdown.get(WING_KEY, 0.0),
+                     boom_end.boom_load(sizing, layout, components, settings))
 
 
 def _too_weak(failing: Sequence[tabs.TabCheck], settings: FabricationSettings) -> str:
@@ -142,10 +145,11 @@ def _sheets_note(geometry: TabGeometry, parts: Sequence[KitPart], settings: Fabr
 
 
 def _result_note(report: TabReport, has_test: bool = True) -> str:
-    result = report.fault
-    if result is None and report.worst is not None:
-        result = (f"Wing box: every check made here passes, the tightest at {report.worst.ratio:.2f} of its limit "
-                  f"({report.worst.name}, {report.worst.case})")
+    said = [report.fault] if report.fault else []
+    if report.fault == report.mount_fault and report.worst is not None:  # nothing is wrong with the box itself
+        said += [f"Wing box: every check made here passes, the tightest at {report.worst.ratio:.2f} of its limit "
+                 f"({report.worst.name}, {report.worst.case})"]
+    result = ". ".join(said)
     if not has_test:
         result = f"{result}. {NO_TEST_WARNING}"
     return f"{result}. Not checked where the wing joins the pod: {'; '.join(NOT_CHECKED)}"
@@ -164,7 +168,7 @@ def _load_test_notes(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geomet
 def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],
              loads: PlateLoads, settings: FabricationSettings) -> tuple[TabReport, TabGeometry, tuple[str, ...]]:
     """Every check once more, on the kit's own parts, whether they can be put together, whether the finished pod
-    lets the battery out and a hand in, and whether the nose holds its motor: (report, measures, the notes on the order
+    lets the battery out and a hand in, and whether the nose holds its motor and the tail cone its boom: (report, measures, the notes on the order
     of assembly and the load test)."""
     geometry = flat_geometry(layout, kit.spar, settings, kit.parts, chosen.box)
     if geometry.flat is None or geometry.flat.nut is None:
@@ -180,7 +184,9 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
                             layout.pod.height_m, (LID_PREFIX,)))
     faults = [*([_too_weak(failing, settings)] if failing else []),
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
-    mounts = [mount_fault(kit.parts, settings), *(kit.landing.faults if kit.landing is not None else ())]
+    mounts = [mount_fault(kit.parts, settings),
+              boom_end.fault(boom_end.checks(kit.parts, layout, chosen.boom, settings)),
+              *(kit.landing.faults if kit.landing is not None else ())]
     mount_reason = ". ".join(reason for reason in mounts if reason) or None
     faults += [mount_reason] if mount_reason else []
     report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None, mount_reason)

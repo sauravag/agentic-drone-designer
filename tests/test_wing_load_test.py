@@ -17,7 +17,7 @@ from src.tools.fabrication.kit import part_solid
 from src.tools.fabrication.tubes import KitUnavailable, plate_loads
 from src.tools.fabrication.wing_joint_loads import joint_cases
 from src.tools.fabrication.wing_load_test import Stand, stand
-from tests.pod_fixtures import FLAT_CASES, FlatKit, S, flat_kit
+from tests.pod_fixtures import FLAT_CASES, FlatKit, S, flat_kit, passes_but_for_its_boom
 
 SEED: Final[int] = 84
 RANDOM_CASES: Final[int] = 300
@@ -168,6 +168,18 @@ def test_the_pod_rests_on_whole_formers_clear_of_every_hatch(case: str) -> None:
     assert "Take the battery out" in said
 
 
+@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+def test_the_formers_under_the_boards_can_be_found_from_outside(case: str) -> None:
+    """The cover hides them, so the note gives the middle of each from the tip of the nose, off the solids."""
+    built = flat_kit(case, None, True)
+    said = _said(built).split("loading 1")[0]
+    names = re.findall(r"former (F-\d+)", said)
+    marks = re.search(r"mark the middle of each former on the cover: (\d+) and (\d+) mm", said)
+    assert marks is not None and "measure from the tip of the nose along the pod" in said and len(names) == 2
+    for name, mark in zip(names, marks.groups()):
+        assert float(mark) == pytest.approx(1e3 * _solid_of(built, f"{name}U").center().X, abs=0.51), name
+
+
 @dataclass(frozen=True)
 class Block:
     fore: str
@@ -224,12 +236,11 @@ def test_a_kit_with_a_cut_former_where_the_block_would_end_gets_no_test() -> Non
     """g1 with its battery behind the tubes and the wing at 0.43: the wing covers the whole formers, and the battery's
     opening cuts the one behind the wing box. The sheet says so, and describes no test."""
     built = flat_kit("g1", 0.43, True)
-    report = built.kit.side_plates
-    assert report is not None and report.is_ready
+    assert passes_but_for_its_boom(built.kit)
     (note,) = [note for note in built.kit.notes if note.startswith("Load test")]
-    assert built.kit.notes[0] == note and note.startswith("Load test: none on this sheet")
-    ready = built.kit.notes[1]
-    assert ready.startswith("Wing box: every check made here passes")
+    assert built.kit.notes[1] == note and note.startswith("Load test: none on this sheet")
+    ready = built.kit.notes[0]  # what forbids building it comes first
+    assert ready.startswith("Do not build") and "Wing box: every check made here passes" in ready
     assert "This sheet has no sandbag test of the wing's joint: do not fly before it has been tested another way" in ready
     assert ("the load test has no whole former to rest the pod on next to F-02: the one behind it is cut open or lies "
             "under a lid") in note

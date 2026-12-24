@@ -212,7 +212,7 @@ def test_the_unchecked_boom_keeps_the_kit_from_being_ready() -> None:
         assert 150.0 < landing.boom_n < 300.0
         said = f"about {landing.boom_n:.0f} N, {landing.boom_nm:.0f} N m where the boom leaves the pod"
         assert said in str(report.fault) and report.fault == report.mount_fault
-        assert built.kit.notes[0].startswith("Do not build or fly this kit: nothing has checked that its tail boom")
+        assert "Do not build or fly this kit: nothing has checked that its tail boom" in built.kit.notes[0]
 
 
 def test_a_kit_without_room_for_the_backing_is_not_ready() -> None:

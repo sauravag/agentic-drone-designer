@@ -39,7 +39,7 @@ from src.tools.sizing.pod_record import wing_joint_of
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import least_pod_width_m
 from tests.pod_fixtures import (FLAT_CASES, FlatKit, S, closed_design, common_m3, flat_design, flat_kit, flat_layout,
-                                solids)
+                                passes_but_for_its_boom, solids)
 
 T_M: Final[float] = 0.003  # every sheet here
 WEB_M: Final[float] = 0.002
@@ -94,10 +94,10 @@ def _span(outline: bd.Face, at: float, near: float, along_y: bool = True) -> tup
 @pytest.mark.parametrize(("case", "station"), EVERY_STATION)
 def test_a_flat_kit_builds_with_its_wing_box(case: str, station: float) -> None:
     """Real parts, nothing patched but the foam blocks: both plates, each with its second sheet, tabbed into two
-    formers, cleats at every joint, and a kit that reads ready to build."""
+    formers, cleats at every joint, and a kit with no fault but its boom's mounts."""
     built = flat_kit(case, station)
     parts = _parts(built)
-    assert built.kit.side_plates is not None and built.kit.side_plates.is_ready, built.kit.side_plates
+    assert passes_but_for_its_boom(built.kit), built.kit.side_plates
     assert {"WM-R", "WM-L", "WM-RT", "WM-LT"} <= set(parts)
     assert not {"WM-RD", "WM-LD"} & set(parts)  # the boss is one piece with the second sheet
     x0, x1 = (part_solid(parts["WM-R"], S).bounding_box().min.X, part_solid(parts["WM-R"], S).bounding_box().max.X)
@@ -346,9 +346,9 @@ def test_every_link_of_the_load_path_has_a_check_or_a_line() -> None:
                  "bending of the formers", "between a former's own sheets", "the formers' glue to the crutch",
                  "the balsa cover away from",
                  "tubes' extra bending fore and aft", "fatigue", "23.349(b)", "nose-first crash",
-                 "the tail boom's loads, and a pusher motor's"):
+                 "the way from the tail boom's mounts to the crutch", "a pusher motor's pull and torque"):
         assert link in said
-    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 16
+    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 17
     note = flat_kit("g1").kit.notes[0]
     assert all(line in note for line in flat_wing_box.NOT_CHECKED)
 
@@ -656,7 +656,7 @@ def test_the_build_sheet_says_how_to_make_it_and_what_is_unproven(case: str, tmp
     built = flat_kit(case)
     files = export_kit(built.kit, S, tmp_path)
     text = next(tmp_path.rglob("build_sheet.md")).read_text(encoding="utf-8")
-    assert files is not None and NOT_READY_BANNER not in text
+    assert files is not None and NOT_READY_BANNER in text  # its boom's mounts, until Task 11b
     limit_kg = {"g1": 19.7, "g1_hand": 37.0}[case]  # the bags; the wings weigh the rest
     for words in ("glue WM-RT on the inner face of WM-R",
                   "every check made here passes, the tightest at", "Order of assembly",

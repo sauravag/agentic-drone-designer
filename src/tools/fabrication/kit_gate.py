@@ -170,7 +170,7 @@ def refusal_of(exc: Exception) -> PodRefusal:
 
 def _not_ready(kit: Kit) -> Optional[PodRefusal]:
     """A flat pod's kit that is not ready to build. A deeper wing box carries more; what is stuck needs room beside
-    it; no pod gives a motor in the nose the mount it lacks (`motor_mount`)."""
+    it; no pod gives a motor in the nose or a tail boom the mount it lacks (`TabReport.mount_fault`)."""
     report = kit.side_plates
     if report is None or report.is_ready:
         return None

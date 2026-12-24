@@ -80,6 +80,31 @@ def _side_lever_m(surface: PlacedTailSurface, boom_z_m: float) -> float:
     return abs(plan.y_mac_m + (plan.z_root_m - boom_z_m) * math.sin(gamma))
 
 
+def _tail_lift(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
+               boom_z_m: float) -> tuple[float, float, float]:
+    """(up or down, sideways, twist about the boom) of all the tail panels (`tail_boom_loads`)."""
+    pitch = side = torque = 0.0
+    for surface in layout.tail_surfaces:
+        load = tail_panel_count(surface) * tail_panel_load_n(sizing, layout, surface, settings)
+        gamma = math.radians(surface.dihedral_deg)
+        pitch += load * abs(math.cos(gamma))
+        side += load * abs(math.sin(gamma))
+        if not math.isclose(math.sin(gamma), 0.0, abs_tol=SIDE_LOAD_EPS):
+            torque += load * _side_lever_m(surface, boom_z_m)
+    return pitch, side, torque
+
+
+def tail_boom_push_n(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
+                     tip_mass: Optional[BoomTipMass] = None) -> float:
+    """What `tail_boom_loads` pushes across the boom with: the tail's lift and a boom-end `tip_mass` at n_limit g, the
+    same way round; 0 when the tail sits on the fuselage."""
+    boom = layout.tail_boom
+    if boom is None:
+        return 0.0
+    pitch, side, _ = _tail_lift(sizing, layout, settings, boom.z_m)
+    return math.hypot(pitch, side) + (0.0 if tip_mass is None else tip_mass.mass_kg * G0 * settings.n_limit)
+
+
 def tail_boom_loads(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
                     tip_mass: Optional[BoomTipMass] = None) -> LoadCase:
     """(moment, torque) on the tail boom (R26): each tail panel lifts its design load L normal to its plane
@@ -93,14 +118,7 @@ def tail_boom_loads(sizing: SizingOutput, layout: AircraftLayout, settings: Fabr
     boom = layout.tail_boom
     if boom is None:
         return 0.0, 0.0
-    pitch = side = torque = 0.0
-    for surface in layout.tail_surfaces:
-        load = tail_panel_count(surface) * tail_panel_load_n(sizing, layout, surface, settings)
-        gamma = math.radians(surface.dihedral_deg)
-        pitch += load * abs(math.cos(gamma))
-        side += load * abs(math.sin(gamma))
-        if not math.isclose(math.sin(gamma), 0.0, abs_tol=SIDE_LOAD_EPS):
-            torque += load * _side_lever_m(surface, boom.z_m)
+    pitch, side, torque = _tail_lift(sizing, layout, settings, boom.z_m)
     arm = max(t.planform.x_ac_m for t in layout.tail_surfaces) - boom.x_start_m
     moment = math.hypot(pitch, side) * max(arm, 0.0)
     if tip_mass is not None:
