@@ -1090,6 +1090,25 @@ The user, 2026-12-24: "The rudder should be vertical on the back end and slantin
 
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 
+> **As built (2026-12-25)**
+> - `layouts.tail_arm_by_chord_m` and the rule-only override `tail_arm_chords` (4.5, 2.0 to 6.0). Sizing reads neither yet.
+> - **The tube:** `fabrication/boom_choice.tail_boom_choice(sizing, layout, settings, tip_mass, build)` tries the stock from
+>   the lightest up. `build` makes the kit on a layout; the kit's own reports judge the tube as cut (root, both mounts,
+>   wires' holes, the holes at the tail). It returns a `BoomChoice`: tube, worst check, and why each lighter one failed.
+>   No tube: `TailBoomRefusal`. A kit refused in the same words with every tube keeps its own refusal, so that Task 14
+>   does not shorten an arm for a wing pin.
+> - The design carries `tail_boom_od_m` and `tail_boom_id_m` (`boom_choice.with_tube`); `Boom.bore_m`, `BoomSet.bore_m` and
+>   `Geometry.tail_boom_tube_m` hand them on, and `tubes.tail_boom_tube` is the one door to the stock.
+> - **The gear** (`GearInputs.tail_point`, `AircraftLayout.tail_point`, `CADArtifacts.tail_point_m`; flat pods only): at 12
+>   degrees nose-up, the main legs bent 30 mm, the boom's end and a pusher's propeller just clear the ground. The kit's
+>   strike check counts the bent legs too.
+> - **Flutter of the tail on its boom:** `structures/boom_flutter.py`, a rough estimate, reported and never a gate.
+> - **For Task 13a:** the closure's `build` has to put battery and avionics in, for their masses load the boom in a landing.
+>   Pass the tube to `size_geometry`'s result as well, or sizing books today's rule.
+> - **Longest arm that builds, on these pods:** g1 4.0 chords (above it the tail's servo has no room: 0.6 mm short at 4.25,
+>   1.6 at 4.5); g1_vtail 3.75 (above it the nose wheel's wire: 1.11 of its limit at 4.0). So 4.5 is out of reach for both
+>   without a smaller servo and a stronger nose leg. Recommended: 4.0 and 3.5; **the user picks before Task 13b.**
+
 **Files:**
 - Create: `src/tools/fabrication/boom_choice.py`
 - Modify: `src/tools/sizing/layouts.py:46,95-99,112-136`, `src/schemas/knobs.py`,
