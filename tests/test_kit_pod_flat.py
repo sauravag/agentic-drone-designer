@@ -195,7 +195,7 @@ def test_a_firewall_wide_enough_and_on_the_crutch_holds_the_motor() -> None:
     from src.tools.fabrication import motor_mount  # noqa: PLC0415
     kit = flat_kit("g1", None, True).kit
     assert _mount_fault(motor_mount, kit) is None
-    assert "In this kit the motor stands 75.7 mm ahead of its plate." in kit.side_plates.fault
+    assert "In this kit the motor stands 75.7 mm ahead of its plate" in kit.side_plates.fault
     parts = {p.label: p for p in kit.parts}
     small = [dataclasses.replace(parts[label], outline=rect_face(-0.015, -0.015, 0.015, 0.015))
              for label in ("FW-1a", "FW-1b")]

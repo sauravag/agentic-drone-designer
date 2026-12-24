@@ -42,11 +42,14 @@ def _spar(layout: AircraftLayout) -> SparPlan:
 
 
 def _design(case: str, pod: PodShape) -> Design:
-    """The tail boom starts in the tail cone, as it did when OLD_CASES was written down: its place is in the yaw inertia
-    (`test_boom_root.py` has where it starts now)."""
+    """The tail boom starts in the tail cone and the tail's leading edges are straight, as when OLD_CASES was written
+    down: where the boom starts and ends is in the yaw inertia (`test_boom_root.py` and `test_upright_tail.py` have how
+    it is now)."""
     sizing = saved_kit_design(case)[1].model_copy(update={
         "pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m, "fuselage_length_m": pod.length_m})
-    with mock.patch.object(layout_module, "tail_boom_root_m", tail_cone_mount_m):
+    with mock.patch.object(layout_module, "tail_boom_root_m", tail_cone_mount_m), \
+            mock.patch.object(layout_module, "tail_sweep_deg", return_value=0.0), \
+            mock.patch.object(layout_module, "boom_past_tail_m", return_value=0.0):
         layout = layout_from_sizing(sizing, 0.30)
     return sizing, layout, _spar(layout)
 

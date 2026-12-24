@@ -44,7 +44,7 @@ RANDOM_CASES: Final[int] = 300
 CLASH_M3: Final[float] = 1e-10
 CASE: Final[str] = "g1_epp_hand"
 # (wing station, tail arm in wing chords; None: the design's own 2.07): front, middle, further back with its battery and
-# avionics in, and where it should balance. The last two take a shorter arm, or the motor's plate lands first.
+# avionics in, and where it should balance. The last two take a shorter arm, for the ground.
 PLACES: Final[tuple[tuple[float, Optional[float]], ...]] = ((0.17, None), (0.30, None), (0.38, 1.9), (0.41, 1.8))
 LOADED: Final[float] = 0.38
 LOADED_ARM: Final[float] = 1.9
@@ -369,11 +369,12 @@ def test_a_flat_kit_no_pad_can_save_is_refused_in_words() -> None:
 
 
 def test_everything_behind_the_pod_counts_not_only_the_boom() -> None:
-    """The motor's plates are wider than the boom and hang 4 mm lower at its end. At station 0.38 with the design's own
-    arm the boom itself just clears a 40 mm pad, but the plate lands first, so the kit is refused. By hand: the plate's
+    """The motor's plates are wider than the boom and hang 4 mm lower at its end. At station 0.38 with an arm
+    of 2.4 chords the boom itself just clears a 40 mm pad, but the plate lands first, so the kit is refused (with the
+    design's own 2.07 it clears by 4 mm since the upright V-tail lets the boom end sooner). By hand: the plate's
     lowest corner against the runners' back end, crushed by 20 mm, both turned 5 degrees nose-up."""
     with pytest.raises(foam_checks.BellyTailStrike, match="MP-B strikes before the belly pad") as no:
-        _foam_kit(0.38)
+        _foam_kit(0.38, 2.4)
     assert no.value.grows is None
     for place in PLACES:
         built = _foam_kit(*place)

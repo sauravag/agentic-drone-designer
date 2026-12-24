@@ -19,8 +19,8 @@ SECTION_SLOPE: Final[float] = 2.0 * math.pi  # a thin section's lift for a radia
 STRIPS: Final[int] = 200
 OFF_LINE_M: Final[float] = 0.008
 OFF_LINE_BASIS: Final[str] = (
-    "what a spar moves off its line at most so that all of them find a place in the boom (`tail_joint`): 7.9 mm on "
-    "g1, whose three spars leave the wall between their holes, 4.3 on g1_vtail")
+    "what a spar moves off its line at most so that all of them find a place in the boom (`tail_joint`), with room "
+    "to spare: 4.8 mm on g1 and 3.6 on g1_vtail since the fin's spar slants (2026-12-24), 7.9 and 4.3 before")
 
 
 def control_twist_nm(sizing: SizingOutput, surface: PlacedTailSurface, settings: FabricationSettings) -> float:

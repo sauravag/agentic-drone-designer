@@ -361,7 +361,7 @@ def test_every_link_of_the_load_path_has_a_check_or_a_line() -> None:
 HAND: Final[dict[str, dict[str, float]]] = {
     "g1": {"lift": 173.3, "torque": 1.43, "roll": 9.20, "x": 5.2, "yaw": 4.55, "over": 12.11, "gap": 96.7,
            "sleeve": 15.6, "span": 104.0, "sheets": 1, "tab": 12.93, "shoulders": 8.07},
-    "g1_hand": {"lift": 326.3, "torque": 9.16, "roll": 28.86, "x": 0.0, "yaw": 26.2, "over": 29.88, "gap": 230.2,
+    "g1_hand": {"lift": 326.3, "torque": 9.16, "roll": 28.86, "x": 0.0, "yaw": 26.4, "over": 29.88, "gap": 230.2,
                 "sleeve": 23.7, "span": 112.8, "sheets": 3, "tab": 31.46, "shoulders": 10.16}}
 
 

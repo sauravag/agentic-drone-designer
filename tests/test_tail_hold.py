@@ -295,7 +295,7 @@ def test_the_two_halves_share_one_pin_and_leave_the_wall_between_their_spars() -
     assert pressed[0] < pressed[1] < 2.0 * pressed[0]
 
 
-@pytest.mark.parametrize("case,near,far", [("g1", 189, 193), ("g1_vtail", 209, 219)])
+@pytest.mark.parametrize("case,near,far", [("g1", 189, 192), ("g1_vtail", 209, 219)])
 def test_the_leads_leave_the_boom_well_ahead_of_the_tail(case: str, near: int, far: int) -> None:
     """On the packed aircraft: 30 mm of whole wall to the tail's foremost hole, and clear of the pod's end."""
     p = packed(case)
