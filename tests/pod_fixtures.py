@@ -35,10 +35,10 @@ Box = tuple[float, float, float]
 
 @dataclasses.dataclass(frozen=True)
 class FlatCase:
-    """A reference's flat pod (W x H x L), its wing stations (front, middle, back: where its wing box stands on the
-    full section), the one these tests build it at (where the plan's first table expected its balance, by a rule of
-    thumb; the code's own neutral point wants other places, see the plan) and its battery as `pod_contents` arranges
-    it."""
+    """A reference's flat pod (W x H x L), its wing stations (front, middle, back: where its wing box and the hatch over
+    it stand on the full section, ahead of the tail boom's mount), the one these tests build it at (where the plan's
+    first table expected its balance, by a rule of thumb; the code's own neutral point wants other places, see the
+    plan) and its battery as `pod_contents` arranges it."""
 
     pod: PodShape
     stations: tuple[float, float, float]
@@ -52,10 +52,10 @@ class FlatCase:
 # under its sleeve; g1_vtail and g1_hand 780 mm long, not 707 and 687, for their balance (the plan's table).
 BAY_M: Final[Box] = (0.172, 0.051, 0.040)
 FLAT_CASES: Final[dict[str, FlatCase]] = {
-    "g1": FlatCase(PodShape.flat(0.1140, 0.1032, 0.687), (0.22, 0.40, 0.58), 0.36, (0.1738, 0.0763, 0.0802), False),
-    "g1_vtail": FlatCase(PodShape.flat(0.1161, 0.1073, 0.780), (0.22, 0.39, 0.58), 0.43, (0.1847, 0.0811, 0.0842),
+    "g1": FlatCase(PodShape.flat(0.1140, 0.1032, 0.687), (0.22, 0.40, 0.50), 0.36, (0.1738, 0.0763, 0.0802), False),
+    "g1_vtail": FlatCase(PodShape.flat(0.1161, 0.1073, 0.780), (0.22, 0.39, 0.54), 0.43, (0.1847, 0.0811, 0.0842),
                          False),
-    "g1_epp_hand": FlatCase(PodShape.flat(0.1101, 0.1023, 0.643), (0.17, 0.30, 0.44), 0.41, (0.1496, 0.0751, 0.0791),
+    "g1_epp_hand": FlatCase(PodShape.flat(0.1101, 0.1023, 0.643), (0.17, 0.30, 0.43), 0.41, (0.1496, 0.0751, 0.0791),
                             True),
     "g1_hand": FlatCase(PodShape.flat(0.1228, 0.1157, 0.780), (0.20, 0.30, 0.44), 0.38, (0.1737, 0.0869, 0.0913), True)}
 
@@ -145,19 +145,21 @@ def flat_kit(case: str, station: Optional[float] = None, has_contents: bool = Fa
 
 
 def passes_but_for_its_boom(kit: Kit) -> bool:
-    """Every check passes and nothing is stuck; only the tail boom's two mounts do not hold (`boom_end`), until the
-    plan's Task 11c, nor the strips under a foam aircraft's trays in a belly landing (`tray_floor`). The fixtures' g1
-    has a pointed nose, whose motor stands off its plate (`motor_mount`)."""
+    """Every check passes and nothing is stuck, but for what no flat pod of these fixtures cures: what holds the tail boom
+    (`boom_end`) on the hand-launched pair, whose tails load it ten times as hard; the boom's end touching the ground
+    too early on the fixtures' g1, whose wheels a pointed nose leaves short; that g1's motor, which stands off its plate
+    (`motor_mount`); and the strips under a foam aircraft's trays in a belly landing (`tray_floor`). The two aircraft
+    with wheels on their own pods are ready (`test_boom_end.py`)."""
     report = kit.side_plates
-    if report is None or report.worst is None or report.fault is None:
+    if report is None or report.worst is None or kit.boom is None:
         return False
-    is_off_its_plate = "its nose does not hold the motor. In this kit the motor stands" in report.fault
+    fault = report.fault or ""
+    is_off_its_plate = "its nose does not hold the motor. In this kit the motor stands" in fault
     strips = [c for c in (kit.mounts.checks if kit.mounts is not None else ()) if c.ratio > 1.0 + 1e-9]
     if any(not c.name.startswith("floor of ") or c.case != "a belly landing" for c in strips):
         return False
     return (report.worst.ratio <= 1.0 + 1e-9 and report.fault == report.mount_fault
-            and report.fault.count("Do not build") == 1 + bool(strips) + is_off_its_plate
-            and "hold its tail boom are too weak" in report.fault)
+            and fault.count("Do not build") == (kit.boom.fault is not None) + bool(strips) + is_off_its_plate)
 
 
 def solids(built: FlatKit, prefixes: Sequence[str] = ()) -> dict[str, bd.Shape]:

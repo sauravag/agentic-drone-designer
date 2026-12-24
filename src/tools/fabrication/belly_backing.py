@@ -32,7 +32,7 @@ from src.tools.fabrication.kit import KitPart, KitUnavailable, LinearStock, part
 from src.tools.fabrication.rib_outline import rect_face, single_face
 from src.tools.fabrication.tubes import FIT_EPS_M
 
-LOWER_FORMER: Final[re.Pattern[str]] = re.compile(r"^F-\d+L[a-z]?$")
+LOWER_FORMER: Final[re.Pattern[str]] = re.compile(r"^(F-\d+L[a-z]?|BM-2)$")  # the boom's mount is the last one
 BOARD_PREFIX: Final[str] = "BK-"
 PANEL_PREFIX: Final[str] = "BP-"
 CORNER_PREFIX: Final[str] = "BC-"

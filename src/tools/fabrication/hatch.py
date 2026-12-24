@@ -335,8 +335,8 @@ def hatch_notes(found: Sequence[Hatch], parts: Sequence[KitPart], pod: PodShape,
         f"flight can hit the tail{' or the propeller behind it' if is_pusher else ''}, and the aircraft may then be "
         "lost",
         f"Reach the wing bolts with an L-shaped key through {to_bolts.label}"
-        f"{', the battery out' if BATTERY in to_bolts.over else ''}. The lids' bolts, and "
-        "the pod's stiffness with its top open, are not checked. The lid does not hold the battery down",
+        f"{', the battery out' if BATTERY in to_bolts.over else ''}. The lids' bolts "
+        "are not checked. The lid does not hold the battery down",
         f"After a hard landing take off {', '.join(lids)} and the wings. The nylon wing bolts may have snapped: "
         "replace them. Look for cracks in WM-L and WM-R round the sleeve and the pin, in the fore former's tab slots, "
         "at the wrap's ends and in the formers' glue to the cover. Nothing in this joint is made to break first",

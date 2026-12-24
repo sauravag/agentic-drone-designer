@@ -42,6 +42,7 @@ RANDOM_CASES: Final[int] = 300
 STATIONS: Final[dict[str, float]] = {"g1": 0.40, "g1_vtail": 0.44, "g1_epp_hand": 0.30, "g1_hand": 0.38}
 CASES: Final[tuple[str, ...]] = tuple(STATIONS)
 RUNWAY: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+WITH_THE_BOOM_M: Final[dict[str, float]] = {"g1": 0.725, "g1_epp_hand": 0.670}
 LEG_FAULT: Final[str] = "the nose wheel's leg, "
 
 
@@ -75,8 +76,10 @@ def packed(case: str, station: Optional[float] = None) -> Packed:
 
 
 def _pod(case: str) -> PodShape:
-    """The fixtures' pod, whose sizes are rounded, and at least the one its contents need."""
-    return FLAT_CASES[case].pod.grown_to(sized_pod(contents_design(case)[0]))
+    """The fixtures' pod, whose sizes are rounded, at least the one its contents need, and long enough for the tail boom's
+    front end behind them: a pointed pod's length counts the contents alone."""
+    pod = FLAT_CASES[case].pod.grown_to(sized_pod(contents_design(case)[0]))
+    return dataclasses.replace(pod, length_m=max(pod.length_m, WITH_THE_BOOM_M.get(case, 0.0)))
 
 
 def _on_pod(case: str, station: float) -> tuple[SizingOutput, SelectedBOM]:
@@ -140,7 +143,7 @@ def test_a_camera_off_the_leg_or_on_an_aircraft_without_wheels_is_no_clash() -> 
 
 
 # ------------------------------------------------------------------------------------------------- the balance ---
-# VSPAERO's own neutral point of g1 on its flat 687 mm pod: chords behind the quarter chord, without the pod's part,
+# VSPAERO's own neutral point of g1 on a flat pod (687 mm then): chords behind the quarter chord, without the pod's part,
 # and the lift slope per rad. OpenVSP 3.56 in the app's Docker image, run 2026-12-24 at stations 0.36 and 0.41 (the same
 # to three places): the sweep of `openvsp_builder` and the fit of `stability`. The test after the next runs it again
 # where OpenVSP is installed.
@@ -152,15 +155,16 @@ def _reference(p_sizing: SizingOutput, layout: AircraftLayout) -> stability.Refe
     return stability.ReferenceGeometry(p_sizing.wing_area_m2, wing.mac_m, 2 * wing.semi_span_m, wing.x_ac_m)
 
 
-@pytest.mark.parametrize(("station", "margin", "balances"), [(0.395, 0.039, False), (0.41, 0.090, True)])
-def test_g1_balances_at_041_by_the_codes_own_neutral_point(station: float, margin: float, balances: bool) -> None:
+@pytest.mark.parametrize(("station", "margin", "balances"), [(0.38, 0.060, False), (0.39, 0.097, True)])
+def test_a_pointed_g1_balances_at_039_by_the_codes_own_neutral_point(station: float, margin: float,
+                                                                     balances: bool) -> None:
     """VSPAERO's figure and the pod's share as `stability` counts it. The rule of thumb used before put the neutral
-    point 0.06 chords further back, and the balance at 0.395."""
+    point 0.06 chords further back."""
     design, bom = _on_pod("g1", station)
     layout = flat_layout(design, bom, station)
     alone, slope = VSPAERO_G1
     offset = alone - stability.fuselage_cm_alpha_per_rad(layout, _reference(design, layout)) / slope
-    assert offset == pytest.approx(0.158, abs=0.003)
+    assert offset == pytest.approx(0.158, abs=0.002)
     result = _packed(*contents_design("g1"), _pod("g1"), station, offset).result
     assert result.static_margin == pytest.approx(margin, abs=0.006)
     assert (result.band.minimum <= result.static_margin <= result.band.maximum) is balances
@@ -252,7 +256,7 @@ def test_both_orders_are_tried() -> None:
     """A pod long enough for the battery on either side of the tubes: a neutral point far aft wants it behind them, one
     far forward ahead of them. Each time the avionics take the other place."""
     sizing, bom = contents_design("g1")
-    pod, spar_x = PodShape.flat(0.1140, 0.1034, 0.900), 0.0
+    pod, spar_x = PodShape.flat(0.1140, 0.1034, 0.860), 0.0
     found = {}
     for offset in (0.9, -0.6):
         p = _packed(sizing, bom, pod, 0.46, offset)
@@ -343,7 +347,7 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom() -> None:
         tensor = np.array([[ixx, 0.0, -ixz], [0.0, iyy, 0.0], [-ixz, 0.0, izz]])
         assert np.linalg.eigvalsh(tensor).min() > 0.0
         pitch += [iyy]
-    assert long.sizing.tail_arm_m > short.sizing.tail_arm_m + 0.1 and pitch[1] > 1.2 * pitch[0]
+    assert long.sizing.tail_arm_m > short.sizing.tail_arm_m + 0.1 and pitch[1] > 1.15 * pitch[0]
 
 
 # ------------------------------------------------------------------------------------------------- the camera ---

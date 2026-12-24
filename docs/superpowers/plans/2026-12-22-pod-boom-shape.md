@@ -992,7 +992,39 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >   (0.083 to 0.102). g1_vtail on 838 mm at 0.42 to 0.45 (0.096 to 0.104), on 798 mm at 0.44 to 0.45 (0.100 to 0.109).
 > - **For Task 11c:** at 0.37 g1's lid ends at 541 mm; the root wants 548 (105 mm of overlap) to 572 (80). At 0.42
 >   g1_vtail's lid ends at 616 mm; the root wants 649 to 674.
-> - Only the boom's mounts keep both kits from being ready.
+> - Only the boom's mounts keep both kits from being ready (Task 11c).
+
+### Task 11c: The tail boom's root and mounts
+
+**Files:**
+- Create: `src/tools/fabrication/boom_mounts.py` (the parts), `boom_loads.py`, `boom_stiffness.py`, `boom_words.py` (the
+  build sheet's note); tests `tests/test_boom_root.py`, `tests/test_boom_mounts.py`
+- Rewrite: `src/tools/fabrication/boom_end.py`, `tests/test_boom_end.py`
+- Modify: `layouts.py`, `mass_model.py`, `kit_structure.py` (sizing), `layout.py`, `crutch.py`, `formers.py`,
+  `fuselage_parts.py`, `build_kit.py`, `joint_assembly.py`, `flat_wing_box.py`, `wing_load_test.py`, `belly_backing.py`
+
+> **As built (2026-12-24)**
+> - `layouts.tail_boom_root_m(pod)` is the one owner of the boom's start. Round pods: 0.9 of the length, as before. Flat
+>   pods: 17 mm ahead of the end of the full section, 90 mm (g1) and 101 mm (g1_vtail) further in. The tail, the boom's
+>   end and the propeller stay.
+> - `BM-2`, a bulkhead of the full section, takes the last former's place there. The crutch runs through it on two
+>   fingers; the collar `BM-C1` to `BM-C4` on its front holds the glued boom. `BM-1` stays in the tail cone with four glue
+>   strips, `BM-S1` to `BM-S4`; the boom slides in it. The old `BM-2` is gone.
+> - `boom_end.hold_of` measures it as cut and refuses what is missing or loose. Every flat kit goes through it. The
+>   hand-launched pair's fail (1.8 to 3.3 times the limit) and stay not ready.
+> - **The lighter tube.** The longer boom took g1_vtail's margin to 0.077. `layouts.pod_boom_diameter_m` gives flat pods a
+>   boom of 0.22 of the pod's diameter instead of 0.25: 25 x 23 mm tube, not 28 x 24. That saves 54 and 60 g behind the
+>   balance point and halves the boom's own stiffness. **Task 12** replaces it with its choice of tube.
+> - **Balance, by the code's own neutral point:** g1 at 0.36 to 0.38 (0.097 to 0.105), g1_vtail at 0.40 to 0.45 (0.080 to
+>   0.119). Pods 20 to 40 mm shorter balance too: g1 on 705 mm at 0.37, g1_vtail on 798 at 0.43.
+> - **For Task 12 and 13b:** `Kit.boom.stiffness` is the root as one spring in bending and one in twist, at `BM-1`, with
+>   the hatch open; as much as 0.2 to 0.25 m more of free boom. `Kit.boom.strike`: the boom's end touches at 14.0 degrees
+>   nose-up on g1, the propeller at 14.7 on g1_vtail, against the 12 the gear is made for. With the plan's arm of 4.5
+>   chords `BM-2` on g1_vtail reaches 1.1 times its limit when the nose slaps down (a stand-in for how stiff the sheet is);
+>   a thicker tube cures it.
+> - A pointed flat pod's length still counts its contents alone, without the boom's front end: g1's 687 mm and
+>   g1_epp_hand's 643 no longer pack. Only blunt pods have the room (`pod_contents.pod_for`).
+> - Both kits read ready.
 
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 

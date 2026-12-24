@@ -12,11 +12,12 @@ from typing import Final, Iterator, Optional
 import build123d as bd
 import pytest
 
+from src.tools.fabrication import flat_wing_box
 from src.tools.fabrication.fuselage_parts import wing_box_mount
 from src.tools.fabrication.kit import part_solid
 from src.tools.fabrication.tubes import KitUnavailable, plate_loads
 from src.tools.fabrication.wing_joint_loads import joint_cases
-from src.tools.fabrication.wing_load_test import Stand, stand
+from src.tools.fabrication.wing_load_test import NO_FORMER, NoBlock, Stand, stand
 from tests.pod_fixtures import FLAT_CASES, FlatKit, S, flat_kit, passes_but_for_its_boom
 
 SEED: Final[int] = 84
@@ -24,6 +25,14 @@ RANDOM_CASES: Final[int] = 300
 G: Final[float] = 9.80665
 CASES: Final[list[str]] = list(FLAT_CASES)
 Step = tuple[list[float], list[float]]  # kg at each mark of the right wing and of the left
+
+
+NAMED: Final[str] = r"(?:former|bulkhead) (F-\d+|BM-\d)"  # the boom's mount stands in the last former's place
+
+
+def _whole(name: str) -> str:
+    """The label of the part the pod rests on, upside down."""
+    return name if name.startswith("BM-") else f"{name}U"
 
 
 def _said(built: FlatKit) -> str:
@@ -150,13 +159,13 @@ def test_the_pod_rests_on_whole_formers_clear_of_every_hatch(case: str) -> None:
     text, kit, wing = _said(built), built.kit, built.layout.wing
     said = text.split("loading 1")[0]
     is_block = "hardwood block" in said
-    named = [_block(said).fore, _block(said).last, *re.findall(r"Pack the former (F-\d+)", said)
-             ] if is_block else re.findall(r"former (F-\d+)", said)
+    named = [_block(said).fore, _block(said).last, *re.findall(f"Pack the {NAMED}", said)
+             ] if is_block else re.findall(NAMED, said)
     assert len(named) == (3 if is_block else 2)
     off = re.search(r"take off (LID-\d)", said)
     on = [h for h in kit.hatches if off is None or h.label != off[1]]
-    parts = {p.label: part_solid(p, S).bounding_box() for p in kit.parts if p.family == "former"}
-    held = [parts[f"{name}U"] for name in named]  # a halved former has no such label
+    parts = {p.label: part_solid(p, S).bounding_box() for p in kit.parts if p.family in ("former", "bulkhead")}
+    held = [parts[_whole(name)] for name in named]  # a halved former has no such label
     for box in held:
         assert all(box.max.X <= h.lid_m[0] + 1e-9 or box.min.X >= h.lid_m[1] - 1e-9 for h in on)
         assert all(box.max.X <= h.x0_m or box.min.X >= h.x1_m for h in kit.hatches)
@@ -173,11 +182,12 @@ def test_the_formers_under_the_boards_can_be_found_from_outside(case: str) -> No
     """The cover hides them, so the note gives the middle of each from the tip of the nose, off the solids."""
     built = flat_kit(case, None, True)
     said = _said(built).split("loading 1")[0]
-    names = re.findall(r"former (F-\d+)", said)
+    names = re.findall(NAMED, said)
     marks = re.search(r"mark the middle of each former on the cover: (\d+) and (\d+) mm", said)
     assert marks is not None and "measure from the tip of the nose along the pod" in said and len(names) == 2
     for name, mark in zip(names, marks.groups()):
-        assert float(mark) == pytest.approx(1e3 * _solid_of(built, f"{name}U").center().X, abs=0.51), name
+        middle = _solid_of(built, _whole(name)).bounding_box().center().X
+        assert float(mark) == pytest.approx(1e3 * middle, abs=0.51), name
 
 
 @dataclass(frozen=True)
@@ -232,20 +242,27 @@ def test_a_block_goes_from_one_whole_former_to_the_next(case: str, station: Opti
         assert (off is not None and hatch.label == off[1]) or hatch.lid_m[0] >= end.max.X - 1e-9
 
 
-def test_a_kit_with_a_cut_former_where_the_block_would_end_gets_no_test() -> None:
-    """g1 with its battery behind the tubes and the wing at 0.43: the wing covers the whole formers, and the battery's
-    opening cuts the one behind the wing box. The sheet says so, and describes no test."""
-    built = flat_kit("g1", 0.43, True)
-    assert passes_but_for_its_boom(built.kit)
-    (note,) = [note for note in built.kit.notes if note.startswith("Load test")]
-    assert built.kit.notes[1] == note and note.startswith("Load test: none on this sheet")
-    ready = built.kit.notes[0]  # what forbids building it comes first
-    assert ready.startswith("Do not build") and "Wing box: every check made here passes" in ready
-    assert "This sheet has no sandbag test of the wing's joint: do not fly before it has been tested another way" in ready
-    assert ("the load test has no whole former to rest the pod on next to F-02: the one behind it is cut open or lies "
-            "under a lid") in note
-    assert "do not fly before the joint has been tested another way" in note
-    assert "hardwood block" not in " ".join(built.kit.notes)
+def test_a_kit_with_a_cut_former_where_the_block_would_end_gets_no_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Where no whole formers carry a block (`test_a_lid_over_a_whole_former_rules_it_out`) the sheet says so,
+    first of all, and describes no test."""
+    built = flat_kit("g1", 0.40)
+    reason = f"{NO_FORMER} next to F-02: the one behind it is cut open or lies under a lid"
+
+    def nowhere(*_args: object) -> Stand:
+        raise NoBlock(reason)
+    monkeypatch.setattr(flat_wing_box, "stand", nowhere)
+    loads = plate_loads(built.sizing, S)
+    chosen = flat_wing_box.choose_box(built.sizing, built.layout, built.kit.spar, (), S, loads)
+    bare = dataclasses.replace(built.kit, notes=(), side_plates=None, tabs=None)
+    kit = flat_wing_box.with_box_report(bare, built.layout, chosen, (), loads, S)
+    assert passes_but_for_its_boom(kit)
+    (note,) = [note for note in kit.notes if note.startswith("Load test")]
+    result = next(note for note in kit.notes if "Not checked where the wing joins the pod" in note)
+    assert ("This sheet has no sandbag test of the wing's joint: do not fly before it has been tested another way"
+            in result)
+    assert {kit.notes[0], kit.notes[1]} == {note, result} and note.startswith("Load test: none on this sheet")
+    assert reason in note and "do not fly before the joint has been tested another way" in note
+    assert "hardwood block" not in " ".join(kit.notes)
 
 
 @pytest.mark.parametrize(("case", "station"), [(case, at) for case in ("g1_epp_hand", "g1_hand") for at in
@@ -287,13 +304,13 @@ def test_the_hidden_formers_can_be_found_from_outside(case: str, station: Option
     block = _block(said)
     marks = re.search(r"from the tip of the nose along the pod and mark both lines on the cover: (\d+) and (\d+) mm",
                       said)
-    packed = re.search(r"Pack the (?:former (F-\d+)|bulkhead (BM-1)), (\d+) mm from the nose", said)
+    packed = re.search(f"Pack the {NAMED}, (\\d+) mm from the nose", said)
     assert marks is not None and packed is not None
     ends = (_solid_of(built, f"{block.fore}U").bounding_box().min.X,
             _solid_of(built, f"{block.last}U").bounding_box().max.X)
     assert [int(mark) for mark in marks.groups()] == [round(1e3 * end) for end in ends]
-    held = _solid_of(built, f"{packed[1]}U" if packed[1] else "BM-1").bounding_box().min.X
-    assert int(packed[3]) == round(1e3 * held)
+    held = _solid_of(built, _whole(packed[1])).bounding_box().min.X
+    assert int(packed[2]) == round(1e3 * held)
 
 
 @pytest.mark.parametrize("case", ["g1_epp_hand", "g1_hand"])
@@ -308,8 +325,8 @@ def test_the_ballast_lies_on_the_formers_and_is_strapped(case: str) -> None:
 
 
 def test_a_lid_over_a_whole_former_rules_it_out() -> None:
-    """g1's boards stand at F-01 and F-06 with the wing at 0.40. A lid over either leaves only the block, from the fore
-    former to the one behind it."""
+    """g1's boards stand at F-01 and the boom's mount BM-2 with the wing at 0.40. A lid over either leaves only the
+    block, from the fore former to the one behind it."""
     built = flat_kit("g1", 0.40)
     kit, layout = built.kit, built.layout
     mount = wing_box_mount(layout, kit.spar, S)
@@ -320,11 +337,11 @@ def test_a_lid_over_a_whole_former_rules_it_out() -> None:
         more = [dataclasses.replace(hatch, label=f"LID-{9 - n}", x0_m=x0 + 0.005, x1_m=x1 - 0.005,
                                     strips_m=((x0, x0 + 0.005), (x1 - 0.005, x1))) for n, (x0, x1) in enumerate(lids)]
         return stand(kit.parts, (*kit.hatches, *more), kit.spar, layout, mount, 99.0, 31.2, S)
-    first, over_f01, over_f06 = stood(), (0.180, 0.200), (0.540, 0.560)
-    assert (first.fore, first.aft, first.block) == ("former F-01", "former F-06", None)
-    over_first, over_last = stood(over_f01), stood(over_f06)
+    first, over_f01, over_bm2 = stood(), (0.180, 0.200), (0.530, 0.560)
+    assert (first.fore, first.aft, first.block) == ("former F-01", "bulkhead BM-2", None)
+    over_first, over_last = stood(over_f01), stood(over_bm2)
     assert over_first.block is not None and over_last.block is not None
-    assert (over_first.fore, over_first.block.last, over_first.aft) == ("former F-02", "F-03", "former F-06")
+    assert (over_first.fore, over_first.block.last, over_first.aft) == ("former F-02", "F-03", "bulkhead BM-2")
     assert (over_last.fore, over_last.block.last, over_last.aft) == ("former F-02", "F-03", "bulkhead BM-1")
     for where in ((0.334, 0.350), (0.312, 0.336)):  # over the former behind the fore one; in the bay between them
         with pytest.raises(KitUnavailable, match="no whole former to rest the pod on next to F-02"):
@@ -388,8 +405,9 @@ def test_the_boards_do_not_overload_the_cover(case: str) -> None:
     included."""
     built = flat_kit(case, None, True)
     text, joint = _said(built), Joint(built)
-    read, named = _read(text), re.findall(r"former (F-\d+)", text)[:2]
-    fore, aft = (part_solid(next(p for p in built.kit.parts if p.label == f"{n}U"), S).center().X for n in named)
+    read, named = _read(text), re.findall(NAMED, text)[:2]
+    fore, aft = (part_solid(next(p for p in built.kit.parts if p.label == _whole(n)), S).bounding_box().center().X
+                 for n in named)
     spar_x = built.layout.wing.x_le_root_m + 0.25 * built.layout.wing.root_chord_m
     ahead = (aft - spar_x) / (aft - fore)
     hardest = max(joint.of(step, read.marks_m)[0] for step in _steps(read)) * joint.limit_n()

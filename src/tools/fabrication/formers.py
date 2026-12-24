@@ -124,11 +124,12 @@ class Frame:
     settings: FabricationSettings
     components: tuple[PlacedComponent, ...]
     stations: tuple[float, ...]  # firewall first, then the half-formers
-    boom_mounts: tuple[float, ...]  # BM-1, BM-2 stations (empty without a tail boom)
+    boom_mounts: tuple[float, ...]  # BM-1, BM-2 stations of a round pod (empty without a tail boom)
     mount: Mount
     crutch_t_m: float
     former_t_m: float
     bulkhead_t_m: float
+    boom_crutch_end_m: Optional[float] = None  # where the crutch ends past a flat pod's boom mount (`boom_mounts`)
 
     def inner_section(self, x_m: float) -> PodSection:
         return inner_section(self.layout, self.settings, x_m)
@@ -153,6 +154,8 @@ class Frame:
         if self.layout.pod.has_blunt_nose:  # the cheeks lead past the camera (`nose_mount`)
             start = max([start, *(c.x_max + 0.5 * COMPONENT_GAP_M for c in self.components
                                   if c.name == PAYLOAD_NAME and not c.is_internal)])
+        if self.boom_crutch_end_m is not None:
+            return start, self.boom_crutch_end_m
         return start, end if boom is None else min(end, boom.x_start_m)
 
 
@@ -252,7 +255,7 @@ def stringer_points(section: PodSection, side_m: float) -> tuple[tuple[float, fl
     return (*above, *((-y, -z, angle) for y, z, angle in above))
 
 
-def _stringer_notches(section: PodSection, sign: int, side_m: float, has_side_ones: bool = True) -> list[bd.Face]:
+def stringer_notches(section: PodSection, sign: int, side_m: float, has_side_ones: bool = True) -> list[bd.Face]:
     """The upper half's notches, mirrored for the lower half; `has_side_ones` False: only those in the top."""
     above = stringer_points(section, side_m)[:STRINGER_COUNT // 2]
     if not has_side_ones:
@@ -288,7 +291,7 @@ def _plate_cuts(frame: Frame, x_m: float, sign: int) -> list[Cut]:
     return [("wing-box plate", rect_face(y0, z0, y1, z1)) for y0, y1 in sides]
 
 
-def _lightening_centres(section: PodSection, sign: int, half_t_m: float) -> list[tuple[float, float]]:
+def lightening_centres(section: PodSection, sign: int, half_t_m: float) -> list[tuple[float, float]]:
     return [(f * section.half_width_m * math.cos(math.radians(a)),
              sign * (half_t_m + f * section.half_height_m * math.sin(math.radians(a)))) for f, a in LIGHTENING_POLAR]
 
@@ -350,7 +353,7 @@ def _half_former(frame: Frame, index: int, x_m: float, sign: int, sheet: int = 1
     region = half_plane
     if tabs:
         base, region = single_face(base.fuse(*tabs).clean(), label), half_plane.fuse(*tabs)
-    notches = _stringer_notches(section, sign, frame.settings.stringer_side_m,
+    notches = stringer_notches(section, sign, frame.settings.stringer_side_m,
                                 has_side_ones=sign != UP or not _in_a_flat_wing_box(frame, x_m))
     base = single_face(base.cut(*notches), label)
     cuts = _former_cuts(frame, x_m, sign)
@@ -361,7 +364,7 @@ def _half_former(frame: Frame, index: int, x_m: float, sign: int, sheet: int = 1
         raise KitUnavailable(f"{label}: the opening for the {names} cuts off a piece of the former with no tab")
     pieces.sort(key=lambda p: p.center().X)
     names = [label] if len(pieces) == 1 else [f"{label}{chr(ord('a') + i)}" for i in range(len(pieces))]
-    centres = _lightening_centres(section, sign, half_t)
+    centres = lightening_centres(section, sign, half_t)
     return [KitPart(name, "former", drill(piece, lightening_holes(piece, (), centres), name), station_location(x_m))
             for name, piece in zip(names, pieces)]
 

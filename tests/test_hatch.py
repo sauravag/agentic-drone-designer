@@ -407,13 +407,13 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
     built = flat_kit(case, None, True)
     export_kit(built.kit, S, tmp_path)
     text = next(tmp_path.rglob("build_sheet.md")).read_text(encoding="utf-8")
-    assert NOT_READY_BANNER in text  # the tail boom's mounts, until Task 11b
+    assert (NOT_READY_BANNER in text) is not built.kit.side_plates.is_ready
     to_bolts = built.kit.hatches[-1].label
     battery_out = ", the battery out" if len(built.kit.hatches) == 1 else ""
     lids = ", ".join(h.label for h in built.kit.hatches)
     for words in ("held by 4 nylon bolts M3 x 10 mm", "Fly only with it on", "tape them down",
                   f"Reach the wing bolts with an L-shaped key through {to_bolts}{battery_out}.",
-                  "The lids' bolts, and the pod's stiffness with its top open, are not checked.",
+                  "The lids' bolts are not checked.",
                   "The lid does not hold the battery down",
                   f"Before every flight check the 4 bolts and the tape of {' and '.join(lids.split(', '))}. A lid that "
                   "comes off in flight can hit the tail",
@@ -446,7 +446,7 @@ def test_something_in_the_way_is_named() -> None:
     """A stringer left whole over the battery; a mast on the lid; an opening too small for a hand; one too short for
     the key; and a former left standing in the bolt's way."""
     built = flat_kit("g1", None, True)
-    strip = next(s for s in built.kit.linear if s.label == "ST-2.1a")
+    strip = next(s for s in built.kit.linear if s.label == "ST-2a")
     whole = dataclasses.replace(strip, label="ST-2", end_m=(0.55, *strip.end_m[1:]), length_m=0.55 - strip.start_m[0])
     assert "the battery cannot be taken out or put in: ST-2 is in the way" in _fault(
         built, linear=(*(s for s in built.kit.linear if not s.label.startswith("ST-2")), whole))

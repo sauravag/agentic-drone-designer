@@ -68,9 +68,11 @@ def test_the_panel_is_over_all_of_the_runners(station: float, arm: Optional[floa
     built = _foam_kit(station, arm)
     pod, panels = built.layout.pod, _own(built.kit, "BP-")
     x1, inside = 0.8 * pod.length_m, 0.5 * pod.width_m - 0.0015
-    formers = [p.location.position.X for p in built.kit.parts if p.label.startswith("F-") and p.label.endswith("L")]
+    formers = [p.location.position.X for p in built.kit.parts
+               if p.label == "BM-2" or p.label.startswith("F-") and p.label.endswith("L")]  # the boom's mount is the last
     covered = sum(_box(p).size.X for p in panels if p.label.endswith("a"))
     walls = sum(0.003 for x in formers if x1 - 0.060 < x < x1)
+    assert max(formers) == pytest.approx(x1 - 0.003)
     assert covered == pytest.approx(0.060 - walls, abs=1e-6)
     for panel in panels:
         assert _box(panel).max.Y == pytest.approx(-_box(panel).min.Y) and _box(panel).max.Y > 0.0425 + 0.0015

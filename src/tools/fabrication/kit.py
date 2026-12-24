@@ -37,6 +37,7 @@ from src.tools.fabrication.wing_retention import WingBolt
 
 if TYPE_CHECKING:  # belly_window imports this module's CoverSurface and LinearStock
     from src.tools.fabrication.belly_window import BellyWindow
+    from src.tools.fabrication.boom_end import BoomReport
     from src.tools.fabrication.hatch import Hatch
     from src.tools.fabrication.landing_checks import LandingReport
     from src.tools.fabrication.side_plate_tabs import TabGeometry, TabReport
@@ -213,6 +214,7 @@ class Kit:
     straps: tuple[Strap, ...] = ()  # a flat pod's, over the battery
     extras: tuple[BoughtPart, ...] = ()  # in a blunt nose (`nose_extras`)
     nose: Optional["MountReport"] = None  # what a blunt nose holds (`nose_checks`)
+    boom: Optional["BoomReport"] = None  # what holds a flat pod's tail boom (`boom_end`)
     mounts: Optional["MountReport"] = None  # what holds a flat pod's contents (`slider_mounts`)
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:

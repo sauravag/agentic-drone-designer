@@ -19,13 +19,14 @@ from typing import Final, Iterable, Mapping, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.fabrication import boom_mounts as bm
 from src.tools.fabrication.belly_backing import BOARD_PREFIX, CORNER_PREFIX, PANEL_PREFIX
 from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
 from src.tools.fabrication.flat_box import CLEAT_PREFIXES, FORE_SHEET_LABELS
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.joint_access import SIDE_NAMES
 from src.tools.fabrication.joint_scene import CLASH_M3, Scene, common_m3, scaled, way_in
-from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt, part_solid
+from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt
 from src.tools.fabrication.motor_mount import crutch_gap_m
 from src.tools.fabrication.nose_mount import (BOX_LABELS, CAMERA_PLATE, CHEEK_PREFIX, FIREWALL_LABELS, SHELF,
                                                STRIP_PREFIX, nose_label)
@@ -137,7 +138,7 @@ def _nose(parts: Sequence[KitPart]) -> list[Move]:
 
 
 def _bulkheads_text(parts: Sequence[KitPart], settings: FabricationSettings) -> str:
-    """Where the firewall and the boom mounts go: on the crutch's ends only where they touch it."""
+    """Where the firewall goes: on the crutch's front end only where it touches it."""
     gap_m, texts = crutch_gap_m(parts, settings), []
     if _has_nose(parts):
         texts += ["the firewall comes with the nose, next"]
@@ -146,21 +147,36 @@ def _bulkheads_text(parts: Sequence[KitPart], settings: FabricationSettings) -> 
                   "can only be glued into the nose of the cover when that goes on"]
     else:
         texts += ["glue FW-1a and FW-1b together and onto the crutch's front end"]
-    mounts = sorted((p for p in parts if p.label.startswith(BOOM_MOUNT_PREFIX)), key=_station)
-    if mounts:
-        end = max(part_solid(p, settings).bounding_box().max.X for p in parts if p.family == "crutch")
-        behind = f"{(_station(mounts[0]) - end) * MM_PER_M:.0f} mm and more"
-        texts += [f"{_and([p.label for p in mounts])} stand {behind} behind the crutch: thread them on the tail boom, "
-                  "and glue them to it and into the tail cone's cover when that goes on"]
+    if any(p.label.startswith(BOOM_MOUNT_PREFIX) for p in parts):
+        texts += ["The tail boom's come after the upper formers"]
     return ". ".join(texts)
+
+
+def _boom(parts: Sequence[KitPart], tubes: Sequence[TubePart], pod_height_m: float) -> list[Move]:
+    """The tail boom with its two mounts (`boom_mounts`), on the crutch and the formers, before the cover."""
+    boom, by_label = next((t for t in tubes if t.role == "tail_boom"), None), {p.label: p for p in parts}
+    full, cone = bm.FULL_MOUNT, bm.CONE_MOUNT
+    if boom is None or full not in by_label or cone not in by_label:
+        return []
+    rings, strips = ([p.label for p in bm.labelled(parts, prefix)] for prefix in (bm.RING_PREFIX, bm.STRIP_PREFIX))
+    out_m = _station(by_label[full]) - boom.start_m[0] + 2.0 * CLEAR_M
+    return [Move(f"from behind push {full} onto the two fingers of the crutch and glue it, square to it", (full,),
+                 (2.0 * CLEAR_M, 0.0, 0.0)),
+            Move(f"glue {_and(rings)} together, let them down into the crutch's slot and glue them on the front of {full}; "
+                 "until the glue is hard keep the boom through all of them, its end wrapped in thin film", tuple(rings),
+                 (0.0, 0.0, pod_height_m)),
+            Move(f"glue {_and(strips)} on the front of {cone}, thread it on the front end of {boom.label}, the tail on "
+                 f"the other end, and push the boom from behind through {full} and the collar until 2 mm of it stand out; "
+                 "glue it there and set the tail square, as the note on the tail boom says",
+                 (boom.label, cone, *strips), (out_m, 0.0, 0.0))]
 
 
 def _in_the_pod(parts: Sequence[KitPart], pod_height_m: float, bench: Iterable[Move],
                 settings: FabricationSettings) -> list[Move]:
     joined = tuple(label for move in bench for label in move.labels)
     later = nose_label if _has_nose(parts) else (lambda _: False)
-    below = tuple(p.label for p in parts if not later(p.label) and (p.family in ("crutch", "bulkhead") or
-                  (p.family == "former" and not _is_upper(p))))
+    below = tuple(p.label for p in parts if not later(p.label) and not p.label.startswith(BOOM_MOUNT_PREFIX)
+                  and (p.family in ("crutch", "bulkhead") or (p.family == "former" and not _is_upper(p))))
     trays = tuple(p.label for p in parts if p.label.startswith(TRAY_PREFIX))
     on_trays = tuple(p.label for p in parts if p.label.startswith(RAIL_PREFIX))
     first = f"glue {_and(on_trays)} on their trays; " if on_trays else ""
@@ -204,7 +220,8 @@ def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bol
     the wings. `lids`: the hatches'; `straps`: the battery's."""
     sleeve = {side: next(t for t in tubes if t.label == f"SK-{name}") for side, name in SIDE_NAMES.items()}
     bench = _on_the_bench(parts, mount, sleeve)
-    moves = [*bench, *_in_the_pod(parts, pod_height_m, bench, settings), *_at_the_cover(parts),
+    moves = [*bench, *_in_the_pod(parts, pod_height_m, bench, settings), *_boom(parts, tubes, pod_height_m),
+             *_at_the_cover(parts),
              *_belly_backing(parts)]
     for side, name in SIDE_NAMES.items():
         own = tuple(t.label for t in tubes if t.label.startswith((f"SP-{name}", f"PN-{name}")))

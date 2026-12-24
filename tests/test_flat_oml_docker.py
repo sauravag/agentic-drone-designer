@@ -19,6 +19,7 @@ from src.tools.aero_cad.oml import STEP_IMPORT_TO_M, load_aircraft_oml, load_oml
 from src.tools.aero_cad.placed import overlap_volume_m3
 from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.wing_joint import seated_layout, settled_joint
+from src.tools.sizing.layouts import tail_boom_diameter_m, tail_cone_mount_m
 from src.tools.sizing.pod_record import record_of
 from src.tools.sizing.pod_shape import POD_PROFILE, PodShape
 from tests.cad_helpers import _synthetic_aero
@@ -172,12 +173,12 @@ def _reference_through_pod(designs: dict, case: str, station: float) -> Aircraft
     return seated_layout(flat.sizing, flat.layout, settled_joint(middle.sizing, middle.layout, DEFAULT_FABRICATION))
 
 
-def _assert_one_whole_solid(layout: AircraftLayout, out_dir: Path, fused_on: str = "") -> None:
+def _assert_one_whole_solid(layout: AircraftLayout, out_dir: Path) -> None:
     """One valid solid with every body in it (`ensure_whole_oml` refuses any other), the wing across the pod below its
-    top. OpenVSP trims it all by itself, or the booms `fused_on` are put on afterwards."""
+    top. OpenVSP trims it all by itself: no boom has to be put on afterwards."""
     model = ob.build_model(layout, out_dir)
     step = ob.export_oml(out_dir)[1]
-    assert ob.ensure_whole_oml(model, layout, step) == fused_on
+    assert ob.ensure_whole_oml(model, layout, step) == ""
     oml = load_oml(step)
     assert len(oml.solids()) == 1 and oml.is_valid
     probe = bd.Box(0.004, 0.004, 0.004)
@@ -186,19 +187,14 @@ def _assert_one_whole_solid(layout: AircraftLayout, out_dir: Path, fused_on: str
     assert overlap_volume_m3(beside_pod * _inside_wing(layout) * probe, oml) == pytest.approx(probe.volume, rel=1e-6)
 
 
-# Where OpenVSP cannot trim the tail boom and the kernel fuses it on (`ensure_whole_oml`). Tried 2026-12-23: at 0.15 the
-# wing 4 mm up or down, or a thicker boom, changes nothing. At 0.65 half a millimetre of the wing's height decided it:
-# it was on this list with the wing root 14.16 mm above the axis, and since the joint's wood sets the height (Task 8b,
-# 10.22 mm) OpenVSP trims it.
-TAIL_BOOM_FUSED_ON: Final[tuple[tuple[str, float], ...]] = (("g1_epp_hand", 0.15),)
-
-
+# OpenVSP trims the tail boom by itself at every one of these. Two once needed the kernel to fuse it on: g1_epp_hand at
+# 0.65, until the joint's wood set the wing's height (Task 8b), and at 0.15, until the boom started further inside the pod
+# (Task 11c).
 @pytest.mark.parametrize("station", [WING_STATION_SCAN[0], 0.40, WING_STATION_SCAN[-1]])  # front, middle, back
 @pytest.mark.parametrize("case", [*KIT_CASES, "g2_vtail"])
 def test_a_references_wing_passes_through_its_flat_pod(designs: dict, case: str, station: float,
                                                        tmp_path: Path) -> None:
-    _assert_one_whole_solid(_reference_through_pod(designs, case, station), tmp_path,
-                            "tail boom" if (case, station) in TAIL_BOOM_FUSED_ON else "")
+    _assert_one_whole_solid(_reference_through_pod(designs, case, station), tmp_path)
 
 
 @pytest.mark.parametrize(("case", "body", "named"), [
@@ -266,7 +262,13 @@ INVALID_FACE_ROLL_DEG: Final[float] = 30.0  # this roll of that design's boom ma
 
 
 def test_a_real_solid_with_invalid_faces_is_refused_on_a_flat_pod(tmp_path: Path) -> None:
+    """OpenVSP makes such a solid of this very boom, a thicker one that starts in the tail cone as it did before Task 11c.
+    With today's it loses the pod instead, which is refused as well."""
     layout = _hand_saved(0.30)
+    start = tail_cone_mount_m(layout.pod)
+    layout = dataclasses.replace(layout, tail_booms=(dataclasses.replace(
+        layout.tail_boom, x_start_m=start, length_m=layout.tail_boom.x_end_m - start,
+        diameter_m=tail_boom_diameter_m(layout.pod.equivalent_diameter_m)),))
     model = ob.build_model(layout, tmp_path)
     ob.vsp.SetParmVal(model.tail_boom_ids[0], "X_Rel_Rotation", "XForm", INVALID_FACE_ROLL_DEG)
     ob.vsp.Update()

@@ -28,6 +28,16 @@ BALSA_CRUSH_PA_BASIS: Final[str] = (
     f"{_HANDBOOK}, table 5-5a, balsa, specific gravity 0.16, 12 % moisture: compression parallel to grain 14.9 MPa. An "
     "average of tests. Applied to the pod's cover bent along the pod, whose grain runs that way")
 
+BALSA_STIFFNESS_PA: Final[float] = 3.4e9
+BALSA_STIFFNESS_PA_BASIS: Final[str] = (
+    "stand-in, 2026-12-24: balsa of 160 kg/m3 along its grain, the figure behind `BIRCH_PLY_OVER_BALSA`, which we know "
+    "but could not read again at its source. Used for stiffness only, never for strength")
+
+BIRCH_PLY_BENDING_WORST_PA: Final[float] = 10.6e6
+BIRCH_PLY_BENDING_WORST_PA_BASIS: Final[str] = (
+    f"{FINNISH_PLY}, table 3-2, birch plywood of 4 mm and 3 plies: characteristic bending strength across the grain of "
+    "the face plies. The least of all its directions; applied to one 3 mm sheet that is bent every way at once")
+
 BIRCH_PLY_OVER_BALSA: Final[float] = 2.0
 BIRCH_PLY_OVER_BALSA_BASIS: Final[str] = (
     "stand-in, 2026-12-24: how much stiffer the kit's birch plywood is than its balsa along the pod. 6.8 GPa, the lower "

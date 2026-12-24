@@ -89,7 +89,7 @@ def test_the_cover_and_the_glue_carry_the_lift(case: str) -> None:
 # to former and its hole for the sleeve.
 HAND: Final[dict[str, dict[str, float]]] = {
     "g1": {"fore": 154.2, "pin": 35.7, "height": 100.2, "flat": 38.7, "sheets": 1, "long": 32.6, "hole": 14.7},
-    "g1_hand": {"fore": 395.8, "pin": 63.0, "height": 112.7, "flat": 43.4, "sheets": 3, "long": 43.2, "hole": 24.7}}
+    "g1_hand": {"fore": 393.4, "pin": 69.5, "height": 112.7, "flat": 43.4, "sheets": 3, "long": 43.2, "hole": 24.7}}
 
 
 @pytest.mark.parametrize("case", list(HAND))

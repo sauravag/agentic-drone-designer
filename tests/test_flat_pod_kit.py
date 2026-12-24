@@ -21,7 +21,7 @@ from src.tools.fabrication.kit import KitPart, KitUnavailable, LinearStock
 from src.tools.fabrication.kit_pod import crutch_rails_fit, fits_kit, fits_kit_formers, seat_low
 from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.skin import pod_solid, section_face
-from src.tools.fabrication.tubes import MIN_WEB_M, boom_tube
+from src.tools.fabrication.tubes import MIN_WEB_M
 from src.tools.sizing.pod_shape import PodSection, PodShape
 from src.tools.structures.foam_impact import PAD_MAX_THICKNESS_M
 from tests.cad_helpers import part_solid
@@ -213,29 +213,12 @@ def test_round_parts_are_unchanged() -> None:
 
 
 # ---------------------------------------------------------------------------- bulkheads, boom, crutch ---
-def test_the_firewall_and_boom_mounts_are_the_section_inside_the_cover(layout: AircraftLayout, pod: PodShape) -> None:
-    boom = Boom(x_start_m=0.82 * pod.length_m, length_m=0.8, diameter_m=0.020, y_m=0.0, z_m=0.0)
-    with_boom = dataclasses.replace(layout, tail_booms=(boom,))
-    mounts = fuselage_parts._boom_mount_stations(with_boom, S)
-    frame = dataclasses.replace(_frame(with_boom, _stations(pod)), boom_mounts=mounts)
-    first, second = fuselage_parts._firewall(frame)
+def test_the_firewall_is_the_section_inside_the_cover(layout: AircraftLayout, pod: PodShape) -> None:
+    """The tail boom's mounts have tests of their own (`test_boom_mounts.py`)."""
+    frame = _frame(dataclasses.replace(layout, tail_booms=()), _stations(pod))
     size = _inside_cover(pod, 0.10 * pod.length_m)
-    for disc in (first, second):
+    for disc in fuselage_parts._firewall(frame):
         assert disc.area_m2 == pytest.approx(_rounded_area(*size), abs=AREA_TOL_M2)
-    hole = boom_tube(boom.diameter_m, S).od_m + S.fit_clearance_m
-    for part, x in zip(fuselage_parts._boom_mount_parts(frame), mounts):
-        size = _inside_cover(pod, x + 0.003)
-        assert part.area_m2 == pytest.approx(_rounded_area(*size) - math.pi * hole**2 / 4, abs=AREA_TOL_M2)
-    # The aft mount stands where the lower of the pod's two dimensions leaves just a web round the hole.
-    assert _inside_cover(pod, mounts[1] + 0.003)[1] / 2 - hole / 2 == pytest.approx(MIN_WEB_M, abs=1e-6)
-
-
-def test_a_tail_cone_too_shallow_for_the_boom_is_refused(layout: AircraftLayout, pod: PodShape) -> None:
-    """The height decides, though the pod is wide enough."""
-    boom = Boom(x_start_m=0.82 * pod.length_m, length_m=0.8, diameter_m=0.025, y_m=0.0, z_m=0.0)
-    shallow = dataclasses.replace(layout, pod=PodShape.flat(pod.width_m, 0.030, pod.length_m), tail_booms=(boom,))
-    with pytest.raises(KitUnavailable, match="BM-1: the tail cone is too thin"):
-        fuselage_parts._boom_mount_stations(shallow, S)
 
 
 def test_the_crutch_is_as_wide_as_the_pod_inside_its_cover(layout: AircraftLayout, pod: PodShape) -> None:

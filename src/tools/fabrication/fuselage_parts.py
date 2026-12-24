@@ -18,8 +18,9 @@ whole set (`fuselage_parts`; frame convention: see `kit.py`).
   Each plate also carries the R36 wing bolt's M5 clearance hole between the socket and the pin; the bolt's washer
   seats on the inner face clear of the bosses, and its head clear of every component (`wing_retention`).
   In a flat-sided pod the box has more parts, and the plates other edges: `flat_box`.
-- Boom mounts `BM-1`, `BM-2`: 3 mm bulkheads in the tail cone carrying the stock tail-boom tube, one just aft of
-  the boom root, one as far aft as a MIN_WEB_M rim around the boom hole allows (at least 30 mm apart).
+- Boom mounts `BM-1`, `BM-2` of a round pod (a flat pod's: `boom_mounts`): 3 mm bulkheads in the tail cone carrying
+  the stock tail-boom tube, one just aft of the boom root, one as far aft as a MIN_WEB_M rim around the boom hole allows
+  (at least 30 mm apart).
 
 The half-formers are cut in `formers` (with the frame and the opening rules every part shares), the crutch in `crutch`.
 """
@@ -35,6 +36,7 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import TAIL_BOOM_START_FRACTION, AircraftLayout
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
+from src.tools.fabrication.boom_mounts import STRIP_PREFIX, boom_mount_parts, boom_places
 from src.tools.fabrication.cover_doublers import doublers, sheet_middle_m
 from src.tools.fabrication.crutch import crutch_part
 from src.tools.fabrication.flat_box import (WingBox, check_on_section, cleat_places, cleats, flat_mount, fore_sheets,
@@ -100,7 +102,6 @@ from src.tools.fabrication.wing_retention import (
     check_clear_of_outlines,
     check_head_clear,
 )
-from src.tools.sizing.layouts import tail_cone_mount_m
 from src.tools.sizing.pod_shape import EMPTY_SECTION, PodSection
 
 FORMER_PITCH_M: Final[float] = 0.12
@@ -115,11 +116,11 @@ TRAY_LOOK_M: Final[float] = 0.001
 BOOM_MOUNT_MIN_SPACING_M: Final[float] = 0.030
 
 
-def _assert_clear(frame: Frame, label: str, x_m: float, outline: bd.Face) -> None:
+def _assert_clear(frame: Frame, label: str, x_m: float, outline: bd.Face, grows: PodSide = "width") -> None:
     """Solid yz parts (firewall, boom mounts) take no openings: no component may cross them."""
     for c in crossing(frame, x_m, x_m + frame.bulkhead_t_m):
         if shape_area(common(outline, yz_opening(c))) > AREA_EPS_M2:
-            raise KitUnavailable(f"{label}: the {c.name} crosses this bulkhead")
+            raise KitUnavailable(f"{label}: the {c.name} crosses this bulkhead", grows=grows)
 
 
 # ------------------------------------------------------------------------------------- stations ---
@@ -229,6 +230,8 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
         first = nose_former_m(layout, settings, components) - FORMER_PITCH_M
     if layout.tail_boom is not None:
         last = min(last, layout.tail_boom.x_start_m - t)  # a former slab never reaches the boom root
+        if not layout.pod.is_round:  # the boom's mount takes the last one's place
+            last = min(last, layout.tail_boom.x_start_m - STATION_MERGE_M)
     count = math.floor((last - first) / FORMER_PITCH_M + STATION_EPS) + 1
     firewall = firewall_station(layout, settings, components)
     fore, aft, pin = mount_stations(layout, spar)
@@ -257,10 +260,10 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
 
 
 def _boom_mount_stations(layout: AircraftLayout, settings: FabricationSettings) -> tuple[float, ...]:
-    """BM-1 where the tail cone first holds the boom + t, BM-2 at the aft-most station whose aft face keeps a MIN_WEB_M rim round the
-    stock boom tube hole (the tail cone narrows aft)."""
+    """A round pod's: BM-1 at the boom root + t, BM-2 at the aft-most station whose aft face keeps a MIN_WEB_M rim round
+    the stock boom tube hole (the tail cone narrows aft)."""
     boom = layout.tail_boom
-    if boom is None:
+    if boom is None or not layout.pod.is_round:
         return ()
     t, cover = settings.sheet_for("bulkhead").thickness_m, settings.fuselage_cover_thickness_m
     hole = boom_tube(boom.diameter_m, settings).od_m + settings.fit_clearance_m
@@ -269,7 +272,7 @@ def _boom_mount_stations(layout: AircraftLayout, settings: FabricationSettings) 
         inner = layout.pod.section_at(x + t).inset(cover)
         return min(inner.half_width_m, inner.half_height_m) - hole / 2.0 - abs(boom.z_m) - abs(boom.y_m) >= MIN_WEB_M
 
-    first = tail_cone_mount_m(layout.pod) + t
+    first = boom.x_start_m + t
     lower: PodSide = "height" if layout.pod.height_m <= layout.pod.width_m else "width"  # which side sets the rim
     if not has_rim(first):
         raise KitUnavailable(f"BM-1: the tail cone is too thin for the {hole * 1e3:.0f} mm boom hole", grows=lower)
@@ -505,6 +508,11 @@ def _boom_mount_parts(frame: Frame) -> list[KitPart]:
     boom = frame.layout.tail_boom
     if boom is None:
         return []
+    if not frame.layout.pod.is_round:
+        parts = boom_mount_parts(frame)
+        for part in (p for p in parts if not p.label.startswith(STRIP_PREFIX)):
+            _assert_clear(frame, part.label, part.location.position.X, part.outline, grows="length")
+        return parts
     hole = Hole(boom.y_m, boom.z_m, boom_tube(boom.diameter_m, frame.settings).od_m + frame.settings.fit_clearance_m)
     parts = []
     for k, x in enumerate(frame.boom_mounts, start=1):
@@ -523,18 +531,20 @@ def fuselage_parts(
 ) -> tuple[KitPart, ...]:
     """Crutch `C-1`, half-formers `F-nnU`/`F-nnL`, firewall `FW-1a`/`FW-1b`, wing-box plates `WM-L`/`WM-R` (plus
     socket bosses `WM-LD`/`WM-RD` when the plates alone cannot bear `loads`, R27/R32, and pin bosses `WM-LPD`/`WM-RPD`
-    when the pin needs them, R31) and boom mounts `BM-1`/`BM-2`; only the plates and their bosses with `plates_only`
-    (the pin station search, K-46). Every component crossing a former, the crutch or a plate gets an opening there;
-    with no components the formers carry only lightening holes (plus stringer notches and the wing-box slots).
+    when the pin needs them, R31) and boom mounts `BM-1`/`BM-2` (a flat pod's with their collar and strips,
+    `boom_mounts`); only the plates and their bosses with `plates_only` (the pin station search, K-46). Every component
+    crossing a former, the crutch or a plate gets an opening there; with no components the formers carry only lightening holes (plus stringer notches and the wing-box slots).
     On a flat pod with the wing box `box` says, whose bosses are `WM-LT`/`WM-RT` instead; `box_only` then leaves out all
     but the plates, what is glued on them, and the upper halves of the two formers that hold their tabs.
     """
+    boom_at = boom_places(layout, settings)
     frame = Frame(
         layout=layout, settings=settings, components=tuple(components),
         stations=former_stations(layout, spar, settings, components, box),
         boom_mounts=_boom_mount_stations(layout, settings), mount=wing_box_mount(layout, spar, settings, box),
         crutch_t_m=settings.sheet_for("crutch").thickness_m, former_t_m=settings.sheet_for("former").thickness_m,
         bulkhead_t_m=settings.sheet_for("bulkhead").thickness_m,
+        boom_crutch_end_m=None if boom_at is None else boom_at.crutch_end_m,
     )
     holders = (frame.mount.body_x_m[0] - frame.former_t_m, frame.mount.body_x_m[1]) if box_only else None
     # first: a too-big component names the former it breaks

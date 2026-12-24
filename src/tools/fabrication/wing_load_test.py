@@ -30,6 +30,7 @@ from typing import Final, Mapping, Optional, Sequence
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.hatch import Hatch
 from src.tools.fabrication.kit import KitPart
@@ -199,8 +200,9 @@ def _block(at: Mapping[str, float], hatches: Sequence[Hatch], off: Sequence[str]
                  min(behind, key=lambda h: h.lid_m[0]).label if behind else None)
 
 
-def _bulkhead_x_m(parts: Sequence[KitPart]) -> float:
-    return min((p.location.position.X for p in parts if p.label == "BM-1"), default=math.inf)
+def _named(label: str) -> str:
+    """What the note calls it: the boom's mount in the full section stands in the last former's place."""
+    return f"bulkhead {label}" if label in (FULL_MOUNT, CONE_MOUNT) else f"former {label}"
 
 
 def stand(parts: Sequence[KitPart], hatches: Sequence[Hatch], spar: SparPlan, layout: AircraftLayout, mount: Mount,
@@ -212,6 +214,9 @@ def stand(parts: Sequence[KitPart], hatches: Sequence[Hatch], spar: SparPlan, la
     t, wing = settings.sheet_for("former").thickness_m, layout.wing
     at = {p.label[:-1]: p.location.position.X for p in sorted(parts, key=lambda p: p.location.position.X)
           if WHOLE_UPPER.match(p.label)}
+    # The boom's mounts: the last former of the full section, and the only one in the tail cone.
+    mounts = {p.label: p.location.position.X for p in parts if p.label in (FULL_MOUNT, CONE_MOUNT)}
+    at.update({label: x for label, x in mounts.items() if label == FULL_MOUNT})
 
     half_m = 0.5 * layout.pod.height_m
     on_top = [c for c in components if not c.is_internal and c.center_m[2] + 0.5 * c.size_m[2] > half_m + FIT_EPS_M
@@ -231,16 +236,16 @@ def stand(parts: Sequence[KitPart], hatches: Sequence[Hatch], spar: SparPlan, la
     clear = math.ceil((hangs + HANGS_FREE_M) / HEIGHT_STEP_M) * HEIGHT_STEP_M
     lids = tuple(h.label for h in hatches)
     if ahead and boards:
-        return Stand(f"former {ahead[-1]}", f"former {boards[0]}", (), lids, None, clear, bend, weight_n / G0,
+        return Stand(_named(ahead[-1]), _named(boards[0]), (), lids, None, clear, bend, weight_n / G0,
                      0.5 * layout.pod.height_m, at[boards[0]], at[ahead[-1]], t)
     fore = next((n for n, x in at.items() if abs(x + t - mount.body_x_m[0]) <= FIT_EPS_M), None)
-    aft = f"former {behind[0]}" if behind else "bulkhead BM-1" if layout.tail_boom is not None else None
-    if fore is None or aft is None:
+    last = behind[0] if behind else CONE_MOUNT if CONE_MOUNT in mounts else None
+    if fore is None or last is None:
         raise KitUnavailable(NO_FORMER)
     off = tuple(h.label for h in hatches if h.lid_m[0] < mount.body_x_m[0] and h.lid_m[1] > mount.x_min_m)
-    return Stand(f"former {fore}", aft, off, tuple(label for label in lids if label not in off),
+    return Stand(f"former {fore}", _named(last), off, tuple(label for label in lids if label not in off),
                  _block(at, hatches, off, fore, mount, layout, t), clear, bend, weight_n / G0,
-                 0.5 * layout.pod.height_m, at[behind[0]] if behind else _bulkhead_x_m(parts), at[fore], t)
+                 0.5 * layout.pod.height_m, {**mounts, **at}[last], at[fore], t)
 
 
 # ----------------------------------------------------------------------------------------------- the test ---

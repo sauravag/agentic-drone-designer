@@ -1,7 +1,8 @@
 """The laser-cut kit's crutch (frame convention: see `kit.py`; openings and frame: `formers`).
 
 Crutch `C-1`: a horizontal 3 mm plate centred on z = 0 (it spans z = +-t/2), as wide as the pod inside
-its covering, from the firewall's aft face to just aft of the last former (never into the boom mounts). Its
+its covering, from the firewall's aft face to just aft of the last former (never into a round pod's boom mounts; in a
+flat pod through the mount at the end of the full section, slotted for the boom: `boom_mounts`). Its
 outline is in aircraft x, y, shifted by the plate origin x. In a flat pod its edges are notched where the cover's
 doublers pass it (`cover_doublers`).
 Every crutch side rail beside a component opening keeps at least `crutch_rail_min_m`
@@ -15,7 +16,7 @@ import build123d as bd
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.aero_cad.structure import STATION_EPS
-from src.tools.fabrication import nose_mount
+from src.tools.fabrication import boom_mounts, nose_mount
 from src.tools.fabrication.cover_doublers import crutch_notches
 from src.tools.fabrication.crutch_rails import check_rails, plan_rails, tab_filled
 from src.tools.fabrication.formers import (UP, WEB_TEXT, Cut, Frame, assert_web, cut_openings, former_tabs, overlaps,
@@ -105,7 +106,8 @@ def crutch_part(frame: Frame) -> KitPart:
     cuts = [(name, rect_face(*box)) for name, plan in plans for box in (plan.opening, *plan.trims)]
     body = _crutch_body(frame, _crutch_outline(frame), cuts)
     slots = _crutch_slots(frame)
-    result = body.cut(*(face for _, face in slots), *crutch_notches(frame), *nose_mount.crutch_notches(frame))
+    result = body.cut(*(face for _, face in slots), *crutch_notches(frame), *nose_mount.crutch_notches(frame),
+                      *boom_mounts.crutch_slot(frame))
     for name, face in slots:
         assert_web(result, face, [face], None, f"C-1: the slot for {name} leaves less than {WEB_TEXT} of crutch")
     # K-53: R28 on the finished crutch, each slot a former tab really fills counted as closed (the tab is glued in)

@@ -71,6 +71,8 @@ from src.tools.aero_cad.layout import (
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import belly_backing, epp_kit
+from src.tools.fabrication.boom_end import with_boom
+from src.tools.fabrication.boom_mounts import boom_places
 from src.tools.fabrication.belly_window import (
     belly_windows,
     cover_with_windows,
@@ -675,7 +677,9 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     tubes = (*spar_tubes(layout, spar, settings), *_socket_and_pins(layout, spar, fuselage, settings),
              *boom_tubes, *tail_tubes)
     stations = former_stations(layout, spar, settings, kit_components, box)
-    stringers = _stringers(layout, stations, settings, has_backing=epp_kit.is_epp(sizing))
+    boom_at = boom_places(layout, settings)
+    held_at = stations if boom_at is None else (*stations, boom_at.full_m[0])  # the boom's mount is the last former
+    stringers = _stringers(layout, held_at, settings, has_backing=epp_kit.is_epp(sizing))
     if flat_box is not None:
         mount = wing_box_mount(layout, spar, settings, box)
         next_former = min(x for x in stations if x > mount.body_x_m[0] - FIT_EPS_M)
@@ -710,6 +714,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     if flat_box is None:
         return kit
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
+    kit = with_boom(kit, sizing, layout, components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)

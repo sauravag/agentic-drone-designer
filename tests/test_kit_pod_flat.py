@@ -3,7 +3,7 @@ references with their contents arranged as sizing will hand them over. No design
 
 import dataclasses
 import random
-from typing import Any, Final, Iterator, Optional
+from typing import Any, Final, Optional
 from unittest import mock
 
 import build123d as bd
@@ -18,8 +18,8 @@ from src.tools.aero_cad.layout import AILERON_ETA, DEFAULT_WING_STATION, layout_
 from src.tools.aero_cad.structure import RIB_PITCH_M  # noqa: E402
 from src.tools.as_built import closure, pod_growth  # noqa: E402
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
-from src.tools.fabrication import (boom_end, crutch, crutch_rails, fuselage_parts, hatch, kit_gate,  # noqa: E402
-                                   kit_pod, slider_mounts, wing_parts)
+from src.tools.fabrication import (boom_mounts, crutch, crutch_rails, fuselage_parts, hatch,  # noqa: E402
+                                   kit_gate, kit_pod, wing_parts)
 from src.tools.fabrication.flat_box import WingBoxOffSection  # noqa: E402
 from src.tools.fabrication.flat_wing_box import choose_box  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitUnavailable, part_solid  # noqa: E402
@@ -39,13 +39,6 @@ from tests.reference_designs import CASES as REQUIREMENTS  # noqa: E402
 CASES: Final[tuple[str, ...]] = tuple(FLAT_CASES)
 POINTED_WITH_A_MOTOR: Final[tuple[str, ...]] = ("g1_hand",)
 RUNWAY: Final[tuple[str, ...]] = ("g1", "g1_vtail")  # a camera under the nose and wheels: a blunt nose
-# The boom's mounts by hand (pod-ends-study.md): the push on BM-1 and BM-2, N, and BM-2's glue over its limit. Its two
-# on wheels had pods 38 mm shorter (41 and 65 N, 105 and 146 N). On the longer ones 22.8 mm less boom is free: that
-# takes push x 22.8 mm off the moment, 23.8 N and 0.54 N m of 2.65 on g1, 41.8 N and 0.95 of 6.25 on g1_vtail.
-# Each newton less on BM-2 takes 1.5 / (129 mm of edge x 3 mm x 0.38 MPa) off its glue: 0.17 of 1.49 and 0.30 of 4.3.
-BOOM_END: Final[dict[str, tuple[float, float, float]]] = {
-    "g1": (24.0, 48.0, 1.32), "g1_vtail": (74.0, 116.0, 4.0), "g1_epp_hand": (374.0, 453.0, 15.0),
-    "g1_hand": (456.0, 562.0, 12.8)}
 SEED: Final[int] = 9
 RANDOM_CASES: Final[int] = 300
 JOINT: Final[WingJoint] = WingJoint(socket_od_m=0.014, wrap_length_m=0.080, boss_m=0.003, wood_over_m=0.011)
@@ -88,21 +81,24 @@ def _refused(grows: Optional[str], text: str = "a check") -> Any:
 # ------------------------------------------------------------------------------------------- the four designs ---
 @pytest.mark.parametrize("case", CASES)
 def test_every_kit_found_is_ready_but_for_what_no_pod_cures(found: dict[str, Found], case: str) -> None:
-    """None is ready: the tail boom's mounts do not hold on any. g1_hand's motor also stands ahead of a firewall too
-    small for it, and nothing checks the foam aircraft's boom in a belly landing. They pass every other check and say
-    why they are not ready; the search carries the reason with the pod and builds no more kits for it. The GPS mast,
-    whose place follows the lids, is the packer's question."""
+    """The two on wheels are ready. On the hand-launched pair the tail boom's mounts do not hold; g1_hand's motor also
+    stands ahead of a firewall too small for it, and nothing checks the foam aircraft's boom in a belly landing. They
+    pass every other check and say why they are not ready; the search carries the reason with the pod and builds no more
+    kits for it. The GPS mast, whose place follows the lids, is the packer's question."""
     f = found[case]
     report, refusal = f.kit.side_plates, f.kit_pod.refusal
     assert report is not None and report.worst is not None and report.worst.ratio <= 1.0
     assert f.builds == 1
+    assert (f.kit.nose is not None) is (case in RUNWAY) is f.kit_pod.pod.has_blunt_nose
+    assert not f.kit_pod.pod.is_round and f.kit_pod.pod.length_m == f.start.length_m
+    if case in RUNWAY:
+        assert report.is_ready and refusal is None
+        return
     assert report.fault == report.mount_fault is not None
     assert (refusal.text, refusal.grows) == (report.fault, None) and "gps" not in report.fault
     assert "the nose wheel" not in report.fault and "its nose is too weak" not in report.fault
-    assert (f.kit.nose is not None) is (case in RUNWAY) is f.kit_pod.pod.has_blunt_nose
-    assert "the two bulkheads that hold its tail boom are too weak" in report.fault
+    assert "what holds its tail boom is too weak or loose" in report.fault
     assert ("its nose does not hold the motor" in report.fault) is (case in POINTED_WITH_A_MOTOR)
-    assert not f.kit_pod.pod.is_round and f.kit_pod.pod.length_m == f.start.length_m
 
 
 @pytest.mark.parametrize("case", ["g1_vtail"])
@@ -176,18 +172,6 @@ def test_the_battery_needs_a_place_beside_the_tubes_not_under_them(found: dict[s
     assert start < battery.x_min and battery.x_max < end
 
 
-@pytest.mark.parametrize("case", CASES)
-def test_the_boom_s_mounts_fail_by_as_much_as_by_hand(found: dict[str, Found], case: str) -> None:
-    """The study took the pod's section at the mounts' middle; as cut the glued edge is their smaller aft face's."""
-    f, (fore_n, aft_n, glue) = found[case], BOOM_END[case]
-    layout = kit_gate.default_station_layout(f.sizing, f.bom, f.kit_pod.pod, S)
-    load = boom_end.boom_load(f.sizing, layout, (components.cruise_motor(f.bom, layout),), S)
-    checks = {check.name: check for check in boom_end.checks(f.kit.parts, layout, load, S)}
-    fore, aft = (checks[f"glue of the boom's mount BM-{n} to the cover"] for n in (1, 2))
-    assert (fore.load_n, aft.load_n) == (pytest.approx(fore_n, abs=2.0), pytest.approx(aft_n, abs=2.0))
-    assert glue < aft.ratio < 1.15 * glue
-
-
 def _mount_fault(nose: Any, kit: Kit, **changes: Any) -> Optional[str]:
     parts = {p.label: p for p in kit.parts}
     return nose.mount_fault([changes.get(label.replace("-", "_"), part) for label, part in parts.items()], S)
@@ -231,14 +215,12 @@ def test_the_bulkheads_step_says_what_can_be_built(found: dict[str, Found], case
     assert "bulkheads to its ends" not in note
     box = {p.label: part_solid(p, S).bounding_box() for p in found[case].kit.parts}
     ahead = box["C-1"].min.X - box["FW-1b"].max.X
-    behind = box["BM-1"].min.X - box["C-1"].max.X
     said = f"FW-1a and FW-1b, glued face to face, stand {ahead * 1e3:.0f} mm ahead of the crutch"
     assert ("glue FW-1a and FW-1b together and from ahead onto the tabs" if case in RUNWAY else said) in note
-    assert f"BM-1 and BM-2 stand {behind * 1e3:.0f} mm and more behind the crutch" in note
+    assert "The tail boom's come after the upper formers" in note
+    assert "from behind push BM-2 onto the two fingers of the crutch and glue it" in note
     fixture = next(n for n in flat_kit(case).kit.notes if n.startswith("Order of assembly"))
     assert "glue FW-1a and FW-1b together and onto the crutch's front end" in fixture
-    assert "the way from the tail boom's mounts to the crutch: it leads through the cover of the tail cone alone" in \
-        found[case].kit.notes[0]
 
 
 # ----------------------------------------------------------------------------------- what the search hands on ---
@@ -423,18 +405,7 @@ def test_a_pod_as_the_contents_leave_it_fits_the_kit_unless_the_wrap_does_not(fi
     assert kit_pod.pod_fits_kit(sizing, bom, pod.widened_to(0.1123), S, fit_overwrap=fit)
 
 
-@pytest.fixture
-def held_boom(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """As if the tail boom's mounts held and the nose wheel's leg stood off the camera (the plan's Task 11b); the gate's
-    cache is emptied."""
-    monkeypatch.setattr(boom_end, "fault", lambda _checks: None)
-    monkeypatch.setattr(slider_mounts, "nose_leg_fault", lambda *_: None)
-    kit_gate._refusal.cache_clear()
-    yield
-    kit_gate._refusal.cache_clear()
-
-
-def test_the_closure_books_a_flat_kit_with_its_joint(found: dict[str, Found], held_boom: None) -> None:
+def test_the_closure_books_a_flat_kit_with_its_joint(found: dict[str, Found]) -> None:
     f = found["g1_vtail"]
     built, refusal = closure._kit_built(f.sizing, f.bom, f.start.width_m, S)
     assert refusal is None and built is not None
@@ -509,10 +480,11 @@ start_pod: Final[PodShape] = sized_pod(contents_design("g1")[0])
 def test_a_shallow_tail_cone_refusal_makes_the_pod_taller(monkeypatch: pytest.MonkeyPatch) -> None:
     """The kit's own refusal of a real pod whose cone is too thin for its boom, then the search on that text."""
     sizing, bom = contents_design("g1")
-    shallow = PodShape.flat(0.160, 0.050, 0.687)
+    shallow = PodShape.flat(0.160, 0.040, 0.687)
     layout = layout_from_sizing(on_pod(sizing, shallow), DEFAULT_WING_STATION, None, 0.28)
+    at = boom_mounts.boom_places(layout, S)
     with pytest.raises(KitUnavailable, match="BM-1: the tail cone is too thin") as refused:
-        fuselage_parts._boom_mount_stations(layout, S)
+        boom_mounts._cone_mount(layout, at, S)
     assert refused.value.grows == "height"
     start, result, _ = _search(monkeypatch, lambda pod: _refused(refused.value.grows, str(refused.value))
                                if pod.height_m < start_pod.height_m + 0.004 else None)

@@ -16,7 +16,7 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME
-from src.tools.fabrication import boom_end, joint_assembly
+from src.tools.fabrication import joint_assembly
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
 from src.tools.fabrication.cover_joint import FORE_SPOT
@@ -56,12 +56,12 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the formers' glue to the crutch, and to the pod's cover where they do not hold the side plates' tabs",
     "the balsa cover away from the formers that hold the side plates' tabs",
     "the pod's bending where its two upper side stringers stop at the wing box",
-    "the pod's shell round a hatch, and its lid's bolts",
-    "the way from the tail boom's mounts to the crutch: it leads through the cover of the tail cone alone",
-    "a pusher motor's pull and torque on the boom's mounts",
+    "the pod's balsa sides folding beside an open hatch, and the lid's bolts",
     "fatigue",
     "the aileron case of 14 CFR 23.349(b)",
     "a nose-first crash")
+
+UNSEEN_BOOM: Final[str] = "Do not build or fly this kit: nothing has checked what holds its tail boom"
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,6 @@ class ChosenBox:
     cases: tuple[JointCase, ...]
     weight_n: float  # the aircraft's
     wings_kg: float  # both wings, the spars in them
-    boom: boom_end.BoomLoad  # what the tail does to the boom's mounts
 
 
 def _has_room_for_the_sheet(layout: AircraftLayout, spar: SparPlan, components: Sequence[PlacedComponent],
@@ -116,8 +115,7 @@ def choose_box(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan, com
         box = dataclasses.replace(box, has_cover_sheet=True)
         parts = fuselage_parts(layout, spar, components, settings, loads=loads, box=box, box_only=True)
         geometry = flat_geometry(layout, spar, settings, parts, box)
-    return ChosenBox(box, geometry, cases, sizing.mtow_kg * G0, sizing.empty_mass_breakdown.get(WING_KEY, 0.0),
-                     boom_end.boom_load(sizing, layout, components, settings))
+    return ChosenBox(box, geometry, cases, sizing.mtow_kg * G0, sizing.empty_mass_breakdown.get(WING_KEY, 0.0))
 
 
 def _too_weak(failing: Sequence[tabs.TabCheck], settings: FabricationSettings) -> str:
@@ -189,7 +187,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
     mounts = [mount_fault(kit.parts, settings, next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)),
               kit.nose.fault if kit.nose is not None else None,
-              boom_end.fault(boom_end.checks(kit.parts, layout, chosen.boom, settings)),
+              kit.boom.fault if kit.boom is not None else UNSEEN_BOOM if layout.tail_boom is not None else None,
               kit.mounts.fault if kit.mounts is not None else None,
               *(kit.landing.faults if kit.landing is not None else ())]
     mount_reason = ". ".join(reason for reason in mounts if reason) or None

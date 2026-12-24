@@ -39,8 +39,7 @@ from src.tools.gear import GearInputs, PropellerDisc, landing_gear, nose_leg_x_m
 from src.tools.propulsion.propulsor import propulsor_from_parts, shaft_for_thrust  # noqa: E402
 from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
-from tests.pod_fixtures import (S, contents_design, flat_design, flat_layout, on_pod,  # noqa: E402
-                                passes_but_for_its_boom)
+from tests.pod_fixtures import S, contents_design, flat_design, flat_layout, on_pod  # noqa: E402
 
 SEED: Final[int] = 112
 RANDOM_CASES: Final[int] = 300
@@ -107,8 +106,10 @@ def _loads(case: str) -> nose_loads.NoseLoads:
 
 
 def _masses(case: str) -> list[mp.MassItem]:
+    """As the kit had them when it chose the leg's spring and wire: without the nose's bought parts, which follow."""
     p = packed(case)
-    return [*(entry.item for entry in kit_mass_entries(p.kit, S)), *(c.mass_item() for c in p.result.components)]
+    kit = dataclasses.replace(p.kit, extras=())
+    return [*(entry.item for entry in kit_mass_entries(kit, S)), *(c.mass_item() for c in p.result.components)]
 
 
 def _found(case: str, loads: nose_loads.NoseLoads, has_camera: bool = True) -> dict[str, TabCheck]:
@@ -120,12 +121,12 @@ def _found(case: str, loads: nose_loads.NoseLoads, has_camera: bool = True) -> d
 
 # ------------------------------------------------------------------------------------------------ the two designs ---
 @pytest.mark.parametrize("case", CASES)
-def test_only_the_booms_mounts_keep_the_kit_from_being_ready(case: str) -> None:
+def test_nothing_in_the_nose_keeps_the_kit_from_being_ready(case: str) -> None:
     p = packed(case)
     assert p.result.interference_count == 0
     assert p.kit.nose is not None and p.kit.nose.fault is None and p.kit.mounts.fault is None
     assert 0.0 < max(c.ratio for c in p.kit.nose.checks) <= 1.0
-    assert passes_but_for_its_boom(p.kit), p.kit.side_plates.fault
+    assert p.kit.side_plates.is_ready, p.kit.side_plates.fault
 
 
 @pytest.mark.parametrize("case, margin", [("g1", 0.098), ("g1_vtail", 0.104)])
@@ -134,14 +135,14 @@ def test_it_balances_by_the_codes_own_neutral_point(case: str, margin: float) ->
     assert result.is_balanced and result.static_margin == pytest.approx(margin, abs=0.006)
 
 
-@pytest.mark.parametrize("case, overlap_m", [("g1", 0.105), ("g1_vtail", 0.080)])
-def test_the_booms_root_has_room_ahead_of_it(case: str, overlap_m: float) -> None:
-    """Task 11c starts the boom 80 to 105 mm further forward; the battery, its tray and its lid end ahead of that."""
+@pytest.mark.parametrize("case", CASES)
+def test_the_booms_root_has_room_ahead_of_it(case: str) -> None:
+    """The battery, its tray and its lid end ahead of the boom, which starts in the full section."""
     p = packed(case)
     ends = [c.x_max for c in p.result.components if c.is_internal]
     ends += [s.bounding_box().max.X for label, s in solids_of(case).items() if label.startswith(("P-", "TR-"))]
     ends += [h.lid_m[1] for h in p.kit.hatches]
-    assert p.layout.tail_boom.x_start_m - overlap_m - max(ends) >= 0.003
+    assert p.layout.tail_boom.x_start_m - max(ends) >= 0.003
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -687,14 +688,13 @@ def test_a_nose_without_room_for_its_lap_asks_for_length() -> None:
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_the_search_ends_on_a_blunt_pod_that_only_its_boom_refuses(case: str) -> None:
+def test_the_search_ends_on_a_blunt_pod_whose_kit_is_ready(case: str) -> None:
     sizing, bom = contents_design(case)
     found = kit_pod(sizing, bom, S)
     assert found.pod.has_blunt_nose
     assert found.pod.length_m == pytest.approx({"g1": 0.725, "g1_vtail": 0.745}[case], abs=1e-3)
     assert (found.pod.width_m, found.pod.height_m) == pytest.approx((PODS[case].width_m, PODS[case].height_m), abs=2e-4)
-    assert found.refusal is not None and "hold its tail boom are too weak" in found.refusal.text
-    assert found.refusal.text.count("Do not build") == 1
+    assert found.refusal is None
     layout = default_station_layout(on_pod(sizing, found.pod), bom, found.pod, S)
     if case == "g1":
         assert layout.propeller.x_m == pytest.approx(0.0, abs=0.001)

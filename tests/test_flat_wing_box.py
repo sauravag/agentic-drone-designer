@@ -9,6 +9,7 @@ import itertools
 import math
 import pickle
 import random
+import re
 from pathlib import Path
 from typing import Final, Iterator, Optional, Sequence
 
@@ -294,7 +295,7 @@ def test_the_upper_side_stringers_stop_at_the_box(case: str) -> None:
     built = flat_kit(case)
     box = part_solid(_parts(built)["WM-R"], S).bounding_box()
     middle = 0.5 * (box.min.X + box.max.X)
-    crossing = {s.label.split(".")[0] for s in built.kit.linear
+    crossing = {re.match(r"ST-\d", s.label)[0] for s in built.kit.linear
                 if s.kind == "stringer" and s.start_m[0] < middle < s.end_m[0]}
     is_open = any(h.lid_m[0] < middle < h.lid_m[1] for h in built.kit.hatches)
     below = (6, 7) if case == "g1_epp_hand" else (5, 6, 7, 8)
@@ -310,8 +311,9 @@ def test_the_upper_side_stringers_stop_at_the_box(case: str) -> None:
 
 
 def test_a_crutch_in_two_pieces_is_doubled_from_below() -> None:
-    """g1_hand's crutch is longer than the bed. A doubler on top would stand in the plates and the wrap."""
-    parts = _parts(flat_kit("g1_hand"))
+    """On a pod 900 mm long g1_hand's crutch is longer than the bed. A doubler on top would stand in the plates and the
+    wrap."""
+    parts = _parts(flat_kit("g1_hand", None, False, PodShape.flat(0.1228, 0.1165, 0.900)))
     crutch, doubler = (part_solid(parts[label], S).bounding_box() for label in ("C-1a", "C-1-D1"))
     assert doubler.max.Z == pytest.approx(crutch.min.Z)
 
@@ -346,9 +348,9 @@ def test_every_link_of_the_load_path_has_a_check_or_a_line() -> None:
                  "bending of the formers", "between a former's own sheets", "the formers' glue to the crutch",
                  "the balsa cover away from",
                  "tubes' extra bending fore and aft", "fatigue", "23.349(b)", "nose-first crash",
-                 "the way from the tail boom's mounts to the crutch", "a pusher motor's pull and torque"):
+                 "balsa sides folding beside an open hatch"):
         assert link in said
-    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 17
+    assert said.count("|") + 1 == len(flat_wing_box.NOT_CHECKED) == 15
     note = flat_kit("g1").kit.notes[0]
     assert all(line in note for line in flat_wing_box.NOT_CHECKED)
 
@@ -507,7 +509,7 @@ def test_one_more_sheet_is_the_cure_and_too_much_load_is_refused() -> None:
     short = PodShape.flat(0.1228, 0.1165, 0.687)
     design = flat_design(sizing, bom, short, 0.49)
     layout = flat_layout(design, bom, 0.49)
-    with pytest.raises(TabRefusal, match="pin tab bearing is 1.3"):
+    with pytest.raises(TabRefusal, match="pin tab bearing is 1.4"):
         build_kit(design, layout, load_airfoil(layout.airfoil), (), S)
 
 
@@ -609,7 +611,7 @@ def test_a_pod_too_low_for_the_wood_under_the_sleeve_says_by_how_much() -> None:
     """g1_hand's contents ask for 114.5 mm. Its sleeve, pushed down by a wingtip on the ground, needs about 1 mm
     more."""
     with pytest.raises(KitUnavailable, match="reach down to the crutch: the pod is 114.5 mm high and would have to "
-                                             "be at least 0.9 mm higher"):
+                                             "be at least 0.8 mm higher"):
         flat_kit("g1_hand", None, False, PodShape.flat(0.1228, 0.1145, 0.780))
 
 
@@ -656,7 +658,7 @@ def test_the_build_sheet_says_how_to_make_it_and_what_is_unproven(case: str, tmp
     built = flat_kit(case)
     files = export_kit(built.kit, S, tmp_path)
     text = next(tmp_path.rglob("build_sheet.md")).read_text(encoding="utf-8")
-    assert files is not None and NOT_READY_BANNER in text  # its boom's mounts, until Task 11b
+    assert files is not None and (NOT_READY_BANNER in text) is (case == "g1_hand")  # its boom is held too weakly
     limit_kg = {"g1": 19.7, "g1_hand": 37.0}[case]  # the bags; the wings weigh the rest
     for words in ("glue WM-RT on the inner face of WM-R",
                   "every check made here passes, the tightest at", "Order of assembly",
