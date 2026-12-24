@@ -168,7 +168,7 @@ def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
     by_hand = math.degrees(math.atan((z - main.z_m) / (x - main.x_m)))
     strike = p.kit.boom.strike
     assert strike.what == what and strike.angle_deg == pytest.approx(by_hand, abs=0.15)
-    assert 13.0 < strike.angle_deg < 16.0 and strike.boom_angle_deg >= strike.angle_deg
+    assert 13.0 < strike.angle_deg < 18.0 and strike.boom_angle_deg >= strike.angle_deg
     check = next(c for c in p.kit.boom.checks if c.name.startswith("the way of"))
     assert check.ratio == pytest.approx(12.0 / strike.angle_deg)
 
@@ -243,6 +243,13 @@ def test_the_cone_and_the_hatch_by_hand() -> None:
     twisted = _found("g1", BoomCase("twist", 0.0, 0.0, 2.0), **SIMPLE)
     assert _ratio(twisted, "the pod's sides beside the open hatch, sheared") == pytest.approx(
         1.5 * 2.0 / wide / (flat * cover) / (2.1e6 / 1.5), rel=1e-6)
+    # Were the boom to stick in BM-1, the cone would take the twist beside the tube, each by its stiffness.
+    middle = p.layout.pod.section_at(0.550).inset(cover / 2)
+    in_cone = 4 * middle.area_m2**2 * 0.13e9 * cover / middle.perimeter_m
+    in_tube = 5e9 * math.pi / 32 * (0.025**4 - 0.023**4)
+    plate = _hold("g1").cone.outline.bounding_box().size
+    assert _ratio(twisted, "cover of the tail cone beside BM-1") == pytest.approx(
+        2.0 * in_cone / (in_cone + in_tube) / (2 * plate.X * plate.Y * cover) / (2.1e6 / 1.5), rel=1e-6)
 
 
 def test_the_plywood_by_hand() -> None:
@@ -435,6 +442,7 @@ def test_the_sheet_says_how_to_glue_it_set_it_square_and_wire_it(case: str) -> N
     assert ("both tips of the V-tail" in note) is (case == "g1_vtail")
     assert ("the motor at full thrust" in note) is (case == "g1_vtail")
     assert f"{p.kit.boom.strike.angle_deg:.1f} degrees up on the main wheels" in note
+    assert ("and breaks first; the boom itself would touch only at 25" in note) is (case == "g1_vtail")
     assert f"{p.kit.boom.stiffness.twist_nm_rad:.0f} twisted" in note
 
 

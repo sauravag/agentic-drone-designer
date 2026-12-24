@@ -96,9 +96,10 @@ def test_the_crutch_runs_through_the_mount_on_two_fingers(case: str) -> None:
     def wood(x: float, y: float) -> bool:
         return bool(solid.is_inside(bd.Vector(x, y, 0.0)))
     half, boom = 0.5 * ring.size.Y, _box(case, "TB-1").min.X
-    for x in (*([] if case == "g1" else [boom - 0.0145]), boom, full.min.X + 0.001, full.max.X + 0.005):
+    is_far = packed(case).part("battery").x_max + 0.005 < boom - 0.0155  # else its opening runs into the slot
+    for x in (*([boom - 0.0145] if is_far else []), boom, full.min.X + 0.001, full.max.X + 0.005):
         assert not wood(x, 0.0) and not wood(x, half) and wood(x, half + 0.001) and wood(x, -half - 0.001), x
-    assert wood(boom - 0.0155, 0.0) or case == "g1"  # g1's battery opens the crutch right up to the slot
+    assert wood(boom - 0.0155, 0.0) is is_far
 
 
 @pytest.mark.parametrize("case", CASES)

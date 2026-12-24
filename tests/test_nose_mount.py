@@ -137,12 +137,14 @@ def test_it_balances_by_the_codes_own_neutral_point(case: str, margin: float) ->
 
 @pytest.mark.parametrize("case", CASES)
 def test_the_booms_root_has_room_ahead_of_it(case: str) -> None:
-    """The battery, its tray and its lid end ahead of the boom, which starts in the full section."""
+    """The battery and its tray end ahead of the boom, which starts in the full section. Its lid lies on the cover, well
+    above the boom, and may end over it, but ahead of the mount."""
     p = packed(case)
     ends = [c.x_max for c in p.result.components if c.is_internal]
     ends += [s.bounding_box().max.X for label, s in solids_of(case).items() if label.startswith(("P-", "TR-"))]
-    ends += [h.lid_m[1] for h in p.kit.hatches]
     assert p.layout.tail_boom.x_start_m - max(ends) >= 0.003
+    mount = solids_of(case)["BM-2"].bounding_box().min.X
+    assert all(mount - h.lid_m[1] >= 0.010 for h in p.kit.hatches)
 
 
 @pytest.mark.parametrize("case", CASES)
