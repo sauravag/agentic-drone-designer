@@ -39,6 +39,7 @@ from src.tools.fabrication.wood_basis import (BALSA_CRUSH_PA, BALSA_ROLLING_SHEA
                                               BIRCH_PLY_BENDING_PA, BIRCH_PLY_PLANAR_SHEAR_PA)
 from src.tools.fabrication.nose_extras import COWL_KG_M3, extras
 from src.tools.fabrication.nose_leg_words import leg_words
+from src.tools.gear import nose_leg_x_m
 from src.units import G0, MM_PER_M
 
 CHEEKS: Final[int] = 2
@@ -535,19 +536,26 @@ def _bought(layout: AircraftLayout, components: Sequence[PlacedComponent], loads
     return extras(layout, components, loads.leg, loads.spring, None if loads.wire is None else loads.wire.wire_m)
 
 
-def _drawn_faults(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedComponent], loads: NoseLoads,
-                  settings: FabricationSettings) -> list[str]:
-    """The leg as drawn against the firewall, the motor's box, the servo's shelf, the pod's belly and what is packed in
-    the nose (`nose_leg_parts.leg_faults`)."""
-    if loads.leg is None or loads.spring is None or loads.wire is None:
-        return []
-    front, pod, cover = loads.leg.front_m, layout.pod, settings.fuselage_cover_thickness_m
+def _around(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedComponent],
+            settings: FabricationSettings) -> list[tuple[str, bd.Shape]]:
+    """What stands near the leg: the firewall, the motor's box, the servo's shelf, the pod's belly and what is packed in
+    the nose."""
+    front, pod, cover = layout.pod.nose_length_m, layout.pod, settings.fuselage_cover_thickness_m
     around = [(p.label, part_solid(p, settings)) for p in kit.parts
               if p.label in (*nose.FIREWALL_LABELS, *nose.BOX_LABELS, nose.SHELF)]
     around += [("the pod's cover", bd.Location((0.5 * (front + pod.length_m), 0.0, 0.5 * (cover - pod.height_m)))
                 * bd.Box(pod.length_m - front, pod.width_m, cover))]
     around += [(f"the {WORDS.get(c.name, c.name)}", bd.Location(c.center_m) * bd.Box(*c.size_m)) for c in components
-               if c.x_min < loads.leg.x_m + SEAT_M]
+               if c.x_min < nose_leg_x_m(pod) + SEAT_M]
+    return around
+
+
+def _drawn_faults(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedComponent], loads: NoseLoads,
+                  settings: FabricationSettings) -> list[str]:
+    """The leg as drawn against what stands near it (`nose_leg_parts.leg_faults`)."""
+    if loads.leg is None or loads.spring is None or loads.wire is None:
+        return []
+    around = _around(kit, layout, components, settings)
     return nose_leg_parts.leg_faults(loads.leg, loads.spring, loads.wire.wire_m, LANDING_DRAG, around)
 
 

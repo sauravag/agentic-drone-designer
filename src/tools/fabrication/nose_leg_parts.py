@@ -85,11 +85,18 @@ def _ring(z0_m: float) -> bd.Shape:
     return _bar(0.5 * across, z0_m, z0_m + high) - _bar(0.5 * bore, z0_m - 0.01, z0_m + high + 0.01)
 
 
+def is_flange_cut(wire_m: float) -> bool:
+    return 0.5 * BUSHINGS[wire_m].flange_m > NOTCH_M[0]
+
+
 def _bushing(wire_m: float, end_m: float, way: float) -> bd.Shape:
-    """Pressed in from `end_m`, up (`way` 1) or down (-1), its flange flush with the block there."""
-    _, across, long = BUSHINGS[wire_m]
-    body = _bar(0.5 * across, *sorted((end_m, end_m + way * long)))
-    flange = _bar(0.5 * FLANGE_M[0], *sorted((end_m, end_m + way * FLANGE_M[1])))
+    """Pressed in from `end_m`, up (`way` 1) or down (-1), its flange flush with the block there. In the lower block a
+    flange that reaches into the notch for the pin is cut off flush with it (`is_flange_cut`)."""
+    bushing = BUSHINGS[wire_m]
+    body = _bar(0.5 * bushing.across_m, *sorted((end_m, end_m + way * bushing.long_m)))
+    flange = _bar(0.5 * bushing.flange_m, *sorted((end_m, end_m + way * FLANGE_M)))
+    if way > 0.0 and is_flange_cut(wire_m):
+        flange -= _brick((-bushing.flange_m, -NOTCH_M[0]), (-NOTCH_M[1], NOTCH_M[1]), (end_m - 0.01, end_m + 0.01))
     return body + flange - _bar(0.5 * wire_m + 0.5 * FIT_M, end_m - 0.02, end_m + 0.02)
 
 

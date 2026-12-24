@@ -41,19 +41,19 @@ def _blocks(leg: NoseLeg, wire_m: float) -> str:
     slot = f"{_mm(2.0 * parts.SLOT_M[1])} mm wide and {_mm(0.5 * deep + parts.SLOT_M[0])} mm deep"
     notch = f"{_mm(2.0 * parts.NOTCH_M[1])} mm wide and {_mm(0.5 * deep - parts.NOTCH_M[0], 1)} mm deep"
     pin_at = _mm(strength.PIN_AT_M)
-    name, across, long = strength.BUSHINGS[wire_m]
-    flange, thick = strength.FLANGE_M
+    bushing = strength.BUSHINGS[wire_m]
+    cut = ("" if not parts.is_flange_cut(wire_m) else
+           " In the lower block cut the flange off flush with the notch, or the steering pin runs into it.")
     ring, bore, high = strength.SEAT_RING_M
     return (f"(3) Cut two nylon blocks, {_mm(BLOCK_WIDTH_M)} mm wide and {_mm(deep)} mm deep, the lower "
             f"{_mm(LOWER_BLOCK_M)} and the upper {_mm(UPPER_BLOCK_M)} mm high. Drill them right through "
             f"{_mm(2.0 * parts.CLEAR_M)} mm wider than the wire: it must touch nothing but its two bushings, igus "
-            f"{name} "
-            f"of iglidur G. Drill and ream the foot of the lower and the top of the upper block to {_mm(across)} mm "
-            f"(H7), {_mm(long)} mm deep, with a recess for the flange, about {_mm(flange)} mm across and {_mm(thick)} "
-            "mm deep "
-            "(measure it), and press the bushings in flush. The lower block gets a slot for the arm from its front, "
+            f"{bushing.name} "
+            f"of iglidur G. Drill and ream the foot of the lower and the top of the upper block to {_mm(bushing.across_m)} mm "
+            f"(H7), {_mm(bushing.long_m)} mm deep, with a recess for the flange, about {_mm(bushing.flange_m)} mm across "
+            f"and {_mm(strength.FLANGE_M)} mm deep (measure it), and press the bushings in flush. The lower block gets a slot for the arm from its front, "
             f"{slot}, {_mm(ARM_M[0])} to {_mm(ARM_M[1])} mm above its foot, and in the middle of its front a notch "
-            f"{notch} for the pin, over its whole height. Screw the upper seat under it, a disc {_mm(SEAT_M)} mm "
+            f"{notch} for the pin, over its whole height.{cut} Screw the upper seat under it, a disc {_mm(SEAT_M)} mm "
             "across "
             f"and {_mm(UPPER_SEAT_M)} mm thick with a hole of {_mm(wire_m + 2.0 * parts.CLEAR_M, 1)} mm for the wire, "
             "which must not touch it, with two M3 x 8 countersunk screws flush with the disc, 11 mm to "

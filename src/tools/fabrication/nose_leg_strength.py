@@ -24,7 +24,7 @@ MUSIC_WIRE_BASIS: Final[str] = (
     "ASTM A228/A228M-02, least tensile strength of 4.5, 5.0 and 6.0 mm music wire 1,680, 1,650 and 1,600 MPa; 7.0 mm "
     "1,550 MPa, A228/A228M-16. Read as search excerpts of the samples at cdn.standards.iteh.ai, 2026-12-24, not in the "
     "standard itself. Thinner wire is stronger (2.0 mm: 1,950); the figure for 4.5 mm counts for it")
-LEG_WIRES_M: Final[tuple[float, ...]] = (0.005, 0.006)  # those with a bushing in BUSHINGS
+LEG_WIRES_M: Final[tuple[float, ...]] = (0.005, 0.006, 0.007)  # those with a bushing in BUSHINGS
 SPRING_WIRES_M: Final[tuple[float, ...]] = (0.003, 0.0035, 0.0038, 0.004, 0.0045)
 SPRING_COIL_M: Final[float] = 0.045  # from the middle of the wire to the middle of the wire
 SPRING_SHEAR: Final[float] = 0.45
@@ -64,13 +64,27 @@ FRICTION_BASIS: Final[str] = (
     "igus.co.uk/info/plain-bearings-iglidur-g-material-data, read 2026-12-24. It asks for a shaft ground to Ra 0.8 and "
     "of 50 HRC; music wire is as hard but drawn, not ground")
 BUSHING_PA: Final[float] = 60e6  # 'resistant to high loads (> 60 N/mm2)', the same page
-BUSHINGS: Final[dict[float, tuple[str, float, float]]] = {
-    0.005: ("GFM-0507-05", 0.007, 0.005), 0.006: ("GFM-0608-06", 0.008, 0.006)}  # name, across, long
-FLANGE_M: Final[tuple[float, float]] = (0.012, 0.001)  # across, thick
+
+
+@dataclass(frozen=True)
+class Bushing:
+    """An igus flange bushing: its code, across, long, and its flange across."""
+
+    name: str
+    across_m: float
+    long_m: float
+    flange_m: float
+
+
+BUSHINGS: Final[dict[float, Bushing]] = {
+    0.005: Bushing("GFM-0507-05", 0.007, 0.005, 0.012), 0.006: Bushing("GFM-0608-06", 0.008, 0.006, 0.012),
+    0.007: Bushing("GFM-0709-06", 0.009, 0.006, 0.015)}
+FLANGE_M: Final[float] = 0.001  # thick
 BUSHING_BASIS: Final[str] = (
     "igus flange bushings by dealers' pages (conrad.com, rs-online.com, search excerpts of 2026-12-24): bore 5, 7 mm "
-    "across, 5 long, flange 1 mm; bore 6, 8 mm across, 6 long. The flange's 12 mm is a stand-in: igus gives it for "
-    "other flange bushings of 6 mm bore")
+    "across, 5 long, flange 1 mm; bore 6, 8 mm across, 6 long. Their flange's 12 mm is a stand-in: igus gives it for "
+    "other flange bushings of 6 mm bore. Bore 7 by the maker's own table, igus.co.uk/product/87, read 2026-12-25: 9 mm "
+    "across, 6 long, flange 15 by 1 mm")
 
 
 def bend_radius_m(wire_m: float) -> float:
@@ -196,7 +210,7 @@ def friction_rise(leg: NoseLeg, drag_share: float) -> tuple[float, float]:
 def bushing_ratio(leg: NoseLeg, wire_m: float, level_n: float, settings: FabricationSettings) -> float:
     """The lower bushing pressed by the drag on the wheel, with the leg out."""
     pushed = level_n * ((leg.bearings_z_m[0] - leg.axle_z_m) / leg.bearing_m + 1.0)
-    return settings.safety_factor * pushed / (wire_m * BUSHINGS[wire_m][2]) / BUSHING_PA
+    return settings.safety_factor * pushed / (wire_m * BUSHINGS[wire_m].long_m) / BUSHING_PA
 
 
 def ring_slack_m(spring: LegSpring) -> float:
