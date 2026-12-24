@@ -187,8 +187,10 @@ def _assert_one_whole_solid(layout: AircraftLayout, out_dir: Path, fused_on: str
 
 
 # Where OpenVSP cannot trim the tail boom and the kernel fuses it on (`ensure_whole_oml`). Tried 2026-12-23: at 0.15 the
-# wing 4 mm up or down, or a thicker boom, changes nothing; at 0.65 the wing half a millimetre up or down cures it.
-TAIL_BOOM_FUSED_ON: Final[tuple[tuple[str, float], ...]] = (("g1_epp_hand", 0.15), ("g1_epp_hand", 0.65))
+# wing 4 mm up or down, or a thicker boom, changes nothing. At 0.65 half a millimetre of the wing's height decided it:
+# it was on this list with the wing root 14.16 mm above the axis, and since the joint's wood sets the height (Task 8b,
+# 10.22 mm) OpenVSP trims it.
+TAIL_BOOM_FUSED_ON: Final[tuple[tuple[str, float], ...]] = (("g1_epp_hand", 0.15),)
 
 
 @pytest.mark.parametrize("station", [WING_STATION_SCAN[0], 0.40, WING_STATION_SCAN[-1]])  # front, middle, back
