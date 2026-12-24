@@ -89,7 +89,10 @@ def test_the_cad_record_names_the_booms_the_kernel_fused_on(monkeypatch: pytest.
     monkeypatch.setattr(build, "export_artifacts", lambda *_args: cad(4.0))
     monkeypatch.setattr(build, "balance_design", lambda _s, _b, analyse, settings: build.BalancedDesign(
         layout=None, analysis=analyse(None), packing=None, iterations=1, total_iterations=1))  # type: ignore[arg-type]
-    _, record = build.build_aero_cad(None, None, 500.0, tmp_path)  # type: ignore[arg-type]
+    monkeypatch.setattr(build, "payload", lambda *_args, **_named: None)  # the camera's opening is not in question here
+    monkeypatch.setattr(build, "camera_open_m2", lambda *_args: 0.0)
+    sizing = SimpleNamespace(launch_method="runway")
+    _, record = build.build_aero_cad(sizing, None, 500.0, tmp_path)  # type: ignore[arg-type]
     assert record.oml_fused_booms == "lift booms"
 
 
