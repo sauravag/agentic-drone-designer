@@ -62,6 +62,7 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "a nose-first crash")
 
 UNSEEN_BOOM: Final[str] = "Do not build or fly this kit: nothing has checked what holds its tail boom"
+UNSEEN_TAIL: Final[str] = "Do not build or fly this kit: nothing has checked what holds its tail on the boom"
 
 
 @dataclass(frozen=True)
@@ -188,6 +189,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
     mounts = [mount_fault(kit.parts, settings, next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)),
               kit.nose.fault if kit.nose is not None else None,
               kit.boom.fault if kit.boom is not None else UNSEEN_BOOM if layout.tail_boom is not None else None,
+              kit.tail.fault if kit.tail is not None else UNSEEN_TAIL if layout.tail_boom is not None else None,
               kit.mounts.fault if kit.mounts is not None else None,
               *(kit.landing.faults if kit.landing is not None else ())]
     mount_reason = ". ".join(reason for reason in mounts if reason) or None

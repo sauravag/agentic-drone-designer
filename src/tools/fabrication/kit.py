@@ -215,6 +215,7 @@ class Kit:
     extras: tuple[BoughtPart, ...] = ()  # in a blunt nose (`nose_extras`)
     nose: Optional["MountReport"] = None  # what a blunt nose holds (`nose_checks`)
     boom: Optional["BoomReport"] = None  # what holds a flat pod's tail boom (`boom_end`)
+    tail: Optional["MountReport"] = None  # what holds the tail on a flat pod's boom (`tail_hold`)
     mounts: Optional["MountReport"] = None  # what holds a flat pod's contents (`slider_mounts`)
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:

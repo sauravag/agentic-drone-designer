@@ -72,15 +72,15 @@ def _cases(case: str) -> dict[str, BoomCase]:
 
 # ------------------------------------------------------------------------------------------------ the two designs ---
 @pytest.mark.parametrize("case", CASES)
-def test_the_kit_is_ready_and_balances_with_room_to_spare(case: str) -> None:
+def test_the_kit_waits_for_its_tail_alone_and_balances_with_room_to_spare(case: str) -> None:
     """By the code's own neutral point, whose OpenVSP share is stored. 0.09: a few grams at the tail are 0.01."""
     p = packed(case)
-    assert p.kit.side_plates is not None and p.kit.side_plates.is_ready, p.kit.side_plates.fault
+    assert p.kit.side_plates is not None and p.kit.tail is not None and p.kit.tail.fault is not None
+    assert p.kit.side_plates.fault == p.kit.tail.fault  # nothing holds the tail yet but glue on a thin edge
     assert p.kit.boom is not None and p.kit.boom.fault is None
     assert 0.0 < max(c.ratio for c in p.kit.boom.checks) <= 1.0
     assert p.result.is_balanced and p.result.interference_count == 0
     assert 0.09 <= p.result.static_margin <= 0.13
-    assert not any("Do not build" in note for note in p.kit.notes)
 
 
 @pytest.mark.parametrize("case", CASES)

@@ -123,6 +123,7 @@ from src.tools.fabrication.side_plate_tabs import report_note
 from src.tools.fabrication.slider_mounts import with_mounts
 from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
+from src.tools.fabrication.tail_hold import with_tail
 from src.tools.fabrication.tail_spars import tail_flutter_tried, tail_spar_tubes
 from src.tools.fabrication.tubes import (
     FIT_EPS_M,
@@ -714,7 +715,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     if flat_box is None:
         return kit
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
-    kit = with_boom(kit, sizing, layout, components, settings)
+    kit = with_tail(with_boom(kit, sizing, layout, components, settings), layout, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)
