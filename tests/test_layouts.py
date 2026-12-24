@@ -19,8 +19,8 @@ from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.flight_control.control_channels import control_channels
 from src.tools.flight_control.flight_model import build_flight_model
 from src.tools.flight_control.param_generator import generate_params
-from src.tools.sizing.layouts import (StaticMarginBand, layout_spec, lift_boom_geometry, tail_arm_m,
-                                     tail_boom_diameter_m)
+from src.tools.sizing.layouts import (TAIL_BOOM_START_FRACTION, StaticMarginBand, layout_spec, lift_boom_geometry,
+                                     tail_arm_m, tail_boom_diameter_m)
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.pod_shape import PodShape
@@ -153,7 +153,7 @@ def test_tail_booms_reject_empty_surfaces() -> None:
     from src.tools.aero_cad.layout import _tail_booms
 
     with pytest.raises(ValueError, match="no tail surfaces"):
-        _tail_booms(layout_spec("pod_boom_tractor"), 1.0, 0.1, ())
+        _tail_booms(layout_spec("pod_boom_tractor"), PodShape.round_pod(0.1, 1.0), ())
 
 
 # ---------------------------------------------------------------- static-margin band ---
@@ -439,7 +439,7 @@ def test_sizing_gear_puts_the_pusher_disc_at_the_boom_end() -> None:
 
     g, spec = _vtail_geometry(), layout_spec(VTAIL)
     (boom,) = mm.sizing_booms(g, spec, 0.0)
-    boom_end = mm.TAIL_BOOM_START_FRACTION * g.fuselage_length_m + boom.length_m
+    boom_end = TAIL_BOOM_START_FRACTION * g.fuselage_length_m + boom.length_m
     diameter = mm.PROP_TO_FUSELAGE_DIAMETER_RATIO * g.fuselage_diameter_m
     _, _, x_ac = mm._default_station_wing_m(g)
     x_cg = x_ac - spec.static_margin.target * g.mean_chord_m
@@ -558,7 +558,7 @@ def test_sizing_books_the_pusher_boom_whenever_the_layout_builds_it() -> None:
     assert mm._tail_boom_end_m(g, spec) < g.fuselage_length_m
     assert mm.sizing_booms(g, dataclasses.replace(spec, propeller="tractor_nose"), 0.0) == ()  # tail on the pod
     (boom,) = mm.sizing_booms(g, spec, 0.0)  # but the pusher's boom carries the motor
-    start = mm.TAIL_BOOM_START_FRACTION * g.fuselage_length_m
+    start = TAIL_BOOM_START_FRACTION * g.fuselage_length_m
     assert boom.length_m == pytest.approx(mm._tail_boom_end_m(g, spec) - start)
 
 

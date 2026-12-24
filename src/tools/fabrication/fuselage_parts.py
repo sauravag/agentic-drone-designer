@@ -100,6 +100,7 @@ from src.tools.fabrication.wing_retention import (
     check_clear_of_outlines,
     check_head_clear,
 )
+from src.tools.sizing.layouts import tail_cone_mount_m
 from src.tools.sizing.pod_shape import EMPTY_SECTION, PodSection
 
 FORMER_PITCH_M: Final[float] = 0.12
@@ -256,7 +257,7 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
 
 
 def _boom_mount_stations(layout: AircraftLayout, settings: FabricationSettings) -> tuple[float, ...]:
-    """BM-1 at the boom root + t, BM-2 at the aft-most station whose aft face keeps a MIN_WEB_M rim round the
+    """BM-1 where the tail cone first holds the boom + t, BM-2 at the aft-most station whose aft face keeps a MIN_WEB_M rim round the
     stock boom tube hole (the tail cone narrows aft)."""
     boom = layout.tail_boom
     if boom is None:
@@ -268,7 +269,7 @@ def _boom_mount_stations(layout: AircraftLayout, settings: FabricationSettings) 
         inner = layout.pod.section_at(x + t).inset(cover)
         return min(inner.half_width_m, inner.half_height_m) - hole / 2.0 - abs(boom.z_m) - abs(boom.y_m) >= MIN_WEB_M
 
-    first = boom.x_start_m + t
+    first = tail_cone_mount_m(layout.pod) + t
     lower: PodSide = "height" if layout.pod.height_m <= layout.pod.width_m else "width"  # which side sets the rim
     if not has_rim(first):
         raise KitUnavailable(f"BM-1: the tail cone is too thin for the {hole * 1e3:.0f} mm boom hole", grows=lower)

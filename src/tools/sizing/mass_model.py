@@ -28,7 +28,6 @@ from src.tools.sizing.layouts import (
     HTAIL_ASPECT_RATIO,
     HTAIL_TAPER_RATIO,
     QUARTER_CHORD,
-    TAIL_BOOM_START_FRACTION,
     VTAIL_ASPECT_RATIO,
     VTAIL_PAIR_ASPECT_RATIO,
     VTAIL_TAPER_RATIO,
@@ -41,6 +40,7 @@ from src.tools.sizing.layouts import (
     pusher_tail_gap_m,
     tail_arm_m,
     tail_boom_diameter_m,
+    tail_boom_root_m,
     trapezoid_mac_m,
     trapezoid_root_chord_m,
 )
@@ -279,13 +279,13 @@ def _tail_boom_end_m(geom: Geometry, spec: LayoutSpec, propeller_diameter_m: Opt
 def sizing_booms(geom: Geometry, spec: LayoutSpec, rotor_diameter_m: float,
                  propeller_diameter_m: Optional[float] = None) -> tuple[BoomSet, ...]:
     """The boom tubes the sizing books, estimated at DEFAULT_WING_STATION exactly as the CAD layout places them:
-    a centre tail boom from TAIL_BOOM_START_FRACTION of the pod to `_tail_boom_end_m` (when `has_tail_boom`), and
+    a centre tail boom from its root (`tail_boom_root_m`) to `_tail_boom_end_m` (when `has_tail_boom`), and
     two lift booms when there are lift rotors (`rotor_diameter_m` > 0)."""
     if spec.booms != "centre":
         raise ValueError(f"no boom estimate for {spec.booms!r} booms yet")
     tail_end: float = _tail_boom_end_m(geom, spec, propeller_diameter_m)
     root, x_le, x_ac = _default_station_wing_m(geom)
-    start: float = TAIL_BOOM_START_FRACTION * geom.fuselage_length_m
+    start: float = tail_boom_root_m(geom.pod)
     tail: tuple[BoomSet, ...] = (
         (BoomSet(1, tail_end - start, tail_boom_diameter_m(geom.fuselage_diameter_m), "tail_boom"),)
         if has_tail_boom(spec, start, tail_end, geom.fuselage_length_m) else ()

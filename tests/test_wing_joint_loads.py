@@ -6,12 +6,14 @@ import dataclasses
 import math
 from types import SimpleNamespace
 from typing import Final
+from unittest import mock
 
 import pytest
 
 pytest.importorskip("build123d")
 from src.schemas.fabrication import DEFAULT_FABRICATION, PSI_TO_PA
 from src.schemas.state import SizingOutput
+from src.tools.aero_cad import layout as layout_module
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication import load_case_basis as basis
@@ -22,6 +24,7 @@ from src.tools.fabrication.tubes import NOMINAL_PIN, SparPlan, plate_loads
 from src.tools.fabrication.wing_joint_loads import WINGTIP_BASIS, JointCase, joint_cases
 from src.tools.fabrication.wing_parts import socket_axis_m
 from src.tools.fabrication.yaw_inertia import mass_pieces, wing_shares, yaw_gyration
+from src.tools.sizing.layouts import tail_cone_mount_m
 from src.tools.sizing.pod_record import record_of
 from src.tools.sizing.pod_shape import PodShape
 from tests.reference_designs import saved_kit_design
@@ -39,9 +42,12 @@ def _spar(layout: AircraftLayout) -> SparPlan:
 
 
 def _design(case: str, pod: PodShape) -> Design:
+    """The tail boom starts in the tail cone, as it did when OLD_CASES was written down: its place is in the yaw inertia
+    (`test_boom_root.py` has where it starts now)."""
     sizing = saved_kit_design(case)[1].model_copy(update={
         "pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m, "fuselage_length_m": pod.length_m})
-    layout = layout_from_sizing(sizing, 0.30)
+    with mock.patch.object(layout_module, "tail_boom_root_m", tail_cone_mount_m):
+        layout = layout_from_sizing(sizing, 0.30)
     return sizing, layout, _spar(layout)
 
 

@@ -34,6 +34,7 @@ from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     pusher_mount_length_m,
     pusher_tail_gap_m,
     tail_boom_diameter_m,
+    tail_boom_root_m,
     trapezoid_mac_m,
     trapezoid_root_chord_m,
 )
@@ -273,20 +274,20 @@ def tail_trailing_edge_m(tail: tuple[PlacedTailSurface, ...]) -> float:
     return max(t.planform.x_le_root_m + t.planform.root_chord_m for t in tail)
 
 
-def _tail_booms(spec: LayoutSpec, length: float, diameter_fus: float, tail: tuple[PlacedTailSurface, ...],
+def _tail_booms(spec: LayoutSpec, pod: PodShape, tail: tuple[PlacedTailSurface, ...],
                 propeller_diameter_m: float = 0.0) -> tuple[Boom, ...]:
     """The centre boom from its buried root to the tail trailing edge (plus the propeller gap for a boom-end
     pusher), when `has_tail_boom` (a boom-end pusher's disc ending up ahead of the pod's tail is a clearance
     failure, not a missing boom)."""
     if spec.booms != "centre":
         raise ValueError(f"no tail-boom placement for {spec.booms!r} booms yet")
-    start: float = TAIL_BOOM_START_FRACTION * length
+    start: float = tail_boom_root_m(pod)
     end: float = tail_trailing_edge_m(tail)
     if spec.propeller == "pusher_boom_end":
         end += pusher_tail_gap_m(propeller_diameter_m)
-    if not has_tail_boom(spec, start, end, length):
+    if not has_tail_boom(spec, start, end, pod.length_m):
         return ()  # empennage fits on the fuselage itself
-    diameter: float = tail_boom_diameter_m(diameter_fus)
+    diameter: float = tail_boom_diameter_m(pod.equivalent_diameter_m)
     return (Boom(x_start_m=start, length_m=end - start, diameter_m=diameter, y_m=0.0, z_m=0.0),)
 
 
@@ -331,11 +332,10 @@ def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_
         raise ValueError(f"wing_station {wing_station:.3f} must be within [{lo}, {hi}] of fuselage length")
     sized: PodShape = sized_pod(sizing)
     pod: PodShape = sized if min_pod is None else sized.grown_to(min_pod)
-    length, diameter = pod.length_m, pod.equivalent_diameter_m
     wing: SurfacePlanform = _main_wing(sizing, wing_station, pod)
     tail = _place_tail(sizing, wing)
     spec: LayoutSpec = layout_spec(sizing.airframe_layout)
-    tail_booms = _tail_booms(spec, length, diameter, tail, propeller_diameter_m)
+    tail_booms = _tail_booms(spec, pod, tail, propeller_diameter_m)
     is_quad: bool = sizing.airframe_topology == "quadplane_vtol"
     booms, rotors = _vtol_arrangement(sizing, wing, pod.width_m) if is_quad else ((), ())
     return AircraftLayout(

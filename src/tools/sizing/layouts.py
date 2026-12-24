@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Final, Literal
 
+from src.tools.sizing.pod_shape import PodShape
+
 
 BoomName = Literal["tail_boom", "lift_booms"]
 
@@ -64,7 +66,15 @@ WING_Z_FRACTION: Final[float] = 0.25  # wing root height above a ROUND pod's axi
 # kit's tail ribs both use it.
 TAIL_AIRFOIL_NAME: Final[str] = "naca0010"
 DEFAULT_WING_STATION: Final[float] = 0.30  # wing-root LE position, fraction of fuselage length
-TAIL_BOOM_START_FRACTION: Final[float] = 0.9  # boom root buried in the tail cone
+TAIL_BOOM_START_FRACTION: Final[float] = 0.9  # boom root buried in the tail cone (`tail_cone_mount_m`)
+# A flat pod's boom starts further in (`tail_boom_root_m`), where a mount as large as the full section holds it.
+BOOM_MOUNT_SHEETS: Final[int] = 5  # four rings of collar and the bulkhead behind them, 3 mm each
+BOOM_MOUNT_SHEET_M: Final[float] = 0.003
+BOOM_ROOT_AHEAD_M: Final[float] = 0.002  # the boom's end sticks out of the collar, where its glue can be seen
+BOOM_ROOT_BASIS: Final[str] = (
+    "stand-in, 2026-12-24, checked by `fabrication.boom_end`: a 12 mm collar (the study of the pod's ends, section 3), "
+    "its 3 mm bulkhead ending with the pod's full section, and 2 mm of boom ahead of it. On g1 and g1_vtail that is 90 "
+    "and 101 mm further in than the tail cone's mount; the study asked for 80 to 105")
 TAIL_BOOM_DIAMETER_FRACTION: Final[float] = 0.25  # of fuselage diameter
 MIN_BOOM_DIAMETER_M: Final[float] = 0.02
 ROTOR_CLEARANCE_FRACTION: Final[float] = 0.10  # gap to wing/fuselage, fraction of rotor diameter
@@ -130,6 +140,20 @@ def trapezoid_mac_m(root_chord_m: float, taper_ratio: float) -> float:
     """Mean aerodynamic chord of a straight trapezoid."""
     lam: float = taper_ratio
     return 2.0 / 3.0 * root_chord_m * (1.0 + lam + lam**2) / (1.0 + lam)
+
+
+def tail_cone_mount_m(pod: PodShape) -> float:
+    """Where the tail cone first holds the boom: the front of its mount there. A round pod's boom starts there."""
+    return TAIL_BOOM_START_FRACTION * pod.length_m
+
+
+def tail_boom_root_m(pod: PodShape) -> float:
+    """Where the centre tail boom starts, the one owner of that station (sizing's booms and the CAD layout read it).
+    It has nothing to do with where the pod ends. In a flat pod it is the front end of the mount in the full section
+    (`fabrication.boom_mounts`)."""
+    if pod.is_round:
+        return tail_cone_mount_m(pod)
+    return pod.constant_section_m[1] - BOOM_MOUNT_SHEETS * BOOM_MOUNT_SHEET_M - BOOM_ROOT_AHEAD_M
 
 
 def tail_boom_diameter_m(fuselage_diameter_m: float) -> float:
