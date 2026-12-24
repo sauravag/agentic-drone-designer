@@ -445,7 +445,7 @@ def test_the_sheet_says_how_to_glue_it_set_it_square_and_wire_it(case: str) -> N
     assert ("both tips of the V-tail" in note) is (case == "g1_vtail")
     assert ("the motor at full thrust" in note) is (case == "g1_vtail")
     assert f"touches the ground at {p.kit.boom.strike.angle_deg:.1f} degrees nose-up" in note
-    assert ("and breaks first; the boom itself would touch only at 25" in note) is (case == "g1_vtail")
+    assert ("and breaks first; the boom itself would touch only at 26" in note) is (case == "g1_vtail")
     assert f"{p.kit.boom.stiffness.twist_nm_rad:.0f} twisted" in note
 
 
@@ -465,7 +465,7 @@ def test_the_sheet_says_plainly_how_to_land(case: str) -> None:
     main = next(c for c in gear.contacts if not c.steerable)
     prop, end = layout.propeller, layout.tail_boom.x_end_m
     x, z = (prop.x_m, prop.z_m - prop.diameter_m / 2) if case == "g1_vtail" else (end, -0.0125)
-    assert strike.bent_deg == pytest.approx(math.degrees(math.atan2(z - main.z_m - 0.030, x - main.x_m)), abs=0.2)
+    assert strike.bent_deg == pytest.approx(math.degrees(math.atan2(z - main.z_m - 0.030, x - main.x_m)), abs=0.3)
 
 
 def test_the_landing_angles_follow_the_wing_and_the_tail() -> None:

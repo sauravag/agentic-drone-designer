@@ -1065,6 +1065,26 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >   station. That is about a fifth on the safe side.
 > - `wing_parts.py` has lost its tail to `tail_parts.py` (a pure move).
 
+### Task 11d: The fin and the V-tail the right way round
+
+The user, 2026-12-24: "The rudder should be vertical on the back end and slanting on the front end."
+
+> **As built (2026-12-24)**
+> - On flat pods the fin and both V-tail panels have an upright trailing edge (square to the boom, in the panel's own plane)
+>   and a leading edge that slants back. Area, span, taper and the aerodynamic centre at the arm stay. Horizontal tail,
+>   wing and every round pod's design are as they were, byte for byte.
+> - **One rule:** `layouts.tail_sweep_deg(pod, dihedral, ...)`. **One reader's door:** `SurfacePlanform.x_le_at(s)`; no code
+>   may add a chord to `x_le_root_m` at any station but the root.
+> - The hinge stays at 65 % of the chord, as OpenVSP has it: one straight line, 6.7 degrees off upright on g1's rudder and
+>   5.0 on the V-tail.
+> - The boom ends sooner, 3 mm behind the edge (`BOOM_PAST_TAIL_M`): with its end in the plane of the edge OpenVSP loses
+>   fin and horizontal tail when it trims the hull.
+> - g1: wing at 0.385, boom 362 mm (392), margin 0.110. g1_vtail: 0.44, 412 mm (446), 0.109. Both ready. OpenVSP's stored
+>   neutral points: g1 0.2055 chords and 5.70 a radian (0.206, 5.70), g1_vtail 0.226 and 5.83 (0.237, 5.86).
+> - **For Task 12:** the smaller tail with its longer arm goes through the same rule. On g1 the fin's root now starts right
+>   behind the pod (1 mm): the longer arm gives the wires' hole its room back (4 mm of way are left for it now).
+> - The lift slope and the flutter formulas know no sweep. By Helmbold's with the half chord's sweep it is under 0.5 %.
+
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 
 **Files:**

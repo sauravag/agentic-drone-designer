@@ -22,8 +22,8 @@ TRIM_BASIS: Final[str] = (
     "wing and tail by Helmbold's lift slope, the section's zero-lift angle and moment by NeuralFoil at the cruise "
     "Reynolds number, the downwash of an elliptic wing far behind it, 2 CL / (pi AR), the pod by the kit's own "
     "fuselage term, the balance point the design's target margin ahead of the neutral point, that one with a tail "
-    "without losses, as OpenVSP has it for the packer. OpenVSP itself asks for 1.5 degrees a panel on g1_vtail and "
-    "about 2.2 on g1 (2026-12-24, stations 0.44 and 0.38)")
+    "without losses, as OpenVSP has it for the packer. OpenVSP itself asks for "
+    "1.7 degrees a panel on g1_vtail and 2.0 on g1 (2026-12-24, upright tails, stations 0.44 and 0.385)")
 
 
 @dataclass(frozen=True)
