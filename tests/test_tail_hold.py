@@ -328,8 +328,9 @@ def test_without_room_ahead_of_the_tail_the_leads_come_out_at_the_boom_s_end() -
     assert "for the leads" not in str(kit.tail.fault)
 
 
-def test_a_pusher_without_room_for_the_leads_is_refused() -> None:
-    """The motor's plate closes the boom's rear end, so a hole is the only way out."""
+def test_a_pusher_s_leads_come_out_behind_the_tail_or_not_at_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The motor's plate closes the boom's rear end, so a hole is the only way out: ahead of the tail, or else between
+    its rearmost hole and the motor's clamp, 3 mm of plywood."""
     built = flat_kit("g1_vtail")
     pod = built.layout.pod
     longer = dataclasses.replace(built.layout, pod=PodShape.flat(pod.width_m, pod.height_m, pod.length_m + 0.2,
@@ -337,10 +338,18 @@ def test_a_pusher_without_room_for_the_leads_is_refused() -> None:
     holds, _ = tail_holds(built.kit, built.layout, S)
     near, far = tail_words.lead_holes_mm(holds, longer)
     assert far < near
-    found = tail_hold.with_tail(built.kit, built.sizing, longer, built.components, S)
-    assert "no place on the boom for the holes of the leads" in str(found.tail.fault)
-    said = tail_words._lead_words(holds, longer)
-    assert "rear end and run forward" not in said and "Do not build" in said
+    first, last = tail_words.rear_holes_mm(holds, S)
+    end = holds[0].boom.start_m[0] + holds[0].boom.length_m
+    rearmost = max(at.pin.start_m[0] for at in holds)
+    assert first == pytest.approx(3.0 + 5.0 + 3.0) and last == pytest.approx(1e3 * (end - rearmost - 0.0015 - 0.033))
+    said = tail_words._lead_words(holds, longer, S)
+    assert f"its middle {first:.0f} to {last:.0f} mm from the boom's rear end" in said and "behind the tail" in said
+    assert "at its rear end" not in said and last - first > 20.0
+    assert "for the leads" not in str(tail_hold.with_tail(built.kit, built.sizing, longer, built.components, S).tail.fault)
+    monkeypatch.setattr(tail_words, "LEAD_CLEAR_M", 0.2)
+    refused = tail_hold.with_tail(built.kit, built.sizing, longer, built.components, S)
+    assert "no place on the boom for the holes of the leads" in str(refused.tail.fault)
+    assert "Do not build" in tail_words._lead_words(holds, longer, S)
     assert "for the leads" not in str(built.kit.tail.fault)
 
 

@@ -158,7 +158,7 @@ def with_tail(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     holds, loose = tail_holds(kit, layout, settings)
     loose = (*loose, *(f"the spar {at.spar.label} is hollow where the boom's walls press it" for at in holds
                        if not at.has_rod))
-    closed = lead_fault(holds, layout) if holds else None
+    closed = lead_fault(holds, layout, settings) if holds else None
     loose = loose if closed is None else (*loose, closed)
     if loose or not holds:
         return dataclasses.replace(kit, tail=MountReport((), (fault((), loose or ("the kit has no tail",)) or "",)))

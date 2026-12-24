@@ -91,21 +91,38 @@ def lead_holes_mm(holds: Sequence[PanelHold], layout: AircraftLayout) -> tuple[f
     return nearest, (end - layout.pod.length_m - POD_CLEAR_M - 0.5 * WIRE_HOLE_M) * MM_PER_M
 
 
-def lead_fault(holds: Sequence[PanelHold], layout: AircraftLayout) -> Optional[str]:
-    """Why the leads of a pusher's tail servos can't leave the boom: the motor's plate closes its rear end, so they need
-    a hole ahead of the tail. None where there is room, or an open end."""
-    near, far = lead_holes_mm(holds, layout)
-    if far >= near or not layout.propeller.is_pusher:
+def rear_holes_mm(holds: Sequence[PanelHold], settings: FabricationSettings) -> tuple[float, float]:
+    """The same behind the tail of a pusher, whose motor's plate closes the boom's end: clear of the plate's clamp, and
+    LEAD_CLEAR_M of whole wall behind the tail's rearmost hole."""
+    rear = min(_round_mm(rod, at.boom, way)[0] - 0.5 * rod.tube.od_m * MM_PER_M
+               for at in holds for rod in (at.spar, at.pin) for way in (1.0, -1.0))
+    clamp_m = settings.sheet_for("clamp").thickness_m
+    return (clamp_m + POD_CLEAR_M + 0.5 * WIRE_HOLE_M) * MM_PER_M, rear - (LEAD_CLEAR_M + 0.5 * WIRE_HOLE_M) * MM_PER_M
+
+
+def lead_fault(holds: Sequence[PanelHold], layout: AircraftLayout, settings: FabricationSettings) -> Optional[str]:
+    """Why the leads of a pusher's tail servos can't leave the boom: no room for a hole ahead of the tail or behind it,
+    and the motor's plate closes the boom's end. None where they can."""
+    (near, far), (first, last) = lead_holes_mm(holds, layout), rear_holes_mm(holds, settings)
+    if far >= near or last >= first or not layout.propeller.is_pusher:
         return None
-    return ("there is no place on the boom for the holes of the leads of the tail's servos between the pod and the tail, "
-            f"which lacks {near - far:.0f} mm, and the motor's plate closes the boom's rear end")
+    return ("there is no place on the boom for the holes of the leads of the tail's servos, which lack "
+            f"{near - far:.0f} mm ahead of the tail and {first - last:.0f} mm behind it, and the motor's plate closes the "
+            "boom's rear end")
 
 
-def _lead_words(holds: Sequence[PanelHold], layout: AircraftLayout) -> str:
+def _lead_words(holds: Sequence[PanelHold], layout: AircraftLayout, settings: FabricationSettings) -> str:
     near, far = lead_holes_mm(holds, layout)
-    closed = lead_fault(holds, layout)
+    closed = lead_fault(holds, layout, settings)
     if closed is not None:
         return f" Do not build this tail: {closed}."
+    if far < near and layout.propeller.is_pusher:
+        first, last = rear_holes_mm(holds, settings)
+        return (" The leads of the tail's servos leave the boom behind the tail, for ahead of it there is no room: one "
+                f"hole of {WIRE_HOLE_M * MM_PER_M:.0f} mm at most on each side, its middle {first:.0f} to {last:.0f} mm "
+                "from the boom's rear end, clear of the motor's clamp and at least "
+                f"{LEAD_CLEAR_M * MM_PER_M:.0f} mm of whole wall behind the tail's own holes. Each lead runs forward along "
+                "the boom's underside, taped down, and through the 4 mm hole in the root rib to its servo.")
     if far < near:
         return (" The leads of the tail's servos leave the boom at its rear end and run forward along its underside to the "
                 "root ribs: between the pod and the tail there is no room for a hole that is "
@@ -174,7 +191,7 @@ def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: Siz
             "pin through the boom until they stand out a millimetre on the far side, with slow epoxy in both walls, "
             f"in the ribs and in the gap between rib and boom, and leave a fillet round each.{shared} Pull the wires "
             f"past the spars afterwards: each quarter of the bore lets {quarter_mm(holds):.1f} mm "
-            f"through.{_angle_words(holds, sizing, layout)}{_lead_words(holds, layout)}"
+            f"through.{_angle_words(holds, sizing, layout)}{_lead_words(holds, layout, settings)}"
             f"{_test_words(holds, sizing, layout, settings)}{REPAIR} Checked "
             f"with each panel's greatest load and its control at the stop: "
             f"{'every check passes' if tabs.passes(found) else 'not every check passes'}, the worst at "
