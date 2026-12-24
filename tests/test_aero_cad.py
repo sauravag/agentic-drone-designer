@@ -15,7 +15,7 @@ build123d = pytest.importorskip("build123d")
 
 from src.schemas.components import SelectedBOM  # noqa: E402
 from src.tools.aero_cad import (build, cad_packer, clearance, components, mass_properties, placed, stability,  # noqa: E402
-                                structure)
+                                sliders, structure)
 from src.tools.aero_cad.airfoil_geometry import camber_at, load_airfoil, write_selig_dat  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.electrical.avionics_set import airspeed_allowance_kg  # noqa: E402
@@ -394,10 +394,10 @@ def test_a_flat_pods_tank_is_a_box_holding_the_same_fuel(designs: dict) -> None:
 def test_only_parts_inside_a_flat_pods_width_and_height_block_the_sliders(g1_layout: AircraftLayout) -> None:
     lay = _on_pod(g1_layout, FLAT_POD)  # half width 58 mm, half height 48.5 mm; equivalent radius 59.6 mm
     side, size = 0.010, (0.02, 0.02, 0.02)
-    assert cad_packer._reaches_into_pod(_box(size, (0.34, 0.0, 0.0485 + side - 0.001)), lay)
-    assert not cad_packer._reaches_into_pod(_box(size, (0.34, 0.0, 0.0485 + side + 0.001)), lay)  # stands on the top
-    assert cad_packer._reaches_into_pod(_box(size, (0.34, 0.057, 0.0)), lay)
-    assert not cad_packer._reaches_into_pod(_box(size, (0.34, 0.059, 0.0)), lay)
+    assert sliders.reaches_into_pod(_box(size, (0.34, 0.0, 0.0485 + side - 0.001)), lay)
+    assert not sliders.reaches_into_pod(_box(size, (0.34, 0.0, 0.0485 + side + 0.001)), lay)  # stands on the top
+    assert sliders.reaches_into_pod(_box(size, (0.34, 0.057, 0.0)), lay)
+    assert not sliders.reaches_into_pod(_box(size, (0.34, 0.059, 0.0)), lay)
 
 
 def test_ribs_start_at_a_flat_pods_side(g1_layout: AircraftLayout) -> None:
