@@ -267,8 +267,9 @@ def test_the_sheet_says_how_to_build_and_how_to_land() -> None:
     assert "Every check of the way from the foam to the pod passes, the tightest at 0." in build
     land = next(n for n in notes if n.startswith("Belly landing"))
     for words in ("come down level to 5° nose-up", "x = 454 to 514 mm", "about 23 g at any of these attitudes",
-                  "a sideways skid", "the battery's tray and strap", "the camera's mount", "half the peak"):
+                  "a sideways skid", "the camera's mount", "half the peak", "trays have a note of their own"):
         assert words in land
+    assert "tray and strap" not in land  # `slider_mounts` checks them
     order = next(n for n in notes if n.startswith("Order of assembly"))
     assert order.index("BK-R") < order.index("BC-R1a") < order.index("BP-1a") < order.index("once the stringers")
 
