@@ -10,7 +10,7 @@ NonNegativeFinite = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
 
 class PodRecord(BaseModel):
-    """The pod's full section (width, height, corner radius) and its length. A round pod has equal sides and a corner
+    """The pod's full section (width, height, corner radius), its length and its nose. A round pod has equal sides and a corner
     radius of half of them."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -19,11 +19,15 @@ class PodRecord(BaseModel):
     height_m: PositiveFinite
     corner_radius_m: PositiveFinite
     length_m: PositiveFinite
+    nose_radius_m: NonNegativeFinite = 0.0  # of a blunt nose's edges; 0 is a pointed nose
 
     @model_validator(mode="after")
     def _corner_fits_the_section(self) -> "PodRecord":
         if self.corner_radius_m > 0.5 * min(self.width_m, self.height_m):
             raise ValueError(f"corner radius {self.corner_radius_m} m is more than half the pod's smaller side "
+                             f"({self.width_m} x {self.height_m} m)")
+        if self.nose_radius_m >= 0.5 * min(self.width_m, self.height_m):
+            raise ValueError(f"a blunt nose of {self.nose_radius_m} m radius does not fit the pod's section "
                              f"({self.width_m} x {self.height_m} m)")
         return self
 

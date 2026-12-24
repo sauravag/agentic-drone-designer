@@ -11,7 +11,7 @@ from src.tools.sizing.wing_seat import WingJoint
 
 def record_of(shape: PodShape) -> PodRecord:
     return PodRecord(width_m=shape.width_m, height_m=shape.height_m, corner_radius_m=shape.corner_radius_m,
-                     length_m=shape.length_m)
+                     length_m=shape.length_m, nose_radius_m=shape.nose_radius_m)
 
 
 def joint_record_of(joint: WingJoint) -> WingJointRecord:
@@ -28,7 +28,7 @@ def wing_joint_of(sizing: SizingOutput) -> Optional[WingJoint]:
 
 
 def _shape_of(record: PodRecord) -> PodShape:
-    return PodShape(record.width_m, record.height_m, record.corner_radius_m, record.length_m)
+    return PodShape(record.width_m, record.height_m, record.corner_radius_m, record.length_m, record.nose_radius_m)
 
 
 def _old_round_pod(diameter_m: Optional[float], length_m: Optional[float]) -> Optional[PodShape]:

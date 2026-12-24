@@ -16,7 +16,7 @@ from src.schemas.requirements import EPP_WING
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.root_blend import blend_span_weight, check_root_scale, scaled_section
 from src.tools.sizing.layouts import BoomSet
-from src.tools.sizing.pod_shape import PodShape
+from src.tools.sizing.pod_shape import NOSE_DRAG_COEFFICIENT, PodShape
 
 RE_LOW_MAX: Final[float] = 3e5  # below: SD7037
 RE_MID_MAX: Final[float] = 1e6  # up to (inclusive): MH 32; above: NACA 4415
@@ -229,11 +229,16 @@ def corner_drag_factor(pod: PodShape) -> float:
                  / fuselage_form_factor(fineness, ROUND_CORNER_TO_WIDTH))
 
 
+def nose_drag_area_m2(pod: PodShape) -> float:
+    """What a blunt nose adds to the pod's drag area (before the misc factor); 0 for a pointed one."""
+    return NOSE_DRAG_COEFFICIENT * pod.full_section.area_m2 if pod.has_blunt_nose else 0.0
+
+
 def fuselage_drag_area_m2(pod: PodShape, reynolds: float) -> float:
     """Skin-friction drag area of the pod (before the misc factor): Cf(Re on its length) x Raymer's FF at the fineness
-    of its equivalent diameter x the corner factor x its wetted area."""
+    of its equivalent diameter x the corner factor x its wetted area, and a blunt nose's own drag."""
     form_factor: float = body_form_factor(_pod_fineness(pod)) * corner_drag_factor(pod)
-    return turbulent_skin_friction(reynolds) * form_factor * pod.wetted_area_m2
+    return turbulent_skin_friction(reynolds) * form_factor * pod.wetted_area_m2 + nose_drag_area_m2(pod)
 
 
 def fuselage_drag_ratio(pod: PodShape, reynolds: float, wing_area_m2: float) -> float:

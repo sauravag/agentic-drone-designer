@@ -264,7 +264,8 @@ class _FlatDesign:
         """The smallest pod for the contents that is at least so wide and so high, and never smaller than sizing's."""
         contents = components.pod_contents(self.sizing, self.bom)
         pod = pod_for(contents, kit_eligible(self.sizing), min_width_m=width_m).grown_to(sized_pod(self.sizing))
-        return pod if height_m <= pod.height_m else PodShape.flat(pod.width_m, height_m, pod.length_m)
+        return pod if height_m <= pod.height_m else PodShape.flat(pod.width_m, height_m, pod.length_m,
+                                                                             pod.nose_radius_m)
 
 
 def _slider_refusal(design: _FlatDesign, pod: PodShape) -> Optional[PodRefusal]:
@@ -416,7 +417,8 @@ def overwrap_free_pod(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricat
         if built.width_m <= _FlatDesign(sizing, bom, settings, False).pod_at().width_m + POD_DIAMETER_TOLERANCE_M:
             return built
         free = kit_pod(sizing, bom, settings, anchor_m, fit_overwrap=False).pod
-        return PodShape.flat(min(free.width_m, built.width_m), built.height_m, built.length_m)
+        return PodShape.flat(min(free.width_m, built.width_m), built.height_m, built.length_m,
+                             built.nose_radius_m)
     start = pod_search_start_m(sizing, bom, anchor_m)
     narrower_m = built.width_m - POD_DIAMETER_TOLERANCE_M
     if not kit_eligible(sizing) or narrower_m < start:

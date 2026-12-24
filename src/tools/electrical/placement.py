@@ -270,8 +270,9 @@ def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: fl
                 if all(x + half + gap <= b0 or x - half >= b1 + gap for half, (_, b0, b1) in reach)]
     free = free_between(lo, hi)
     if not free and not layout.pod.is_round:
-        free = (free_between(lo, hi, 0.5 * GPS_MAST_SIDE_M)
-                or free_between(layout.pod.breaks[0][0] + half_m, lo))
+        free = free_between(lo, hi, 0.5 * GPS_MAST_SIDE_M)
+        if not free and not layout.pod.has_blunt_nose:  # whose front edges are too round for a foot
+            free = free_between(layout.pod.breaks[0][0] + half_m, lo)
     if not free:
         names = ", ".join(f"{what} {b0:.3f}-{b1:.3f} m" for what, b0, b1 in bands)
         raise AvionicsPlacementError(

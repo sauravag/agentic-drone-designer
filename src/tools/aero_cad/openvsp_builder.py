@@ -30,7 +30,6 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil, write_selig_dat
 from src.tools.aero_cad.layout import (
     AILERON_CHORD_FRACTION,
     AILERON_ETA,
-    FUSELAGE_PROFILE,
     TAIL_CONTROL_CHORD_FRACTION,
     TAIL_CONTROL_ETA,
     AircraftLayout,
@@ -47,7 +46,8 @@ from src.tools.aero_cad.stability import (
     VspaeroCases,
     derive_stability,
 )
-from src.tools.sizing.aero_model import corner_drag_factor, surface_drag_factor, with_surface_drag_factor
+from src.tools.sizing.aero_model import (corner_drag_factor, nose_drag_area_m2, surface_drag_factor,
+                                         with_surface_drag_factor)
 from src.tools.sizing.pod_shape import PodSection
 from src.tools.sizing.topology import surface_laminar_fraction
 
@@ -211,15 +211,16 @@ def _shape_section(surf: str, index: int, section: PodSection) -> None:
 
 
 def _add_fuselage(layout: AircraftLayout) -> str:
+    profile = layout.pod.profile
     fid: str = vsp.AddGeom("FUSELAGE")
     vsp.SetGeomName(fid, "Fuselage")
     vsp.SetParmVal(fid, "Length", "Design", layout.fuselage_length_m)
     surf = vsp.GetXSecSurf(fid, 0)
-    while vsp.GetNumXSec(surf) - 2 < len(FUSELAGE_PROFILE):  # keep the nose and tail points closed
+    while vsp.GetNumXSec(surf) - 2 < len(profile):  # keep the nose and tail points closed
         vsp.InsertXSec(fid, 1, vsp.XS_CIRCLE)
-    if vsp.GetNumXSec(surf) - 2 != len(FUSELAGE_PROFILE):
-        raise AeroAnalysisError(f"fuselage has {vsp.GetNumXSec(surf) - 2} interior sections, profile needs {len(FUSELAGE_PROFILE)}")
-    for i, (x_frac, scale) in enumerate(FUSELAGE_PROFILE, start=1):
+    if vsp.GetNumXSec(surf) - 2 != len(profile):
+        raise AeroAnalysisError(f"fuselage has {vsp.GetNumXSec(surf) - 2} interior sections, profile needs {len(profile)}")
+    for i, (x_frac, scale) in enumerate(profile, start=1):
         _shape_section(surf, i, layout.pod.full_section.scaled(scale))
         vsp.SetParmVal(vsp.GetXSecParm(vsp.GetXSec(surf, i), "XLocPercent"), x_frac)
     vsp.Update()
@@ -563,6 +564,7 @@ def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude
     cond: FlightCondition = flight_condition(layout, sizing, cruise_altitude_m, temperature_offset_c)
     cases, ref = run_vspaero(model, cond, out_dir / "vspaero")
     cd0: float = parasite_cd0(model, cond, sizing.wing_material, pod_factor=corner_drag_factor(layout.pod))
+    cd0 += nose_drag_area_m2(layout.pod) / sizing.wing_area_m2  # ParasiteDrag knows no blunt nose
     fused: str = ensure_whole_oml(model, layout, step)
     if sizing.cl_cruise is None:
         raise AeroAnalysisError("the sizing record predates the same-CL L/D check; re-run the sizing")

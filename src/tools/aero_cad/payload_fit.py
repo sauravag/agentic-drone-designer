@@ -229,7 +229,7 @@ def _overwrap_split(sizing: SizingOutput, bom: SelectedBOM, grown: PodSize) -> t
         return grown, None
     diameter: float = growth.pod_without_m
     if not grown.is_round:
-        return PodShape.flat(diameter, grown.height_m, grown.length_m), growth.pod_m
+        return PodShape.flat(diameter, grown.height_m, grown.length_m, grown.nose_radius_m), growth.pod_m
     length: float = max(required_fuselage_length_m(sizing, bom, diameter), sized_pod(sizing).length_m)
     return PodShape.round_pod(diameter, length), growth.pod_m
 

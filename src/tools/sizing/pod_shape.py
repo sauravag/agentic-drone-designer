@@ -1,6 +1,9 @@
 """The one description of the pod's shape: its width, height, rounded corners and length (SI, x aft from the nose,
 y right, z up from the pod's axis). Every subsystem that needs the pod's size reads it from here.
 
+A flat pod on wheels with a camera under its nose has a blunt one (`nose_radius_m`): full from that radius on, where the
+firewall stands, its front edges rounded to it. Every other pod's nose is pointed (`POD_PROFILE`).
+
 A round pod is the case of equal sides whose corner radius is half the side. Its results take exact branches, so a
 design saved with a round pod keeps every figure to the last bit. That is also why the profile is read with
 `np.interp`: the same formula written out in Python differs from it in the last bit on some machines.
@@ -25,6 +28,28 @@ POD_WETTED_FACTOR_BASIS: Final[str] = (
     "along the length is 0.8375")
 POD_CORNER_RADIUS_FRACTION: Final[float] = 0.125
 POD_CORNER_RADIUS_BASIS: Final[str] = "stand-in: a design choice (a flat pod's corner radius over its smaller side)"
+
+
+# ------------------------------------------------------------------------------------------- the blunt nose ---
+BLUNT_NOSE_RADIUS_M: Final[float] = 0.022
+BLUNT_NOSE_RADIUS_BASIS: Final[str] = (
+    "a fifth of the width of the narrower of the two pods that have it (0.196 of 112.2 mm), as on the test van whose "
+    "drag with rounded corners is known: r/w = 0.2, NASA/TP-1999-206574, figure 6. The sides of a pod wider than it is "
+    "high are rounded a little more")
+NOSE_ARC_DEG: Final[tuple[float, ...]] = (17.5, 40.0, 65.0, 90.0)  # breaks along the quarter circle; 0 is its front
+NOSE_DRAG_COEFFICIENT: Final[float] = 0.17
+BLUNT_NOSE_DRAG_BASIS: Final[str] = (
+    "stand-in, on the full section's area, on top of the skin friction and form factor every pod has. All drag ahead of "
+    "the base of NASA's box-shaped test van with rounded front corners (configuration F, r/w = 0.2): 0.463 in all less "
+    "0.95 x 0.307 at its base, both on the base's area. NASA/TP-1999-206574, tables 1 and 2 and the text to figure 7, "
+    "read 2026-12-24. That holds the van's wheels, wheel wells and skin friction too, so it is high for a pod. But the "
+    "van has more than 20 times our Reynolds number, and flow round an edge tears off more easily at ours, so it can be low")
+
+
+def _average_scale(profile: tuple[tuple[float, float], ...]) -> float:
+    """A profile's average share of the full section over the pod's length."""
+    ends = ((0.0, 0.0), *profile, (1.0, 0.0))
+    return sum(0.5 * (a + b) * (x1 - x0) for (x0, a), (x1, b) in zip(ends, ends[1:]))
 
 
 def _half_extent_at(offset_m: float, half_along_m: float, half_across_m: float, corner_m: float) -> float:
@@ -107,6 +132,7 @@ class PodShape:
     height_m: float
     corner_radius_m: float
     length_m: float
+    nose_radius_m: float = 0.0  # 0: a pointed nose
 
     def __post_init__(self) -> None:
         sizes = (self.width_m, self.height_m, self.corner_radius_m, self.length_m)
@@ -116,15 +142,35 @@ class PodShape:
         if self.corner_radius_m > 0.5 * min(self.width_m, self.height_m):
             raise ValueError(f"the pod's corner radius {self.corner_radius_m} m is more than half its smaller side "
                              f"({self.width_m} x {self.height_m} m)")
+        if self.nose_radius_m == 0.0:
+            return
+        room_m = min(0.5 * self.width_m, 0.5 * self.height_m, POD_PROFILE[2][0] * self.length_m)
+        if not 0.0 < self.nose_radius_m < room_m or self.is_round:
+            raise ValueError(f"a blunt nose of {self.nose_radius_m} m radius needs a flat-sided pod more than twice as "
+                             f"wide and high, got {self.width_m} x {self.height_m} x {self.length_m} m")
 
     @classmethod
     def round_pod(cls, diameter_m: float, length_m: float) -> "PodShape":
         return cls(diameter_m, diameter_m, 0.5 * diameter_m, length_m)
 
     @classmethod
-    def flat(cls, width_m: float, height_m: float, length_m: float) -> "PodShape":
+    def flat(cls, width_m: float, height_m: float, length_m: float, nose_radius_m: float = 0.0) -> "PodShape":
         """A flat-sided pod with the standard corners (`POD_CORNER_RADIUS_FRACTION` of the smaller side)."""
-        return cls(width_m, height_m, POD_CORNER_RADIUS_FRACTION * min(width_m, height_m), length_m)
+        return cls(width_m, height_m, POD_CORNER_RADIUS_FRACTION * min(width_m, height_m), length_m, nose_radius_m)
+
+    @property
+    def has_blunt_nose(self) -> bool:
+        return self.nose_radius_m > 0.0
+
+    @property
+    def profile(self) -> tuple[tuple[float, float], ...]:
+        """(x / length, share of the full section) between the nose and tail points."""
+        if not self.has_blunt_nose:
+            return POD_PROFILE
+        radius, half_m = self.nose_radius_m, 0.5 * min(self.width_m, self.height_m)
+        arc = ((1.0 - math.cos(a), 1.0 - math.sin(a)) for a in map(math.radians, NOSE_ARC_DEG[:-1]))
+        nose = tuple((along * radius / self.length_m, 1.0 - inside * radius / half_m) for along, inside in arc)
+        return *nose, (radius / self.length_m, 1.0), *POD_PROFILE[2:]
 
     @property
     def is_round(self) -> bool:
@@ -138,7 +184,8 @@ class PodShape:
     @property
     def constant_section_m(self) -> tuple[float, float]:
         """Where the full section starts and ends, from the nose."""
-        return POD_PROFILE[1][0] * self.length_m, POD_PROFILE[2][0] * self.length_m
+        start_m = self.nose_radius_m if self.has_blunt_nose else POD_PROFILE[1][0] * self.length_m
+        return start_m, POD_PROFILE[2][0] * self.length_m
 
     @property
     def equivalent_diameter_m(self) -> float:
@@ -149,20 +196,26 @@ class PodShape:
 
     @property
     def wetted_area_m2(self) -> float:
-        return self.full_section.perimeter_m * self.length_m * POD_WETTED_FACTOR
+        pointed_m2: float = self.full_section.perimeter_m * self.length_m * POD_WETTED_FACTOR
+        if not self.has_blunt_nose:
+            return pointed_m2
+        return pointed_m2 * _average_scale(self.profile) / _average_scale(POD_PROFILE)  # fuller, so more skin
 
     def section_at(self, x_m: float) -> PodSection:
-        """The section `x_m` aft of the nose: the full one scaled by `POD_PROFILE`; empty outside the pod."""
+        """The section `x_m` aft of the nose: the full one scaled by `profile`; empty outside the pod."""
         fraction: float = x_m / self.length_m
         if not 0.0 <= fraction <= 1.0:
             return EMPTY_SECTION
-        scale: float = float(np.interp(fraction, _PROFILE_STATIONS, _PROFILE_SCALES))
+        stations, scales = _PROFILE_STATIONS, _PROFILE_SCALES
+        if self.has_blunt_nose:
+            stations, scales = zip((0.0, 0.0), *self.profile, (1.0, 0.0))
+        scale: float = float(np.interp(fraction, stations, scales))
         return self.full_section.scaled(scale)
 
     @property
     def breaks(self) -> tuple[tuple[float, float], ...]:
         """(x, share of the full section) where the profile turns, from nose to tail."""
-        return tuple((f * self.length_m, scale) for f, scale in POD_PROFILE)
+        return tuple((f * self.length_m, scale) for f, scale in self.profile)
 
     def corners_between(self, x0_m: float, x1_m: float) -> list[float]:
         """The profile's break stations strictly inside (x0, x1): the section changes linearly between them."""
@@ -191,15 +244,17 @@ class PodShape:
             return self
         if self.is_round:
             return PodShape.round_pod(width_m, self.length_m)
-        return PodShape.flat(width_m, self.height_m, self.length_m)
+        return PodShape.flat(width_m, self.height_m, self.length_m, self.nose_radius_m)
 
     def grown_to(self, other: "PodShape") -> "PodShape":
         """The pod with the larger of each dimension of the two. Both must be round, or both flat: a mix has no one
-        shape to grow into. A grown flat pod always has the standard corners (`flat`), whatever corners the two had."""
+        shape to grow into. A grown flat pod always has the standard corners (`flat`), whatever corners the two had, and a blunt
+        nose when one of the two has it (it is the fuller)."""
         if self.is_round != other.is_round:
             raise ValueError("a round pod cannot grow into a flat-sided one, nor a flat-sided pod into a round one")
         length: float = max(self.length_m, other.length_m)
         width: float = max(self.width_m, other.width_m)
         if self.is_round:
             return PodShape.round_pod(width, length)
-        return PodShape.flat(width, max(self.height_m, other.height_m), length)
+        return PodShape.flat(width, max(self.height_m, other.height_m), length,
+                             max(self.nose_radius_m, other.nose_radius_m))

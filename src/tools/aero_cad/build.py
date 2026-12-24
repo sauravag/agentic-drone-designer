@@ -25,7 +25,7 @@ from src.tools.aero_cad.cad_packer import (
     pack_layout,
 )
 from src.tools.aero_cad.components import required_fuselage_length_m
-from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_PROFILE, WING_STATION_BOUNDS, WING_STATION_SCAN,
+from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, WING_STATION_BOUNDS, WING_STATION_SCAN,
                                        AircraftLayout, layout_from_sizing)
 from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
@@ -57,7 +57,6 @@ JUMP_MIN_WIDTH: Final[float] = 0.01
 # references failed at a break in 1220 trials, 2026-12-23; the retry stays for layouts outside them.)
 SECTION_BREAK_CLEARANCE: Final[float] = 0.005
 RETRY_STATION_STEP: Final[float] = 0.001  # stations tried either side of an untrimmable one, nearest first
-SECTION_BREAKS: Final[tuple[float, ...]] = tuple(x for x, _ in FUSELAGE_PROFILE)
 
 
 def wing_root_clear_of_section_breaks(layout: AircraftLayout) -> bool:
@@ -65,7 +64,7 @@ def wing_root_clear_of_section_breaks(layout: AircraftLayout) -> bool:
     fuselage cross-section break, where OpenVSP cannot trim the wing into the pod."""
     wing, length = layout.wing, layout.fuselage_length_m
     edges = (wing.x_le_root_m / length, (wing.x_le_root_m + wing.root_chord_m) / length)
-    return all(abs(e - b) >= SECTION_BREAK_CLEARANCE - 1e-12 for e in edges for b in SECTION_BREAKS)
+    return all(abs(e - b) >= SECTION_BREAK_CLEARANCE - 1e-12 for e in edges for b, _ in layout.pod.profile)
 
 
 @dataclass(frozen=True)
