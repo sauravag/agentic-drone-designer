@@ -356,6 +356,33 @@ def _trim_without(geoms: Sequence[str], step: Path) -> None:
             vsp.SetSetFlag(geom, OML_SET, True)
 
 
+FIN_SUNK_M: Final[float] = 0.001
+FIN_SUNK_BASIS: Final[str] = (
+    "measured in OpenVSP 3.56, 2026-12-25: an upright fin's root begins ahead of the horizontal tail. Where it is thicker "
+    "than the boom, its open underside there lies in the very plane of the horizontal tail's leading edge, and the trim "
+    "fails. With the fin 0.5, 1, 2 or 3 mm deeper in the boom all 13 hulls of g1_hand tried close, 12 of which did not")
+
+
+def _trim_with_fin_sunk(model: VspModel, layout: AircraftLayout, step: Path) -> bool:
+    """Trim again with a flat pod's fin FIN_SUNK_M deeper in the boom, for the hull alone: the model gets it back where
+    it was. False when there is no such fin."""
+    fins = [geom for geom, tail in zip(model.tail_ids, layout.tail_surfaces) if tail.is_vertical]
+    if layout.pod.is_round or not fins:
+        return False
+    heights = [vsp.GetParmVal(geom, "Z_Rel_Location", "XForm") for geom in fins]
+
+    def put(down_m: float) -> None:
+        for geom, height in zip(fins, heights):
+            vsp.SetParmVal(geom, "Z_Rel_Location", "XForm", height - down_m)
+        vsp.Update()
+    put(FIN_SUNK_M)
+    try:
+        _trim_oml(step)
+    finally:
+        put(0.0)
+    return True
+
+
 def _boom_fallbacks(model: VspModel, layout: AircraftLayout) -> list[tuple[str, tuple[str, ...], tuple[Boom, ...]]]:
     """(name, OpenVSP geoms, tubes) of the booms to leave out of the trim, in the order to try them."""
     lift = ("lift booms", model.lift_boom_ids, layout.vtol_booms)
@@ -375,12 +402,22 @@ def ensure_whole_oml(model: VspModel, layout: AircraftLayout, step: Path) -> str
     without the booms at fault, and the CAD kernel fuses the same tubes on. The lift booms are tried first, by
     themselves: a tail that stands clear of the pod is lost without its tail boom.
 
-    Known limit: such a tail cannot be saved when its own boom is at fault, so the station is refused (an older g1_hand
-    with a long tail arm, `test_a_big_fin_on_a_thin_boom_clear_of_the_pod_is_refused_by_name`; 2026-12-23)."""
+    On a flat pod with a fin it is first asked again with the fin a millimetre deeper in the boom (FIN_SUNK_BASIS).
+
+    Known limit: a tail that stands clear of the pod cannot be saved when its own boom is at fault, so the station is
+    refused."""
     skin: float = oml_skin_m2()
     try:
         check_oml_whole(step, skin, layout)
         return ""
+    except OmlNotWatertightError as exc:
+        failure = exc
+    try:
+        if _trim_with_fin_sunk(model, layout, step):
+            check_oml_whole(step, skin, layout)
+            logger.info("[Tool] openvsp_builder: %s; trimmed with the fin %.0f mm deeper in the boom", failure,
+                        FIN_SUNK_M * 1e3)
+            return ""
     except OmlNotWatertightError as exc:
         failure = exc
     for name, geoms, booms in _boom_fallbacks(model, layout):

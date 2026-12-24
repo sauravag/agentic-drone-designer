@@ -11,7 +11,7 @@ vsp = pytest.importorskip("openvsp")
 from src.tools.aero_cad import openvsp_builder as ob  # noqa: E402
 from src.tools.aero_cad.oml import load_oml  # noqa: E402
 from src.tools.fabrication.tail_parts import tail_panels  # noqa: E402
-from tests.pod_fixtures import contents_design, flat_design, flat_layout  # noqa: E402
+from tests.pod_fixtures import FLAT_CASES, contents_design, flat_design, flat_layout  # noqa: E402
 from tests.test_nose_mount import CASES, PODS, STATIONS  # noqa: E402
 
 SPANWISE, AROUND = 41, 121
@@ -63,4 +63,16 @@ def test_openvsp_keeps_the_tail_when_it_trims_the_hull(case: str, aside: float, 
     model = ob.build_model(layout, tmp_path)
     _, step = ob.export_oml(tmp_path)
     ob.ensure_whole_oml(model, layout, step)
+    assert len(load_oml(step).solids()) == 1
+
+
+@pytest.mark.parametrize("station", (0.20, 0.30, 0.38, 0.44))
+def test_a_fin_thicker_than_its_boom_trims_too(station: float, tmp_path: Path) -> None:
+    """g1_hand: the straight fin trimmed, the upright one did not at any of these but the first."""
+    sizing, bom = contents_design("g1_hand")
+    design = flat_design(sizing, bom, FLAT_CASES["g1_hand"].pod, station)
+    layout = flat_layout(design, bom, station)
+    model = ob.build_model(layout, tmp_path)
+    _, step = ob.export_oml(tmp_path)
+    assert ob.ensure_whole_oml(model, layout, step) == ""
     assert len(load_oml(step).solids()) == 1

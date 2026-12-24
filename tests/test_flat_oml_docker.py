@@ -5,6 +5,7 @@ import dataclasses
 import math
 from pathlib import Path
 from typing import Final
+from unittest import mock
 
 import build123d as bd
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import cad_packer
+from src.tools.aero_cad import layout as layout_module
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.cad_packer import OmlNotWatertightError
 from src.tools.aero_cad.layout import WING_STATION_SCAN, AircraftLayout, layout_from_sizing
@@ -247,24 +249,25 @@ def test_the_hand_launched_g1s_long_boom_trims(station: float, tmp_path: Path) -
 
 
 @pytest.mark.parametrize("station", HAND_STATIONS)
-def test_a_big_fin_on_a_thin_boom_clear_of_the_pod_is_refused_by_name(station: float, tmp_path: Path) -> None:
-    """A known limit (2026-12-23): OpenVSP writes no solid with the saved design's fin on its boom, and without the
-    boom it loses the tail, which stands clear of the pod. Six roll angles of the boom did not help; a boom 5 % thicker
-    did. The station is lost, and must be said to be. If this passes, move the design to the test above."""
+def test_a_big_fin_on_a_thin_boom_clear_of_the_pod_trims_with_the_fin_sunk(station: float, tmp_path: Path) -> None:
+    """Refused at every station until 2026-12-25 (OpenVSP lost the whole tail)."""
     layout = _hand_saved(station)
     model = ob.build_model(layout, tmp_path)
     step = ob.export_oml(tmp_path)[1]
-    with pytest.raises(OmlNotWatertightError, match="lacks the right htail, the left htail, the vtail"):
-        ob.ensure_whole_oml(model, layout, step)
+    assert ob.ensure_whole_oml(model, layout, step) == "" and len(load_oml(step).solids()) == 1
+    fin = next(geom for geom, tail in zip(model.tail_ids, layout.tail_surfaces) if tail.is_vertical)
+    assert ob.vsp.GetParmVal(fin, "Z_Rel_Location", "XForm") == 0.0  # back where it was
 
 
 INVALID_FACE_ROLL_DEG: Final[float] = 30.0  # this roll of that design's boom makes OpenVSP write a solid with bad faces
 
 
 def test_a_real_solid_with_invalid_faces_is_refused_on_a_flat_pod(tmp_path: Path) -> None:
-    """OpenVSP makes such a solid of this very boom, a thicker one that starts in the tail cone as it did before Task 11c.
-    With today's it loses the pod instead, which is refused as well."""
-    layout = _hand_saved(0.30)
+    """OpenVSP makes such a solid of this very boom, a thicker one that starts in the tail cone as it did before Task 11c,
+    under the straight fin of before Task 11d."""
+    with mock.patch.object(layout_module, "tail_sweep_deg", return_value=0.0), \
+            mock.patch.object(layout_module, "boom_past_tail_m", return_value=0.0):
+        layout = _hand_saved(0.30)
     start = tail_cone_mount_m(layout.pod)
     layout = dataclasses.replace(layout, tail_booms=(dataclasses.replace(
         layout.tail_boom, x_start_m=start, length_m=layout.tail_boom.x_end_m - start,
