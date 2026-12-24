@@ -25,7 +25,7 @@ def _planform_face(surface: SurfacePlanform, side: float, start_m: float, fore: 
     """One wing panel's exposed planform between the chord fractions `fore` and `aft`, from span station `start_m`
     to the tip, in its dihedral plane."""
     def at(s: float, fraction: float) -> Vec3:
-        return surface.x_le_root_m + fraction * surface.chord_at(s), side * s, surface.z_at(s)
+        return surface.x_le_at(s) + fraction * surface.chord_at(s), side * s, surface.z_at(s)
     span = surface.semi_span_m
     corners = [at(start_m, fore), at(start_m, aft), at(span, aft), at(span, fore)]
     return bd.Face(bd.Wire.make_polygon(corners, close=True))
@@ -36,7 +36,7 @@ def _panel_face(surface: PlacedTailSurface, side: float, start_m: float) -> bd.F
     plan = surface.planform
 
     def at(s: float, fraction: float) -> Vec3:
-        return panel_point(surface, side, s, plan.x_le_root_m + fraction * plan.chord_at(s), 0.0)
+        return panel_point(surface, side, s, plan.x_le_at(s) + fraction * plan.chord_at(s), 0.0)
     span = plan.semi_span_m
     corners = [at(start_m, LE_FRACTION), at(start_m, TE_FRACTION), at(span, TE_FRACTION), at(span, LE_FRACTION)]
     return bd.Face(bd.Wire.make_polygon(corners, close=True))

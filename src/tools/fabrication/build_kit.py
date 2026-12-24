@@ -181,7 +181,7 @@ def _surface_line(surface: SurfacePlanform, airfoil: AirfoilShape, side: float, 
     """Line at `fraction` chord on the camber line of a mirrored surface (the wing) by span station y."""
     def point(s: float) -> Vec3:
         dx, dz = camber_point(airfoil, surface.chord_at(s), fraction)
-        return surface.x_le_root_m + dx, side * s, surface.z_at(s) + dz
+        return surface.x_le_at(s) + dx, side * s, surface.z_at(s) + dz
     return point
 
 
@@ -343,7 +343,7 @@ def _tail_line(surface: PlacedTailSurface, airfoil: AirfoilShape, side: float, f
 
     def point(s: float) -> Vec3:
         dx, dw = camber_point(airfoil, plan.chord_at(s), fraction)
-        return panel_point(surface, side, s, plan.x_le_root_m + dx, dw)
+        return panel_point(surface, side, s, plan.x_le_at(s) + dx, dw)
     return point
 
 

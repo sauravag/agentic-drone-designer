@@ -117,7 +117,7 @@ def _tail_slivers(layout: AircraftLayout) -> list[bd.Shape]:
     pieces = []
     for surface in layout.tail_surfaces:
         plan, half = surface.planform, surface.planform.semi_span_m / 2
-        piece = bd.Pos(plan.x_le_root_m + 0.30 * plan.chord_at(half), half, 0.0) * bd.Box(
+        piece = bd.Pos(plan.x_le_at(half) + 0.30 * plan.chord_at(half), half, 0.0) * bd.Box(
             SLIVER_M, SLIVER_M, 0.1 * plan.chord_at(half))
         right = bd.Pos(0.0, 0.0, plan.z_root_m) * bd.Rot(surface.dihedral_deg, 0.0, 0.0) * piece
         pieces += [right, right.mirror(bd.Plane.XZ)] if plan.is_symmetric else [right]

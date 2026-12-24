@@ -1,5 +1,6 @@
 """Airframe layout specs: the structural choices that differ between layouts (tail, booms, propeller, wing)."""
 
+import math
 from dataclasses import dataclass
 from typing import Final, Literal
 
@@ -145,6 +146,47 @@ def trapezoid_mac_m(root_chord_m: float, taper_ratio: float) -> float:
     """Mean aerodynamic chord of a straight trapezoid."""
     lam: float = taper_ratio
     return 2.0 / 3.0 * root_chord_m * (1.0 + lam + lam**2) / (1.0 + lam)
+
+
+def trapezoid_mac_station_m(length_m: float, taper_ratio: float) -> float:
+    """How far out along a straight trapezoid of `length_m` its mean aerodynamic chord lies."""
+    lam: float = taper_ratio
+    return length_m / 3.0 * (1 + 2 * lam) / (1 + lam)
+
+
+UPRIGHT_TAIL_BASIS: Final[str] = (
+    "the user, 2026-12-24: 'The rudder should be vertical on the back end and slanting on the front end.' For the fin and "
+    "the V-tail's panels on flat pods; the horizontal tail, the wing and every round pod keep a straight leading edge")
+
+
+def tail_sweep_deg(pod: PodShape, dihedral_deg: float, root_chord_m: float, tip_chord_m: float,
+                   length_m: float) -> float:
+    """The sweep of a tail panel's leading edge, the one owner of which way round it stands (UPRIGHT_TAIL_BASIS): so
+    much that the trailing edge is square to the boom, or none. `dihedral_deg`: the true one, 90 for a fin."""
+    if pod.is_round or not dihedral_deg:
+        return 0.0
+    return math.degrees(math.atan((root_chord_m - tip_chord_m) / length_m))
+
+
+def tail_root_leading_edge_m(x_ac_m: float, root_chord_m: float, taper_ratio: float, length_m: float,
+                             sweep_deg: float) -> float:
+    """Where a panel's root begins whose aerodynamic centre, a quarter of its mean aerodynamic chord, lies at
+    `x_ac_m`."""
+    back: float = trapezoid_mac_station_m(length_m, taper_ratio) * math.tan(math.radians(sweep_deg))
+    return x_ac_m - QUARTER_CHORD * trapezoid_mac_m(root_chord_m, taper_ratio) - back
+
+
+BOOM_PAST_TAIL_M: Final[float] = 0.003
+BOOM_PAST_TAIL_BASIS: Final[str] = (
+    "chosen, 2026-12-24: a boom that ends exactly at an upright trailing edge has its flat end in the plane of that edge, "
+    "and OpenVSP then loses the whole tail when it trims the hull (stations 0.37 to 0.42 of g1). 1, 3 and 5 mm more all "
+    "cure it. It also keeps the fin's root whole on the boom")
+
+
+def boom_past_tail_m(pod: PodShape, propeller: str) -> float:
+    """How far the centre boom goes on behind the tail's trailing edge when no motor sits there (a pusher's gap is far
+    more)."""
+    return 0.0 if pod.is_round or propeller == "pusher_boom_end" else BOOM_PAST_TAIL_M
 
 
 def tail_cone_mount_m(pod: PodShape) -> float:

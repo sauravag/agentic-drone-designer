@@ -257,7 +257,7 @@ def tail_root_blocks(layout: AircraftLayout, spars: TailSpars, settings: Fabrica
     plan, t = surface.planform, settings.sheet_for("clamp").thickness_m
     hole_d = _hole_d(boom_tube(boom.diameter_m, settings), settings)
     start = panel_start_m(layout, surface, settings)
-    spar_x = plan.x_le_root_m + camber_point(load_airfoil(TAIL_AIRFOIL_NAME), plan.chord_at(start),
+    spar_x = plan.x_le_at(start) + camber_point(load_airfoil(TAIL_AIRFOIL_NAME), plan.chord_at(start),
                                              SPAR_CHORD_STATION)[0]
     if not (boom.x_start_m <= spar_x - t / 2.0 and spar_x + t / 2.0 <= boom.x_end_m):
         raise KitUnavailable(f"{ROOT_BLOCK_LABEL}: the V-tail root at x = {spar_x:.3f} m is off the tail boom")

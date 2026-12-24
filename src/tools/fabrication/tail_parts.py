@@ -222,13 +222,14 @@ def _rib_top_m(index: int, span_m: float, thickness_m: float) -> float:
     return span_m + (thickness_m if index == 0 else thickness_m / 2.0)
 
 
-def panel_rib_location(surface: PlacedTailSurface, side: float, top_m: float, thickness_m: float) -> bd.Location:
-    """A mirrored panel's rib slab ending at station `top_m`, square to the panel: the right one extrudes inboard
+def panel_rib_location(surface: PlacedTailSurface, side: float, top_m: float, thickness_m: float,
+                       x_m: float) -> bd.Location:
+    """A mirrored panel's rib slab ending at station `top_m`, its leading edge at `x_m`, square to the panel: the right one extrudes inboard
     from `top_m` (turned 90 + G about x), the left one, its mirror, outboard to `top_m` (turned 90 - G)."""
     plan = surface.planform
     dihedral = plan.dihedral_deg if has_root_block(surface) else 0.0
     origin = top_m if side > 0 else top_m - thickness_m
-    return bd.Location(panel_point(surface, side, origin, plan.x_le_root_m, 0.0),
+    return bd.Location(panel_point(surface, side, origin, x_m, 0.0),
                        (RIB_ROTATION_DEG[0] + side * dihedral, RIB_ROTATION_DEG[1], RIB_ROTATION_DEG[2]))
 
 
@@ -237,7 +238,7 @@ def _mirrored_panel(part: KitPart, surface: PlacedTailSurface, side_from: str, s
     """Left-panel copy of a right V-tail panel part: same outline, placed so its solid is the exact y-mirror."""
     pos, g = part.location.position, math.radians(surface.planform.dihedral_deg)
     top = pos.Y * math.cos(g) + (pos.Z - surface.planform.z_root_m) * math.sin(g)  # the origin's panel station
-    location = panel_rib_location(surface, -1.0, top, settings.sheet_for(part.family).thickness_m)
+    location = panel_rib_location(surface, -1.0, top, settings.sheet_for(part.family).thickness_m, pos.X)
     return dataclasses.replace(part, label=part.label.replace(side_from, side_to, 1), location=location)
 
 
@@ -250,12 +251,12 @@ def surface_ribs(layout: AircraftLayout, surface: PlacedTailSurface, airfoil: Ai
     panels = tail_panels(surface)
     if not plan.is_symmetric:
         def fin_at(index: int, h: float) -> bd.Location:
-            return bd.Location((plan.x_le_root_m, 0.0, plan.z_root_m + h), FLAT_ROTATION_DEG)
+            return bd.Location((plan.x_le_at(h), 0.0, plan.z_root_m + h), FLAT_ROTATION_DEG)
         return _tail_surface_ribs(f"{panels[0][1]}-", plan, fin_at, start, airfoil, tube, settings,
                                   None if seats is None else seats[panels[0][1]])
 
     def right_at(index: int, s: float) -> bd.Location:
-        return panel_rib_location(surface, 1.0, _rib_top_m(index, s, t_rib), t_rib)
+        return panel_rib_location(surface, 1.0, _rib_top_m(index, s, t_rib), t_rib, plan.x_le_at(s))
 
     (_, right_name), (_, left_name) = panels
     def built(name: str) -> list[KitPart]:

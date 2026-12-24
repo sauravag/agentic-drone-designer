@@ -75,7 +75,7 @@ def _tail_probe(surface: PlacedTailSurface, side: float) -> bd.Shape:
     plan = surface.planform
     span = TAIL_PROBE_SPAN_SHARE * plan.semi_span_m
     chord, angle = plan.chord_at(span), math.radians(surface.dihedral_deg)
-    at = (plan.x_le_root_m + PROBE_CHORD_FRACTION * chord, side * span * math.cos(angle),
+    at = (plan.x_le_at(span) + PROBE_CHORD_FRACTION * chord, side * span * math.cos(angle),
           plan.z_root_m + span * math.sin(angle))
     bar = bd.Box(PROBE_SIZE_M, PROBE_SIZE_M, 2.0 * PROBE_HALF_HEIGHT_CHORDS * chord)
     return bd.Pos(*at) * bd.Rot(side * surface.dihedral_deg, 0.0, 0.0) * bar

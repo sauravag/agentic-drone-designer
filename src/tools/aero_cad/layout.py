@@ -35,7 +35,11 @@ from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     pusher_mount_length_m,
     pusher_tail_gap_m,
     tail_boom_root_m,
+    boom_past_tail_m,
+    tail_root_leading_edge_m,
+    tail_sweep_deg,
     trapezoid_mac_m,
+    trapezoid_mac_station_m,
     trapezoid_root_chord_m,
 )
 from src.tools.sizing.pod_record import sized_pod, wing_joint_of
@@ -65,7 +69,8 @@ TAIL_CONTROL_CHORD_FRACTION: Final[float] = 0.35
 
 @dataclass(frozen=True)
 class SurfacePlanform:
-    """Straight-leading-edge trapezoidal lifting surface. `semi_span_m` is the fin height when
+    """Trapezoidal lifting surface with a straight leading edge, swept back by `sweep_deg` in the surface's own plane
+    (none for a wing or a horizontal tail; `layouts.tail_sweep_deg`). `semi_span_m` is the fin height when
     `is_symmetric` is False (vertical tail)."""
 
     x_le_root_m: float
@@ -92,13 +97,16 @@ class SurfacePlanform:
 
     @property
     def y_mac_m(self) -> float:
-        lam: float = self.taper_ratio
-        return self.semi_span_m / 3.0 * (1 + 2 * lam) / (1 + lam)
+        return trapezoid_mac_station_m(self.semi_span_m, self.taper_ratio)
 
     @property
     def x_ac_m(self) -> float:
-        """Aerodynamic centre: quarter-chord of the MAC (straight LE, so MAC LE = root LE)."""
-        return self.x_le_root_m + QUARTER_CHORD * self.mac_m
+        """Aerodynamic centre: quarter-chord of the MAC, whose leading edge the sweep moves back."""
+        return self.x_le_at(self.y_mac_m) + QUARTER_CHORD * self.mac_m
+
+    def x_le_at(self, y_m: float) -> float:
+        """The leading edge at a span station. Everything that places a chord, a rib, a spar or a hole starts here."""
+        return self.x_le_root_m + abs(y_m) * math.tan(math.radians(self.sweep_deg))
 
     def chord_at(self, y_m: float) -> float:
         frac: float = min(abs(y_m) / self.semi_span_m, 1.0)
@@ -232,14 +240,17 @@ def _main_wing(sizing: SizingOutput, wing_station: float, pod: PodShape) -> Surf
     )
 
 
-def _tail_planform(area: float, full_span: float, taper: float, x_ac: float, symmetric: bool) -> SurfacePlanform:
-    """Trapezoid of `area` and tip-to-tip `full_span` whose MAC quarter-chord lands on `x_ac`."""
+def _tail_planform(area: float, full_span: float, taper: float, x_ac: float, symmetric: bool, dihedral_deg: float,
+                   pod: PodShape) -> SurfacePlanform:
+    """Trapezoid of `area` and tip-to-tip `full_span` whose MAC quarter-chord lands on `x_ac`, the way round that this
+    pod's tails stand (`layouts.tail_sweep_deg`)."""
     root: float = trapezoid_root_chord_m(area, full_span, taper)
-    mac: float = trapezoid_mac_m(root, taper)
+    semi: float = full_span / 2 if symmetric else full_span
+    sweep: float = tail_sweep_deg(pod, dihedral_deg, root, taper * root, semi)
     return SurfacePlanform(
-        x_le_root_m=x_ac - QUARTER_CHORD * mac, z_root_m=0.0,
-        semi_span_m=full_span / 2 if symmetric else full_span, root_chord_m=root, tip_chord_m=taper * root,
-        dihedral_deg=0.0, is_symmetric=symmetric,
+        x_le_root_m=tail_root_leading_edge_m(x_ac, root, taper, semi, sweep), z_root_m=0.0,
+        semi_span_m=semi, root_chord_m=root, tip_chord_m=taper * root,
+        dihedral_deg=0.0, is_symmetric=symmetric, sweep_deg=sweep,
     )
 
 
@@ -255,12 +266,13 @@ def _legacy_tail_surfaces(sizing: SizingOutput) -> tuple[TailSurface, ...]:
     )
 
 
-def _place_tail(sizing: SizingOutput, wing: SurfacePlanform) -> tuple[PlacedTailSurface, ...]:
+def _place_tail(sizing: SizingOutput, wing: SurfacePlanform, pod: PodShape) -> tuple[PlacedTailSurface, ...]:
     surfaces = sizing.tail_surfaces or _legacy_tail_surfaces(sizing)
     placed: list[PlacedTailSurface] = []
     for t in surfaces:
         is_vertical: bool = math.isclose(t.dihedral_deg, VERTICAL_DIHEDRAL_DEG)
-        planform = _tail_planform(t.area_m2, t.span_m, t.taper_ratio, wing.x_ac_m + t.arm_m, t.is_symmetric)
+        planform = _tail_planform(t.area_m2, t.span_m, t.taper_ratio, wing.x_ac_m + t.arm_m, t.is_symmetric,
+                                  t.dihedral_deg, pod)
         if not is_vertical:
             planform = dataclasses.replace(planform, dihedral_deg=t.dihedral_deg)
         placed.append(PlacedTailSurface(t.name, t.control, planform, is_vertical))
@@ -268,7 +280,7 @@ def _place_tail(sizing: SizingOutput, wing: SurfacePlanform) -> tuple[PlacedTail
 
 
 def tail_trailing_edge_m(tail: tuple[PlacedTailSurface, ...]) -> float:
-    """Aft-most root trailing edge of the tail surfaces (straight leading edges taper forward to the tips)."""
+    """Aft-most root trailing edge of the tail surfaces; no trailing edge goes further back towards the tip."""
     if not tail:
         raise ValueError("layout has no tail surfaces to size a tail boom for")
     return max(t.planform.x_le_root_m + t.planform.root_chord_m for t in tail)
@@ -282,7 +294,7 @@ def _tail_booms(spec: LayoutSpec, pod: PodShape, tail: tuple[PlacedTailSurface, 
     if spec.booms != "centre":
         raise ValueError(f"no tail-boom placement for {spec.booms!r} booms yet")
     start: float = tail_boom_root_m(pod)
-    end: float = tail_trailing_edge_m(tail)
+    end: float = tail_trailing_edge_m(tail) + boom_past_tail_m(pod, spec.propeller)
     if spec.propeller == "pusher_boom_end":
         end += pusher_tail_gap_m(propeller_diameter_m)
     if not has_tail_boom(spec, start, end, pod.length_m):
@@ -333,7 +345,7 @@ def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_
     sized: PodShape = sized_pod(sizing)
     pod: PodShape = sized if min_pod is None else sized.grown_to(min_pod)
     wing: SurfacePlanform = _main_wing(sizing, wing_station, pod)
-    tail = _place_tail(sizing, wing)
+    tail = _place_tail(sizing, wing, pod)
     spec: LayoutSpec = layout_spec(sizing.airframe_layout)
     tail_booms = _tail_booms(spec, pod, tail, propeller_diameter_m)
     is_quad: bool = sizing.airframe_topology == "quadplane_vtol"

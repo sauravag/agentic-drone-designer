@@ -41,6 +41,9 @@ from src.tools.sizing.layouts import (
     pusher_tail_gap_m,
     tail_arm_m,
     tail_boom_root_m,
+    boom_past_tail_m,
+    tail_root_leading_edge_m,
+    tail_sweep_deg,
     trapezoid_mac_m,
     trapezoid_root_chord_m,
 )
@@ -246,11 +249,13 @@ def _default_station_wing_m(geom: Geometry) -> tuple[float, float, float]:
     return root, x_le, x_le + QUARTER_CHORD * trapezoid_mac_m(root, WING_TAPER_RATIO)
 
 
-def _surface_trailing_edge_m(surface: TailSurface, wing_x_ac_m: float) -> float:
-    """Root trailing edge of a tail surface whose MAC quarter-chord sits its arm behind the wing AC."""
+def _surface_trailing_edge_m(surface: TailSurface, wing_x_ac_m: float, pod: PodShape) -> float:
+    """Root trailing edge of a tail surface whose MAC quarter-chord sits its arm behind the wing AC, the way round that
+    this pod's tails stand (`layouts.tail_sweep_deg`)."""
     root: float = trapezoid_root_chord_m(surface.area_m2, surface.span_m, surface.taper_ratio)
-    x_le: float = wing_x_ac_m + surface.arm_m - QUARTER_CHORD * trapezoid_mac_m(root, surface.taper_ratio)
-    return x_le + root
+    length: float = surface.span_m / 2 if surface.is_symmetric else surface.span_m
+    sweep: float = tail_sweep_deg(pod, surface.dihedral_deg, root, surface.taper_ratio * root, length)
+    return tail_root_leading_edge_m(wing_x_ac_m + surface.arm_m, root, surface.taper_ratio, length, sweep) + root
 
 
 def boom_mass_kg(boom: BoomSet) -> float:
@@ -270,10 +275,10 @@ def _tail_boom_end_m(geom: Geometry, spec: LayoutSpec, propeller_diameter_m: Opt
     if not geom.tail_surfaces:
         raise ValueError("geometry has no tail surfaces to size a tail boom for")
     _, _, x_ac = _default_station_wing_m(geom)
-    tail_end: float = max(_surface_trailing_edge_m(s, x_ac) for s in geom.tail_surfaces)
+    tail_end: float = max(_surface_trailing_edge_m(s, x_ac, geom.pod) for s in geom.tail_surfaces)
     if spec.propeller == "pusher_boom_end":
         return tail_end + pusher_tail_gap_m(_sizing_propeller_diameter_m(geom, propeller_diameter_m))
-    return tail_end
+    return tail_end + boom_past_tail_m(geom.pod, spec.propeller)
 
 
 def sizing_booms(geom: Geometry, spec: LayoutSpec, rotor_diameter_m: float,

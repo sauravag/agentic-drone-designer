@@ -71,8 +71,13 @@ class PanelSeat:
     spar_x_m: float  # where the spar crosses the boom's axis
     lean: float  # of the spar: x for each metre out
     pin_x_m: float
-    turn_rad: float  # leading edge down
+    pitch_rad: float  # leading edge down, along the chord
     ribs: RibSeat
+
+    @property
+    def turn_rad(self) -> float:
+        """The same as a turn about the spar, which does not lie square to the chord: a little more."""
+        return math.asin(min(math.sin(self.pitch_rad) * math.hypot(1.0, self.lean), 1.0))
 
     def point(self, s_m: float, x_m: float) -> Vec3:
         return panel_point(self.surface, self.side, s_m, x_m, 0.0)
@@ -87,11 +92,18 @@ def _spread(wanted: Sequence[float], radii: Sequence[float], leans: Sequence[flo
     wall, `boom_m` from its axis, and moved as little as that allows. `ways`: each rod's angle round the boom; two in one
     line leave WALL_M of the wall between their holes."""
     def gap(a: int, b: int) -> float:
-        return WALL_M if ways and math.isclose(math.sin(ways[a] - ways[b]), 0.0, abs_tol=1e-6) else APART_M
+        """From middle to middle along the boom's axis."""
+        turn = math.sin(ways[a] - ways[b]) if ways else 0.0
+        need = radii[a] + radii[b]
+        if math.isclose(turn, 0.0, abs_tol=1e-6):  # in one line: the holes in the wall count
+            return need + (WALL_M if ways else APART_M) + boom_m * (abs(leans[a]) + abs(leans[b]))
+        # Two lines that cross the axis at an angle: their own distance, for a metre of it.
+        apart = leans[a] ** 2 + leans[b] ** 2 - 2.0 * leans[a] * leans[b] * math.cos(ways[a] - ways[b])
+        return (need + APART_M) * math.sqrt(turn**2 + apart) / abs(turn)
     order = sorted(range(len(wanted)), key=lambda k: (wanted[k], k))
     offsets = [0.0]
     for a, b in zip(order, order[1:]):
-        offsets += [offsets[-1] + radii[a] + radii[b] + gap(a, b) + boom_m * (abs(leans[a]) + abs(leans[b]))]
+        offsets += [offsets[-1] + gap(a, b)]
     # The nearest places that keep the order: neighbours that would overlap share what they move by.
     groups: list[tuple[float, int]] = []
     for k, off in zip(order, offsets):
@@ -107,7 +119,7 @@ def _spread(wanted: Sequence[float], radii: Sequence[float], leans: Sequence[flo
 def _spar_line(surface: PlacedTailSurface, airfoil: AirfoilShape) -> tuple[float, float]:
     """(where the panel's spar line crosses the boom's axis, its lean)."""
     plan = panel_planform(surface)
-    root, tip = (plan.x_le_root_m + camber_point(airfoil, plan.chord_at(s), SPAR_CHORD_STATION)[0]
+    root, tip = (plan.x_le_at(s) + camber_point(airfoil, plan.chord_at(s), SPAR_CHORD_STATION)[0]
                  for s in (0.0, plan.semi_span_m))
     return root, (tip - root) / plan.semi_span_m
 
@@ -142,7 +154,7 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
     at = _spread([x for x, _ in lines], [0.5 * spars[s.name].od_m for s, _, _ in panels], [k for _, k in lines], reach,
                  ways)
     starts = [panel_start_m(layout, surface, settings) for surface, _, _ in panels]
-    roots = [(s.planform.x_le_root_m, s.planform.chord_at(start)) for (s, _, _), start in zip(panels, starts)]
+    roots = [(s.planform.x_le_at(start), s.planform.chord_at(start)) for (s, _, _), start in zip(panels, starts)]
     sheets = settings.sheet_for("rib").thickness_m + settings.sheet_for("plate").thickness_m
     behind = [x + least_pin_m(spars[s.name].od_m, lean, start + sheets, PIN_OD_M)
               for x, (_, lean), start, (s, _, _) in zip(at, lines, starts, panels)]
@@ -157,8 +169,8 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
         tube = spars[surface.name]
         found += [PanelSeat(name, side, surface, tube, x, lean, pin_x, turn, RibSeat(
             _stations(surface, airfoil, tube, start, x - line_x, settings), x - line_x,
-            (_pin_hole(surface, x + lean * (start + half), pin_x, turn, settings),
-             *_lead_hole(airfoil, surface.planform.chord_at(start), x + lean * start - surface.planform.x_le_root_m,
+            (_pin_hole(x + lean * (start + half), pin_x, surface.planform.x_le_at(start), turn, settings),
+             *_lead_hole(airfoil, surface.planform.chord_at(start), x + lean * start - surface.planform.x_le_at(start),
                          tube.od_m, settings))))]
     return tuple(found)
 
@@ -185,11 +197,11 @@ def _lead_hole(airfoil: AirfoilShape, chord_m: float, spar_m: float, od_m: float
     return (hole,) if keeps_web(notched_profile(airfoil, chord_m, settings), hole, []) else ()
 
 
-def _pin_hole(surface: PlacedTailSurface, spar_x_m: float, pin_x_m: float, turn_rad: float,
+def _pin_hole(spar_x_m: float, pin_x_m: float, front_m: float, turn_rad: float,
               settings: FabricationSettings) -> Hole:
-    """The pin's hole in a rib turned about its spar: the pin stays on the boom's middle line, the rib does not."""
+    """The pin's hole in a rib whose leading edge is at `front_m`, turned about its spar: the pin stays on the boom's middle line, the rib does not."""
     apart = pin_x_m - spar_x_m
-    return Hole(spar_x_m - surface.planform.x_le_root_m + apart * math.cos(turn_rad), -apart * math.sin(turn_rad),
+    return Hole(spar_x_m - front_m + apart * math.cos(turn_rad), -apart * math.sin(turn_rad),
                 PIN_OD_M + settings.fit_clearance_m)
 
 
@@ -209,10 +221,10 @@ def _plate(seat: PanelSeat, airfoil: AirfoilShape, settings: FabricationSettings
     """The plate on the outer face of the right-hand panel's (or the fin's) root rib."""
     plan, start = panel_planform(seat.surface), seat.ribs.stations[0]
     t, inner = settings.sheet_for("plate").thickness_m, start + settings.sheet_for("rib").thickness_m
-    chord, middle = plan.chord_at(inner + t), inner + 0.5 * t
+    chord, middle, front = plan.chord_at(inner + t), inner + 0.5 * t, plan.x_le_at(inner + t)
     bore = oblique_hole(plan, airfoil, SPAR_CHORD_STATION, middle, middle, seat.spar.od_m, t, settings)
-    bore = dataclasses.replace(bore, x_m=bore.x_m + seat.ribs.shift_m)
-    pin = _pin_hole(seat.surface, seat.spar_x_m + seat.lean * middle, seat.pin_x_m, seat.turn_rad, settings)
+    bore = dataclasses.replace(bore, x_m=bore.x_m + plan.x_le_at(middle) - front + seat.ribs.shift_m)
+    pin = _pin_hole(seat.spar_x_m + seat.lean * middle, seat.pin_x_m, front, seat.pitch_rad, settings)
     wide = rect_face(bore.x_m - 0.5 * bore.diameter_m - PLATE_END_M, -chord, pin.x_m + 0.5 * pin.diameter_m + PLATE_END_M,
                      chord)
     label = f"{seat.name}{ROOT_PLATE}"
@@ -220,8 +232,8 @@ def _plate(seat: PanelSeat, airfoil: AirfoilShape, settings: FabricationSettings
     faces = [] if outline is None else outline.faces()
     if len(faces) != 1:
         raise KitUnavailable(f"{label}: no room for it in the panel's section")
-    place = (panel_rib_location(seat.surface, 1.0, inner + t, t) if plan.is_symmetric else
-             bd.Location((plan.x_le_root_m, 0.0, plan.z_root_m + inner), FLAT_ROTATION_DEG))
+    place = (panel_rib_location(seat.surface, 1.0, inner + t, t, front) if plan.is_symmetric else
+             bd.Location((front, 0.0, plan.z_root_m + inner), FLAT_ROTATION_DEG))
     return KitPart(label, "plate", drill(faces[0], (bore, pin), label), place)
 
 

@@ -348,8 +348,7 @@ def pitot(bom: SelectedBOM, layout: AircraftLayout) -> Optional[PlacedComponent]
 
 def leading_edge_x_m(layout: AircraftLayout, y_m: float) -> float:
     """The main wing's leading edge at span station y (straight, swept leading edge)."""
-    wing = layout.wing
-    return wing.x_le_root_m + abs(y_m) * math.tan(math.radians(wing.sweep_deg))
+    return layout.wing.x_le_at(y_m)
 
 
 # ------------------------------------------------------------------------------------------ all ---

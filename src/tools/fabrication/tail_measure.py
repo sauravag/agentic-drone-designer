@@ -14,6 +14,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.fabrication.kit import Kit, KitPart, TubePart
+from src.tools.fabrication.rib_outline import oblique_diameter_m
 from src.tools.fabrication.tail_parts import tail_panels
 from src.units import MM_PER_M
 
@@ -42,8 +43,18 @@ class PanelHold:
     plug: Optional[TubePart]
     sheet_m: float  # the root rib and the plate on it, together
     face_m: float  # the root rib's inner face, from the boom's axis
-    spar_to_pin_m: float
+    spar_to_pin_m: float  # at the boom's axis
     web_m: float  # the least wood round the pin's hole
+
+    @property
+    def lean(self) -> float:
+        """How far the spar moves back for each metre out."""
+        return self.spar.axis[0] / math.hypot(self.spar.axis[1], self.spar.axis[2])
+
+    @property
+    def pin_arm_m(self) -> float:
+        """From the spar's line to the pin in the middle of the root rib and its plate, square to the spar."""
+        return (self.spar_to_pin_m - self.lean * (self.face_m + 0.5 * self.sheet_m)) / math.hypot(1.0, self.lean)
 
 
 def crossing_m(tube: TubePart, boom: TubePart) -> tuple[float, float]:
@@ -72,7 +83,9 @@ def _hole(part: KitPart, rod: TubePart, sheet_m: float) -> Optional[tuple[bd.Vec
         box = wire.bounding_box()
         middle, bore = box.center(), max(box.size.X, box.size.Y)
         if math.hypot(middle.X - at.X, middle.Y - at.Y) <= OFF_M:
-            return (middle, bore) if rod.tube.od_m <= bore <= rod.tube.od_m + LOOSE_M else None
+            slant = math.hypot(ahead.X, ahead.Y) / abs(ahead.Z)
+            wide = oblique_diameter_m(rod.tube.od_m, sheet_m, slant)  # what a slanting rod needs
+            return (middle, bore) if wide - TOUCH_M <= bore <= wide + LOOSE_M else None
     return None
 
 

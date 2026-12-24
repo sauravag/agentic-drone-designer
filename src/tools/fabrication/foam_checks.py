@@ -371,7 +371,7 @@ def _tail_points(surface: PlacedTailSurface) -> list[Point]:
     fin), so a fin's tip is its height above the root, a V-tail's tip rises with sin G and a flat tail's stays."""
     plan = surface.planform
     z_tip = plan.z_root_m + plan.semi_span_m * math.sin(math.radians(surface.dihedral_deg))
-    x_tip = plan.x_le_root_m + plan.semi_span_m * math.tan(math.radians(plan.sweep_deg))
+    x_tip = plan.x_le_at(plan.semi_span_m)
     return [(plan.x_le_root_m, plan.z_root_m), (plan.x_le_root_m + plan.root_chord_m, plan.z_root_m),
             (x_tip, z_tip), (x_tip + plan.tip_chord_m, z_tip)]
 

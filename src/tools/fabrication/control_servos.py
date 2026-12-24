@@ -8,7 +8,6 @@ kit's shopping list, which come from the same rule as the wiring, the masses and
 the nose (`nose_gear`)."""
 
 import dataclasses
-import math
 import re
 from typing import Final, Mapping, Optional
 
@@ -19,7 +18,7 @@ from src.tools.aero_cad.nose_gear import SERVO_NAME
 from src.tools.electrical.wiring import output_numbers, servo_stations
 from src.tools.fabrication.epp_kit import is_epp
 from src.tools.fabrication.kit import BoughtPart, Kit
-from src.tools.fabrication.servo_fit import SERVO_BASIS, SERVO_M, least_pin_m  # noqa: F401 (its readers look here)
+from src.tools.fabrication.servo_fit import SERVO_M, least_pin_m
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.fabrication.tail_measure import PanelHold, tail_holds
 from src.tools.fabrication.tail_parts import tail_panels
@@ -62,8 +61,7 @@ def _what(half: str, layout: AircraftLayout) -> str:
 
 def room_m(at: PanelHold) -> float:
     """What is left of the way between spar and pin once a servo with both ears stands there (`servo_fit`)."""
-    lean = at.spar.axis[0] / math.hypot(at.spar.axis[1], at.spar.axis[2])
-    return at.spar_to_pin_m - least_pin_m(at.spar.tube.od_m, lean, at.face_m + at.sheet_m, at.pin.tube.od_m)
+    return at.spar_to_pin_m - least_pin_m(at.spar.tube.od_m, at.lean, at.face_m + at.sheet_m, at.pin.tube.od_m)
 
 
 def room_fault(room: float) -> Optional[str]:

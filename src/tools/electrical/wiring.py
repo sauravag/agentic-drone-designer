@@ -68,7 +68,7 @@ def servo_stations(layout: AircraftLayout) -> dict[str, Vec3]:
 def _tail_servos_on_the_boom(tail: PlacedTailSurface) -> dict[str, Vec3]:
     """A flat pod's: one for each half, on the outer face of its root rib's plate (`fabrication.control_servos`)."""
     plan = panel_planform(tail)
-    x: float = plan.x_le_root_m + FLAT_TAIL_SERVO_CHORD * plan.root_chord_m
+    x: float = plan.x_le_at(FLAT_TAIL_SERVO_OUT_M) + FLAT_TAIL_SERVO_CHORD * plan.chord_at(FLAT_TAIL_SERVO_OUT_M)
     by_side = {name.rsplit("_", 1)[-1]: name for name in servo_names(
         tail.name, tail.control, plan.is_symmetric, each_half=True)}
     return {by_side.get("right" if side > 0.0 else "left", f"{tail.name}_servo"):

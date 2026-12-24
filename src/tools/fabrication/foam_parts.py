@@ -150,7 +150,7 @@ class _Relief:
 def _flat_section(plan: SurfacePlanform) -> SectionAt:
     """Wing and flat horizontal tail: sections at y = s, thickness up (as their ribs)."""
     def at(s_m: float) -> bd.Location:
-        return bd.Location((plan.x_le_root_m, s_m, plan.z_at(s_m)), RIB_ROTATION_DEG)
+        return bd.Location((plan.x_le_at(s_m), s_m, plan.z_at(s_m)), RIB_ROTATION_DEG)
     return at
 
 
@@ -159,14 +159,14 @@ def _tail_section(surface: PlacedTailSurface) -> SectionAt:
     plan = panel_planform(surface)
     if not plan.is_symmetric:
         def fin(s_m: float) -> bd.Location:
-            return bd.Location((plan.x_le_root_m, 0.0, plan.z_root_m + s_m), FLAT_ROTATION_DEG)
+            return bd.Location((plan.x_le_at(s_m), 0.0, plan.z_root_m + s_m), FLAT_ROTATION_DEG)
         return fin
     if not has_root_block(surface):
         return _flat_section(plan)
     tilt = (RIB_ROTATION_DEG[0] + surface.planform.dihedral_deg, RIB_ROTATION_DEG[1], RIB_ROTATION_DEG[2])
 
     def vee(s_m: float) -> bd.Location:
-        return bd.Location(panel_point(surface, 1.0, s_m, plan.x_le_root_m, 0.0), tilt)
+        return bd.Location(panel_point(surface, 1.0, s_m, plan.x_le_at(s_m), 0.0), tilt)
     return vee
 
 

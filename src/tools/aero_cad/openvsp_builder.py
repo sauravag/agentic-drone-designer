@@ -159,7 +159,7 @@ def _set_segment(gid: str, index: int, p: SurfacePlanform, eta: tuple[float, flo
     y0, y1 = eta[0] * p.semi_span_m, eta[1] * p.semi_span_m
     vsp.SetDriverGroup(gid, index, vsp.SPAN_WSECT_DRIVER, vsp.ROOTC_WSECT_DRIVER, vsp.TIPC_WSECT_DRIVER)
     for parm, value in (("Span", y1 - y0), ("Root_Chord", p.chord_at(y0)), ("Tip_Chord", p.chord_at(y1)),
-                        ("Sweep", 0.0), ("Sweep_Location", 0.0), ("Dihedral", p.dihedral_deg)):
+                        ("Sweep", p.sweep_deg), ("Sweep_Location", 0.0), ("Dihedral", p.dihedral_deg)):
         vsp.SetParmVal(gid, parm, f"XSec_{index}", value)
 
 
@@ -172,7 +172,7 @@ def _add_surface(name: str, p: SurfacePlanform, airfoil_dat: Optional[Path], ver
     if sections is None:
         vsp.SetDriverGroup(gid, 1, vsp.SPAN_WSECT_DRIVER, vsp.ROOTC_WSECT_DRIVER, vsp.TIPC_WSECT_DRIVER)
         for parm, value in (("Span", p.semi_span_m), ("Root_Chord", p.root_chord_m), ("Tip_Chord", p.tip_chord_m),
-                            ("Sweep", 0.0), ("Sweep_Location", 0.0), ("Dihedral", p.dihedral_deg)):
+                            ("Sweep", p.sweep_deg), ("Sweep_Location", 0.0), ("Dihedral", p.dihedral_deg)):
             vsp.SetParmVal(gid, parm, "XSec_1", value)
     else:
         for _ in range(len(sections) - 2):  # the new geom has one segment; each insert adds one
