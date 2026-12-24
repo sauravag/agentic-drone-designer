@@ -14,7 +14,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.fabrication.kit import Kit, KitPart, TubePart
-from src.tools.fabrication.wing_parts import tail_panels
+from src.tools.fabrication.tail_parts import tail_panels
 from src.units import MM_PER_M
 
 BOOM_LABEL: Final[str] = "TB-1"  # `boom_parts`

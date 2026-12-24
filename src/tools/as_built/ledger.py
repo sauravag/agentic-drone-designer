@@ -33,7 +33,8 @@ from src.tools.fabrication.fittings import BOOM_MOTOR_CLAMP_LABEL, BOOM_MOTOR_PL
 from src.tools.fabrication.kit import Kit
 from src.tools.fabrication.kit_mass import GEAR_NAME, KitMassEntry, kit_mass_entries
 from src.tools.fabrication.pin_station import PLATE_LABEL_PREFIX
-from src.tools.fabrication.wing_parts import TAIL_LABEL_PREFIXES, TAIL_MOUNT_LABEL, WING_LABEL_PREFIXES
+from src.tools.fabrication.tail_parts import TAIL_MOUNT_LABEL
+from src.tools.fabrication.wing_parts import TAIL_LABEL_PREFIXES, WING_LABEL_PREFIXES
 from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
 from src.tools.sizing.built_mass import BUILT_KEYS
 from src.tools.sizing.mass_model import TAIL_SURFACE_NAMES

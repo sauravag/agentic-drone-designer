@@ -12,7 +12,8 @@ from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface, Surface
 from src.tools.fabrication.kit import CoverSurface, Vec3
 from src.tools.fabrication.skin import pod_skin
 from src.tools.fabrication.tubes import SparPlan
-from src.tools.fabrication.wing_parts import panel_point, panel_start_m, spar_member_at, tail_panels
+from src.tools.fabrication.tail_parts import panel_point, panel_start_m, tail_panels
+from src.tools.fabrication.wing_parts import spar_member_at
 from src.tools.fabrication.wing_stiffness import dbox_material_m2, dbox_web_x_m
 
 LE_FRACTION: Final[float] = 0.0

@@ -13,7 +13,7 @@ from src.tools.fabrication.kit import TubePart
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_measure import ROOT_PLATE, ROOT_RIB, PanelHold, crossing_m
-from src.tools.fabrication.wing_parts import panel_planform
+from src.tools.fabrication.tail_parts import panel_planform
 from src.units import G0, MM_PER_M
 
 ANGLE_DEG: Final[float] = 0.5

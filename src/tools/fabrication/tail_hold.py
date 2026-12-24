@@ -33,7 +33,7 @@ from src.tools.fabrication.tail_loads import control_twist_nm, glue_ratio
 from src.tools.fabrication.tail_measure import PanelHold, crossing_m, tail_holds
 from src.tools.fabrication.tail_words import tail_note
 from src.tools.fabrication.tubes import elliptic_root_moment_nm, tube_ratio
-from src.tools.fabrication.wing_parts import panel_planform
+from src.tools.fabrication.tail_parts import panel_planform
 from src.tools.fabrication.wood_basis import BALSA_CRUSH_PA
 
 FAULT: Final[str] = "Do not build or fly this kit: what holds its tail on the boom is too weak or loose"

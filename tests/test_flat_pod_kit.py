@@ -13,7 +13,7 @@ import pytest
 from src.schemas.fabrication import DEFAULT_FABRICATION as S
 from src.tools.aero_cad.layout import AircraftLayout, Boom, PlacedTailSurface, SurfacePlanform
 from src.tools.aero_cad.placed import PlacedComponent
-from src.tools.fabrication import build_kit, covering, fittings, fuselage_parts, wing_parts
+from src.tools.fabrication import build_kit, covering, fittings, fuselage_parts, tail_parts
 from src.tools.fabrication.belly_window import VIEW_COLUMN_REACH_M, view_columns
 from src.tools.fabrication.crutch import crutch_part
 from src.tools.fabrication.formers import Frame, half_formers, notch_sliver_m, stringer_points
@@ -328,14 +328,14 @@ def test_tail_roots_start_at_the_flat_pods_own_side_and_top(layout: AircraftLayo
     bare = dataclasses.replace(layout, tail_booms=())
     x0 = 0.60 * pod.length_m  # the root chord reaches back over the tail cone: its widest section is the full one
     flat = SurfacePlanform(x0, 0.0, 0.3, 0.3 * pod.length_m, 0.1, 0.0, True)
-    assert wing_parts._root_radius_m(bare, flat) == pytest.approx(pod.width_m / 2, abs=1e-12)
+    assert tail_parts._root_radius_m(bare, flat) == pytest.approx(pod.width_m / 2, abs=1e-12)
     fin = dataclasses.replace(flat, is_symmetric=False)
-    assert wing_parts._fin_start_m(bare, fin, S) == pytest.approx(pod.height_m / 2, abs=1e-12)
+    assert tail_parts._fin_start_m(bare, fin, S) == pytest.approx(pod.height_m / 2, abs=1e-12)
     boom = Boom(x_start_m=0.82 * pod.length_m, length_m=0.8, diameter_m=0.020, y_m=0.0, z_m=0.0)
     for dihedral, reach in ((20.0, pod.width_m / 2 / math.cos(math.radians(20.0))),  # out through the side
                             (60.0, pod.height_m / 2 / math.sin(math.radians(60.0)))):  # out through the top
         vee = PlacedTailSurface("vtail", "ruddervator", dataclasses.replace(flat, dihedral_deg=dihedral))
-        start = wing_parts.panel_start_m(dataclasses.replace(layout, tail_booms=(boom,)), vee, S)
+        start = tail_parts.panel_start_m(dataclasses.replace(layout, tail_booms=(boom,)), vee, S)
         assert start == pytest.approx(reach, abs=1e-12)
 
 

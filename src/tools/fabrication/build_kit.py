@@ -18,7 +18,7 @@ Tubes (`TubePart.start_m` + `length_m` along the unit `axis`):
 - `PN-R`, `PN-L` anti-rotation pins (`SparPlan.pin`: 4 mm, or larger per R31) on the 70 % chord line, from the
   wing-box plate's inner face to PIN_REACH_M outboard of the root doubler (R18).
 - `TB-1`, `LB-R`, `LB-L` booms as `boom_parts` places them.
-- One spar per tail panel, in the panel's own frame (`wing_parts.panel_point`): `TS-HR`, `TS-HL` horizontal-tail
+- One spar per tail panel, in the panel's own frame (`tail_parts.panel_point`): `TS-HR`, `TS-HL` horizontal-tail
   spars from the tail root (boom or fuselage skin, R20), `TS-V` fin spar from the fin start (top of `TM-1`, or the
   skin), `TS-VR`, `TS-VL` V-tail spars butting the root block `VR-1`'s faces, along each panel's dihedral; each the
   surface's strength-sized stock, stiffer where its gated flutter needs it (R35, `tail_spar_tubes`), out to the tip
@@ -134,22 +134,10 @@ from src.tools.fabrication.tubes import (
     boom_tube,
     plate_loads,
 )
-from src.tools.fabrication.wing_parts import (
-    has_root_block,
-    panel_planform,
-    panel_point,
-    panel_start_m,
-    tail_panels,
-    tail_ribs,
-    TailSpars,
-    first_rib_without_hole,
-    tail_spar_depth_end_m,
-    clear_rib_stations,
-    fin_mounts,
-    panel_rib_stations,
-    wing_rib_stations,
-    wing_ribs,
-)
+from src.tools.fabrication.tail_parts import (has_root_block, panel_planform, panel_point, panel_start_m,
+                                              tail_panels, tail_ribs, TailSpars, first_rib_without_hole,
+                                              tail_spar_depth_end_m, fin_mounts)
+from src.tools.fabrication.wing_parts import clear_rib_stations, panel_rib_stations, wing_rib_stations, wing_ribs
 from src.tools.fabrication.wing_retention import (
     BOLT_THREAD_MARGIN_M,
     bolt_length_m,

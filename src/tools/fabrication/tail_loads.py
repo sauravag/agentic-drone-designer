@@ -12,7 +12,7 @@ from src.tools.aero_cad.layout import TAIL_CONTROL_CHORD_FRACTION, TAIL_CONTROL_
 from src.tools.fabrication.foam_checks import DEFAULT_TAIL_DEFLECTION_RAD, TAIL_MAX_DEFLECTION_RAD
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tubes import FIT_EPS_M, design_gust_cases, flight_dynamic_pressure_pa
-from src.tools.fabrication.wing_parts import panel_planform
+from src.tools.fabrication.tail_parts import panel_planform
 from src.tools.fabrication.wing_stiffness import flap_derivatives
 
 SECTION_SLOPE: Final[float] = 2.0 * math.pi  # a thin section's lift for a radian, as `foam_checks` has it

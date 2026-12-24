@@ -14,7 +14,7 @@ aircraft frame; `tail_hold` checks them).
 - **Ribs** no further apart than RIB_GAP_M, the last where the spar ends. The film pulls at the panel's two edges, and
   only a rib brings that to the spar.
 
-A round pod's tail, and a foam one, are as they were (`wing_parts.tail_ribs`, `boom_parts.tail_root_blocks`)."""
+A round pod's tail, and a foam one, are as they were (`tail_parts.tail_ribs`, `boom_parts.tail_root_blocks`)."""
 
 import dataclasses
 import math
@@ -36,9 +36,10 @@ from src.tools.fabrication.rib_outline import Hole, camber_point, common, drill,
 from src.tools.fabrication.surface_holes import oblique_hole
 from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, SPAR_PREFIX
 from src.tools.fabrication.tubes import KitUnavailable, boom_tube
-from src.tools.fabrication.wing_parts import (FLAT_ROTATION_DEG, RibSeat, TailSpars, mirrored_tail_part, panel_planform,
-                                              panel_point, panel_rib_location, panel_start_m, surface_ribs, tail_panels,
-                                              tail_spar_depth_end_m, tail_spar_hole)
+from src.tools.fabrication.tail_parts import (RibSeat, TailSpars, mirrored_tail_part, panel_planform,
+                                              panel_point, panel_rib_location, panel_start_m, surface_ribs,
+                                              tail_panels, tail_spar_depth_end_m, tail_spar_hole)
+from src.tools.fabrication.wing_parts import FLAT_ROTATION_DEG
 
 APART_M: Final[float] = 0.001  # between two rods that cross in the boom, at their closest
 PAST_M: Final[float] = 0.001  # a rod stands out this far

@@ -19,9 +19,8 @@ from src.tools.fabrication.structure_checks import (
 )
 from src.tools.fabrication.tail_boom import r35_panel_load_n, tail_panel_count
 from src.tools.fabrication.tubes import FIT_EPS_M, SparSegment, spar_member_at, tube_torsional_stiffness_nm2
-from src.tools.fabrication.wing_parts import (
-    first_rib_without_hole, panel_planform, panel_start_m, spar_depth_at,
-)
+from src.tools.fabrication.tail_parts import first_rib_without_hole, panel_planform, panel_start_m
+from src.tools.fabrication.wing_parts import spar_depth_at
 from src.tools.fabrication.tail_spars import tail_spar_tubes
 from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.structures.gust_loads import (

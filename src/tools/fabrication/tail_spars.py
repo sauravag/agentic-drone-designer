@@ -4,7 +4,7 @@ Moved out of `wing_parts` (Task 10 fix round 1, a pure move): each surface takes
 carries its root moment (`tail_spar_loads`), fits the root's usable depth and, where its panel is gated, closes its
 TN 4197 flutter requirement (`structure_checks.tail_flutter_accept`); when none closes it, the lightest passing
 strength (the shortfall is reported, never refused), and `tail_flutter_tried` says what that search tried for the
-critic's flutter gate (Task 11 fix round 1). The ribs that carry it are `wing_parts.tail_ribs`.
+critic's flutter gate (Task 11 fix round 1). The ribs that carry it are `tail_parts.tail_ribs`.
 """
 
 from typing import Callable, Mapping, Optional
@@ -17,7 +17,8 @@ from src.tools.fabrication.structure_checks import tail_flutter_accept, tail_pan
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_loads import can_be_joined
 from src.tools.fabrication.tubes import KitUnavailable, boom_tube, elliptic_root_moment_nm, passing_stock, smallest_passing
-from src.tools.fabrication.wing_parts import TailSpars, has_root_block, panel_planform, panel_start_m, spar_depth_at
+from src.tools.fabrication.tail_parts import TailSpars, has_root_block, panel_planform, panel_start_m
+from src.tools.fabrication.wing_parts import spar_depth_at
 from src.tools.structures import flutter
 from src.tools.structures.flutter import flutter_text
 from src.units import MM_PER_M
@@ -79,7 +80,8 @@ def tail_flutter_tried(sizing: SizingOutput, layout: AircraftLayout, airfoil: Ai
                        settings: FabricationSettings, surface_name: str) -> Optional[str]:
     """What `tail_spar_tubes`' flutter search tried on `surface_name`, when it ran (the panel is gated, decided on
     the same panel as `tail_flutter_accept`) and no tube closed it: every stock tube or rod that carries the load and
-    fits the root depth, and the highest estimate among those that reach the 50 % station. None when no search ran or one tube closed it."""
+    fits the root depth, and the highest estimate among those that reach the
+    50 % station. None when no search ran or one tube closed it."""
     surface = next(t for t in layout.tail_surfaces if t.name == surface_name)
     if not flutter.in_calibrated_range(tail_panel_geometry(layout, surface, airfoil, settings)):
         return None

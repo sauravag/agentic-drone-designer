@@ -20,7 +20,7 @@ from src.tools.fabrication.tail_boom import (
 from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.fabrication.tubes import elliptic_root_moment_nm
 from src.tools.fabrication.tail_spars import tail_spar_loads
-from src.tools.fabrication.wing_parts import panel_start_m
+from src.tools.fabrication.tail_parts import panel_start_m
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures import spar_tube
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS

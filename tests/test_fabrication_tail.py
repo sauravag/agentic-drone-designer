@@ -16,11 +16,8 @@ from src.tools.fabrication.tubes import (
 from src.tools.fabrication import structure_checks
 from src.tools.fabrication.structure_checks import tail_flutter_accept
 from src.tools.fabrication.tail_spars import tail_spar_loads, tail_spar_tubes
-from src.tools.fabrication.wing_parts import (
-    fin_start_m,
-    spar_depth_at,
-    tail_root_radius_m,
-)
+from src.tools.fabrication.tail_parts import fin_start_m, tail_root_radius_m
+from src.tools.fabrication.wing_parts import spar_depth_at
 from src.units import G0
 
 SETTINGS = DEFAULT_FABRICATION
@@ -140,7 +137,7 @@ def vtail_layout(vtail_g1):
 def test_vtail_panel_spar_moment_is_its_own_elliptic_root_moment(vtail_g1, vtail_layout):
     """R35 per panel: each V-tail panel lifts q S_panel CL_max normal to its plane, elliptically along the panel from
     its root (the root block's face)."""
-    from src.tools.fabrication.wing_parts import panel_start_m
+    from src.tools.fabrication.tail_parts import panel_start_m
 
     sizing, surface = vtail_g1[0], vtail_layout.tail_surfaces[0]
     loads = tail_spar_loads(sizing, vtail_layout, SETTINGS)

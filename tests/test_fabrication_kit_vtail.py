@@ -278,7 +278,7 @@ def test_skin_governed_vtail_root_still_meets_its_root_block(vtail_g1):
     """Constructed case: at wing station 0.30 the V-tail root chord lies over the pod's tail cone, so the fuselage
     skin, not the boom web, sets the panels' root station. VR-1's faces move out with it: both root ribs are still
     glued to it and both spars still butt it (no disconnected joint)."""
-    from src.tools.fabrication.wing_parts import panel_start_m, root_block_face_m
+    from src.tools.fabrication.tail_parts import panel_start_m, root_block_face_m
 
     sizing, bom = vtail_g1
     layout = _fitted_layout(sizing, bom, 0.30, with_propeller=True)

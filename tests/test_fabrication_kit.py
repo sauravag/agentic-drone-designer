@@ -322,7 +322,7 @@ def _exposed_m2(surface, start_m: float) -> float:
 
 
 def _exposed_planform_m2(layout, kit) -> float:
-    from src.tools.fabrication.wing_parts import fin_start_m, tail_root_radius_m
+    from src.tools.fabrication.tail_parts import fin_start_m, tail_root_radius_m
 
     return (_exposed_m2(layout.wing, kit.spar.joint_y_m) + _exposed_m2(layout.htail, tail_root_radius_m(layout))
             + _exposed_m2(layout.vtail, fin_start_m(layout, SETTINGS)))

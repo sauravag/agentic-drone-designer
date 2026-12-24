@@ -3,7 +3,7 @@
 Panels: one foam core per wing half and per tail panel, from its root station to the tip, split into equal segments
 no longer than `epp_max_panel_length_m` (`panel_spans`), slid on the continuous spar and glued. A wing core starts at
 the plywood root rib's outboard face (the rib stays at the fuselage joint, bonded to the foam root face); a tail core
-at its panel's root station (`wing_parts.panel_start_m`: the tail root, the fin start or the V-tail root block's
+at its panel's root station (`tail_parts.panel_start_m`: the tail root, the fin start or the V-tail root block's
 face). Each segment is its airfoil lofted (ruled) between its end sections, each section placed as a rib at that
 station would be, then relieved for every kit tube that runs through it (spar members, tail spars, the R31 pin), each
 channel the tube's OD plus the fit clearance (the clearance `tubes.foam_channel_depth_m` reserves; channels follow
@@ -67,21 +67,11 @@ from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailabl
 from src.tools.fabrication.rib_outline import airfoil_face
 from src.tools.fabrication.skin import pod_solid, revolved, ruled_loft, section_bar
 from src.tools.fabrication.tubes import FIT_EPS_M, FOAM_CHANNEL_WALL_M, SparPlan, SparSegment, spar_member_at
-from src.tools.fabrication.wing_parts import (
-    AILERON_HINGE_FRACTION,
-    FLAT_ROTATION_DEG,
-    RIB_ROTATION_DEG,
-    ROOT_PIN_BOSS_LABEL,
-    SERVO_CHORD_FRACTION,
-    SERVO_CUTOUT_CHORD_M,
-    SERVO_CUTOUT_SPAN_M,
-    TAIL_HINGE_FRACTION,
-    has_root_block,
-    panel_planform,
-    panel_point,
-    panel_start_m,
-    tail_panels,
-)
+from src.tools.fabrication.tail_parts import (TAIL_HINGE_FRACTION, has_root_block, panel_planform, panel_point,
+                                              panel_start_m, tail_panels)
+from src.tools.fabrication.wing_parts import (AILERON_HINGE_FRACTION, FLAT_ROTATION_DEG, RIB_ROTATION_DEG,
+                                              ROOT_PIN_BOSS_LABEL, SERVO_CHORD_FRACTION, SERVO_CUTOUT_CHORD_M,
+                                              SERVO_CUTOUT_SPAN_M)
 from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures.flat_landing import RUNNER_WIDTH_M, STRIP_THICKNESS_M

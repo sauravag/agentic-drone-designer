@@ -44,16 +44,9 @@ from src.tools.fabrication.rib_outline import Hole, camber_point, circle_face, d
 from src.tools.fabrication.tubes import (
     FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube, lift_boom_candidates, lift_boom_refusal,
 )
-from src.tools.fabrication.wing_parts import (
-    RibKeepOut,
-    TailSpars,
-    clear_rib_stations,
-    has_root_block,
-    panel_rib_stations,
-    panel_start_m,
-    spar_hole_m,
-    wing_rib_stations,
-)
+from src.tools.fabrication.tail_parts import TailSpars, has_root_block, panel_start_m
+from src.tools.fabrication.wing_parts import (RibKeepOut, clear_rib_stations, panel_rib_stations, spar_hole_m,
+                                              wing_rib_stations)
 
 CLAMP_LABELS: Final[tuple[str, ...]] = ("BC-R1", "BC-R2", "BC-L1", "BC-L2")
 ROOT_BLOCK_LABEL: Final[str] = "VR-1"

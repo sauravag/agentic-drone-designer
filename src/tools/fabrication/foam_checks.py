@@ -60,7 +60,7 @@ from src.tools.fabrication.belly_window import belly_windows, pad_holes
 from src.tools.fabrication.kit import FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
 from src.tools.fabrication.tubes import (AC_CHORD_FRACTION, ELLIPTIC_LIFT_FACTOR, HALF_WING_FRACTION, SparPlan,
                                          SparSegment, design_gust_cases, spar_member_at)
-from src.tools.fabrication.wing_parts import panel_planform, panel_start_m, tail_panels
+from src.tools.fabrication.tail_parts import panel_planform, panel_start_m, tail_panels
 from src.tools.fabrication.wing_stiffness import flap_derivatives
 from src.tools.flight_control.control_channels import (AILERON_MAX_RAD, ELEVATOR_MAX_RAD, RUDDER_MAX_RAD,
                                                        RUDDERVATOR_MAX_RAD)
