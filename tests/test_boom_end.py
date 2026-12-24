@@ -280,7 +280,7 @@ def test_the_tube_by_hand() -> None:
     found = _found("g1", BoomCase("bent", 10.0, 4.0), **SIMPLE)
     bent = 4.0 * 0.0125 / second / (500e6 / 1.5)
     assert _ratio(found, "the tail boom bent") == pytest.approx(bent, rel=0.02)
-    assert _ratio(found, "the tail boom at an 8 mm hole") == pytest.approx(4 * bent, rel=0.02)
+    assert _ratio(found, "the tail boom at a 6 mm hole for its wires") == pytest.approx(4 * bent, rel=0.02)
 
 
 def test_every_check_but_the_tube_grows_with_the_load() -> None:
@@ -438,7 +438,7 @@ def test_the_sheet_says_how_to_glue_it_set_it_square_and_wire_it(case: str) -> N
     (note,) = [n for n in p.kit.notes if n.startswith("The tail boom:")]
     gap = (at.cone_m - at.full_m) * 1e3 - 3
     for words in (f"BM-1 stands {gap:.0f} mm behind BM-2", "keep glue out of there", "both wings on dry",
-                  "does not come out again", "inside the boom", "8 mm across at most", "every check passes",
+                  "does not come out again", "inside the boom", "6 mm across at most", "every check passes",
                   "2.1 m/s on the nose wheel and one at 2.67 g on the main wheels"):
         assert words in note, words
     assert "the tail's own hold" not in note  # `tail_hold` checks it

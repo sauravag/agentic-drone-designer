@@ -31,7 +31,7 @@ from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_loads import control_twist_nm, glue_ratio
 from src.tools.fabrication.tail_measure import PanelHold, crossing_m, tail_holds
-from src.tools.fabrication.tail_words import tail_note
+from src.tools.fabrication.tail_words import lead_fault, tail_note
 from src.tools.fabrication.tubes import elliptic_root_moment_nm, tube_ratio
 from src.tools.fabrication.tail_parts import panel_planform
 from src.tools.fabrication.wood_basis import BALSA_CRUSH_PA
@@ -158,6 +158,8 @@ def with_tail(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     holds, loose = tail_holds(kit, layout, settings)
     loose = (*loose, *(f"the spar {at.spar.label} is hollow where the boom's walls press it" for at in holds
                        if not at.has_rod))
+    closed = lead_fault(holds, layout) if holds else None
+    loose = loose if closed is None else (*loose, closed)
     if loose or not holds:
         return dataclasses.replace(kit, tail=MountReport((), (fault((), loose or ("the kit has no tail",)) or "",)))
     found = [check for at in holds for check in panel_checks(kit, at, sizing, layout, settings)]

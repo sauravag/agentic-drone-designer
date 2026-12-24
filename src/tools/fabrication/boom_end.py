@@ -28,7 +28,7 @@ from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication import boom_stiffness as stiff
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.boom_loads import BoomCase, TailStrike, boom_cases, carried_behind, tail_strike
-from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, STRIP_PREFIX, labelled
+from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, STRIP_PREFIX, WIRE_HOLE_M, labelled
 from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.fabrication.boom_words import boom_note
 from src.tools.fabrication.formers import inner_section
@@ -54,7 +54,6 @@ LEAST_FINGER_M: Final[float] = 0.010  # of the crutch in each notch of `BM-2`
 LEAST_APART_M: Final[float] = 0.030  # `fuselage_parts.BOOM_MOUNT_MIN_SPACING_M`
 LOOK_M: Final[float] = 1e-5
 LOOKS: Final[int] = 12  # circles round the collar
-WIRE_HOLE_M: Final[float] = 0.008
 HOLE_FACTOR: Final[float] = 4.0
 HOLE_BASIS: Final[str] = (
     "a small round hole in a thin sheet: the stress at its edge is three times the pull, four times a pure shear "
@@ -311,7 +310,7 @@ def _tube_checks(at: BoomHold, case: BoomCase, settings: FabricationSettings) ->
     plain = tube_ratio(at.tube, ((case.moment_nm, case.torque_nm),), settings)
     holed = tube_ratio(at.tube, ((HOLE_FACTOR * case.moment_nm, HOLE_FACTOR * case.torque_nm),), settings)
     return [TabCheck(f"the tail boom bent and twisted at {CONE_MOUNT}", plain, case.name, case.push_n),
-            TabCheck("the tail boom at an 8 mm hole for its wires", holed, case.name, case.push_n)]
+            TabCheck(f"the tail boom at a {WIRE_HOLE_M * MM_PER_M:.0f} mm hole for its wires", holed, case.name, case.push_n)]
 
 
 def checks(at: BoomHold, cases: Sequence[BoomCase], layout: AircraftLayout, hatches: Sequence[stiff.Span],

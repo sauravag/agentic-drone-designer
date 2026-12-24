@@ -104,7 +104,7 @@ def test_every_rib_edge_strip_and_film_follows_the_planform(case: str) -> None:
 
 
 @pytest.mark.parametrize("case", CASES)
-def test_the_hinge_is_one_straight_line_that_leans_forward_a_little(case: str) -> None:
+def test_the_hinge_is_one_straight_line_that_leans_back_a_little(case: str) -> None:
     """At 65 % of the chord, as OpenVSP has the control surfaces: with the trailing edge upright it leans back towards
     the tip by 0.35 of what the leading edge does, 6.6 degrees on g1's rudder."""
     built = flat_kit(case)

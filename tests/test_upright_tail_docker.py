@@ -76,3 +76,23 @@ def test_a_fin_thicker_than_its_boom_trims_too(station: float, tmp_path: Path) -
     _, step = ob.export_oml(tmp_path)
     assert ob.ensure_whole_oml(model, layout, step) == ""
     assert len(load_oml(step).solids()) == 1
+
+
+def test_both_trims_that_failed_are_logged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                           caplog: pytest.LogCaptureFixture) -> None:
+    """The first says what is wrong with the hull, the second only what the cure left of it."""
+    said = iter(("the first trim's hole", "the sunk fin's hole", ""))
+
+    def check(*_: object) -> None:
+        text = next(said)
+        if text:
+            raise ob.OmlNotWatertightError(text)
+    monkeypatch.setattr(ob, "check_oml_whole", check)
+    monkeypatch.setattr(ob, "oml_skin_m2", lambda: 1.0)
+    monkeypatch.setattr(ob, "_trim_with_fin_sunk", lambda *_: True)
+    monkeypatch.setattr(ob, "_boom_fallbacks", lambda *_: [("tail boom", (), ())])
+    monkeypatch.setattr(ob, "_trim_without", lambda *_: None)
+    monkeypatch.setattr(ob, "fuse_booms", lambda *_: None)
+    with caplog.at_level("INFO", logger=ob.logger.name):
+        assert ob.ensure_whole_oml(object(), object(), tmp_path) == "tail boom"
+    assert "the first trim's hole" in caplog.text and "the sunk fin's hole" in caplog.text

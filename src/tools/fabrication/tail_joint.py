@@ -199,7 +199,8 @@ def _lead_hole(airfoil: AirfoilShape, chord_m: float, spar_m: float, od_m: float
 
 def _pin_hole(spar_x_m: float, pin_x_m: float, front_m: float, turn_rad: float,
               settings: FabricationSettings) -> Hole:
-    """The pin's hole in a rib whose leading edge is at `front_m`, turned about its spar: the pin stays on the boom's middle line, the rib does not."""
+    """The pin's hole in a rib whose leading edge is at `front_m`, turned about its spar: the pin stays on the boom's
+    middle line, the rib does not."""
     apart = pin_x_m - spar_x_m
     return Hole(spar_x_m - front_m + apart * math.cos(turn_rad), -apart * math.sin(turn_rad),
                 PIN_OD_M + settings.fit_clearance_m)

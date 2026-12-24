@@ -419,6 +419,8 @@ def ensure_whole_oml(model: VspModel, layout: AircraftLayout, step: Path) -> str
                         FIN_SUNK_M * 1e3)
             return ""
     except OmlNotWatertightError as exc:
+        logger.info("[Tool] openvsp_builder: %s; with the fin %.0f mm deeper in the boom: %s", failure,
+                    FIN_SUNK_M * 1e3, exc)
         failure = exc
     for name, geoms, booms in _boom_fallbacks(model, layout):
         logger.info("[Tool] openvsp_builder: %s; trimming without the %s and fusing them on", failure, name)

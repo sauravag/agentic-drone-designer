@@ -10,7 +10,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.tail_trim import wing_stall_deg
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.boom_loads import LEG_GIVE_M, TailStrike
-from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, RINGS, STRIP_PREFIX
+from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, RINGS, STRIP_PREFIX, WIRE_HOLE_M
 from src.tools.fabrication.boom_stiffness import as_free_boom_m
 from src.tools.fabrication.formers import inner_section
 from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR, LANDING_SINK_RATE_FLOOR_MS
@@ -33,7 +33,6 @@ FIRST_SPEED: Final[float] = 1.3  # times the stall's
 TAP_BASIS: Final[str] = (
     "stand-in, 2026-12-24: three quarters of the swings a second is about half the stiffness. The estimate itself "
     "comes out low, so a sound tail swings a little faster")
-WIRE_HOLE_WORDS: Final[str] = "8 mm across at most"
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "whether the tail and the boom can flutter: the kit estimates the panels of the wing and the tail, not a tail that "
     "swings and twists on its boom",
@@ -136,8 +135,8 @@ def boom_note(report: "BoomReport", at: "BoomHold", sizing: SizingOutput, layout
             f"at all. {_tail_words(layout)}.{_block_words(at, layout, settings)} Once glued the boom does not come "
             f"out again: the aircraft is carried with its wings off and its tail on.{motor}. Pull them in before the "
             f"boom goes in, with a thread left beside them. Where they leave the boom at the tail, drill holes "
-            f"{WIRE_HOLE_WORDS}, on its side and at least 30 mm from any other hole, and round their edges. Leave "
-            "the cover 1 mm clear of the boom where it ends, and tape the gap. Checked with the tail's greatest load "
+            f"{WIRE_HOLE_M * MM_PER_M:.0f} mm across at most, on its side and at least 30 mm from any other hole, and "
+            "round their edges. Leave the cover 1 mm clear of the boom where it ends, and tape the gap. Checked with the tail's greatest load "
             f"in pitch and yaw at once and its full twist, "
             f"{'the motor at full thrust, ' if layout.propeller.is_pusher else ''}{settings.n_limit:g} g, a landing "
             f"at {LANDING_SINK_RATE_FLOOR_MS:.1f} m/s on the nose wheel and one at {LANDING_LOAD_FACTOR_FLOOR:g} g on "

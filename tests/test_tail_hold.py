@@ -15,7 +15,8 @@ from src.schemas.fabrication import TubeStock  # noqa: E402
 from src.tools.aero_cad import tail_trim  # noqa: E402
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, layout_from_sizing  # noqa: E402
 from src.tools.as_built.ledger import _part, _tube  # noqa: E402
-from src.tools.fabrication import flat_wing_box, kit_gate, tail_hold, tail_joint, tail_loads, tail_measure, tail_words  # noqa: E402
+from src.tools.fabrication import boom_mounts, flat_wing_box, kit_gate, tail_hold, tail_joint, tail_loads, tail_measure  # noqa: E402
+from src.tools.fabrication import tail_words  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, TubePart, part_solid, tube_solid  # noqa: E402
 from src.tools.fabrication.tail_boom import tail_panel_load_n  # noqa: E402
 from src.tools.fabrication.tail_spars import tail_spar_loads  # noqa: E402
@@ -23,6 +24,7 @@ from src.tools.fabrication.tail_measure import PanelHold, tail_holds  # noqa: E4
 from src.tools.fabrication.tubes import plate_loads  # noqa: E402
 from src.tools.flight_control import flight_model  # noqa: E402
 from src.tools.sizing.aero_model import airfoil_cm0, airfoil_zero_lift_deg  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.pod_fixtures import FlatKit, S, closed_design, flat_kit  # noqa: E402
 from tests.test_nose_mount import packed  # noqa: E402
 
@@ -323,6 +325,40 @@ def test_without_room_ahead_of_the_tail_the_leads_come_out_at_the_boom_s_end() -
     near, far = tail_words.lead_holes_mm(holds, layout)
     note = next(n for n in kit.notes if n.startswith("The tail on the boom:"))
     assert far < near and "leave the boom at its rear end" in note and "from the boom's rear end, so that" not in note
+    assert "for the leads" not in str(kit.tail.fault)
+
+
+def test_a_pusher_without_room_for_the_leads_is_refused() -> None:
+    """The motor's plate closes the boom's rear end, so a hole is the only way out."""
+    built = flat_kit("g1_vtail")
+    pod = built.layout.pod
+    longer = dataclasses.replace(built.layout, pod=PodShape.flat(pod.width_m, pod.height_m, pod.length_m + 0.2,
+                                                                 pod.nose_length_m))
+    holds, _ = tail_holds(built.kit, built.layout, S)
+    near, far = tail_words.lead_holes_mm(holds, longer)
+    assert far < near
+    found = tail_hold.with_tail(built.kit, built.sizing, longer, built.components, S)
+    assert "no place on the boom for the holes of the leads" in str(found.tail.fault)
+    said = tail_words._lead_words(holds, longer)
+    assert "rear end and run forward" not in said and "Do not build" in said
+    assert "for the leads" not in str(built.kit.tail.fault)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_tail_is_tested_with_the_cone_s_cover_on(case: str) -> None:
+    """Before that nothing holds BM-1: the boom would lever its glue out of the collar."""
+    note = next(n for n in packed(case).kit.notes if n.startswith("The tail on the boom:"))
+    test = note.split(" Test every joint", 1)[1]
+    assert test.index("cover of the tail cone is on and dry") < test.index("First each panel")
+    assert "BM-1" in test.split("First each panel", 1)[0]
+
+
+def test_both_notes_give_the_leads_one_hole() -> None:
+    for case in CASES:
+        boom, tail = (next(n for n in packed(case).kit.notes if n.startswith(start)) for start in
+                      ("The tail boom:", "The tail on the boom:"))
+        assert f"{boom_mounts.WIRE_HOLE_M * 1e3:.0f} mm across at most" in boom
+        assert f"one hole of {boom_mounts.WIRE_HOLE_M * 1e3:.0f} mm at most" in tail and "8 mm across" not in boom
 
 
 def test_ribs_far_apart_break_the_edge_strips() -> None:

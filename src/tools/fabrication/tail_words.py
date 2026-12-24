@@ -2,14 +2,14 @@
 test and what is not checked (`tail_joint`, `tail_hold`)."""
 
 import math
-from typing import Final, Sequence
+from typing import Final, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.boom_mounts import FULL_MOUNT
+from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, WIRE_HOLE_M
 from src.tools.fabrication.kit import TubePart
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.tail_boom import tail_panel_load_n
@@ -21,7 +21,6 @@ ANGLE_DEG: Final[float] = 0.5
 ANGLE_BASIS: Final[str] = (
     "stand-in, 2026-12-24: half a degree, about a millimetre over a tail's root, what a ruler shows; the trim it costs "
     "is far inside the control's way")
-LEAD_HOLE_M: Final[float] = 0.006  # for the leads of two servos; `boom_end` checks the boom at one of 8 mm
 LEAD_CLEAR_M: Final[float] = 0.030
 LEAD_BASIS: Final[str] = (
     "more than a boom's diameter: what one hole does to the stress in a tube has died away by then (Saint-Venant)")
@@ -87,20 +86,33 @@ def lead_holes_mm(holds: Sequence[PanelHold], layout: AircraftLayout) -> tuple[f
     boom = holds[0].boom
     front = max(_round_mm(at.spar, boom, way)[0] + 0.5 * at.spar.tube.od_m * MM_PER_M
                 for at in holds for way in (1.0, -1.0))
-    nearest = front + (LEAD_CLEAR_M + 0.5 * LEAD_HOLE_M) * MM_PER_M
+    nearest = front + (LEAD_CLEAR_M + 0.5 * WIRE_HOLE_M) * MM_PER_M
     end = boom.start_m[0] + boom.length_m
-    return nearest, (end - layout.pod.length_m - POD_CLEAR_M - 0.5 * LEAD_HOLE_M) * MM_PER_M
+    return nearest, (end - layout.pod.length_m - POD_CLEAR_M - 0.5 * WIRE_HOLE_M) * MM_PER_M
+
+
+def lead_fault(holds: Sequence[PanelHold], layout: AircraftLayout) -> Optional[str]:
+    """Why the leads of a pusher's tail servos can't leave the boom: the motor's plate closes its rear end, so they need
+    a hole ahead of the tail. None where there is room, or an open end."""
+    near, far = lead_holes_mm(holds, layout)
+    if far >= near or not layout.propeller.is_pusher:
+        return None
+    return ("there is no place on the boom for the holes of the leads of the tail's servos between the pod and the tail, "
+            f"which lacks {near - far:.0f} mm, and the motor's plate closes the boom's rear end")
 
 
 def _lead_words(holds: Sequence[PanelHold], layout: AircraftLayout) -> str:
     near, far = lead_holes_mm(holds, layout)
+    closed = lead_fault(holds, layout)
+    if closed is not None:
+        return f" Do not build this tail: {closed}."
     if far < near:
         return (" The leads of the tail's servos leave the boom at its rear end and run forward along its underside to the "
                 "root ribs: between the pod and the tail there is no room for a hole that is "
                 f"{LEAD_CLEAR_M * MM_PER_M:.0f} mm clear of the tail's own. Each goes through the 4 mm hole in the root rib "
                 "to its servo.")
     return (f" The leads of the tail's servos leave the boom ahead of the tail: one hole of "
-            f"{LEAD_HOLE_M * MM_PER_M:.0f} mm at most on each side, its middle {near:.0f} to {far:.0f} mm from the "
+            f"{WIRE_HOLE_M * MM_PER_M:.0f} mm at most on each side, its middle {near:.0f} to {far:.0f} mm from the "
             f"boom's rear end, so that at least {LEAD_CLEAR_M * MM_PER_M:.0f} mm of whole wall stay between it and "
             "the tail's own holes. Each lead goes from there through the 4 mm hole in the root rib to its servo.")
 
@@ -123,9 +135,10 @@ def _test_words(holds: Sequence[PanelHold], sizing: SizingOutput, layout: Aircra
                 f"{holds[0].name} and on {holds[1].name} at once, each at its place, and at the same time pull the "
                 f"fin sideways with a spring balance at its place until it shows {load_kg[fin]:.2f} kg. Then pull it "
                 "to the other side")
-    return (" Test every joint before the first flight, with the glue hard and before the film goes on. First each "
-            "panel: hold the boom right ahead of the tail, turn it until the panel lies level, and lay a bag of sand "
-            f"on its spar: {'; '.join(said)}. That is the greatest load the kit is made for. Hold it for a minute, "
+    return (" Test every joint before the first flight, with the glue hard, before the film goes on, but only once the "
+            f"cover of the tail cone is on and dry: until then nothing holds {CONE_MOUNT}, and the load would break the "
+            "boom's glue in its collar. First each panel: hold the boom right ahead of the tail, turn it until the panel "
+            f"lies level, and lay a bag of sand on its spar: {'; '.join(said)}. That is the greatest load the kit is made for. Hold it for a minute, "
             f"then turn the boom half round and do it again. Then all of it at once, which twists the boom most where "
             f"the holes are and tests its mounts too: {both}, a minute each. Wear gloves and eye protection "
             "for this: carbon that breaks throws splinters. Nothing may crack, and the panels have to come back to "

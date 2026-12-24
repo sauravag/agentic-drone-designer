@@ -224,8 +224,9 @@ def _rib_top_m(index: int, span_m: float, thickness_m: float) -> float:
 
 def panel_rib_location(surface: PlacedTailSurface, side: float, top_m: float, thickness_m: float,
                        x_m: float) -> bd.Location:
-    """A mirrored panel's rib slab ending at station `top_m`, its leading edge at `x_m`, square to the panel: the right one extrudes inboard
-    from `top_m` (turned 90 + G about x), the left one, its mirror, outboard to `top_m` (turned 90 - G)."""
+    """A mirrored panel's rib slab ending at station `top_m`, its leading edge at `x_m`, square to the panel:
+    the right one extrudes inboard from `top_m` (turned 90 + G about x), the left one, its mirror, outboard to `top_m`
+    (turned 90 - G)."""
     plan = surface.planform
     dihedral = plan.dihedral_deg if has_root_block(surface) else 0.0
     origin = top_m if side > 0 else top_m - thickness_m
