@@ -14,7 +14,7 @@ import build123d as bd  # noqa: E402
 
 from src.tools.aero_cad import components  # noqa: E402
 from src.tools.aero_cad import mass_properties as mp  # noqa: E402
-from src.tools.fabrication import boom_end, boom_loads, boom_mounts, boom_stiffness  # noqa: E402
+from src.tools.fabrication import boom_end, boom_loads, boom_mounts, boom_stiffness, boom_words  # noqa: E402
 from src.tools.fabrication import flat_wing_box, kit_gate  # noqa: E402
 from src.tools.fabrication.boom_loads import MAIN_WHEELS, SLAP, TAIL, BoomCase  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, TubePart  # noqa: E402
@@ -72,15 +72,16 @@ def _cases(case: str) -> dict[str, BoomCase]:
 
 # ------------------------------------------------------------------------------------------------ the two designs ---
 @pytest.mark.parametrize("case", CASES)
-def test_the_kit_waits_for_its_tail_alone_and_balances_with_room_to_spare(case: str) -> None:
+def test_the_kit_is_ready_and_balances_with_room_to_spare(case: str) -> None:
     """By the code's own neutral point, whose OpenVSP share is stored. 0.09: a few grams at the tail are 0.01."""
     p = packed(case)
-    assert p.kit.side_plates is not None and p.kit.tail is not None and p.kit.tail.fault is not None
-    assert p.kit.side_plates.fault == p.kit.tail.fault  # nothing holds the tail yet but glue on a thin edge
+    assert p.kit.side_plates is not None and p.kit.side_plates.is_ready, p.kit.side_plates.fault
     assert p.kit.boom is not None and p.kit.boom.fault is None
+    assert p.kit.tail is not None and p.kit.tail.fault is None
     assert 0.0 < max(c.ratio for c in p.kit.boom.checks) <= 1.0
     assert p.result.is_balanced and p.result.interference_count == 0
     assert 0.09 <= p.result.static_margin <= 0.13
+    assert not any("Do not build" in note for note in p.kit.notes)
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -176,7 +177,7 @@ def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
 @pytest.mark.parametrize(("angle_deg", "is_said"), [(-1.0, "there is none"), (0.0, "there is none"),
                                                    (10.0, "1.20 times its limit"), (12.1, None)])
 def test_a_tail_that_touches_too_early_refuses_the_kit(angle_deg: float, is_said: Any) -> None:
-    check = boom_end.strike_check(boom_loads.TailStrike(angle_deg, "the end of the tail boom", angle_deg))
+    check = boom_end.strike_check(boom_loads.TailStrike(angle_deg, "the end of the tail boom", angle_deg, angle_deg))
     said = boom_end.fault((check,))
     assert (said is None) if is_said is None else (is_said in said and "the end of the tail boom to the ground" in said)
 
@@ -436,14 +437,70 @@ def test_the_sheet_says_how_to_glue_it_set_it_square_and_wire_it(case: str) -> N
     gap = (at.cone_m - at.full_m) * 1e3 - 3
     for words in (f"BM-1 stands {gap:.0f} mm behind BM-2", "keep glue out of there", "both wings on dry",
                   "does not come out again", "inside the boom", "8 mm across at most", "every check passes",
-                  "2.1 m/s on the nose wheel and one at 2.67 g on the main wheels",
-                  "the tail's own hold on the boom"):
+                  "2.1 m/s on the nose wheel and one at 2.67 g on the main wheels"):
         assert words in note, words
+    assert "the tail's own hold" not in note  # `tail_hold` checks it
     assert ("both tips of the V-tail" in note) is (case == "g1_vtail")
     assert ("the motor at full thrust" in note) is (case == "g1_vtail")
-    assert f"{p.kit.boom.strike.angle_deg:.1f} degrees up on the main wheels" in note
+    assert f"touches the ground at {p.kit.boom.strike.angle_deg:.1f} degrees nose-up" in note
     assert ("and breaks first; the boom itself would touch only at 25" in note) is (case == "g1_vtail")
     assert f"{p.kit.boom.stiffness.twist_nm_rad:.0f} twisted" in note
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_sheet_says_plainly_how_to_land(case: str) -> None:
+    """The angles belong to the design: the wing stalls at about 10, and with the main legs bent 30 mm the tail end is
+    2.5 to 3 degrees nearer to the ground."""
+    p = packed(case)
+    (note,) = [n for n in p.kit.notes if n.startswith("The tail boom:")]
+    strike = p.kit.boom.strike
+    for words in ("touch down 5 to 8 degrees nose-up, never above 10", "Do not hold the nose up after touchdown",
+                  "If it bounces, go around", f"at {strike.bent_deg:.1f} when the legs of the main wheels bend up by 30 mm"):
+        assert words in note, words
+    assert 2.0 < strike.angle_deg - strike.bent_deg < 3.5 and strike.bent_deg > 11.0
+    layout = components.with_bom_propeller(p.layout, p.bom)
+    gear = boom_loads.gear_of(p.sizing, layout, p.result.mass.cg_m[0])
+    main = next(c for c in gear.contacts if not c.steerable)
+    prop, end = layout.propeller, layout.tail_boom.x_end_m
+    x, z = (prop.x_m, prop.z_m - prop.diameter_m / 2) if case == "g1_vtail" else (end, -0.0125)
+    assert strike.bent_deg == pytest.approx(math.degrees(math.atan2(z - main.z_m - 0.030, x - main.x_m)), abs=0.1)
+
+
+def test_the_landing_angles_follow_the_wing_and_the_tail() -> None:
+    strike = boom_loads.TailStrike(15.0, "the propeller", 25.0, 12.2)
+    assert boom_words.landing_deg(strike, 10.3) == (5, 8, 10)
+    assert boom_words.landing_deg(strike, 9.4) == (4, 7, 9)
+    assert boom_words.landing_deg(dataclasses.replace(strike, bent_deg=7.9), 10.3) == (1, 4, 6)
+    assert boom_words.landing_deg(dataclasses.replace(strike, bent_deg=2.0), 10.3) == (0, 1, 1)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_boom_is_held_until_the_cover_is_on(case: str) -> None:
+    """The blocks stand on the board the flat belly's formers stand on, and reach the underside of the boom."""
+    p, at = packed(case), _hold(case)
+    (note,) = [n for n in p.kit.notes if n.startswith("The tail boom:")]
+    belly = min(p.kit.parts, key=lambda q: 0.0 if q.label == "BM-2" else 1.0).outline.bounding_box().min.Y
+    assert f"put a block {1e3 * (-belly - 0.0125):.1f} mm high under the boom right behind BM-1" in note
+    for words in ("another as high under its rear end", "until the glue is hard and the cover of the cone is on",
+                  "the stringers and the crutch end at BM-2"):
+        assert words in note, words
+    assert at.cone_m > at.full_m
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_flutter_is_said_to_be_unchecked_and_felt_for(case: str) -> None:
+    p, at = packed(case), _hold(case)
+    (note,) = [n for n in p.kit.notes if n.startswith("The tail boom:")]
+    for words in ("Flutter of the tail on its boom has not been checked", "Raise the speed in steps", "start at 17 m/s",
+                  "2 m/s at a time", "Never fly above 25 m/s", "whether the tail and the boom can flutter"):
+        assert words in note, words
+    assert f"about {p.kit.boom.tap_hz:.0f} times a second" in note
+    root = boom_stiffness.RootStiffness(1000.0, 200.0, 0.5)
+    bend = 70e9 * math.pi / 64 * (0.025**4 - 0.023**4)
+    give = 0.3**3 / (3 * bend) + 0.3**2 / 1000.0
+    assert boom_stiffness.tap_hz(root, at.tube, [(0.1, 0.8), (5.0, 0.4)], S) == pytest.approx(
+        1 / (2 * math.pi * math.sqrt(0.1 * give)))
+    assert 20.0 < p.kit.boom.tap_hz < 200.0
 
 
 def test_the_square_check_s_lengths_by_hand() -> None:
@@ -461,7 +518,8 @@ def test_the_square_check_s_lengths_by_hand() -> None:
 
 def test_the_mounts_sizes_say_where_they_come_from() -> None:
     assert "study" in boom_mounts.SIZES_BASIS and "stand-in" in boom_loads.UNBOOKED_BASIS
-    assert "stand-in" in boom_end.FIT_STIFFNESS_BASIS
+    assert "stand-in" in boom_end.FIT_STIFFNESS_BASIS and "stand-in" in boom_loads.LEG_GIVE_BASIS
+    assert "stand-in" in boom_words.TAP_BASIS and "review" in boom_words.LANDING_BASIS
 
 
 def test_a_kit_whose_boom_nobody_looked_at_is_not_ready() -> None:

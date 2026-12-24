@@ -70,7 +70,7 @@ from src.tools.aero_cad.layout import (
     SurfacePlanform,
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
-from src.tools.fabrication import belly_backing, epp_kit
+from src.tools.fabrication import belly_backing, epp_kit, tail_joint
 from src.tools.fabrication.boom_end import with_boom
 from src.tools.fabrication.boom_mounts import boom_places
 from src.tools.fabrication.belly_window import (
@@ -479,14 +479,22 @@ class KitSurfaces:
     edges: tuple[LinearStock, ...]
     covering: tuple[CoverSurface, ...]
     tail_members: Mapping[str, tuple[SparSegment, ...]] = dataclasses.field(default_factory=dict)  # EPP tail spars
+    goes_through: bool = False  # the tail's spars, through a flat pod's boom (`tail_joint`): it needs no root block
 
 
 def _built_up_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, tail: AirfoilShape,
                        spar: SparPlan, settings: FabricationSettings) -> KitSurfaces:
     tails = tail_spar_tubes(sizing, layout, tail, settings)
+    edges = tuple(_edge_strips(layout, spar, airfoil, tail, settings))
+    seats = tail_joint.seats(sizing, layout, tail, tails, settings)
+    if seats:  # a flat pod's, through its boom
+        return KitSurfaces((*wing_ribs(layout, airfoil, spar, settings),
+                            *tail_joint.joined_ribs(layout, tail, seats, settings)), tails,
+                           tail_joint.joined_rods(layout, seats, settings), tail_joint.turned_edges(edges, seats),
+                           kit_covering(layout, airfoil, spar, settings), goes_through=True)
     ribs = (*wing_ribs(layout, airfoil, spar, settings), *tail_ribs(layout, tail, tails, settings))
     return KitSurfaces(ribs, tails, tuple(_tail_spars(layout, tail, tails, settings)),
-                     tuple(_edge_strips(layout, spar, airfoil, tail, settings)),
+                     edges,
                      kit_covering(layout, airfoil, spar, settings))
 
 
@@ -666,10 +674,10 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     trays = component_plates(kit_components, layout, settings, spar=spar)
     booms, boom_tubes = boom_parts(layout, spar, settings, components=kit_components,
                                    lift_thrust_n=sizing.vtol_thrust_per_motor_n)
-    blocks = tail_root_blocks(layout, surfaces.tail_roots, settings)
+    blocks = () if surfaces.goes_through else tail_root_blocks(layout, surfaces.tail_roots, settings)
     in_pod = _root_block_in_pod(layout, blocks)
     tail_tubes = surfaces.tail_tubes
-    if blocks:
+    if blocks or surfaces.goes_through:
         _check_tail_root_clear(_tail_root_items(layout, (*ribs, *blocks), tail_tubes, settings), fuselage, settings)
     booms = (*booms, *blocks)
     motor = cruise_motor_plate(kit_components, layout, settings, at_boom_end=boom_end)
@@ -715,7 +723,8 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     if flat_box is None:
         return kit
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
-    kit = with_tail(with_boom(kit, sizing, layout, components, settings), layout, settings)
+    kit = with_tail(with_boom(kit, sizing, layout, components, settings), sizing, layout,
+                    components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)

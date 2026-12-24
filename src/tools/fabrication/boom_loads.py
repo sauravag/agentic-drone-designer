@@ -36,6 +36,9 @@ MAIN_WHEELS: Final[str] = "a landing on the main wheels"
 STRIKE: Final[str] = "nose-up on the main wheels"
 WIRES_KG_M: Final[float] = 0.09
 SERVO_LEAD_KG_M: Final[float] = 0.02
+LEG_GIVE_M: Final[float] = 0.030
+LEG_GIVE_BASIS: Final[str] = (
+    "stand-in, 2026-12-24: how far the main wheels' legs, which the kit does not know, bend up in a firm landing")
 UNBOOKED_BASIS: Final[str] = (
     "stand-in, 2026-12-24: what runs along the boom and the kit's own list leaves out. A servo at the tail for each of "
     "its control surfaces, 9 g as the one of the nose wheel (`nose_gear.SERVO_KG`), its lead at 19 g/m, and for a motor "
@@ -61,6 +64,7 @@ class TailStrike:
     angle_deg: float
     what: str
     boom_angle_deg: float  # at which the end of the boom would
+    bent_deg: float  # `angle_deg` in a landing whose main legs give LEG_GIVE_M
 
 
 def _unbooked(layout: AircraftLayout) -> list[tuple[float, float]]:
@@ -77,7 +81,7 @@ def _unbooked(layout: AircraftLayout) -> list[tuple[float, float]]:
     return found
 
 
-def _behind(masses: Sequence[mp.MassItem], layout: AircraftLayout, at_m: float) -> list[tuple[float, float]]:
+def carried_behind(masses: Sequence[mp.MassItem], layout: AircraftLayout, at_m: float) -> list[tuple[float, float]]:
     """(kg, x) of everything the boom carries behind the station: what lies in the pod's own tail cone counts too, though
     its cover holds that."""
     held = [(item.mass_kg, item.cg_m[0]) for item in masses if item.mass_kg > 0.0] + _unbooked(layout)
@@ -140,7 +144,7 @@ def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Seq
 def boom_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
                masses: Sequence[mp.MassItem], at_m: float, settings: FabricationSettings) -> tuple[BoomCase, ...]:
     """Every case, at the middle `at_m` of the tail cone's mount. `masses`: the kit's parts and what is packed in it."""
-    behind = _behind(masses, layout, at_m)
+    behind = carried_behind(masses, layout, at_m)
     return (_tail_case(sizing, layout, components, behind, at_m, settings),
             *_landing_cases(sizing, layout, components, masses, behind, at_m, settings))
 
@@ -155,5 +159,8 @@ def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[m
         return None
     points = [("the end of the tail boom", boom.x_end_m, boom.z_m - 0.5 * boom_od_m)]
     points += [("the propeller", prop.x_m, prop.z_m - 0.5 * prop.diameter_m)] if prop.is_pusher else []
-    angles = [(math.degrees(math.atan2(z - main.z_m, x - main.x_m)), what) for what, x, z in points]
-    return TailStrike(*min(angles), angles[0][0])
+
+    def angles(give_m: float) -> list[tuple[float, str]]:
+        return [(math.degrees(math.atan2(z - main.z_m - give_m, x - main.x_m)), what) for what, x, z in points]
+    standing = angles(0.0)
+    return TailStrike(*min(standing), standing[0][0], min(angles(LEG_GIVE_M))[0])

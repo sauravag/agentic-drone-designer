@@ -27,7 +27,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication import boom_stiffness as stiff
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.boom_loads import BoomCase, TailStrike, boom_cases, tail_strike
+from src.tools.fabrication.boom_loads import BoomCase, TailStrike, boom_cases, carried_behind, tail_strike
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, STRIP_PREFIX, labelled
 from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.fabrication.boom_words import boom_note
@@ -97,6 +97,7 @@ class BoomReport:
     stiffness: Optional[RootStiffness] = None
     strike: Optional[TailStrike] = None
     end_push_n: float = 0.0
+    tap_hz: float = 0.0  # how often the tail swings when it is tapped
 
     @property
     def fault(self) -> Optional[str]:
@@ -370,7 +371,8 @@ def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     if strike is not None:
         found = (*found, strike_check(strike))
     said = fault(found)
-    report = BoomReport(found, (said,) if said is not None else (),
-                        stiff.root_stiffness(layout, at.tube, (at.full_m, at.cone_m), openings, settings), strike,
-                        end_push_n(at, layout, openings, settings))
-    return dataclasses.replace(kit, boom=report, notes=(boom_note(report, at, layout, settings), *kit.notes))
+    root = stiff.root_stiffness(layout, at.tube, (at.full_m, at.cone_m), openings, settings)
+    report = BoomReport(found, (said,) if said is not None else (), root, strike,
+                        end_push_n(at, layout, openings, settings),
+                        stiff.tap_hz(root, at.tube, carried_behind(masses, layout, at.cone_m), settings))
+    return dataclasses.replace(kit, boom=report, notes=(boom_note(report, at, sizing, layout, settings), *kit.notes))

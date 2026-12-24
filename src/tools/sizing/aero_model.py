@@ -90,17 +90,29 @@ def airfoil_polar(name: str, reynolds: float) -> AirfoilPolar:
                         cl_max_2d=float(np.max(aero["CL"])), cd_min=float(np.min(aero["CD"])))
 
 
-@lru_cache(maxsize=64)
-def airfoil_cm0(name: str, reynolds: float) -> float:
-    """Zero-lift pitching moment about the quarter chord from the same NeuralFoil sweep: C_m interpolated linearly
-    across the first sign change of C_L (rising with alpha); a sweep whose C_L never crosses zero is refused."""
+def _at_zero_lift(name: str, reynolds: float, key: str) -> float:
+    """What the NeuralFoil sweep gives for `key` where C_L is zero, interpolated linearly across the first sign change
+    of C_L (rising with alpha); a sweep whose C_L never crosses zero is refused."""
     aero: dict = asb.Airfoil(name).get_aero_from_neuralfoil(alpha=ALPHA_SWEEP_DEG, Re=reynolds, mach=POLAR_MACH)
-    cl, cm = np.asarray(aero["CL"], dtype=float), np.asarray(aero["CM"], dtype=float)
+    cl = np.asarray(aero["CL"], dtype=float)
+    wanted = np.asarray(ALPHA_SWEEP_DEG if key == "alpha" else aero[key], dtype=float)
     crossing = next((k for k in range(len(cl) - 1) if cl[k] <= 0.0 < cl[k + 1]), None)
     if crossing is None:
         raise ValueError(f"the {name} polar at Re {reynolds:.0f} has no zero-lift crossing in its alpha sweep")
     fraction = -cl[crossing] / (cl[crossing + 1] - cl[crossing])
-    return float(cm[crossing] + fraction * (cm[crossing + 1] - cm[crossing]))
+    return float(wanted[crossing] + fraction * (wanted[crossing + 1] - wanted[crossing]))
+
+
+@lru_cache(maxsize=64)
+def airfoil_cm0(name: str, reynolds: float) -> float:
+    """Zero-lift pitching moment about the quarter chord (`_at_zero_lift`)."""
+    return _at_zero_lift(name, reynolds, "CM")
+
+
+@lru_cache(maxsize=64)
+def airfoil_zero_lift_deg(name: str, reynolds: float) -> float:
+    """The angle of attack without lift (`_at_zero_lift`)."""
+    return _at_zero_lift(name, reynolds, "alpha")
 
 
 def surface_drag_factor(wing_material: str) -> float:

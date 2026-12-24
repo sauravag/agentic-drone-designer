@@ -8,9 +8,10 @@ The table (by kind, then part family / tube role / stock, cover or foam kind, th
   `LID-` and nut strips `HN-`); former,
   crutch and bulkhead -> fuselage; doubler -> wing (`WR-`/`WL-`, and the wing-bolt nut plates `NP-`, bonded inside the
   root rib) or fuselage (`WM-`); plate -> fuselage, except a plate carried by a surface or a boom, which goes with it:
-  the wing servo plates (`WR-`/`WL-`) -> wing, the fin mount `TM-1` -> tail, the lift-motor plates `MP-<n>` ->
-  lift_booms, the boom-end motor plate `MP-B` -> tail_boom; clamp -> lift_booms (`BC-`), except the V-tail root block
-  `VR-1` -> tail and the boom-end motor clamp `MC-B` -> tail_boom (with its plate).
+  the wing servo plates (`WR-`/`WL-`) -> wing, the fin mount `TM-1` and a tail panel's root plate (`HR-RP`) -> tail,
+  the lift-motor plates `MP-<n>` -> lift_booms, the boom-end motor plate `MP-B` -> tail_boom; clamp -> lift_booms
+  (`BC-`), except the V-tail root block `VR-1` -> tail and the boom-end motor clamp `MC-B` -> tail_boom (with its
+  plate).
 - tubes: spar (with its bonded inserts and an EPP root sleeve), socket, pin and the overwrap -> wing; tail_spar ->
   tail; tail_boom -> tail_boom; lift_boom -> lift_booms.
 - linear stock: stringer -> fuselage; le and te -> wing or tail by the panel in the label (`LE-WR`, `TE-HL`).
@@ -90,7 +91,7 @@ def _plate(label: str) -> str:
         return "tail_boom"
     if label == TAIL_MOUNT_LABEL:
         return "tail"
-    return "wing" if label.startswith(WING_LABEL_PREFIXES) else "fuselage"
+    return _surface_of(label) or "fuselage"
 
 
 def _doubler(label: str) -> Optional[str]:

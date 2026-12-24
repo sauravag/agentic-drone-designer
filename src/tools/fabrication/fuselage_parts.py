@@ -533,7 +533,8 @@ def fuselage_parts(
     socket bosses `WM-LD`/`WM-RD` when the plates alone cannot bear `loads`, R27/R32, and pin bosses `WM-LPD`/`WM-RPD`
     when the pin needs them, R31) and boom mounts `BM-1`/`BM-2` (a flat pod's with their collar and strips,
     `boom_mounts`); only the plates and their bosses with `plates_only` (the pin station search, K-46). Every component
-    crossing a former, the crutch or a plate gets an opening there; with no components the formers carry only lightening holes (plus stringer notches and the wing-box slots).
+    crossing a former, the crutch or a plate gets an opening there; with no components the formers carry only lightening
+    holes (plus stringer notches and the wing-box slots).
     On a flat pod with the wing box `box` says, whose bosses are `WM-LT`/`WM-RT` instead; `box_only` then leaves out all
     but the plates, what is glued on them, and the upper halves of the two formers that hold their tabs.
     """

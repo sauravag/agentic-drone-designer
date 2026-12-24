@@ -132,6 +132,7 @@ def _nose(parts: Sequence[KitPart]) -> list[Move]:
     if box:
         moves += [Move(f"glue {_and(box[1:])} into {box[0]} on the bench, square, and from ahead push them through the "
                        "firewall and glue them", box, (-2.0 * CLEAR_M, 0.0, 0.0))]
+        moves += [Move(f"screw the motor on {box[0]} now, before the nose wheel's leg goes on the firewall", ())]
     plate = of(CAMERA_PLATE)
     return [*moves, *([Move(f"glue {CAMERA_PLATE} from above onto the hangers' tabs", plate, (0.0, 0.0, 2.0 * CLEAR_M))]
                       if plate else [])]

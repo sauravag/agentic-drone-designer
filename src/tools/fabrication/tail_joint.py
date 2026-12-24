@@ -1,0 +1,246 @@
+"""How the tail of a flat pod's aircraft is joined to its boom: the parts, for ribs and spars of balsa and plywood (SI,
+aircraft frame; `tail_hold` checks them).
+
+- **Each panel's spar goes right through the boom**, in at one wall and out at the other, and is glued in both. So the
+  walls take the panel's bending as a pair of pushes, and no part has to be bent or bought. All the spars want the same
+  place on the boom, so they stand one behind the other, as near to their own lines as they fit (`_spread`).
+- **A rod in the spar's bore** (`TJ-<panel>`), where the walls press it: a thin tube would crack along its length there.
+- **A pin behind the spar** (`TP-<panel>`), through both walls too, keeps the panel from turning about the spar.
+- **A plate on the root rib** (`<panel>-RP`), 3 mm plywood round both: it brings the panel's twist from the spar to the
+  pin.
+- **The tail's angle** is in the root ribs: the pin's hole lies off the chord line, so a panel pushed onto its spar and
+  its pin has its leading edge as low as cruise asks for (`aero_cad.tail_trim`), with both rows of holes in the boom on
+  its own middle line.
+- **Ribs** no further apart than RIB_GAP_M, the last where the spar ends. The film pulls at the panel's two edges, and
+  only a rib brings that to the spar.
+
+A round pod's tail, and a foam one, are as they were (`wing_parts.tail_ribs`, `boom_parts.tail_root_blocks`)."""
+
+import dataclasses
+import math
+from dataclasses import dataclass
+from typing import Final, Mapping, Optional, Sequence
+
+import build123d as bd
+from OCP.gp import gp_Ax1, gp_Dir, gp_Pnt, gp_Trsf
+from OCP.TopLoc import TopLoc_Location
+
+from src.schemas.fabrication import FabricationSettings, TubeStock
+from src.schemas.state import SizingOutput
+from src.tools.aero_cad.airfoil_geometry import AirfoilShape
+from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
+from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.aero_cad.tail_trim import tail_trim
+from src.tools.fabrication.kit import KitPart, LinearStock, TubePart, Vec3
+from src.tools.fabrication.rib_outline import Hole, camber_point, common, drill, keeps_web, notched_profile, rect_face
+from src.tools.fabrication.surface_holes import oblique_hole
+from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, SPAR_PREFIX
+from src.tools.fabrication.tubes import KitUnavailable, boom_tube
+from src.tools.fabrication.wing_parts import (FLAT_ROTATION_DEG, RibSeat, TailSpars, mirrored_tail_part, panel_planform,
+                                              panel_point, panel_rib_location, panel_start_m, surface_ribs, tail_panels,
+                                              tail_spar_depth_end_m, tail_spar_hole)
+
+APART_M: Final[float] = 0.001  # between two rods that cross in the boom, at their closest
+PAST_M: Final[float] = 0.001  # a rod stands out this far
+PIN_CHORD: Final[float] = 0.5  # of the root's chord: ahead of the hinge, far behind the spar
+PIN_OD_M: Final[float] = 0.003  # the thinnest rod in stock
+RIB_GAP_M: Final[float] = 0.100
+PLATE_END_M: Final[float] = 0.005  # of the root plate beyond its holes
+PLUG_PAST_M: Final[float] = 0.005  # of the rod in the spar beyond the root plate
+STEP_M: Final[float] = 0.001
+SIZES_BASIS: Final[str] = (
+    "chosen, 2026-12-24, and checked by `tail_hold` on every kit: the gaps, the pin's place and size, the ribs' distance")
+
+
+@dataclass(frozen=True)
+class PanelSeat:
+    """One panel on the boom. Stations run along the panel from the boom's axis."""
+
+    name: str
+    side: float
+    surface: PlacedTailSurface
+    spar: TubeStock
+    spar_x_m: float  # where the spar crosses the boom's axis
+    lean: float  # of the spar: x for each metre out
+    pin_x_m: float
+    turn_rad: float  # leading edge down
+    ribs: RibSeat
+
+    def point(self, s_m: float, x_m: float) -> Vec3:
+        return panel_point(self.surface, self.side, s_m, x_m, 0.0)
+
+    def on_spar(self, s_m: float) -> Vec3:
+        return self.point(s_m, self.spar_x_m + self.lean * s_m)
+
+
+def _spread(wanted: Sequence[float], radii: Sequence[float], leans: Sequence[float], boom_m: float) -> list[float]:
+    """Places along the boom for rods that would stand at `wanted`: in that order, clear of each other to the boom's far
+    wall, `boom_m` from its axis, and moved as little as that allows."""
+    order = sorted(range(len(wanted)), key=lambda k: (wanted[k], k))
+    offsets = [0.0]
+    for a, b in zip(order, order[1:]):
+        offsets += [offsets[-1] + radii[a] + radii[b] + APART_M + boom_m * (abs(leans[a]) + abs(leans[b]))]
+    # The nearest places that keep the order: neighbours that would overlap share what they move by.
+    groups: list[tuple[float, int]] = []
+    for k, off in zip(order, offsets):
+        groups += [(wanted[k] - off, 1)]
+        while len(groups) > 1 and groups[-2][0] > groups[-1][0]:
+            (a, n), (b, m) = groups[-2:]
+            groups = [*groups[:-2], ((a * n + b * m) / (n + m), n + m)]
+    first = [value for value, n in groups for _ in range(n)]
+    placed = {k: value + off for k, value, off in zip(order, first, offsets)}
+    return [placed[k] for k in range(len(wanted))]
+
+
+def _spar_line(surface: PlacedTailSurface, airfoil: AirfoilShape) -> tuple[float, float]:
+    """(where the panel's spar line crosses the boom's axis, its lean)."""
+    plan = panel_planform(surface)
+    root, tip = (plan.x_le_root_m + camber_point(airfoil, plan.chord_at(s), SPAR_CHORD_STATION)[0]
+                 for s in (0.0, plan.semi_span_m))
+    return root, (tip - root) / plan.semi_span_m
+
+
+def _stations(surface: PlacedTailSurface, airfoil: AirfoilShape, tube: TubeStock, start_m: float, shift_m: float,
+              settings: FabricationSettings) -> tuple[float, ...]:
+    """The ribs' stations, the last where the spar still fits its rib."""
+    plan, half = panel_planform(surface), 0.5 * settings.sheet_for("rib").thickness_m
+
+    def holds(s: float) -> bool:
+        hole = tail_spar_hole(plan, airfoil, tube, 1, s, settings, shift_m)
+        return keeps_web(notched_profile(airfoil, plan.chord_at(s), settings), hole, [])
+    last = min(plan.semi_span_m - 2.0 * half - PAST_M, tail_spar_depth_end_m(plan, start_m, tube, airfoil, settings))
+    while last > start_m and not holds(last):
+        last -= STEP_M
+    if last <= start_m:
+        raise KitUnavailable(f"the tail spar of {surface.name} fits no rib outside the boom")
+    bays = max(1, math.ceil((last - start_m) / RIB_GAP_M))
+    return tuple(start_m + (last - start_m) * k / bays for k in range(bays + 1))
+
+
+def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, spars: TailSpars,
+          settings: FabricationSettings) -> tuple[PanelSeat, ...]:
+    """Each panel's; none on a round pod or without a boom."""
+    boom = layout.tail_boom
+    if layout.pod.is_round or boom is None:
+        return ()
+    panels = [(surface, side, name) for surface in layout.tail_surfaces for side, name in tail_panels(surface)]
+    lines = [_spar_line(surface, airfoil) for surface, _, _ in panels]
+    reach = 0.5 * boom_tube(boom.diameter_m, settings).od_m
+    at = _spread([x for x, _ in lines], [0.5 * spars[s.name].od_m for s, _, _ in panels], [k for _, k in lines], reach)
+    starts = [panel_start_m(layout, surface, settings) for surface, _, _ in panels]
+    middles = [s.planform.x_le_root_m + PIN_CHORD * s.planform.chord_at(start)
+               for (s, _, _), start in zip(panels, starts)]
+    pins = _spread(middles, [0.5 * PIN_OD_M] * len(panels), [0.0] * len(panels), reach)
+    trim = tail_trim(sizing, layout)
+    half, found = 0.5 * settings.sheet_for("rib").thickness_m, []
+    for (surface, side, name), (line_x, lean), x, pin_x, start in zip(panels, lines, at, pins, starts):
+        turn = 0.0 if trim is None or not surface.planform.is_symmetric else math.radians(
+            trim.panel_deg(surface.planform.dihedral_deg))
+        tube = spars[surface.name]
+        found += [PanelSeat(name, side, surface, tube, x, lean, pin_x, turn, RibSeat(
+            _stations(surface, airfoil, tube, start, x - line_x, settings), x - line_x,
+            (_pin_hole(surface, x + lean * (start + half), pin_x, turn, settings),)))]
+    return tuple(found)
+
+
+def _pin_hole(surface: PlacedTailSurface, spar_x_m: float, pin_x_m: float, turn_rad: float,
+              settings: FabricationSettings) -> Hole:
+    """The pin's hole in a rib turned about its spar: the pin stays on the boom's middle line, the rib does not."""
+    apart = pin_x_m - spar_x_m
+    return Hole(spar_x_m - surface.planform.x_le_root_m + apart * math.cos(turn_rad), -apart * math.sin(turn_rad),
+                PIN_OD_M + settings.fit_clearance_m)
+
+
+def _turned(part: KitPart, seat: PanelSeat) -> KitPart:
+    return part if seat.turn_rad == 0.0 else dataclasses.replace(part, location=_turn(seat) * part.location)
+
+
+def _turn(seat: PanelSeat) -> bd.Location:
+    """The panel's turn about its own spar, leading edge down."""
+    here, ahead = seat.on_spar(0.0), seat.on_spar(1.0)
+    move = gp_Trsf()
+    move.SetRotation(gp_Ax1(gp_Pnt(*here), gp_Dir(*(b - a for a, b in zip(here, ahead)))), -seat.side * seat.turn_rad)
+    return bd.Location(TopLoc_Location(move))
+
+
+def _plate(seat: PanelSeat, airfoil: AirfoilShape, settings: FabricationSettings) -> KitPart:
+    """The plate on the outer face of the right-hand panel's (or the fin's) root rib."""
+    plan, start = panel_planform(seat.surface), seat.ribs.stations[0]
+    t, inner = settings.sheet_for("plate").thickness_m, start + settings.sheet_for("rib").thickness_m
+    chord, middle = plan.chord_at(inner + t), inner + 0.5 * t
+    bore = oblique_hole(plan, airfoil, SPAR_CHORD_STATION, middle, middle, seat.spar.od_m, t, settings)
+    bore = dataclasses.replace(bore, x_m=bore.x_m + seat.ribs.shift_m)
+    pin = _pin_hole(seat.surface, seat.spar_x_m + seat.lean * middle, seat.pin_x_m, seat.turn_rad, settings)
+    wide = rect_face(bore.x_m - 0.5 * bore.diameter_m - PLATE_END_M, -chord, pin.x_m + 0.5 * pin.diameter_m + PLATE_END_M,
+                     chord)
+    label = f"{seat.name}{ROOT_PLATE}"
+    outline = common(notched_profile(airfoil, chord, settings), wide)
+    faces = [] if outline is None else outline.faces()
+    if len(faces) != 1:
+        raise KitUnavailable(f"{label}: no room for it in the panel's section")
+    place = (panel_rib_location(seat.surface, 1.0, inner + t, t) if plan.is_symmetric else
+             bd.Location((plan.x_le_root_m, 0.0, plan.z_root_m + inner), FLAT_ROTATION_DEG))
+    return KitPart(label, "plate", drill(faces[0], (bore, pin), label), place)
+
+
+def _rods(seat: PanelSeat, boom_m: float, settings: FabricationSettings) -> list[TubePart]:
+    """The spar, the rod in its bore and the pin, each from behind the boom's far wall."""
+    start = seat.ribs.stations[0]
+    outer = start + settings.sheet_for("rib").thickness_m + settings.sheet_for("plate").thickness_m
+    end = seat.ribs.stations[-1] + settings.sheet_for("rib").thickness_m + PAST_M
+    back = -boom_m - PAST_M
+    pin = TubeStock(od_m=PIN_OD_M, id_m=0.0)
+    found = [_rod(f"{SPAR_PREFIX}{seat.name}", seat.spar, seat.on_spar(back), seat.on_spar(end)),
+             _rod(f"{PIN_PREFIX}{seat.name}", pin, seat.point(back, seat.pin_x_m),
+                  seat.point(outer + PAST_M, seat.pin_x_m))]
+    fill = next((r for r in settings.rods_m if abs(r - seat.spar.id_m) <= 1e-9), None)
+    if fill is not None:
+        found += [_rod(f"{PLUG_PREFIX}{seat.name}", TubeStock(od_m=fill, id_m=0.0), seat.on_spar(back),
+                       seat.on_spar(outer + PLUG_PAST_M))]
+    return found
+
+
+def _rod(label: str, tube: TubeStock, start: Vec3, end: Vec3) -> TubePart:
+    long = math.dist(start, end)
+    return TubePart(label, "tail_spar", tube, long, start, tuple((b - a) / long for a, b in zip(start, end)))
+
+
+def joined_ribs(layout: AircraftLayout, airfoil: AirfoilShape, found: Sequence[PanelSeat],
+                settings: FabricationSettings) -> tuple[KitPart, ...]:
+    """Every rib and root plate of the tail, each panel turned as it is built."""
+    by_name = {seat.name: seat for seat in found}
+    ribs = {name: seat.ribs for name, seat in by_name.items()}
+    parts: list[KitPart] = []
+    for surface in layout.tail_surfaces:
+        mine = [by_name[name] for _, name in tail_panels(surface)]
+        cut = surface_ribs(layout, surface, airfoil, mine[0].spar, settings, ribs)
+        first = mine[0].name
+        for seat in mine:
+            plate = _plate(dataclasses.replace(seat, name=first), airfoil, settings)
+            plate = plate if seat.side > 0.0 else mirrored_tail_part(plate, surface, settings)
+            parts += [_turned(p, seat) for p in (*(r for r in cut if r.label.startswith(f"{seat.name}-")), plate)]
+    return tuple(parts)
+
+
+def joined_rods(layout: AircraftLayout, found: Sequence[PanelSeat],
+                settings: FabricationSettings) -> tuple[TubePart, ...]:
+    boom = layout.tail_boom
+    assert boom is not None
+    reach = 0.5 * boom_tube(boom.diameter_m, settings).od_m
+    return tuple(rod for seat in found for rod in _rods(seat, reach, settings))
+
+
+def turned_edges(edges: Sequence[LinearStock], found: Sequence[PanelSeat]) -> tuple[LinearStock, ...]:
+    """The tail's leading and trailing edge strips, turned with their panels."""
+    by_name: Mapping[str, PanelSeat] = {seat.name: seat for seat in found}
+
+    def moved(point: Vec3, seat: PanelSeat) -> Vec3:
+        at = (_turn(seat) * bd.Location(point)).position
+        return at.X, at.Y, at.Z
+
+    def strip(edge: LinearStock) -> LinearStock:
+        seat: Optional[PanelSeat] = by_name.get(edge.label.split("-", 1)[-1])
+        if seat is None or seat.turn_rad == 0.0:
+            return edge
+        return dataclasses.replace(edge, start_m=moved(edge.start_m, seat), end_m=moved(edge.end_m, seat))
+    return tuple(strip(edge) for edge in edges)

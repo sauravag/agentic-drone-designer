@@ -641,20 +641,33 @@ def panel_start_m(layout: AircraftLayout, surface: PlacedTailSurface, settings: 
 
 
 TailSpars = Mapping[str, TubeStock]  # R35: each tail surface's stock spar (one for all its panels), by surface name
+
+
+@dataclasses.dataclass(frozen=True)
+class RibSeat:
+    """Where one panel of a flat pod's tail has its ribs, its spar and its root rib's other holes (`tail_joint`)."""
+
+    stations: tuple[float, ...]
+    shift_m: float  # the spar behind its line
+    root_holes: tuple[Hole, ...]
+
+
 def _tail_surface_ribs(
     prefix: str, surface: SurfacePlanform, place: Callable[[int, float], bd.Location], start_m: float,
-    airfoil: AirfoilShape, tube: TubeStock, settings: FabricationSettings,
+    airfoil: AirfoilShape, tube: TubeStock, settings: FabricationSettings, seat: Optional[RibSeat] = None,
 ) -> list[KitPart]:
     """Ribs of one tail surface; the spar hole appears only where it keeps the minimum web (the spar ends
     inboard of thinner ribs), and the root rib must carry it."""
     parts: list[KitPart] = []
-    for index, span in enumerate(panel_rib_stations(start_m, surface.semi_span_m)):
+    stations = panel_rib_stations(start_m, surface.semi_span_m) if seat is None else seat.stations
+    for index, span in enumerate(stations):
         label, chord = _label(prefix, index), surface.chord_at(span)
         profile = notched_profile(airfoil, chord, settings)
-        hole = tail_spar_hole(surface, airfoil, tube, index, span, settings)
+        hole = tail_spar_hole(surface, airfoil, tube, index, span, settings, 0.0 if seat is None else seat.shift_m)
         holes = [hole] if keeps_web(profile, hole, []) else []
         if index == 0 and not holes:
             raise KitUnavailable(f"the tail spar does not fit rib {label} with a {MIN_WEB_M * 1e3:.0f} mm web")
+        holes += seat.root_holes if seat is not None and index == 0 else ()
         hinge = TAIL_HINGE_FRACTION * chord if _in_span(span / surface.semi_span_m, TAIL_CONTROL_ETA) else None
         parts += _rib_pieces(label, "rib", profile, chord, holes, hinge, airfoil, place(index, span))
     return parts
@@ -669,11 +682,12 @@ def tail_rib_mid_m(surface: SurfacePlanform, index: int, span_m: float, thicknes
 
 
 def tail_spar_hole(surface: SurfacePlanform, airfoil: AirfoilShape, tube: TubeStock, index: int, span_m: float,
-                   settings: FabricationSettings) -> Hole:
-    """R19 spar hole in tail rib `index` at `span_m`."""
+                   settings: FabricationSettings, shift_m: float = 0.0) -> Hole:
+    """R19 spar hole in tail rib `index` at `span_m`; the spar runs `shift_m` behind its line."""
     t = settings.sheet_for("rib").thickness_m
     mid = tail_rib_mid_m(surface, index, span_m, t)
-    return oblique_hole(surface, airfoil, SPAR_CHORD_STATION, span_m, mid, tube.od_m, t, settings)
+    hole = oblique_hole(surface, airfoil, SPAR_CHORD_STATION, span_m, mid, tube.od_m, t, settings)
+    return hole if shift_m == 0.0 else dataclasses.replace(hole, x_m=hole.x_m + shift_m)
 
 
 def first_rib_without_hole(surface: SurfacePlanform, start_m: float, airfoil: AirfoilShape, tube: TubeStock,
@@ -711,7 +725,7 @@ def _rib_top_m(index: int, span_m: float, thickness_m: float) -> float:
     return span_m + (thickness_m if index == 0 else thickness_m / 2.0)
 
 
-def _panel_rib_location(surface: PlacedTailSurface, side: float, top_m: float, thickness_m: float) -> bd.Location:
+def panel_rib_location(surface: PlacedTailSurface, side: float, top_m: float, thickness_m: float) -> bd.Location:
     """A mirrored panel's rib slab ending at station `top_m`, square to the panel: the right one extrudes inboard
     from `top_m` (turned 90 + G about x), the left one, its mirror, outboard to `top_m` (turned 90 - G)."""
     plan = surface.planform
@@ -726,32 +740,41 @@ def _mirrored_panel(part: KitPart, surface: PlacedTailSurface, side_from: str, s
     """Left-panel copy of a right V-tail panel part: same outline, placed so its solid is the exact y-mirror."""
     pos, g = part.location.position, math.radians(surface.planform.dihedral_deg)
     top = pos.Y * math.cos(g) + (pos.Z - surface.planform.z_root_m) * math.sin(g)  # the origin's panel station
-    location = _panel_rib_location(surface, -1.0, top, settings.sheet_for(part.family).thickness_m)
+    location = panel_rib_location(surface, -1.0, top, settings.sheet_for(part.family).thickness_m)
     return dataclasses.replace(part, label=part.label.replace(side_from, side_to, 1), location=location)
 
 
-def _surface_ribs(layout: AircraftLayout, surface: PlacedTailSurface, airfoil: AirfoilShape, tube: TubeStock,
-                  settings: FabricationSettings) -> list[KitPart]:
+def surface_ribs(layout: AircraftLayout, surface: PlacedTailSurface, airfoil: AirfoilShape, tube: TubeStock,
+                 settings: FabricationSettings, seats: Optional[Mapping[str, RibSeat]] = None) -> list[KitPart]:
     """One tail surface's ribs: the fin's `V-…` extrude up from their station; a mirrored surface's right panel
-    (`HR-…` / `VR-…`) then its left mirror (`HL-…` / `VL-…`)."""
+    (`HR-…` / `VR-…`) then its left mirror (`HL-…` / `VL-…`). `seats`: by panel, where a flat pod's tail has them."""
     plan, start = panel_planform(surface), panel_start_m(layout, surface, settings)
     t_rib = settings.sheet_for("rib").thickness_m
     panels = tail_panels(surface)
     if not plan.is_symmetric:
         def fin_at(index: int, h: float) -> bd.Location:
             return bd.Location((plan.x_le_root_m, 0.0, plan.z_root_m + h), FLAT_ROTATION_DEG)
-        return _tail_surface_ribs(f"{panels[0][1]}-", plan, fin_at, start, airfoil, tube, settings)
+        return _tail_surface_ribs(f"{panels[0][1]}-", plan, fin_at, start, airfoil, tube, settings,
+                                  None if seats is None else seats[panels[0][1]])
 
     def right_at(index: int, s: float) -> bd.Location:
-        return _panel_rib_location(surface, 1.0, _rib_top_m(index, s, t_rib), t_rib)
+        return panel_rib_location(surface, 1.0, _rib_top_m(index, s, t_rib), t_rib)
 
     (_, right_name), (_, left_name) = panels
-    right = _tail_surface_ribs(f"{right_name}-", plan, right_at, start, airfoil, tube, settings)
+    def built(name: str) -> list[KitPart]:
+        return _tail_surface_ribs(f"{right_name}-", plan, right_at, start, airfoil, tube, settings,
+                                  None if seats is None else seats[name])
+    right = built(right_name)
+    other = right if seats is None else built(left_name)
+    return [*right, *(mirrored_tail_part(p, surface, settings) for p in other)]
+
+
+def mirrored_tail_part(part: KitPart, surface: PlacedTailSurface, settings: FabricationSettings) -> KitPart:
+    """A mirrored surface's right-hand part as the left panel has it."""
+    (_, right), (_, left) = tail_panels(surface)
     if has_root_block(surface):
-        left = [_mirrored_panel(p, surface, f"{right_name}-", f"{left_name}-", settings) for p in right]
-    else:
-        left = [_mirrored(p, f"{right_name}-", f"{left_name}-", settings) for p in right]
-    return [*right, *left]
+        return _mirrored_panel(part, surface, f"{right}-", f"{left}-", settings)
+    return _mirrored(part, f"{right}-", f"{left}-", settings)
 
 
 def fin_mounts(layout: AircraftLayout) -> tuple[KitPart, ...]:
@@ -769,5 +792,5 @@ def tail_ribs(layout: AircraftLayout, airfoil: AirfoilShape, spars: TailSpars,
     `airfoil` is the tail section (`layout.TAIL_AIRFOIL_NAME` for OpenVSP-built tails). Fin ribs start on top of
     the mount plate, or on the fuselage skin; V-tail panels start at the root block's faces (or the skin).
     """
-    ribs = [p for t in layout.tail_surfaces for p in _surface_ribs(layout, t, airfoil, spars[t.name], settings)]
+    ribs = [p for t in layout.tail_surfaces for p in surface_ribs(layout, t, airfoil, spars[t.name], settings)]
     return (*ribs, *fin_mounts(layout))

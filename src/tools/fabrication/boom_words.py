@@ -5,11 +5,16 @@ import math
 from typing import TYPE_CHECKING, Final
 
 from src.schemas.fabrication import FabricationSettings
+from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.tail_trim import wing_stall_deg
 from src.tools.fabrication import side_plate_tabs as tabs
+from src.tools.fabrication.boom_loads import LEG_GIVE_M, TailStrike
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, RINGS, STRIP_PREFIX
 from src.tools.fabrication.boom_stiffness import as_free_boom_m
+from src.tools.fabrication.formers import inner_section
 from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR, LANDING_SINK_RATE_FLOOR_MS
+from src.tools.sizing.aero_model import VNE_TO_CRUISE
 from src.units import MM_PER_M
 
 if TYPE_CHECKING:  # boom_end imports this module
@@ -18,9 +23,20 @@ if TYPE_CHECKING:  # boom_end imports this module
 SQUARE_DEG: Final[float] = 0.5
 SQUARE_BASIS: Final[str] = (
     "stand-in, 2026-12-24: half a degree each way, what two spirit levels and a tape can show; no rule was found")
+TOUCH_SPARE_DEG: Final[float] = 1.0
+AIM_BELOW_DEG: Final[int] = 2
+AIM_SPAN_DEG: Final[int] = 3
+LANDING_BASIS: Final[str] = "a pilot's room, by the round's review of 2026-12-24: 5 to 8 degrees, never above 10"
+SLOW_SHARE: Final[float] = 0.75
+SPEED_STEP_MS: Final[float] = 2.0
+FIRST_SPEED: Final[float] = 1.3  # times the stall's
+TAP_BASIS: Final[str] = (
+    "stand-in, 2026-12-24: three quarters of the swings a second is about half the stiffness. The estimate itself "
+    "comes out low, so a sound tail swings a little faster")
 WIRE_HOLE_WORDS: Final[str] = "8 mm across at most"
 NOT_CHECKED: Final[tuple[str, ...]] = (
-    "the tail's own hold on the boom",
+    "whether the tail and the boom can flutter: the kit estimates the panels of the wing and the tail, not a tail that "
+    "swings and twists on its boom",
     "the ends of the holes for the wires beyond a rule for thin sheet",
     "a tail strike beyond the push given here",
     "a harder landing on the main wheels, whose legs the kit does not know",
@@ -43,24 +59,64 @@ def _tail_words(layout: AircraftLayout) -> str:
     return (f"Set the tail before the glue sets. Put both wings on dry, with the pin. Lay the pod so that a straight "
             f"edge across both wing tips is level. Turn the boom in its collar until a straight edge over {across} is "
             f"level too: {lean_mm:.0f} mm from tip to tip is all it may be off, {SQUARE_DEG:g} degrees. Then measure "
-            f"from each wing tip to the middle of the boom at the tail: the two ways may differ by {swing_mm:.0f} mm at "
-            f"most; push {CONE_MOUNT} across until they do not. Look along the pod from the side: the boom has to lie "
-            "along the crutch")
+            f"from each wing tip to the middle of the boom at the tail: the two ways may differ by {swing_mm:.0f} mm "
+            f"at most; push {CONE_MOUNT} across until they do not")
 
 
-def _strike_words(report: "BoomReport") -> str:
+def _block_words(at: "BoomHold", layout: AircraftLayout, settings: FabricationSettings) -> str:
+    """Nothing of the kit holds `BM-1` before the cover does."""
+    inside = inner_section(layout, settings, at.full_m)
+    high_mm = (inside.half_height_m - 0.5 * at.tube.od_m) * MM_PER_M
+    long = (layout.tail_boom.x_end_m - at.cone_m) if layout.tail_boom is not None else 0.0
+    off_mm = long * math.sin(math.radians(SQUARE_DEG)) * MM_PER_M
+    return (f" Nothing holds {CONE_MOUNT} and the boom behind it until the cover is on: the stringers and the crutch "
+            f"end at {FULL_MOUNT}. So stand the frame with its flat belly on a straight board and put a block "
+            f"{high_mm:.1f} mm high under the boom right behind {CONE_MOUNT}, and another as high under its rear end. "
+            f"That makes the boom lie along the pod, which the tail's angle counts on; the rear end may be "
+            f"{off_mm:.0f} mm off. Weight both down and leave the blocks there until the glue is hard and the cover "
+            "of the cone is on and dry.")
+
+
+def landing_deg(strike: TailStrike, stall_deg: float) -> tuple[int, int, int]:
+    """(from, to, never above): nose-up angles to touch down at, in whole degrees. The limit is where the wing stalls or,
+    a degree sooner, where something at the back touches with the main legs bent."""
+    never = math.floor(min(strike.bent_deg - TOUCH_SPARE_DEG, stall_deg))
+    best = max(never - AIM_BELOW_DEG, 1)
+    return max(best - AIM_SPAN_DEG, 0), best, never
+
+
+def _strike_words(report: "BoomReport", sizing: SizingOutput) -> str:
     strike = report.strike
     if strike is None:
         return ""
     later = ("" if strike.angle_deg == strike.boom_angle_deg else
-             f" and breaks first; the boom itself would touch only at {strike.boom_angle_deg:.0f}")
-    return (f" On the ground {strike.what} touches when the nose is {strike.angle_deg:.1f} degrees up on the main "
-            f"wheels{later}. Land and take off flatter than that: the mounts hold a push of {report.end_push_n:.0f} N "
-            "at the boom's end and no more. After a tail strike look at both mounts and at the cone's cover from inside "
-            "before the next flight.")
+             f". It is the first to touch and breaks first; the boom itself would touch only at "
+             f"{strike.boom_angle_deg:.0f}")
+    stall = wing_stall_deg(sizing)
+    low, best, never = landing_deg(strike, stall)
+    return (f" Landing: touch down {low} to {best} degrees nose-up, never above {never}. Do not hold the nose up after "
+            f"touchdown. If it bounces, go around. The wing stalls at about {stall:.0f} degrees. Standing on its main "
+            f"wheels, {strike.what} touches the ground at {strike.angle_deg:.1f} degrees nose-up, and at "
+            f"{strike.bent_deg:.1f} when the legs of the main wheels bend up by {LEG_GIVE_M * MM_PER_M:.0f} mm in a "
+            f"firm landing{later}. The mounts hold a push of {report.end_push_n:.0f} N at the boom's end and no more. "
+            "After a tail strike look at both mounts and at the cone's cover from inside before the next flight.")
 
 
-def boom_note(report: "BoomReport", at: "BoomHold", layout: AircraftLayout, settings: FabricationSettings) -> str:
+def _flutter_words(report: "BoomReport", sizing: SizingOutput) -> str:
+    """Flutter of the tail on its boom: no tool of the kit can judge it, so the builder has to feel for it."""
+    first = FIRST_SPEED * sizing.v_stall_ms
+    top = VNE_TO_CRUISE * (sizing.v_cruise_ms or sizing.v_loiter_ms)
+    return (" Flutter of the tail on its boom has not been checked. Before the first flight hold the pod down, tap the "
+            f"boom's end up and down and from the side, and read the pitch with a sound meter on a phone held beside "
+            f"it: it should swing about {report.tap_hz:.0f} times a second and die away. Below "
+            f"{SLOW_SHARE * report.tap_hz:.0f} something is loose or cracked: do not fly. Tap it again after every "
+            f"hard landing. Raise the speed in steps: start at {first:.0f} m/s, go up by {SPEED_STEP_MS:g} m/s at a "
+            f"time in calm air, tap the elevator and the rudder at each step and watch the tail in a camera on the "
+            f"wing. If it goes on shaking, slow down and land. Never fly above {top:.0f} m/s.")
+
+
+def boom_note(report: "BoomReport", at: "BoomHold", sizing: SizingOutput, layout: AircraftLayout,
+              settings: FabricationSettings) -> str:
     worst, passes = max(report.checks, key=lambda c: c.ratio), tabs.passes(report.checks)
     assert report.stiffness is not None and layout.tail_boom is not None
     bend_m, twist_m = as_free_boom_m(report.stiffness, at.tube, settings)
@@ -77,16 +133,17 @@ def boom_note(report: "BoomReport", at: "BoomHold", layout: AircraftLayout, sett
             f"keep glue out of there. {CONE_MOUNT} stands {apart:.0f} mm behind {FULL_MOUNT}; {STRIP_PREFIX}1 to "
             f"{STRIP_PREFIX}4 go on its front face, bevelled to lie flat on the cover. Do all of this before the cover "
             "goes on: later the collar can be seen and reached only through the battery's hatch, and nothing behind it "
-            f"at all. {_tail_words(layout)}. Once glued the boom does not come out again: the aircraft is carried with "
-            f"its wings off and its tail on.{motor}. Pull them in before the boom goes in, with a thread left beside "
-            f"them. Where they leave the boom at the tail, drill holes {WIRE_HOLE_WORDS}, on its side, and round their "
-            "edges. Leave the cover 1 mm clear of the boom where it ends, and tape the gap. Checked with the tail's "
-            "greatest load in pitch and yaw at once and its full twist, "
-            f"{'the motor at full thrust, ' if layout.propeller.is_pusher else ''}{settings.n_limit:g} g, a landing at "
-            f"{LANDING_SINK_RATE_FLOOR_MS:.1f} m/s on the nose wheel and one at {LANDING_LOAD_FACTOR_FLOOR:g} g on the "
-            "main wheels: "
+            f"at all. {_tail_words(layout)}.{_block_words(at, layout, settings)} Once glued the boom does not come "
+            f"out again: the aircraft is carried with its wings off and its tail on.{motor}. Pull them in before the "
+            f"boom goes in, with a thread left beside them. Where they leave the boom at the tail, drill holes "
+            f"{WIRE_HOLE_WORDS}, on its side, and round their edges. Leave the cover 1 mm clear of the boom where it "
+            "ends, and tape the gap. Checked with the tail's greatest load in pitch and yaw at once and its full "
+            f"twist, {'the motor at full thrust, ' if layout.propeller.is_pusher else ''}{settings.n_limit:g} g, a "
+            f"landing at {LANDING_SINK_RATE_FLOOR_MS:.1f} m/s on the nose wheel and one at "
+            f"{LANDING_LOAD_FACTOR_FLOOR:g} g on the main wheels: "
             f"{'every check passes' if passes else 'not every check passes'}, the worst at {worst.ratio:.2f} of its "
-            f"limit ({worst.name}, {worst.case}).{_strike_words(report)} The root's stiffness, for a flutter estimate, "
-            f"at {CONE_MOUNT}, with the hatch open: {report.stiffness.bending_nm_rad:.0f} N·m a radian bent and "
-            f"{report.stiffness.twist_nm_rad:.0f} twisted, as much as {bend_m * MM_PER_M:.0f} and "
-            f"{twist_m * MM_PER_M:.0f} mm more of free boom. Not checked: {'; '.join(unchecked)}")
+            f"limit ({worst.name}, {worst.case}).{_strike_words(report, sizing)}{_flutter_words(report, sizing)} The "
+            f"root's stiffness, kept for whoever estimates that, at {CONE_MOUNT}, with the hatch open: "
+            f"{report.stiffness.bending_nm_rad:.0f} N·m a radian bent and {report.stiffness.twist_nm_rad:.0f} "
+            f"twisted, as much as {bend_m * MM_PER_M:.0f} and {twist_m * MM_PER_M:.0f} mm more of free boom. Not "
+            f"checked: {'; '.join(unchecked)}")
