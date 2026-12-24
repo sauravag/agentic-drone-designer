@@ -944,9 +944,24 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >   for the landing, with stand-ins of 59 and 85 g. New `boom_end.py`: the boom's two mounts, which fail on all four, so
 >   every flat kit is not ready until 11b. New `camera_fit.py`: how far a camera stands out, in words.
 > - The one place that decides the hand-launched camera is `placed.HAND_LAUNCHED_CAMERA_HANGS`.
-> - The GPS mast may stand on the taper from 0.15 to 0.25 of the pod's length where wing and lids leave it no place.
-> - For Task 13b, with an estimated neutral point: g1 balances at 0.39-0.40 on 687 mm. g1_vtail needs about 860 mm;
->   g1_hand just misses at 0.405 on 780 mm; g1_epp_hand does not balance on 643 mm at any station its box allows.
+> - The wing does not block a flat pod's top. Where the lids leave no place for the whole GPS puck its mast stands between
+>   them, and where that fails on the taper from 0.15 to 0.25 of the pod's length. `joint_access` checks that every lid
+>   and the battery come out under the puck.
+> - New `tray_floor.py`: the strip of a lower former under a tray, 7 mm deep and 4 at a stringer. The wooden kits get up
+>   to two more sheets on a former where one is too weak. On the foam aircraft the strips fail in a belly landing.
+> - **For Task 11b:** the nose wheel's leg (0.12 of the pod's length) stands inside the camera on both runway aircraft.
+>   The packer counts it as a collision and the kit is not ready. Today's round g1 and g1_vtail have the same clash and
+>   say nothing.
+> - **For Task 13b, by the code's own neutral point** (VSPAERO in Docker, 2026-12-24, plus the pod's share of
+>   `stability.py`, in chords behind the quarter chord: g1 0.157, g1_vtail 0.173, g1_hand 0.131, g1_epp_hand 0.157 with
+>   an arm of 1.8 chords and 0.197 with its own 2.07). Our rule of thumb had 0.21 to 0.23, too far back: do not use it
+>   for balance. The band is 0.08 to 0.14.
+>   - g1 balances at 0.41 to 0.425 on 687 mm (0.090 to 0.135).
+>   - g1_vtail needs 860 mm at 0.48 to 0.49 (0.091 to 0.109). At 840 mm and 0.48 it has 0.078.
+>   - g1_hand balances nowhere on today's nose. With the battery behind the tubes it has -0.03 at most, ahead of them
+>     0.145 at least (0.391 on 780 mm), 0.005 too much.
+>   - g1_epp_hand with an arm of 1.8 chords needs 880 mm at 0.46 to 0.48 (0.093 to 0.118). With 2.07 chords it balances
+>     on 643 mm at 0.38 to 0.42, but gets no kit there: the plate on its boom strikes the ground before the belly pad.
 
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 
