@@ -31,9 +31,9 @@ from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     layout_spec,
     lift_boom_geometry,
     lift_rotor_half_spacing_m,
+    pod_boom_diameter_m,
     pusher_mount_length_m,
     pusher_tail_gap_m,
-    tail_boom_diameter_m,
     tail_boom_root_m,
     trapezoid_mac_m,
     trapezoid_root_chord_m,
@@ -287,7 +287,7 @@ def _tail_booms(spec: LayoutSpec, pod: PodShape, tail: tuple[PlacedTailSurface, 
         end += pusher_tail_gap_m(propeller_diameter_m)
     if not has_tail_boom(spec, start, end, pod.length_m):
         return ()  # empennage fits on the fuselage itself
-    diameter: float = tail_boom_diameter_m(pod.equivalent_diameter_m)
+    diameter: float = pod_boom_diameter_m(pod)
     return (Boom(x_start_m=start, length_m=end - start, diameter_m=diameter, y_m=0.0, z_m=0.0),)
 
 

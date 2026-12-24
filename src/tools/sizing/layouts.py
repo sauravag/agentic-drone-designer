@@ -76,6 +76,11 @@ BOOM_ROOT_BASIS: Final[str] = (
     "its 3 mm bulkhead ending with the pod's full section, and 2 mm of boom ahead of it. On g1 and g1_vtail that is 90 "
     "and 101 mm further in than the tail cone's mount; the study asked for 80 to 105")
 TAIL_BOOM_DIAMETER_FRACTION: Final[float] = 0.25  # of fuselage diameter
+FLAT_POD_BOOM_FRACTION: Final[float] = 0.22
+FLAT_POD_BOOM_BASIS: Final[str] = (
+    "stand-in, 2026-12-24, until the plan's Task 12 chooses the lightest tube that passes: on g1 and g1_vtail it makes "
+    "the stock tube 25 x 23 mm instead of 28 x 24, 0.12 kg a metre instead of 0.26. The boom now reaches 90 to 101 mm "
+    "further into the pod, and all of it lies behind the balance point")
 MIN_BOOM_DIAMETER_M: Final[float] = 0.02
 ROTOR_CLEARANCE_FRACTION: Final[float] = 0.10  # gap to wing/fuselage, fraction of rotor diameter
 VTOL_BOOM_DIAMETER_FRACTION: Final[float] = 0.08  # of rotor diameter
@@ -156,8 +161,15 @@ def tail_boom_root_m(pod: PodShape) -> float:
     return pod.constant_section_m[1] - BOOM_MOUNT_SHEETS * BOOM_MOUNT_SHEET_M - BOOM_ROOT_AHEAD_M
 
 
+def pod_boom_diameter_m(pod: PodShape) -> float:
+    """The centre tail boom's diameter on this pod."""
+    if pod.is_round:
+        return tail_boom_diameter_m(pod.equivalent_diameter_m)
+    return max(MIN_BOOM_DIAMETER_M, FLAT_POD_BOOM_FRACTION * pod.equivalent_diameter_m)
+
+
 def tail_boom_diameter_m(fuselage_diameter_m: float) -> float:
-    """Centre tail-boom tube diameter."""
+    """Centre tail-boom tube diameter behind a round pod (any pod: `pod_boom_diameter_m`)."""
     return max(MIN_BOOM_DIAMETER_M, TAIL_BOOM_DIAMETER_FRACTION * fuselage_diameter_m)
 
 

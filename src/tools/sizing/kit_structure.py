@@ -9,7 +9,7 @@ Four items, all from the kit's own rules and stock:
   sized pod (the drag sees it too; sizing's own pod, the cruise-propeller limit and the gear stay sized);
 - the pod's areal density is the kit's plywood crutch-and-former pod's (`KIT_POD_AREAL_DENSITY_KG_M2`, derived by
   `scripts/derive_kit_pod_density.py`), over sizing's wetted area at the kit pod;
-- the tail boom is the stock tube rule R13 picks at the kit pod (`tubes.boom_tube` of `tail_boom_diameter_m`), at the
+- the tail boom is the stock tube rule R13 picks at the kit pod (`tubes.boom_tube` of `pod_boom_diameter_m`), at the
   run's carbon density;
 - the glue is the kit's `glue_fraction` of the glued structure: the pod less its 1.5 mm balsa sheet cover, the tail
   boom, and the wing and tail spar tubes (the foam itself is bonded with thin glue lines, `kit_mass`).
@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 from src.schemas.fabrication import FabricationSettings
-from src.tools.sizing.layouts import BoomSet, tail_boom_diameter_m
+from src.tools.sizing.layouts import BoomSet, pod_boom_diameter_m
 from src.tools.sizing.pod_shape import PodShape
 
 if TYPE_CHECKING:  # mass_model imports this module
@@ -66,7 +66,7 @@ def _tail_boom_kg(booms: Sequence[BoomSet], pod: PodShape, settings: Fabrication
     tail = [boom for boom in booms if boom.name == TAIL_BOOM_KEY]
     if not tail:
         return {}
-    area_m2 = boom_tube(tail_boom_diameter_m(pod.equivalent_diameter_m), settings).area_m2
+    area_m2 = boom_tube(pod_boom_diameter_m(pod), settings).area_m2
     return {TAIL_BOOM_KEY: sum(b.count * b.length_m for b in tail) * area_m2 * settings.carbon_density_kg_m3}
 
 

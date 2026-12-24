@@ -36,10 +36,10 @@ from src.tools.sizing.layouts import (
     LayoutSpec,
     has_tail_boom,
     lift_boom_geometry,
+    pod_boom_diameter_m,
     pusher_mount_length_m,
     pusher_tail_gap_m,
     tail_arm_m,
-    tail_boom_diameter_m,
     tail_boom_root_m,
     trapezoid_mac_m,
     trapezoid_root_chord_m,
@@ -287,7 +287,7 @@ def sizing_booms(geom: Geometry, spec: LayoutSpec, rotor_diameter_m: float,
     root, x_le, x_ac = _default_station_wing_m(geom)
     start: float = tail_boom_root_m(geom.pod)
     tail: tuple[BoomSet, ...] = (
-        (BoomSet(1, tail_end - start, tail_boom_diameter_m(geom.fuselage_diameter_m), "tail_boom"),)
+        (BoomSet(1, tail_end - start, pod_boom_diameter_m(geom.pod), "tail_boom"),)
         if has_tail_boom(spec, start, tail_end, geom.fuselage_length_m) else ()
     )
     if rotor_diameter_m <= 0:

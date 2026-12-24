@@ -8,9 +8,10 @@ import pytest
 
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.sizing import layouts, mass_model
-from src.tools.sizing.layouts import TAIL_BOOM_START_FRACTION, layout_spec, tail_boom_root_m, tail_cone_mount_m
+from src.tools.sizing.layouts import (TAIL_BOOM_START_FRACTION, layout_spec, pod_boom_diameter_m, tail_boom_diameter_m,
+                                      tail_boom_root_m, tail_cone_mount_m)
 from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape
-from tests.pod_fixtures import closed_design, contents_design, on_pod
+from tests.pod_fixtures import S, closed_design, contents_design, on_pod
 
 SEED: Final[int] = 113
 RANDOM_CASES: Final[int] = 300
@@ -72,3 +73,26 @@ def test_sizing_and_the_layout_read_the_same_root(monkeypatch: pytest.MonkeyPatc
 
 def test_the_basis_says_what_the_root_is_made_of() -> None:
     assert "collar" in layouts.BOOM_ROOT_BASIS and "stand-in" in layouts.BOOM_ROOT_BASIS
+
+
+# ------------------------------------------------------------------------------------------------- the boom's tube ---
+def test_a_round_pods_boom_is_as_thick_as_it_was() -> None:
+    rng = random.Random(SEED)
+    for _ in range(RANDOM_CASES):
+        pod = PodShape.round_pod(rng.uniform(0.05, 0.5), 1.0)
+        assert pod_boom_diameter_m(pod) == tail_boom_diameter_m(pod.equivalent_diameter_m) == max(0.02, 0.25 * pod.width_m)
+
+
+@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+def test_a_flat_pods_boom_is_the_25_mm_tube(case: str) -> None:
+    """By hand: 0.22 of the 121 and 125 mm of a circle of the pod's section, 26.5 and 27.5 mm: the largest stock tube
+    within is 25 x 23, 121 g a metre, where 0.25 took 28 x 24 with 261."""
+    from src.tools.fabrication.tubes import boom_tube  # noqa: PLC0415 (it loads the CAD kernel)
+
+    diameter = _layout(case).tail_boom.diameter_m
+    assert diameter == pod_boom_diameter_m(ON_WHEELS[case])
+    assert diameter * 1e3 == pytest.approx({"g1": 26.55, "g1_vtail": 27.54}[case], abs=0.01)
+    tubes = [boom_tube(d, S) for d in (diameter, tail_boom_diameter_m(ON_WHEELS[case].equivalent_diameter_m))]
+    assert [(round(1e3 * t.od_m), round(1e3 * t.id_m)) for t in tubes] == [(25, 23), (28, 24)]
+    assert [t.area_m2 * S.carbon_density_kg_m3 for t in tubes] == pytest.approx([0.1206, 0.2614], abs=1e-4)
+    assert "stand-in" in layouts.FLAT_POD_BOOM_BASIS
