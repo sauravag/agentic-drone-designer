@@ -148,7 +148,8 @@ def passes_but_for_its_boom(kit: Kit) -> bool:
     """Every check passes and nothing is stuck, but for what no flat pod of these fixtures cures: what holds the tail boom
     (`boom_end`) on the hand-launched pair, whose tails load it ten times as hard; the boom's end touching the ground
     too early on the fixtures' g1, whose wheels a pointed nose leaves short; that g1's motor, which stands off its plate
-    (`motor_mount`); a foam tail that only butts on the boom (`tail_hold`); and the strips under a foam aircraft's trays in a belly landing (`tray_floor`). The two aircraft
+    (`motor_mount`); a foam tail that only butts on the boom (`tail_hold`); and the
+    strips under a foam aircraft's trays in a belly landing (`tray_floor`). The two aircraft
     with wheels on their own pods are ready (`test_boom_end.py`)."""
     report = kit.side_plates
     if report is None or report.worst is None or kit.boom is None:

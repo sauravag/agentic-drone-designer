@@ -56,7 +56,8 @@ def panel_twist_nm(sizing: SizingOutput, at: PanelHold, load_n: float, settings:
     plan = panel_planform(at.surface)
     along, _ = crossing_m(at.spar, at.boom)
     line = plan.x_le_root_m + SPAR_CHORD_STATION * plan.root_chord_m
-    return control_twist_nm(sizing, at.surface, settings) + load_n * abs(at.spar.start_m[0] + along * at.spar.axis[0] - line)
+    off_line = abs(at.spar.start_m[0] + along * at.spar.axis[0] - line)
+    return control_twist_nm(sizing, at.surface, settings) + load_n * off_line
 
 
 _Row = tuple[str, float, float]  # what, stress over allowable, load
