@@ -28,21 +28,19 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
+from src.tools.aero_cad.placed import HAND_LAUNCH
 from src.tools.aero_cad.layout import DEFAULT_WING_STATION, AircraftLayout, layout_from_sizing
 from src.tools.electrical.placement import AvionicsPlacementError, external_avionics
 from src.tools.fabrication.build_kit import build_kit, kit_eligible, stiffened_spar_plan  # kit_eligible: re-exported
-from src.tools.fabrication.fuselage_parts import wing_box_mount
-from src.tools.fabrication.hatch import battery_limits_m
 from src.tools.fabrication.kit import Kit, KitUnavailable
-from src.tools.fabrication.kit_structure import (STRUCTURE_CLEARANCE_M, Box3, clear_of_structure,
-                                                 clear_payload_stations, component_box, structure_boxes)
+from src.tools.fabrication.kit_structure import (Box3, clear_of_structure, clear_payload_stations, component_box,
+                                                 structure_boxes, wing_box_keepout)
 from src.tools.fabrication.refusals import PodSide
 from src.tools.fabrication.side_plate_tabs import passes
 from src.tools.fabrication.slider_fit import fits_kit, seat_low, side_too_small
 from src.tools.fabrication.spar_choice import wing_box_overwrap
 from src.tools.fabrication.tubes import plate_loads
 from src.tools.fabrication.wing_joint import seated_layout, settled_joint
-from src.tools.fabrication.wing_parts import socket_axis_m
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import WingJoint
@@ -71,7 +69,7 @@ def clear_payload(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout
     packer chooses among the same stations by balancing the sliders (`cad_packer`), so the packed station may
     differ."""
     if components.internal_payload_box(bom) is None:
-        return components.payload(bom, layout)
+        return components.payload(bom, layout, hand_launched=sizing.launch_method == HAND_LAUNCH)
     stations = clear_payload_stations(bom, layout, keep_clear, _structure_of(sizing, layout, others, settings))
     x: float = components.internal_payload_x_m(bom.built_payload.length_m, layout, keep_clear,
                                                components.slider_run_m(sizing, bom), stations or None)
@@ -122,13 +120,10 @@ def stand_in_battery(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLay
     the length."""
     spar = stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), settings, fit_overwrap=fit_overwrap)
     wrap = wing_box_overwrap(layout, spar, plate_loads(sizing, settings), settings, fit=fit_overwrap)
-    ahead_m, behind_m = battery_limits_m(wing_box_mount(layout, spar, settings), spar,
-                                         settings.sheet_for("former").thickness_m)
-    tubes_x = [socket_axis_m(layout, y)[0] for y in (0.0, spar.joint_y_m)]
-    behind_m = max(behind_m, max(tubes_x) + 0.5 * wrap.od_m)
+    wing_box = wing_box_keepout(layout, spar, wrap.od_m, settings)
     battery = seat_low(components.sliders(sizing, bom)[0], layout.pod, settings)
-    half_m, boxes = 0.5 * battery.size_m[0] + STRUCTURE_CLEARANCE_M, [component_box(other) for other in others]
-    for x_m in (ahead_m - half_m, behind_m + half_m):
+    half_m, boxes = 0.5 * battery.size_m[0], [component_box(other) for other in others]
+    for x_m in (wing_box.x0_m - half_m, wing_box.x1_m + half_m):
         placed = battery.at_x(x_m)
         if fits_kit(placed, layout, settings) and clear_of_structure(placed, boxes):
             return placed

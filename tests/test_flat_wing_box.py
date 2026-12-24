@@ -429,7 +429,7 @@ def test_the_check_reads_the_formers_as_cut() -> None:
     """A battery across the former behind the pin leaves it less wood beside the plates' tabs."""
     built = flat_kit("g1")
     pin_x = part_solid(_parts(built)["WM-R"], S).bounding_box().max.X
-    battery = PlacedComponent("battery", "box", 0.5, (0.05, 0.0763, 0.0802), (pin_x, 0.0, -0.006))
+    battery = PlacedComponent("battery", "box", 0.5, (0.05, 0.0763, 0.0802), (pin_x, 0.0, 0.0))
     chosen, _ = _box_parts(built, (battery,))
     whole = built.kit.tabs
     assert whole is not None and whole.pin_former is not None and chosen.geometry.pin_former is not None

@@ -372,9 +372,9 @@ def test_a_flat_pod_takes_a_box_by_its_width_and_its_height(g1_layout: AircraftL
     assert not components.fits_section(_box((0.10, 0.100, 0.060), (0.06, 0.0, 0.0)), lay)  # in the nose taper
 
 
-def test_a_chin_turret_is_flush_with_a_flat_pods_belly(designs: dict) -> None:
+def test_a_hand_launched_chin_turret_is_flush_with_a_flat_pods_belly(designs: dict) -> None:
     sizing, bom = designs["g1"]
-    item = placed.chin_payload(bom, _on_pod(layout_from_sizing(sizing), FLAT_POD))
+    item = placed.chin_payload(bom, _on_pod(layout_from_sizing(sizing), FLAT_POD), hand_launched=True)
     assert item.center_m[2] - item.size_m[2] / 2 == pytest.approx(-0.097 / 2)
 
 

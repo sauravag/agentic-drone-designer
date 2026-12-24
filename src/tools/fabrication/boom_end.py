@@ -1,13 +1,15 @@
-"""How a flat-sided pod holds its tail boom (SI), on the parts as cut: two bulkheads, `BM-1` and `BM-2`, in the tail cone.
+"""How a flat-sided pod holds its tail boom (SI), on the parts as cut: two bulkheads, `BM-1` and `BM-2`, in the tail
+cone.
 
 Their only hold on the pod is their edge, glued to the inner face of the balsa cover: they stand behind the crutch. The
-tail pushes on the boom far behind them, so each pushes back with several times the tail's load, the more the closer they
-stand together. The aft one is also taken to hold all of the boom's twist (the worst case; shared evenly it is less).
+tail pushes on the boom far behind them, so each pushes back with several times the tail's load, the more the closer
+they stand together. The aft one is also taken to hold all of the boom's twist (the worst case; shared evenly it is
+less).
 
 The load is the tail boom's own strength check's (`tail_boom`): the tail's lift, the twist, and the weight of a motor on
-the boom's end at the limit load factor. Not in it, because nothing here knows them: that motor's pull along the boom and
-its torque, which are small beside the tail's (at most 19 N and 0.3 N m on the four Group 1 designs, pod-ends study of
-2026-12-24). A belly landing is `landing_checks`' question.
+the boom's end at the limit load factor. Not in it, because nothing here knows them: that motor's pull along the boom
+and its torque, which are small beside the tail's (at most 19 N and 0.3 N m on the four Group 1 designs, pod-ends study
+of 2026-12-24). A belly landing is `landing_checks`' question.
 
 No other pod cures a boom end that fails: the mounts have to stand further apart, on a larger section. So the kit is not
 ready to build, and the pod search hands that reason on."""
@@ -66,7 +68,8 @@ def _mount_checks(part: KitPart, push_n: float, torque_nm: float, layout: Aircra
     size, edge_m = part.outline.bounding_box().size, part.outline.outer_wire().length
     glued_m2, arm_m = edge_m * t, 0.25 * (size.X + size.Y)  # the edge's mean distance from the middle
     glue_pa = push_n / glued_m2 + torque_nm / (glued_m2 * arm_m)
-    cover_m, corner_m = settings.fuselage_cover_thickness_m, layout.pod.section_at(part.location.position.X).corner_radius_m
+    cover_m = settings.fuselage_cover_thickness_m
+    corner_m = layout.pod.section_at(part.location.position.X).corner_radius_m
     straight_m = min(size.X, size.Y) - 2.0 * corner_m  # of the walls that carry the push, whichever way it goes
     shear_pa = PEAK_SHEAR * push_n / (WALLS * straight_m * cover_m) + torque_nm / (2.0 * size.X * size.Y * cover_m)
     return (TabCheck(f"glue of the boom's mount {part.label} to the cover", factor * glue_pa / BALSA_ROLLING_SHEAR_PA,
@@ -93,7 +96,7 @@ def fault(found: Sequence[TabCheck]) -> Optional[str]:
     failing = sorted((check for check in found if not tabs.passes((check,))), key=lambda check: -check.ratio)
     if not failing:
         return None
-    said = "; ".join(f"{check.name}, {check.ratio:.1f} times its limit" if math.isfinite(check.ratio) else check.name
+    said = "; ".join(f"{check.name}, {check.ratio:.2f} times its limit" if math.isfinite(check.ratio) else check.name
                      for check in failing)
     return ("Do not build or fly this kit: the two bulkheads that hold its tail boom are too weak for the tail's load: "
             f"{said}")

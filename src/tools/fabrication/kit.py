@@ -40,9 +40,11 @@ if TYPE_CHECKING:  # belly_window imports this module's CoverSurface and LinearS
     from src.tools.fabrication.hatch import Hatch
     from src.tools.fabrication.landing_checks import LandingReport
     from src.tools.fabrication.side_plate_tabs import TabGeometry, TabReport
+    from src.tools.fabrication.slider_mounts import MountReport
 
 __all__ = ["BOOM_MOTOR_WIRING_NOTE", "Box2", "CoverSurface", "FOLDING_PROP_NOTE", "FoamKind", "FoamPart", "Kit",
-           "KitPart", "KitUnavailable", "LinearStock", "OVERWRAP_LABEL", "Overwrap", "TAIL_CONE_SLOT_NOTE", "TubePart",
+           "KitPart", "KitUnavailable", "LinearStock", "OVERWRAP_LABEL", "Overwrap", "Strap", "TAIL_CONE_SLOT_NOTE",
+           "TubePart",
            "UNCHECKED_LOAD_CASES_NOTE", "Vec3", "WingBolt", "part_solid", "tube_solid", "with_clearance_notes"]
 
 Vec3 = tuple[float, float, float]
@@ -156,6 +158,24 @@ class FoamPart:
 
 
 @dataclass(frozen=True)
+class Strap:
+    """A bought strap that holds a part on its tray (`slider_mounts`): once round `loop_m` (across, up), whose lowest
+    middle is `foot_m`."""
+
+    label: str
+    width_m: float
+    thickness_m: float
+    length_m: float
+    kg_m2: float
+    foot_m: Vec3
+    loop_m: tuple[float, float]
+
+    @property
+    def mass_kg(self) -> float:
+        return self.width_m * self.length_m * self.kg_m2
+
+
+@dataclass(frozen=True)
 class Kit:
     parts: tuple[KitPart, ...]
     tubes: tuple[TubePart, ...]
@@ -178,6 +198,8 @@ class Kit:
     side_plates: Optional["TabReport"] = None  # the check of the plates that carry the wing (`side_plate_tabs`)
     tabs: Optional["TabGeometry"] = None  # a flat pod's wing box as cut (`flat_box_geometry`); None on a round pod
     landing: Optional["LandingReport"] = None  # a flat foam aircraft's belly landing (`landing_checks`)
+    straps: tuple[Strap, ...] = ()  # a flat pod's, over the battery
+    mounts: Optional["MountReport"] = None  # what holds a flat pod's contents (`slider_mounts`)
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:
         """The overwrap as one tube per socket (wrapped OD over the socket OD), each lapping its socket from the

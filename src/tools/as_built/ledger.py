@@ -18,6 +18,7 @@ The table (by kind, then part family / tube role / stock, cover or foam kind, th
   `mass_model.TAIL_SURFACE_NAMES`: htail, vtail, vtail_pair; any other film raises); fuselage -> fuselage.
 - foam: panel and control_surface -> wing or tail by the panel in the label (`FP-WR1`, `FC-VL1`); nose_block and
   belly_pad -> foam_blocks.
+- strap -> fuselage (a flat pod's battery strap, `slider_mounts`).
 - glue -> glue_hardware (K9: adhesive only, `FABRICATION_GLUE_DESCRIPTION`); gear -> landing_gear; wiring -> wiring.
 """
 
@@ -36,7 +37,7 @@ from src.tools.fabrication.wing_retention import NUT_PLATE_LABELS
 from src.tools.sizing.built_mass import BUILT_KEYS
 from src.tools.sizing.mass_model import TAIL_SURFACE_NAMES
 
-LedgerKind = Literal["part", "tube", "linear", "cover", "foam", "overwrap", "glue", "gear", "wiring"]
+LedgerKind = Literal["part", "tube", "linear", "cover", "foam", "overwrap", "strap", "glue", "gear", "wiring"]
 Resolver = Callable[[str, str], Optional[str]]
 WIRING_NAME: Final[str] = "wiring"
 NUT_PLATE_LABEL_SET: Final[frozenset[str]] = frozenset(NUT_PLATE_LABELS.values())
@@ -54,7 +55,8 @@ STOCK_PREFIXES: Final[dict[str, str]] = {"le": "LE-", "te": "TE-"}
 FOAM_SURFACE_PREFIXES: Final[dict[str, str]] = {"panel": "FP-", "control_surface": "FC-"}
 FOAM_BLOCK_KINDS: Final[frozenset[str]] = frozenset({"nose_block", "belly_pad"})
 COVER_KEYS: Final[dict[str, str]] = {"dbox": "wing", "fuselage": "fuselage"}
-FIXED_KEYS: Final[dict[str, str]] = {"glue": "glue_hardware", "gear": "landing_gear", "wiring": "wiring"}
+FIXED_KEYS: Final[dict[str, str]] = {"strap": "fuselage", "glue": "glue_hardware", "gear": "landing_gear",
+                                     "wiring": "wiring"}
 
 
 class UnmappedLedgerItem(ValueError):

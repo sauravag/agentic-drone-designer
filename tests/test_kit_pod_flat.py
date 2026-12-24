@@ -337,7 +337,7 @@ def test_only_the_nose_cameras_opening_may_take_the_crutchs_front(monkeypatch: p
     f_sizing, bom = contents_design("g1")
     pod = sized_pod(f_sizing).widened_to(0.1123)
     layout = kit_gate.default_station_layout(f_sizing, bom, pod, S)
-    camera = dataclasses.replace(components.payload(bom, layout), is_internal=is_internal)
+    camera = dataclasses.replace(components.payload(bom, layout, hand_launched=True), is_internal=is_internal)
     asked: dict[str, bool] = {}
     real = crutch.plan_rails
 

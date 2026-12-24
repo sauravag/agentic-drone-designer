@@ -353,6 +353,9 @@ class CADArtifacts(_Frozen):
     # records saved before it existed. needs_folding_prop: shown with or without a kit (False in older records).
     prop_strike: Optional[str] = None
     needs_folding_prop: bool = False
+    # How far a camera outside a flat-sided pod stands out of it, in words (`camera_fit`). None (left out of the record)
+    # when it does not, for a round pod and in older records.
+    camera_note: Optional[str] = Field(None, exclude_if=lambda value: value is None)
     # The kit's spar insert lines joined with "; " (`cad_packer.spar_insert_note`: bonding lines, an unverified-bond
     # warning, an EPP spar's insertion); None without a kit, without an insert or sleeve, and in older records.
     spar_insert_note: Optional[str] = None

@@ -117,6 +117,7 @@ from src.tools.fabrication.landing_checks import with_landing
 from src.tools.fabrication.side_plate_geometry import check_side_plates
 from src.tools.fabrication.side_plate_tabs import report_note
 from src.tools.fabrication.skin import pod_skin
+from src.tools.fabrication.slider_mounts import with_mounts
 from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
 from src.tools.fabrication.tail_spars import tail_flutter_tried, tail_spar_tubes
@@ -422,14 +423,17 @@ def _bends(knots: Sequence[Vec3]) -> list[Vec3]:
     return [*kept, knots[-1]]
 
 
-def _flat_stringers(layout: AircraftLayout, stations: Sequence[float],
-                    settings: FabricationSettings) -> list[LinearStock]:
+def _flat_stringers(layout: AircraftLayout, stations: Sequence[float], settings: FabricationSettings,
+                    has_backing: bool) -> list[LinearStock]:
     """A flat pod's stringers: each runs from notch to notch, in straight pieces (`ST-<k>.<n>` when there are several)
-    that meet at the formers where it turns: one straight strip from a former on the nose taper would cut through the
-    formers behind it."""
+    that meet where it turns, at the formers and at the ends of the full section: one straight strip from a former on
+    the nose taper would cut through the formers behind it, and one into the tail cone through the last tray. (A foam
+    aircraft's lower ones end at the backing of its belly there, `has_backing`.)"""
     side = settings.stringer_side_m
     faces = [face for x in stations[1:] for face in seating_faces(layout, settings, x)]
-    seats = [(x, stringer_points(section, side)) for x, section in faces]
+    faces += [(x, inner_section(layout, settings, x)) for x in layout.pod.constant_section_m
+              if faces[0][0] < x < faces[-1][0] and not has_backing]
+    seats = [(x, stringer_points(section, side)) for x, section in sorted(faces, key=lambda face: face[0])]
     strips: list[LinearStock] = []
     for k in range(STRINGER_COUNT):
         bends = _bends([(x, *points[k][:2]) for x, points in seats])
@@ -440,10 +444,11 @@ def _flat_stringers(layout: AircraftLayout, stations: Sequence[float],
     return strips
 
 
-def _stringers(layout: AircraftLayout, stations: Sequence[float], settings: FabricationSettings) -> list[LinearStock]:
+def _stringers(layout: AircraftLayout, stations: Sequence[float], settings: FabricationSettings,
+               has_backing: bool = False) -> list[LinearStock]:
     """In the former notches, from the first former after the firewall to the last former's aft face."""
     if not layout.pod.is_round:
-        return _flat_stringers(layout, stations, settings)
+        return _flat_stringers(layout, stations, settings, has_backing)
     x0, x1 = stations[1], stations[-1] + settings.sheet_for("former").thickness_m
     return [_strip(f"ST-{k + 1}", "stringer", settings.stringer_side_m**2, _stringer_line(layout, settings, k), x0, x1,
                    settings) for k in range(STRINGER_COUNT)]
@@ -739,7 +744,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     tubes = (*spar_tubes(layout, spar, settings), *_socket_and_pins(layout, spar, fuselage, settings),
              *boom_tubes, *tail_tubes)
     stations = former_stations(layout, spar, settings, kit_components, box)
-    stringers = _stringers(layout, stations, settings)
+    stringers = _stringers(layout, stations, settings, has_backing=epp_kit.is_epp(sizing))
     if flat_box is not None:
         mount = wing_box_mount(layout, spar, settings, box)
         next_former = min(x for x in stations if x > mount.body_x_m[0] - FIT_EPS_M)
@@ -773,6 +778,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
     if flat_box is None:
         return kit
+    kit = with_mounts(kit, sizing, components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)

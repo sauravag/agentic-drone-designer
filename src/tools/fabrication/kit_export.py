@@ -55,6 +55,7 @@ from src.tools.fabrication.pin_holes import PA_TO_MPA, bolt_shear_allow_pa, bolt
 from src.tools.fabrication.tubes import FIT_EPS_M
 from src.tools.fabrication.flat_box import FORE_SHEET_LABELS
 from src.tools.fabrication.hatch import lid_hardware
+from src.tools.fabrication.slider_mounts import strap_hardware
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
 from src.tools.fabrication.wing_parts import ROOT_PIN_BOSS_LABEL
 from src.tools.fabrication.wing_stiffness import REVERSAL_MARGIN, TIP_DEFLECTION_LOAD_FACTOR
@@ -268,7 +269,7 @@ def _mass_breakdown_kg(kit: Kit, items: Mapping[str, mp.MassItem]) -> list[tuple
     """The kit's mass items summed by kind; the rows add up to `kit_mass_kg`."""
     kinds = {**{p.label: "Sheet parts" for p in kit.parts}, **{t.label: "Tubes and rods" for t in kit.tubes},
              **{s.label: "Linear stock" for s in kit.linear}, **{c.label: "Covering" for c in kit.covering},
-             **{f.label: "Foam parts" for f in kit.foam},
+             **{f.label: "Foam parts" for f in kit.foam}, **{s.label: "Battery strap" for s in kit.straps},
              OVERWRAP_LABEL: "Centreline overwrap", GLUE_NAME: "Glue and hardware allowance"}
     totals: dict[str, float] = {}
     for item in items.values():
@@ -421,7 +422,7 @@ def _hardware(kit: Kit, settings: FabricationSettings) -> list[str]:
     steps = [f"{n}. {step.format(size=bolt.size_name)}" for n, step in enumerate(RETENTION_STEPS, 1)]
     nuts = WING_NUTS.format(size=bolt.size_name)
     fallbacks = fallback_stock_lines(kit, settings)
-    lids = lid_hardware(kit.hatches)
+    lids = *lid_hardware(kit.hatches), *strap_hardware(kit.straps)
     return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS, *lids)), "", where, "", *steps, "",
             _bolt_strength(kit, settings), *(["", *fallbacks] if fallbacks else [])]
 

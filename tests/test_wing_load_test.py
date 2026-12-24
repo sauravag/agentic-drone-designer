@@ -198,7 +198,7 @@ def _solid_of(built: FlatKit, label: str) -> bd.Shape:
     return part_solid(next(p for p in built.kit.parts if p.label == label), S)
 
 
-@pytest.mark.parametrize(("case", "fore", "last"), [("g1_epp_hand", "F-02", "F-03"), ("g1_hand", "F-03", "F-04")])
+@pytest.mark.parametrize(("case", "fore", "last"), [("g1_epp_hand", "F-03", "F-04"), ("g1_hand", "F-03", "F-04")])
 def test_the_block_ends_at_its_last_former_ahead_of_the_lid(case: str, fore: str, last: str) -> None:
     """The lid that stays on starts right behind that former and stands 1.5 mm proud of the pod's top, its bolts on it.
     A block that ran on would lift the pod off the formers, on to the lid."""

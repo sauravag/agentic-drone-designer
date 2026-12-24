@@ -256,9 +256,20 @@ def _stringer_notches(section: PodSection, sign: int, side_m: float, has_side_on
     return [_square_at(side_m, y, sign * z, sign * angle) for y, z, angle in above]
 
 
+def _former_opening(frame: Frame, c: PlacedComponent, sign: int) -> bd.Face:
+    """A component's opening in a half-former. Under a part in a flat pod it ends right below the part's tray, which
+    stands on the lower former and is glued to it (`slider_mounts`)."""
+    opening = yz_opening(c)
+    if frame.layout.pod.is_round or sign == UP or not c.is_internal:
+        return opening
+    box, tray_m = opening.bounding_box(), frame.settings.sheet_for("plate").thickness_m
+    foot = c.center_m[2] - 0.5 * c.size_m[2] - tray_m
+    return rect_face(box.min.X, foot, box.max.X, box.max.Y)
+
+
 def _former_cuts(frame: Frame, x_m: float, sign: int) -> list[Cut]:
     """(what, cutter) for every component and wing-box plate passing this half-former."""
-    cuts = [(c.name, yz_opening(c)) for c in crossing(frame, x_m, x_m + frame.former_t_m)]
+    cuts = [(c.name, _former_opening(frame, c, sign)) for c in crossing(frame, x_m, x_m + frame.former_t_m)]
     return cuts + _plate_cuts(frame, x_m, sign)
 
 

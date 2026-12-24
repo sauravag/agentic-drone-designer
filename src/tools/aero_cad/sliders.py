@@ -1,5 +1,9 @@
 """The slider solver (moved out of `cad_packer`): battery and avionics bay slide along the pod until the static margin is
-centred in the layout's band, in slots clear of every fixed part and, in a kit, of its structure (SRS 4.3)."""
+centred in the layout's band, in slots clear of every fixed part and, in a kit, of its structure (SRS 4.3).
+
+A flat-sided pod is only a few millimetres longer than what rides in it, less than the steps of the scan. So there the
+scan also looks at every place where a part would just touch something: the ends of the full section, a fixed part, a
+piece of structure, a band the battery keeps out of (`kit_structure.battery_keepouts`), or the other slider."""
 
 from dataclasses import dataclass, replace
 from typing import Final, Optional, Protocol, Sequence
@@ -15,14 +19,16 @@ from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.packing_errors import PackingSlotError
+from src.tools.clearances import MIN_WEB_M, former_reach_m
 from src.tools.electrical import placement
 from src.tools.fabrication.kit import Kit
 from src.tools.fabrication.kit_pod import fits_kit, seat_low
-from src.tools.fabrication.kit_structure import Box3, clear_of_structure
+from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M, BatteryKeepouts, Box3, clear_of_structure
 from src.tools.sizing.layouts import StaticMarginBand
 
 SLIDER_SCAN_POINTS: Final[int] = 400
 TRAY_SCAN_POINTS: Final[int] = 80
+TOUCH_M: Final[float] = 1e-8  # a part that "just touches" stands this far off, clear of any rounding
 
 
 @dataclass(frozen=True)
@@ -47,6 +53,30 @@ class _KitRules:
 
     boxes: tuple[Box3, ...]
     settings: FabricationSettings
+    keepouts: BatteryKeepouts = BatteryKeepouts()  # the battery's in a flat pod
+
+
+Edges = tuple[tuple[float, ...], tuple[float, ...]]  # where a part's front may just start, and its back just end
+
+
+def _edges(obstacles: Sequence[PlacedComponent], layout: AircraftLayout, kit: Optional[_KitRules]) -> Edges:
+    """Every place a slider can just touch in a flat kit pod; none otherwise (a round pod's scan stays as it was)."""
+    if kit is None or layout.pod.is_round:
+        return (), ()
+    (start, end), t = layout.pod.constant_section_m, kit.settings.sheet_for("former").thickness_m
+    reaches = [former_reach_m(t, web) for web in (0.0, MIN_WEB_M)]
+    fronts = [start + ahead for ahead, _ in reaches] + [o.x_max + COMPONENT_GAP_M for o in obstacles]
+    backs = [end - behind for _, behind in reaches] + [o.x_min - COMPONENT_GAP_M for o in obstacles]
+    fronts += [high[0] + STRUCTURE_CLEARANCE_M for _, high in kit.boxes] + [k.x1_m for k in kit.keepouts.boxes]
+    backs += [low[0] - STRUCTURE_CLEARANCE_M for low, _ in kit.boxes] + [k.x0_m for k in kit.keepouts.boxes]
+    return tuple(fronts), tuple(backs)
+
+
+def _scan(lo: float, hi: float, points: int, length_m: float, edges: Edges) -> np.ndarray:
+    """`points` middles from `lo` to `hi`, and those at which a part `length_m` long just touches one of the `edges`."""
+    grid, (fronts, backs) = np.linspace(lo, hi, points), edges
+    touching = [e + 0.5 * length_m + TOUCH_M for e in fronts] + [e - 0.5 * length_m - TOUCH_M for e in backs]
+    return grid if not touching else np.unique([*grid, *(x for x in touching if lo <= x <= hi)])
 
 
 def _is_clear(item: PlacedComponent, obstacles: Sequence[PlacedComponent], layout: AircraftLayout,
@@ -95,8 +125,9 @@ def _solve_slider(item: PlacedComponent, obstacles: Sequence[PlacedComponent], b
     def err(x: float) -> float:
         return balance.sm_error(extra[0] + item.mass_kg, extra[1] + item.mass_kg * x)
 
-    grid = np.linspace(lo, hi, SLIDER_SCAN_POINTS)
-    free = np.array([_is_clear(item.at_x(float(x)), obstacles, layout, kit) for x in grid])
+    grid = _scan(lo, hi, SLIDER_SCAN_POINTS, item.size_m[0], _edges(obstacles, layout, kit))
+    free = np.array([_is_clear(item.at_x(float(x)), obstacles, layout, kit)
+                     and (kit is None or kit.keepouts.allow(item.at_x(float(x)))) for x in grid])
     intervals = _clear_intervals(grid, free)
     if not intervals:
         raise PackingSlotError(f"no free fuselage slot for the {item.name}")
@@ -112,8 +143,11 @@ def _solve_battery_and_tray(battery: PlacedComponent, tray: PlacedComponent, obs
     `tray_cg_offset_m` aft of its centre (the avionics bay's composite CG), the battery's `battery_cg_offset_m` (its
     group with an in-line power module)."""
     lo, hi = _center_bounds(tray, layout)
+    fronts, backs = _edges(obstacles, layout, kit)
+    beside = battery.size_m[0] + COMPONENT_GAP_M + TOUCH_M  # and with the battery between the tray and what it touches
+    edges = (*fronts, *(e + beside for e in fronts)), (*backs, *(e - beside for e in backs))
     best: Optional[tuple[float, PlacedComponent, PlacedComponent]] = None
-    for x_tray in np.linspace(lo, hi, TRAY_SCAN_POINTS):
+    for x_tray in _scan(lo, hi, TRAY_SCAN_POINTS, tray.size_m[0], edges):
         placed_tray = tray.at_x(float(x_tray))
         if not _is_clear(placed_tray, obstacles, layout, kit):
             continue
@@ -143,15 +177,18 @@ class Airframe(Protocol):
     @property
     def kit(self) -> Optional[Kit]: ...
 
+    @property
+    def keepouts(self) -> BatteryKeepouts: ...
 
-def _sliders(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
-             kit: Optional[_KitRules]) -> tuple[PlacedComponent, PlacedComponent]:
+
+def seated_sliders(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
+                   settings: Optional[FabricationSettings]) -> tuple[PlacedComponent, PlacedComponent]:
     """Battery and avionics bay on the axis, or seated as low as their former openings allow when the airframe is a
-    kit."""
+    kit, with its `settings`."""
     battery, tray = parts.sliders(sizing, bom)
-    if kit is None:
+    if settings is None:
         return battery, tray
-    return seat_low(battery, layout.pod, kit.settings), seat_low(tray, layout.pod, kit.settings)
+    return seat_low(battery, layout.pod, settings), seat_low(tray, layout.pod, settings)
 
 
 def reaches_into_pod(item: PlacedComponent, layout: AircraftLayout) -> bool:
@@ -172,9 +209,9 @@ def place_sliders(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOut
                        aero.x_np_m, layout.wing.mac_m, band.target)
     booms = parts.boom_obstacles(layout)
     on_axis = [c for c in (*fixed, *booms) if reaches_into_pod(c, layout)]
-    rules = None if airframe.kit is None else _KitRules(airframe.boxes, settings)
+    rules = None if airframe.kit is None else _KitRules(airframe.boxes, settings, airframe.keepouts)
     bay = placement.avionics_bay(sizing, bom)
-    battery, tray = _sliders(sizing, bom, layout, rules)
+    battery, tray = seated_sliders(sizing, bom, layout, None if rules is None else settings)
     offset: float = bay.cg_offset_m  # members at their own x (review M4)
     if wiring:  # the bay without its estimate: the members' moment about the centre is unchanged
         tray = replace(tray, mass_kg=tray.mass_kg - bay.wiring_kg)

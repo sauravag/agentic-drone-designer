@@ -412,7 +412,7 @@ def test_the_sheet_puts_the_sandbag_test_before_the_foam_blocks() -> None:
     assert "Do this test before FB-BELLY, FB-NOSE, FB-RUN-L and FB-RUN-R are glued on" in note
     glue = next(line for line in dict(foam_sections(built.kit, S))["Foam assembly"] if "FB-BELLY" in line)
     assert "after the sandbag test" in glue and "`FB-RUN-R` and `FB-RUN-L`" in glue
-    pad, board = _box(_blocks(built.kit)[1].solid), [p for p in built.kit.parts if p.label in ("F-02L", "F-03L")]
+    pad, board = _box(_blocks(built.kit)[1].solid), [p for p in built.kit.parts if p.label in ("F-03L", "F-04L")]
     assert len(board) == 2 and all(pad.min.X < _box(part_solid(p, S)).min.X < pad.max.X for p in board)
-    block_x = min(_box(part_solid(p, S)).min.X for p in built.kit.parts if p.label == "F-02U")
+    block_x = min(_box(part_solid(p, S)).min.X for p in built.kit.parts if p.label == "F-03U")
     assert _box(_blocks(built.kit)[0].solid).max.X < block_x and pad.max.Z < 0.0  # the hardwood block's place is free

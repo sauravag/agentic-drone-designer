@@ -466,11 +466,14 @@ def test_the_narrowest_accepted_pod_is_the_narrowest_that_builds(g1_layout: Airc
 
 
 def test_every_flat_former_is_one_piece_with_its_tabs(layout: AircraftLayout, pod: PodShape) -> None:
-    """A battery through the pod opens the formers it crosses and leaves each half in one piece."""
+    """A battery through the pod opens the formers it crosses and leaves each half in one piece. The opening is 5 mm
+    larger all round, but below it ends right under the 3 mm tray, which stands on the lower former."""
     battery = PlacedComponent("battery", "box", 0.9, (0.3 * pod.length_m, 0.6 * pod.width_m, 0.6 * pod.height_m),
                               (0.5 * pod.length_m, 0.0, 0.0))
     parts: list[KitPart] = half_formers(_frame(layout, _stations(pod), (battery,)))
     assert [p.label for p in parts] == [f"F-{i:02d}{s}" for i in range(1, 5) for s in "UL"]
-    opening = rect_face(-0.3 * pod.width_m - 0.005, -0.3 * pod.height_m - 0.005, 0.3 * pod.width_m + 0.005,
-                        0.3 * pod.height_m + 0.005)
+    half_y, half_z = 0.3 * pod.width_m, 0.3 * pod.height_m
+    opening = rect_face(-half_y - 0.005, -half_z - 0.003, half_y + 0.005, half_z + 0.005)
     assert all(_area(p.outline.intersect(opening)) < AREA_TOL_M2 for p in parts if p.label.startswith("F-02"))
+    seat = rect_face(-half_y - 0.005, -half_z - 0.004, half_y + 0.005, -half_z - 0.003)
+    assert _area(next(p for p in parts if p.label == "F-02L").outline.intersect(seat)) == pytest.approx(seat.area)

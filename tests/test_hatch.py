@@ -45,7 +45,7 @@ OPENINGS: Final[dict[str, list[tuple[float, float]]]] = {
     "g1": [(177.8, 80.3)], "g1_vtail": [(188.7, 85.1)], "g1_epp_hand": [(153.6, 79.1), (104.0, 68.1)],
     "g1_hand": [(177.7, 90.9), (112.4, 80.8)]}
 OPEN_FORMERS: Final[dict[str, set[str]]] = {
-    "g1": {"F-03U", "F-04U", "F-05U"}, "g1_vtail": {"F-04U", "F-05U", "F-06U"}, "g1_epp_hand": {"F-01U"},
+    "g1": {"F-03U", "F-04U", "F-05U"}, "g1_vtail": {"F-04U", "F-05U", "F-06U"}, "g1_epp_hand": {"F-01U", "F-02U"},
     "g1_hand": {"F-01U", "F-02U"}}
 
 

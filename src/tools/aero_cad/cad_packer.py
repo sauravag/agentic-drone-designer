@@ -42,6 +42,7 @@ from src.tools.aero_cad.components import (  # noqa: F401  (re-exported for call
     count_collisions,
     overlap_volume_m3,
 )
+from src.tools.aero_cad.camera_fit import CameraFit, camera_fit, camera_note
 from src.tools.aero_cad.clearance import PropClearance, prop_clearance
 from src.tools.aero_cad.layout import AircraftLayout, PropellerStation
 from src.tools.aero_cad.mesh_export import export_viewer_model
@@ -56,15 +57,18 @@ from src.tools.electrical.rc_loss_script import BUILD_SHEET_NOTES
 from src.tools.electrical.wiring import (WIRING_ITEM_PREFIX, WireRun, electrical_section, routed_wiring,
                                          wiring_mass_items, write_connections_csv)
 from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
-from src.tools.aero_cad.sliders import place_sliders
+from src.tools.aero_cad.placed import HAND_LAUNCH
+from src.tools.aero_cad.sliders import place_sliders, seated_sliders
 from src.tools.aero_cad.structure import COMPOSITE_DENSITY_KG_M3, WingStructure, build_wing_structure
 from src.tools.fabrication.build_kit import build_kit, kit_eligible
+from src.tools.fabrication.hatch import hatches
 from src.tools.fabrication.kit import Kit, KitUnavailable, with_clearance_notes
 from src.tools.fabrication.spar_insert_plan import CapacityRecord, refusal_capacity
 from src.tools.fabrication.kit_export import KitFiles, KitSolids, export_kit, kit_solid_sets, remove_kit_files
 from src.tools.as_built.ledger import ledger_from_entries
 from src.tools.fabrication.kit_mass import GEAR_NAME, KitMassEntry, kit_mass_entries, residual_gear_item
-from src.tools.fabrication.kit_structure import Box3, clear_payload_stations, structure_boxes
+from src.tools.fabrication.kit_structure import (BatteryKeepouts, Box3, battery_keepouts, clear_payload_stations,
+                                                 structure_boxes)
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
 from src.tools.gear import GearGeometry, PropellerDisc
@@ -77,6 +81,7 @@ from src.tools.sizing.propulsion_loop import matched_hardware
 logger = logging.getLogger(__name__)
 
 WIRING_RESOLVE_MAX_PASSES: Final[int] = 3  # re-solves with the routed wiring held fixed (fixed-point iteration)
+LID_PASSES: Final[int] = 3  # solves with the GPS mast moved off a flat pod's hatches, which follow the battery
 WIRING_RESOLVE_TOL_M: Final[float] = 1e-3  # converged when no slider moves more than this between solves
 KIT_FILES_PREFIX: Final[str] = "kit files could not be written: "
 KIT_SOLIDS_PREFIX: Final[str] = "kit solids could not be built: "
@@ -107,6 +112,7 @@ class PackingResult:
     wiring: tuple[WireRun, ...] = ()  # the routed runs booked in `mass_items` (none: the estimate stays booked)
     as_built_ledger: Optional[Mapping[str, float]] = None  # `mass_items` under sizing's keys (None: shell model)
     capacity: Optional[CapacityRecord] = None  # the wing spar refusal that left it without a kit (Task 6g's gate)
+    camera: Optional[CameraFit] = None  # how far a camera outside a flat pod stands out
 
     @property
     def interference_count(self) -> int:
@@ -159,6 +165,7 @@ class _Airframe:
 
     items: tuple[mp.MassItem, ...]
     boxes: tuple[Box3, ...] = ()
+    keepouts: BatteryKeepouts = BatteryKeepouts()
     kit: Optional[Kit] = None
     kit_warning: Optional[str] = None
     structure: Optional[WingStructure] = None
@@ -261,9 +268,13 @@ def _final_mass(sizing: SizingOutput, layout: AircraftLayout, final: _Airframe, 
     return (*final.kit_items, *_gear_items(sizing, layout, gear), *placed), gear
 
 
-def _noted_kit(kit: Optional[Kit], clearance: PropClearance) -> Optional[Kit]:
-    """The kit with the folding-propeller build note when the packed propeller needs one (belly landing)."""
-    return None if kit is None else with_clearance_notes(kit, clearance.needs_folding_prop)
+def _noted_kit(kit: Optional[Kit], clearance: PropClearance, camera: Optional[str]) -> Optional[Kit]:
+    """The kit with the folding-propeller build note when the packed propeller needs one (belly landing), and with how
+    far the `camera` stands out of a flat pod."""
+    if kit is None:
+        return None
+    noted = with_clearance_notes(kit, clearance.needs_folding_prop)
+    return noted if camera is None else replace(noted, notes=(*noted.notes, camera))
 
 
 @dataclass(frozen=True)
@@ -291,10 +302,25 @@ _Design = tuple[SizingOutput, SelectedBOM, AeroStabilityOutput, AircraftLayout]
 
 
 def _fixed_parts(bom: SelectedBOM, layout: AircraftLayout, item: PlacedComponent,
-                 others: _Others) -> list[PlacedComponent]:
-    """Every part at a fixed station with the payload `item` where it was placed (the GPS mast keeps clear of it)."""
+                 others: _Others, lids: Sequence[placement.Band] = ()) -> list[PlacedComponent]:
+    """Every part at a fixed station with the payload `item` where it was placed (the GPS mast keeps clear of it, and of
+    a flat pod's hatch `lids`)."""
     motor, hybrid, lift = others
-    return [motor, item, *hybrid, *lift, *placement.external_avionics(bom, layout, item)]
+    return [motor, item, *hybrid, *lift, *placement.external_avionics(bom, layout, item, lids)]
+
+
+def _with_keepouts(airframe: _Airframe, design: _Design, settings: FabricationSettings) -> _Airframe:
+    """`airframe` with the bands that the battery keeps out of in a flat pod with its kit."""
+    sizing, bom, _, layout = design
+    if airframe.kit is None or layout.pod.is_round:
+        return airframe
+    battery, _ = seated_sliders(sizing, bom, layout, settings)
+    return replace(airframe, keepouts=battery_keepouts(airframe.kit, layout, battery, settings))
+
+
+def _lids(kit: Kit, layout: AircraftLayout, sliders: Sequence[PlacedComponent],
+          settings: FabricationSettings) -> tuple[placement.Band, ...]:
+    return tuple((f"hatch {h.label}", *h.lid_m) for h in hatches(layout, kit.spar, sliders, settings))
 
 
 def _screening_airframe(design: _Design, shape: tuple[bd.Shape, AirfoilShape, GearGeometry],
@@ -349,9 +375,9 @@ def _solved_payload(design: _Design, shape: tuple[bd.Shape, AirfoilShape, GearGe
     differ slightly from it."""
     _, bom, _, layout = design
     if parts.internal_payload_box(bom) is None:
-        return parts.payload(bom, layout)
+        return parts.payload(bom, layout, hand_launched=design[0].launch_method == HAND_LAUNCH)
     motor, hybrid, lift = others
-    screen = _screening_airframe(design, shape, [motor, *hybrid, *lift], settings)
+    screen = _with_keepouts(_screening_airframe(design, shape, [motor, *hybrid, *lift], settings), design, settings)
     best: Optional[tuple[float, PlacedComponent]] = None
     for x in _payload_stations(design, hybrid, screen):
         item = parts.payload(bom, layout, x_m=x)
@@ -373,36 +399,70 @@ def _pack_parts(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
                 band: StaticMarginBand) -> _Packed:
     """Fixed parts (incl. the external avionics, the payload solved with the sliders: `_solved_payload`), then
     battery + avionics bay solved against the pass-1 airframe; pass 2 rebuilds a kit around every placed part, and
-    the sliders are re-solved if it falls back to the shell. `shape` = (OML, airfoil, the residual gear at the target
-    CG)."""
+    the sliders are re-solved if it falls back to the shell. A flat pod's kit gets the battery group and the bay as one
+    part each, so that each has one tray, and its GPS mast stands off the hatches (`_off_the_lids`). `shape` = (OML,
+    airfoil, the residual gear at the target CG)."""
     oml, airfoil, target_gear = shape
+    design: _Design = (sizing, bom, aero, layout)
     others: _Others = (parts.cruise_motor(bom, layout), parts.hybrid_parts(sizing, bom, layout, aero.x_np_m),
                        parts.vtol_motors(bom, layout))
-    item = _solved_payload((sizing, bom, aero, layout), shape, others, settings, band)
+    item = _solved_payload(design, shape, others, settings, band)
     fixed = _fixed_parts(bom, layout, item, others)
-    estimate: _Airframe = _airframe(sizing, layout, airfoil, oml, fixed, settings, target_gear)
-    inputs = (sizing, bom, aero, layout, fixed)
-    sliders, extra = _wired_sliders(inputs, estimate, settings, band)
+    estimate: _Airframe = _with_keepouts(_airframe(sizing, layout, airfoil, oml, fixed, settings, target_gear), design,
+                                         settings)
+    sliders = _solved_sliders((*design, fixed), estimate, settings, band)
+    if estimate.kit is not None and not layout.pod.is_round:
+        fixed, sliders = _off_the_lids(design, item, others, (fixed, sliders), estimate, settings, band)
+    placed, extra = _expanded(_groups(sizing, bom), sliders)
+    held = placed if layout.pod.is_round else sliders
     final = (estimate if estimate.kit is None
-             else _airframe(sizing, layout, airfoil, oml, (*fixed, *sliders), settings, target_gear))
+             else _airframe(sizing, layout, airfoil, oml, (*fixed, *held), settings, target_gear))
     if estimate.kit is not None and final.kit is None:
-        sliders, extra = _wired_sliders(inputs, final, settings, band)
-    return _Packed(final, (*fixed, *sliders), extra)
+        placed, extra = _wired_sliders((*design, fixed), final, settings, band)
+    return _Packed(final, (*fixed, *placed), extra)
 
 
+_Sliders = tuple[PlacedComponent, PlacedComponent]  # (the battery group's envelope, the avionics bay's)
 _SliderInputs = tuple[SizingOutput, SelectedBOM, AeroStabilityOutput, AircraftLayout, Sequence[PlacedComponent]]
+
+
+def _off_the_lids(design: _Design, item: PlacedComponent, others: _Others,
+                  first: tuple[list[PlacedComponent], _Sliders], airframe: _Airframe, settings: FabricationSettings,
+                  band: StaticMarginBand) -> tuple[list[PlacedComponent], _Sliders]:
+    """The fixed parts with the GPS mast off the hatches, which follow the battery, and the sliders balanced with the
+    mast there. Raises AvionicsPlacementError where the pod's top has no place left for the mast."""
+    _, bom, _, layout = design
+    fixed, sliders = first
+    assert airframe.kit is not None
+    for _ in range(LID_PASSES):
+        moved = _fixed_parts(bom, layout, item, others, _lids(airframe.kit, layout, sliders, settings))
+        if moved == fixed:
+            return fixed, sliders
+        fixed, sliders = moved, _solved_sliders((*design, moved), airframe, settings, band)
+    # The mast weighs little: it goes where the last hatches leave it a place, and the balance is judged as it is.
+    return _fixed_parts(bom, layout, item, others, _lids(airframe.kit, layout, sliders, settings)), sliders
+
+
+def _groups(sizing: SizingOutput, bom: SelectedBOM) -> tuple[placement.AvionicsBay, placement.AvionicsBay]:
+    return placement.battery_group(sizing, bom), placement.avionics_bay(sizing, bom)
 
 
 def _wired_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: FabricationSettings,
                    band: StaticMarginBand, cap_log_level: int = logging.WARNING,
                    ) -> tuple[tuple[PlacedComponent, ...], tuple[mp.MassItem, ...]]:
+    """The members of the solved battery group and bay (`_solved_sliders`), and the mass booked at the bay."""
+    return _expanded(_groups(inputs[0], inputs[1]), _solved_sliders(inputs, airframe, settings, band, cap_log_level))
+
+
+def _solved_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: FabricationSettings,
+                    band: StaticMarginBand, cap_log_level: int = logging.WARNING) -> _Sliders:
     """Battery + bay solved with the bay carrying sizing's wiring estimate, then (when the design routes its wiring)
     re-solved with the runs routed from the previous solve held as fixed masses until neither slider moves more than
     WIRING_RESOLVE_TOL_M (at most WIRING_RESOLVE_MAX_PASSES re-solves), so the routed wiring's CG is in the balance
     (rulings A2, M5). The final runs are routed again from the returned positions. A re-solve stopped at the cap is
     logged at `cap_log_level` (the payload-station screen runs it quietly: only the packing's own solve warns)."""
     sizing, bom, aero, layout, fixed = inputs
-    groups = (placement.battery_group(sizing, bom), placement.avionics_bay(sizing, bom))
+    groups = _groups(sizing, bom)
     sliders = place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band)
     for _ in range(WIRING_RESOLVE_MAX_PASSES):
         runs = routed_wiring(sizing, bom, layout, (*fixed, *_expanded(groups, sliders)[0]))
@@ -417,7 +477,7 @@ def _wired_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: Fabrica
         logger.log(cap_log_level, "routed-wiring re-solve stopped at its cap of %d passes without converging (last "
                    "slider shift %.4f m > %.4f m): the static margin carries the last solve", WIRING_RESOLVE_MAX_PASSES,
                    shift, WIRING_RESOLVE_TOL_M)
-    return _expanded(groups, sliders)
+    return sliders
 
 
 def _with_routed_wiring(extra: Sequence[mp.MassItem], runs: Sequence[WireRun]) -> tuple[mp.MassItem, ...]:
@@ -468,6 +528,8 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     clearance: PropClearance = prop_clearance(layout, gear, sizing.launch_method,
                                               epp_wing=sizing.wing_material == EPP_WING)
     strikes: int = 1 if clearance.strikes else 0
+    camera: Optional[CameraFit] = camera_fit(components, layout, gear)
+    strikes += 1 if camera is not None and camera.hits_the_ground else 0
     log_strike(clearance, logging.DEBUG)  # every balance evaluation; the chosen design is warned about once
     result = PackingResult(
         components=components, mass=mass, static_margin=(aero.x_np_m - mass.cg_m[0]) / layout.wing.mac_m, band=band,
@@ -476,9 +538,10 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         containment_violations=parts.containment_violations(components, oml),
         shell_areal_density_kg_m2=final.shell_areal_density_kg_m2, oml=oml, structure=final.structure,
         propeller=layout.propeller, gear=gear, clearance=clearance,
-        kit=_noted_kit(final.kit, clearance), kit_warning=final.kit_warning, mass_items=mass_items, settings=settings,
+        kit=_noted_kit(final.kit, clearance, camera_note(camera)), kit_warning=final.kit_warning,
+        mass_items=mass_items, settings=settings,
         kit_items=final.kit_items, wiring=runs, pod=layout.pod,
-        as_built_ledger=_as_built_ledger(final, mass_items), capacity=final.capacity,
+        as_built_ledger=_as_built_ledger(final, mass_items), capacity=final.capacity, camera=camera,
     )
     if not result.is_balanced:
         logger.warning("packing unbalanced: SM %.3f (band %.2f-%.2f), %d collisions, %d skin interferences",
@@ -580,7 +643,7 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         connections_path=str(connections) if connections else None,
         routed_wiring_kg=sum(r.mass_kg for r in result.wiring) if result.wiring else None,
         routed_regulator_kg=sum(r.device_kg for r in result.wiring) if result.wiring else None,
-        **_pod_fields(result.pod),
+        camera_note=camera_note(result.camera), **_pod_fields(result.pod),
         as_built_ledger=None if result.as_built_ledger is None else dict(result.as_built_ledger),
         structure_checks=result.kit.structure if result.kit is not None else None, **_side_plate_fields(result.kit),
         **_capacity_fields(result.capacity),

@@ -934,6 +934,20 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
   `GOLDENS`, `SAMPLE` — PASS.
 - [ ] **Step 6: Commit** `feat: pack the parts in a flat-sided pod, the battery beside the tubes`
 
+> **Split 2026-12-24: 11a, the packing, is built; 11b, the pod's two ends, follows.** Differences from the text above:
+> - `battery_keepouts(kit, layout, battery, settings)` gives `BatteryKeepouts`: the wing box's band for the battery's box,
+>   and bands for its middle in which no hatch could open over it. The solver also looks at every place where a part just
+>   touches something, because the pod has only a few millimetres to spare.
+> - The kit gets the battery group and the avionics bay as one part each, so each has one tray. The lower formers' openings
+>   end right under the trays, which are glued on them; a tray over fewer than two formers gets one more.
+> - New `slider_mounts.py`: the battery's strap, rails, end strips and trays, checked every way; on the foam aircraft also
+>   for the landing, with stand-ins of 59 and 85 g. New `boom_end.py`: the boom's two mounts, which fail on all four, so
+>   every flat kit is not ready until 11b. New `camera_fit.py`: how far a camera stands out, in words.
+> - The one place that decides the hand-launched camera is `placed.HAND_LAUNCHED_CAMERA_HANGS`.
+> - The GPS mast may stand on the taper from 0.15 to 0.25 of the pod's length where wing and lids leave it no place.
+> - For Task 13b, with an estimated neutral point: g1 balances at 0.39-0.40 on 687 mm. g1_vtail needs about 860 mm;
+>   g1_hand just misses at 0.405 on 780 mm; g1_epp_hand does not balance on 643 mm at any station its box allows.
+
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 
 **Files:**

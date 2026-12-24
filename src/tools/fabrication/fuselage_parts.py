@@ -26,7 +26,7 @@ The half-formers are cut in `formers` (with the frame and the opening rules ever
 
 import dataclasses
 import math
-from typing import Final, Optional, Sequence
+from typing import Callable, Final, Optional, Sequence
 
 import build123d as bd
 
@@ -68,6 +68,7 @@ from src.tools.fabrication.skin import section_face
 from src.tools.fabrication.tubes import (
     AREA_EPS_M2,
     BISECTION_ITERATIONS,
+    FIT_EPS_M,
     MIN_WEB_M,
     KitUnavailable,
     PlateLoads,
@@ -107,6 +108,8 @@ SOCKET_FORMER_GAP_M: Final[float] = 0.010  # socket stations sit this far beyond
 PIN_FORMER_GAP_M: Final[float] = 0.010  # the wing-box's aft former sits this far aft of the root pin
 MOUNT_TAB_INSET_M: Final[float] = 0.004  # wing-box tabs are this much shorter than the plate, top and bottom
 MOUNT_TAB_MIN_HEIGHT_M: Final[float] = 0.004
+TRAY_FORMERS: Final[int] = 2  # a flat pod's trays stand on this many formers at least
+TRAY_LOOK_M: Final[float] = 0.001
 BOOM_MOUNT_MIN_SPACING_M: Final[float] = 0.030
 
 
@@ -185,6 +188,24 @@ def _bolt_band_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSe
     return min(xs) - band, max(xs) + band
 
 
+def under_trays(components: Sequence[PlacedComponent], stations: Sequence[float], is_free: Callable[[float], bool],
+                former_t_m: float) -> list[float]:
+    """The stations to add so that every tray in a flat pod stands on two formers: the free ones farthest from the
+    former it has. A tray without room for them keeps what it has, and the kit says so (`slider_mounts`)."""
+    added: list[float] = []
+    for item in (c for c in components if c.is_internal and c.mass_kg > 0.0):
+        x0, x1 = item.x_min - 0.5 * COMPONENT_GAP_M, item.x_max + 0.5 * COMPONENT_GAP_M - former_t_m
+        steps = range(int((x1 - x0) / TRAY_LOOK_M) + 1) if x1 > x0 else range(0)
+        for _ in range(TRAY_FORMERS):
+            under = [x for x in (*stations, *added) if x0 - FIT_EPS_M <= x <= x1 + FIT_EPS_M]
+            free = [x for x in (x0 + k * TRAY_LOOK_M for k in steps)
+                    if is_free(x) and all(abs(x - other) >= STATION_MERGE_M for other in added)]
+            if len(under) >= TRAY_FORMERS or not free:
+                break
+            added.append(max(free, key=lambda x: (min((abs(x - u) for u in under), default=0.0), -x)))
+    return added
+
+
 def former_stations(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings,
                     components: Sequence[PlacedComponent] = (), box: WingBox = WingBox()) -> tuple[float, ...]:
     """Firewall station first (`firewall_station`, taking the place of the first regular station), then every
@@ -192,6 +213,7 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
     root), plus the two socket stations and the pin station (`mount_stations`). Regular stations within
     STATION_MERGE_M of those, between the two socket stations, or whose slab meets the wing bolt's band
     (`_bolt_band_m`, R38) are dropped, so no former meets the socket or the bolt.
+    In a flat pod also those that a tray needs to stand on two formers (`slider_mounts`).
     The forward socket former's extra sheets (`box`, flat pods) stand ahead of its station and count as part of it.
     Mandatory stations closer than STATION_MERGE_M, a wing box ahead of the firewall or aft of the boom root (or the
     pod's end) raise `KitUnavailable`."""
@@ -214,7 +236,15 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
         return not (near or fore < x < aft or on_bolt)
 
     regular = (first + k * FORMER_PITCH_M for k in range(1, count))
-    return (firewall, *sorted((*(x for x in regular if is_kept(x)), fore, aft, pin)))
+    stations = sorted((*(x for x in regular if is_kept(x)), fore, aft, pin))
+    if not layout.pod.is_round:
+        taken = (firewall, front, *stations)
+
+        def is_free(x: float) -> bool:
+            is_apart = all(abs(x - m) >= STATION_MERGE_M for m in taken)
+            return is_apart and layout.pod.constant_section_m[0] <= x < last and not (fore < x < aft or x < bolt_hi and x + t > bolt_lo)
+        stations = sorted((*stations, *under_trays(components, stations, is_free, t)))
+    return (firewall, *stations)
 
 
 def _boom_mount_stations(layout: AircraftLayout, settings: FabricationSettings) -> tuple[float, ...]:

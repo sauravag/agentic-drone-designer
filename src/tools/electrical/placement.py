@@ -7,7 +7,8 @@ sizing chose (SelectedBOM, taken from SizingOutput.avionics_set), each a solid w
   packer slides the bay's envelope (with the battery) for static margin, so the pod is sized from the named boxes.
 - GPS (external): on a mast of GPS_MAST_HEIGHT_M on the pod top, in the constant section, clear of the wing root,
   the tail roots, the payload and the propeller disc (`gps_prop_clearance_m`), as near the wing trailing edge as
-  allowed.
+  allowed. In a flat pod also clear of the hatches' lids; where wing and lids leave no place there, on the gentle taper
+  just ahead of the constant section, its foot on the top there.
 - Pitot (external, only when an airspeed sensor is fitted): ahead of the nose on the axis for a pusher; for a
   tractor on a mount from the leading edge of the right wing with its tip PITOT_LE_STANDOFF_CHORDS local chords
   ahead (out of the wing's upwash), outboard of the propeller wash and of any lift-rotor disc. The sensor board
@@ -247,7 +248,8 @@ def gps_prop_clearance_m(propeller_diameter_m: float) -> float:
 
 def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: float,
            payload_item: Optional[PlacedComponent] = None, lids: Sequence[Band] = ()) -> float:
-    """Mast centre x in the constant section clear of every blocked band, nearest the wing trailing edge."""
+    """Mast centre x in the constant section clear of every blocked band, nearest the wing trailing edge; in a flat pod
+    without such a place, on the gentle taper just ahead of the constant section."""
     start, end = layout.pod.constant_section_m
     lo, hi = start + half_m, end - half_m
     if hi < lo:
@@ -258,8 +260,13 @@ def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: fl
     wing = layout.wing
     preferred: float = wing.x_le_root_m + wing.root_chord_m + COMPONENT_GAP_M + half_m
     gap = COMPONENT_GAP_M
-    free = [float(x) for x in np.linspace(lo, hi, GPS_SCAN_POINTS)
-            if all(x + half_m + gap <= b0 or x - half_m >= b1 + gap for _, b0, b1 in bands)]
+
+    def free_between(x0: float, x1: float) -> list[float]:
+        return [float(x) for x in np.linspace(x0, x1, GPS_SCAN_POINTS)
+                if all(x + half_m + gap <= b0 or x - half_m >= b1 + gap for _, b0, b1 in bands)]
+    free = free_between(lo, hi)
+    if not free and not layout.pod.is_round:
+        free = free_between(layout.pod.breaks[0][0] + half_m, lo)
     if not free:
         names = ", ".join(f"{what} {b0:.3f}-{b1:.3f} m" for what, b0, b1 in bands)
         raise AvionicsPlacementError(
@@ -279,6 +286,8 @@ def gps_parts(bom: SelectedBOM, layout: AircraftLayout,
     size = part_size(gps, "gps")
     base_z: float = layout.pod.height_m / 2.0 + GPS_MAST_FOOT_M  # the constant section's top
     x: float = _gps_x(bom, layout, max(size[0], GPS_MAST_SIDE_M) / 2.0, base_z, payload_item, lids)
+    if x < layout.pod.constant_section_m[0]:  # on the taper: on the top under the mast's own foot, at its higher edge
+        base_z = layout.pod.section_at(x + GPS_MAST_SIDE_M / 2.0).half_height_m + GPS_MAST_FOOT_M
     mast = PlacedComponent("gps_mast", "box", 0.0, (GPS_MAST_SIDE_M, GPS_MAST_SIDE_M, GPS_MAST_HEIGHT_M),
                            (x, 0.0, base_z + GPS_MAST_HEIGHT_M / 2.0), False)
     puck = PlacedComponent("gps", "box", gps.mass_kg, size, (x, 0.0, base_z + GPS_MAST_HEIGHT_M + size[2] / 2.0),

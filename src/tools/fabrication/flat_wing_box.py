@@ -177,7 +177,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
     failing = [check for check in checks if not tabs.passes((check,))]
     mount = wing_box_mount(layout, kit.spar, settings, chosen.box)
     moves = joint_assembly.steps(kit.parts, kit.tubes, mount, kit.wing_bolt, layout.pod.height_m, settings,
-                                 [hatch.label for hatch in kit.hatches])
+                                 [hatch.label for hatch in kit.hatches], [strap.label for strap in kit.straps])
     scene = Scene(kit.parts, kit.tubes, kit.overwrap_halves(), kit.linear, settings)
     stuck = (*joint_assembly.blocked(moves, scene, kit.tubes, components),
              *access_faults(scene, components, kit.hatches, kit.tubes, mount, kit.wing_bolt, kit.spar.bolt.size,
@@ -186,6 +186,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
     mounts = [mount_fault(kit.parts, settings),
               boom_end.fault(boom_end.checks(kit.parts, layout, chosen.boom, settings)),
+              kit.mounts.fault if kit.mounts is not None else None,
               *(kit.landing.faults if kit.landing is not None else ())]
     mount_reason = ". ".join(reason for reason in mounts if reason) or None
     faults += [mount_reason] if mount_reason else []

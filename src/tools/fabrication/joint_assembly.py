@@ -33,6 +33,7 @@ from src.units import MM_PER_M
 
 CLEAR_M: Final[float] = 0.010  # a part starts this far clear of what it slides onto
 TRAY_PREFIX: Final[str] = "P-"  # `fittings._tray`
+RAIL_PREFIX: Final[str] = "TR-"  # what is glued on a tray (`slider_mounts`)
 BOOM_MOUNT_PREFIX: Final[str] = "BM-"
 
 
@@ -114,11 +115,13 @@ def _in_the_pod(parts: Sequence[KitPart], pod_height_m: float, bench: Iterable[M
     below = tuple(p.label for p in parts if p.family in ("crutch", "bulkhead") or
                   (p.family == "former" and not _is_upper(p)))
     trays = tuple(p.label for p in parts if p.label.startswith(TRAY_PREFIX))
+    on_trays = tuple(p.label for p in parts if p.label.startswith(RAIL_PREFIX))
+    first = f"glue {_and(on_trays)} on their trays; " if on_trays else ""
     others = tuple(p.label for p in sorted(parts, key=_station) if _is_upper(p) and p.label not in joined)
     down = (0.0, 0.0, pod_height_m)
     return [Move(f"glue the lower formers under the crutch. The bulkheads: {_bulkheads_text(parts, settings)}", below),
-            *([Move(f"let {_and(trays)} down through the crutch's openings and glue them between the lower formers",
-                    trays, down)] if trays else []),
+            *([Move(f"{first}let {_and(trays)} down through the crutch's openings and glue them on the lower formers",
+                    (*trays, *on_trays), down)] if trays else []),
             Move("let the box down onto the crutch, its formers' tabs into their slots, and glue it", joined, down),
             *([Move(f"glue the other upper formers, {_and(others)}, onto the crutch, their tabs in their slots", others,
                     down)] if others else [])]
@@ -148,9 +151,9 @@ def _belly_backing(parts: Sequence[KitPart]) -> list[Move]:
 
 
 def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bolt: WingBolt, pod_height_m: float,
-          settings: FabricationSettings, lids: Sequence[str] = ()) -> tuple[Move, ...]:
+          settings: FabricationSettings, lids: Sequence[str] = (), straps: Sequence[str] = ()) -> tuple[Move, ...]:
     """The order of assembly. The stringers and the cover, which no move here has to pass, go on between the box and
-    the wings. `lids`: the hatches'."""
+    the wings. `lids`: the hatches'; `straps`: the battery's."""
     sleeve = {side: next(t for t in tubes if t.label == f"SK-{name}") for side, name in SIDE_NAMES.items()}
     bench = _on_the_bench(parts, mount, sleeve)
     moves = [*bench, *_in_the_pod(parts, pod_height_m, bench, settings), *_at_the_cover(parts),
@@ -164,9 +167,11 @@ def steps(parts: Sequence[KitPart], tubes: Sequence[TubePart], mount: Mount, bol
                        scaled(sleeve[side].axis, reach))]
     close, clear = (f", and bolt {_and(lids)} on", f"take off {', '.join(lids)}, take the battery out") if lids else (
         "", "take the battery out")
+    tied = f", pull {_and(straps)} tight over it" if straps else ""
     return (*moves, Move(f"from inside the pod put the {bolt.size_name} wing bolts with their washers through WM-R and "
                          "WM-L into the wings", ()),
-            Move(f"put the battery in last{close}. To take the wings off, {clear}, undo the two bolts and pull", ()))
+            Move(f"put the battery in last{tied}{close}. To take the wings off, {clear}, undo the two bolts and "
+                 "pull", ()))
 
 
 def order_note(moves: Sequence[Move]) -> str:

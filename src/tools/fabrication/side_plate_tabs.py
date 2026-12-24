@@ -397,7 +397,8 @@ class TabReport:
 
     worst: Optional[TabCheck]
     fault: Optional[str]  # None when every check passes
-    mount_fault: Optional[str] = None  # the share of `fault` that no other pod cures: `motor_mount`, `boom_end`, `landing_checks`
+    # the share of `fault` that no other pod cures: `motor_mount`, `boom_end`, `slider_mounts`, `landing_checks`
+    mount_fault: Optional[str] = None
 
     @property
     def is_ready(self) -> bool:

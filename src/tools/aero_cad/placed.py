@@ -10,15 +10,17 @@ from typing import Final, Literal, Optional, Sequence
 import build123d as bd
 
 from src.schemas.components import SelectedBOM
+from src.schemas.fabrication import DEFAULT_FUSELAGE_COVER_THICKNESS_M
 from src.schemas.payload_mount import is_internal_mount, mount_has_window, mount_of
 from src.tools.aero_cad import mass_properties as mp
-from src.tools.clearances import COMPONENT_GAP_M  # noqa: F401  (re-exported: its old home)
+from src.tools.clearances import COMPONENT_GAP_M, MIN_WEB_M  # noqa: F401  (re-exported: its old home)
 from src.tools.aero_cad.layout import (  # noqa: F401  (NOSE_BAY_START_FRACTION re-exported)
     NOSE_BAY_START_FRACTION,
     AircraftLayout,
 )
 
 PAYLOAD_NAME: Final[str] = "payload"
+HAND_LAUNCH: Final[str] = "hand"  # `SizingOutput.launch_method` of an aircraft that lands on its belly
 PAYLOAD_SCAN_POINTS: Final[int] = 200  # candidate internal-payload stations across the constant section
 # Float tolerance on the sliders' free run (Task 11c): required_fuselage_length_m sizes the section exactly, so the run
 # beside a payload at a section end equals the reserve and rounding left it 1e-16 short (g1 + SIGINT receiver).
@@ -78,12 +80,27 @@ def overlap_volume_m3(a: bd.Shape, b: bd.Shape) -> float:
     return float(sum(s.volume for s in shapes))
 
 
-def chin_payload(bom: SelectedBOM, layout: AircraftLayout) -> PlacedComponent:
+# May a camera taller than the pod hang below the belly of an aircraft that lands on it? The user was asked on
+# 2026-12-22 and 2026-12-24 and has not answered: until then it stays flush. Only this line decides it.
+HAND_LAUNCHED_CAMERA_HANGS: Final[bool] = False
+
+
+def _chin_z_m(layout: AircraftLayout, x_m: float, height_m: float, hand_launched: bool) -> float:
+    """Flush with the belly. In a flat pod too low for the camera it hangs from the nose's inner top instead (at the
+    middle of its bay, less the cover and a web), unless the aircraft lands on its belly."""
+    flush: float = -layout.pod.height_m / 2 + height_m / 2
+    if layout.pod.is_round or (hand_launched and not HAND_LAUNCHED_CAMERA_HANGS):
+        return flush
+    inside_m: float = layout.pod.section_at(x_m).half_height_m - DEFAULT_FUSELAGE_COVER_THICKNESS_M - MIN_WEB_M
+    return min(flush, inside_m - height_m / 2)
+
+
+def chin_payload(bom: SelectedBOM, layout: AircraftLayout, hand_launched: bool = False) -> PlacedComponent:
     """The chin payload at the booked mass (ruling K-17), in its catalogue envelope."""
     # PHASE B SEAM: the external turret placement replaces this
     p = bom.built_payload
     x: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m + p.length_m / 2
-    z: float = -layout.pod.height_m / 2 + p.height_m / 2  # chin turret: flush with the belly
+    z: float = _chin_z_m(layout, x, p.height_m, hand_launched)
     return PlacedComponent(PAYLOAD_NAME, "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)
 
 
@@ -147,13 +164,13 @@ def internal_payload_box(bom: SelectedBOM) -> Optional[PlacedComponent]:
 
 
 def payload(bom: SelectedBOM, layout: AircraftLayout, keep_clear: Sequence[PlacedComponent] = (),
-            reserve_m: float = 0.0, x_m: Optional[float] = None) -> PlacedComponent:
+            reserve_m: float = 0.0, x_m: Optional[float] = None, hand_launched: bool = False) -> PlacedComponent:
     """The payload at the booked mass (ruling K-17), in its catalogue envelope: an internal one on the axis in the
     constant section, at `x_m` when given (the station the packer solved), else at `internal_payload_x_m` (clear of
     `keep_clear` with `reserve_m` left for the sliders); an external one at the chin (`chin_payload`, whatever
-    `x_m`: the turret's station is fixed)."""
+    `x_m`: the turret's station is fixed; how low it hangs may depend on `hand_launched`)."""
     box = internal_payload_box(bom)
     if box is None:
-        return chin_payload(bom, layout)
+        return chin_payload(bom, layout, hand_launched)
     x: float = internal_payload_x_m(box.size_m[0], layout, keep_clear, reserve_m) if x_m is None else x_m
     return box.at_x(x)
