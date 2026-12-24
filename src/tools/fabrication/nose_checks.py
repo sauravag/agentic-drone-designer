@@ -14,27 +14,31 @@ import math
 from dataclasses import dataclass
 from typing import Final, Mapping, Optional, Sequence
 
+import build123d as bd
+
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
+from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.camera_fit import low_camera_fault
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.aero_cad.nose_gear import (BLOCK_WIDTH_M, SERVO_TORQUE_NM, Box, NoseLeg, leg_clashes,
-                                          pitot_tube)
+from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, SEAT_M, SERVO_TORQUE_NM,
+                                          UPPER_SEAT_M, WORDS, Box, NoseLeg, leg_clashes, pitot_tube)
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import MIN_WEB_M
+from src.tools.fabrication import nose_leg_parts, nose_leg_strength as strength
 from src.tools.fabrication import nose_mount as nose
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.kit import Kit, KitPart
+from src.tools.fabrication.kit import BoughtPart, Kit, KitPart, part_solid
 from src.tools.fabrication.kit_mass import kit_mass_entries
 from src.tools.fabrication.load_case_basis import PLY_TENSILE_ALLOW_PA
-from src.tools.fabrication.nose_loads import NoseLoads, WheelLoad, nose_loads
+from src.tools.fabrication.nose_loads import LANDING_DRAG, NOSE_CRUSH_M, NoseLoads, WheelLoad, nose_loads
 from src.tools.fabrication.rib_outline import common, rect_face
 from src.tools.fabrication.side_plate_tabs import BENDING_FACTOR, PEAK_SHEAR, TabCheck
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.fabrication.wood_basis import (BALSA_CRUSH_PA, BALSA_ROLLING_SHEAR_PA, BIRCH_FLAT_CRUSH_PA,
                                               BIRCH_PLY_BENDING_PA, BIRCH_PLY_PLANAR_SHEAR_PA)
 from src.tools.fabrication.nose_extras import COWL_KG_M3, extras
-from src.tools.fabrication.nose_leg_strength import SPRING_COIL_M
+from src.tools.fabrication.nose_leg_words import leg_words
 from src.units import G0, MM_PER_M
 
 CHEEKS: Final[int] = 2
@@ -59,6 +63,9 @@ MOTOR_CIRCLE_M: Final[float] = 0.016
 WIDEST_CAMERA_M: Final[float] = 0.100  # by dealers' pages (pod-ends study of 2026-12-24, source 6)
 TYRE_M: Final[float] = 0.010  # stand-in: half the patch the wheel turns on, standing
 TYRE_FRICTION: Final[float] = 0.8  # `jsbsim_exporter.STATIC_FRICTION`
+OFF_LINE_M: Final[float] = 0.001  # how far beside the wire's line the wheel may run, on the sheet
+WEIGHINGS: Final[int] = 4  # at most, each with the leg that the one before asks for
+WEIGHED_TO_KG: Final[float] = 0.0005
 LOOKS: Final[int] = 60  # stations along a cheek
 LOOK_M: Final[float] = 1e-5
 FLIGHT: Final[str] = "the limit load factor with full thrust and a turn"
@@ -66,7 +73,7 @@ SLAP: Final[str] = "the nose slapping down"
 RUN_IN: Final[str] = "running in nose first at 2.1 m/s"
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "whether the air through the cowl's front is enough for the motor and its speed controller",
-    "the nose wheel's axle and its bend, the clamps on the wire, and the main wheels' legs",
+    "the nose wheel's axle, the screw of the steering clamp, and the main wheels' legs",
     "the spring and the wire when they are used often",
     "the screws of the camera, whose pattern its maker gives",
     "vibration, and a propeller out of balance",
@@ -361,15 +368,29 @@ def _corner_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) -
 
 
 def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabCheck]:
-    """The leg's own steel, and the servo that turns it: the wheel turned on the spot. The factor is in the ratios."""
+    """The leg's own steel and what its spring stands on, and the servo that turns it: the wheel turned on the spot, or
+    held against the wheel's loads when it runs OFF_LINE_M beside the wire's line. The factor is in the ratios."""
     if loads.leg is None or loads.spring is None or loads.wire is None:
         return []
-    wheel_nm = TYRE_FRICTION * loads.static_n * TYRE_M
-    return [TabCheck("the nose leg's spring", loads.spring.ratio, SLAP, loads.spring.peak_n),
+    wheel_nm, how = max([(TYRE_FRICTION * loads.static_n * TYRE_M, "the wheel turned on the spot"),
+                         *((OFF_LINE_M * max(w.along_n, w.across_n), w.case) for w in loads.wheel)])
+    seats = (UPPER_SEAT_M, LOWER_SEAT_M)
+    upper, lower = strength.seat_ratios(loads.spring, loads.leg.front_m - loads.leg.x_m, seats, settings)
+    solder = strength.solder_ratio(loads.spring, loads.wire.wire_m, settings)
+    pin = strength.pin_ratio(SERVO_TORQUE_NM, loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1], settings)
+    peak = loads.spring.peak_n
+    bushings = strength.bushing_ratio(loads.leg, loads.wire.wire_m, LANDING_DRAG * loads.wheel[-1].up_n, settings)
+    return [TabCheck("the bushings of the nose leg pressed", bushings, SLAP, peak),
+            TabCheck("the upper seat of the nose leg's spring bent", upper, SLAP, peak),
+            TabCheck("the lower seat of the nose leg's spring bent", lower, SLAP, peak),
+            TabCheck("the solder of the spring's collar", solder, SLAP, peak),
+            TabCheck("the steering pin bent", pin, "the servo pushing with all it has",
+                     SERVO_TORQUE_NM / strength.PIN_AT_M),
+            TabCheck("the nose leg's spring", loads.spring.ratio, SLAP, loads.spring.peak_n),
             TabCheck("the nose leg's wire bent", loads.wire.bent, SLAP, loads.spring.peak_n),
             TabCheck("the nose leg's wire buckled", loads.wire.buckled, SLAP, loads.spring.peak_n),
             TabCheck("the steering servo", settings.safety_factor * wheel_nm / SERVO_TORQUE_NM,
-                     "the wheel turned on the spot", loads.static_n)]
+                     how, loads.static_n)]
 
 
 def _camera_rows(at: NoseGeometry, camera: PlacedComponent, loads: NoseLoads,
@@ -435,24 +456,9 @@ def _fault(failing: Sequence[TabCheck]) -> list[str]:
 
 
 def _leg_words(loads: NoseLoads) -> str:
-    leg, spring, wire = loads.leg, loads.spring, loads.wire
-    if leg is None or spring is None or wire is None:
+    if loads.leg is None or loads.spring is None or loads.wire is None:
         return ""
-    low, high = (z * MM_PER_M for z in leg.bearings_z_m)
-    return (f" The nose wheel's leg: a straight {wire.wire_m * MM_PER_M:.0f} mm music wire (ASTM A228), "
-            f"{leg.x_m * MM_PER_M:.0f} mm behind the front of the cowl, slides up and turns in two nylon blocks on the "
-            f"front of the firewall, their middles {abs(low):.0f} mm below and {high:.0f} mm above the pod's axis, "
-            "two M3 screws with 12 mm washers in each. Leave it a slot in the cowl and "
-            f"{leg.travel_m * MM_PER_M:.0f} mm of free way above its end. Below the lower block stands its spring: "
-            f"wire {spring.wire_m * MM_PER_M:.1f} mm, coil {SPRING_COIL_M * MM_PER_M:.0f} mm from wire middle to wire "
-            f"middle, {spring.turns:.1f} turns that give, {spring.free_m * MM_PER_M:.0f} mm long, "
-            f"{spring.rate_n_m / 1e3:.1f} N/mm, {leg.travel_m * MM_PER_M:.0f} mm of travel, {spring.peak_n:.0f} N at "
-            f"the end of it. It stands on a collar clamped on the wire {spring.free_m * MM_PER_M:.0f} mm below the "
-            "lower block with the leg all the way out: the spring then just touches both. A stiffer or shorter spring, "
-            "or a loose one, breaks the camera's mount. Grease the wire. Steering: the 12 mm arm lies in the slot of "
-            "the lower block. A clamp on the wire rests on that block and keeps the leg from falling out; a 2 mm pin "
-            "on it goes down through a hole in the arm, and a rod joins the arm to the servo on "
-            "NV-1. Set the servo to 20 degrees each way")
+    return leg_words(loads.leg, loads.spring, loads.wire.wire_m, LANDING_DRAG)
 
 
 def _camera_words(camera: Optional[PlacedComponent], free_m: float) -> str:
@@ -476,7 +482,11 @@ def _motor_words(loads: NoseLoads) -> str:
             "long: it goes on with the cowl's outline, and it is what is crushed first. Open the cowl's front to 5 "
             "mm all round the spinner and 5 mm round the motor behind it: the cooling air goes in there, past the "
             "motor and its speed controller, which stands on the firewall left of the box, and out through the two "
-            "holes in the firewall and round the camera. The motor's wires go out through the open bottom of the box")
+            "holes in the firewall, 22 mm across, and round the camera. The motor's wires go out through the open "
+            "bottom "
+            "of the box. Screw the motor on before the leg goes in: its screws sit right ahead of the leg's upper "
+            "block. "
+            "To change the motor take the leg out first")
 
 
 def _pitot_words(tube: Optional[Box]) -> str:
@@ -486,6 +496,15 @@ def _pitot_words(tube: Optional[Box]) -> str:
     return (f" The pitot: its tube goes through the cowl and its own hole in the firewall, {abs(y + y1) * 500:.0f} "
             f"mm left of the middle and {(z + z1) * 500:.0f} mm above the axis, clear of the leg, and is glued in "
             "both. Lead the hose behind the firewall to the left and back over the cheek NC-L, beside the camera")
+
+
+def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
+    """How much has to be crushed for the parts to hold when the nose runs into something: their push goes with one over
+    it."""
+    worst = max((c.ratio for c in found if c.case == RUN_IN), default=0.0)
+    return (f" Running in nose first counts on {NOSE_CRUSH_M * MM_PER_M:.0f} mm of the "
+            f"{'spinner' if loads.motor else 'cowl'} being crushed, which nobody has tested: under "
+            f"{math.ceil(NOSE_CRUSH_M * MM_PER_M * worst)} mm something behind it breaks.")
 
 
 def note(found: Sequence[TabCheck], layout: AircraftLayout, loads: NoseLoads, camera: Optional[PlacedComponent],
@@ -501,7 +520,9 @@ def note(found: Sequence[TabCheck], layout: AircraftLayout, loads: NoseLoads, ca
             f"pod and that of the cheeks and the box along it.{'.'.join(words for words in said if words)}."
             f"{_camera_words(camera, free_m)} Checked at {thrust}the limit load factor, the nose wheel's loads, the "
             "nose slapping down and running in nose first, both at 2.1 m/s: "
-            f"{result}, the worst at {worst.ratio:.2f} of its limit ({worst.name}, {worst.case}). Not checked: "
+            f"{result}, the worst at {worst.ratio:.2f} of its limit ({worst.name}, "
+            f"{worst.case}).{_crush_words(found, loads)} "
+            "Not checked: "
             f"{'; '.join(NOT_CHECKED)}")
 
 
@@ -510,20 +531,58 @@ def _plate_width_m(kit: Kit) -> Optional[float]:
     return None if plate is None else plate.outline.bounding_box().size.X
 
 
+def _bought(layout: AircraftLayout, components: Sequence[PlacedComponent], loads: NoseLoads) -> tuple[BoughtPart, ...]:
+    return extras(layout, components, loads.leg, loads.spring, None if loads.wire is None else loads.wire.wire_m)
+
+
+def _drawn_faults(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedComponent], loads: NoseLoads,
+                  settings: FabricationSettings) -> list[str]:
+    """The leg as drawn against the firewall, the motor's box, the servo's shelf, the pod's belly and what is packed in
+    the nose (`nose_leg_parts.leg_faults`)."""
+    if loads.leg is None or loads.spring is None or loads.wire is None:
+        return []
+    front, pod, cover = loads.leg.front_m, layout.pod, settings.fuselage_cover_thickness_m
+    around = [(p.label, part_solid(p, settings)) for p in kit.parts
+              if p.label in (*nose.FIREWALL_LABELS, *nose.BOX_LABELS, nose.SHELF)]
+    around += [("the pod's cover", bd.Location((0.5 * (front + pod.length_m), 0.0, 0.5 * (cover - pod.height_m)))
+                * bd.Box(pod.length_m - front, pod.width_m, cover))]
+    around += [(f"the {WORDS.get(c.name, c.name)}", bd.Location(c.center_m) * bd.Box(*c.size_m)) for c in components
+               if c.x_min < loads.leg.x_m + SEAT_M]
+    return nose_leg_parts.leg_faults(loads.leg, loads.spring, loads.wire.wire_m, LANDING_DRAG, around)
+
+
+def _loads_with_its_own_mass(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
+                             settings: FabricationSettings, masses: Sequence[mp.MassItem]) -> NoseLoads:
+    """The leg and the cowl ride on the nose wheel too, and a heavier nose asks for a heavier spring: weighed again
+    until what is counted is no lighter than what is bought."""
+    loads = nose_loads(sizing, layout, components, settings, masses)
+    bought = _bought(layout, components, loads)
+    for _ in range(WEIGHINGS):
+        own = [mp.box_item(e.label, e.mass_kg, e.center_m, e.size_m) for e in bought if e.mass_kg]
+        loads, counted = nose_loads(sizing, layout, components, settings, [*masses, *own]), bought
+        bought = _bought(layout, components, loads)
+        if sum(e.mass_kg for e in bought) <= sum(e.mass_kg for e in counted) + WEIGHED_TO_KG:
+            break
+    return loads
+
+
 def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
               settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` with the report on its blunt nose; any other kit as it is."""
     if not layout.pod.has_blunt_nose:
         return kit
-    masses = [*(e.item for e in kit_mass_entries(kit, settings)), *(c.mass_item() for c in components)]
-    loads, camera = nose_loads(sizing, layout, components, settings, masses), nose.camera_of(components)
+    bare = dataclasses.replace(kit, extras=())
+    masses = [*(e.item for e in kit_mass_entries(bare, settings)), *(c.mass_item() for c in components)]
+    camera = nose.camera_of(components)
+    loads = _loads_with_its_own_mass(sizing, layout, components, settings, masses)
     at = geometry_of(kit.parts, layout, settings)
     found = checks(at, loads, camera, _plate_width_m(kit), settings)
     faults = _fault([c for c in found if not tabs.passes((c,))])
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
+    clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))
     faults += [f"Do not build or fly this kit: {'; '.join(clashes)}"] if clashes else []
     low = None if camera is None or loads.leg is None else low_camera_fault(camera, -loads.leg.ground_z_m)
     faults += [low] if low is not None else []
-    bought = extras(layout, components, loads.leg, loads.spring, None if loads.wire is None else loads.wire.wire_m)
+    bought = _bought(layout, components, loads)
     said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m, pitot_tube(components, layout))
     return dataclasses.replace(kit, nose=MountReport(found, tuple(faults)), extras=bought, notes=(said, *kit.notes))

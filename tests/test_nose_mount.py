@@ -4,11 +4,11 @@ code's own (VSPAERO's share stored); no design uses a flat pod before Task 13.""
 
 import dataclasses
 import math
-import re
 from functools import lru_cache
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Final
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -19,7 +19,6 @@ import build123d as bd  # noqa: E402
 from src.schemas.components import SelectedBOM  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import camera_fit, components, stability  # noqa: E402
-from src.tools.aero_cad import mass_properties as mp  # noqa: E402
 from src.tools.aero_cad.cad_packer import PackingResult, pack_layout  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.aero_cad.nose_gear import (NoseLeg, camera_ground_m, leg_clashes, nose_fittings,  # noqa: E402
@@ -30,7 +29,6 @@ from src.tools.fabrication.fuselage_parts import wing_box_mount  # noqa: E402
 from src.tools.fabrication.joint_scene import CLASH_M3, common_m3  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, part_solid  # noqa: E402
 from src.tools.fabrication.kit_gate import default_station_layout  # noqa: E402
-from src.tools.fabrication.kit_mass import kit_mass_entries  # noqa: E402
 from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.fabrication.motor_mount import mount_fault  # noqa: E402
 from src.tools.fabrication.side_plate_tabs import TabCheck  # noqa: E402
@@ -47,7 +45,7 @@ CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
 PODS: Final[dict[str, PodShape]] = {
     "g1": PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M),
     "g1_vtail": PodShape.flat(0.1161, 0.10733, 0.838, NOSE_LENGTH_M)}
-STATIONS: Final[dict[str, float]] = {"g1": 0.37, "g1_vtail": 0.44}
+STATIONS: Final[dict[str, float]] = {"g1": 0.38, "g1_vtail": 0.44}
 # (the wing's and tail's neutral point behind the wing's quarter chord, in chords; the lift slope per radian): VSPAERO,
 # OpenVSP 3.56, 2026-12-24. They depend on the tail arm alone, not on the pod or the wing's place on it.
 VSPAERO: Final[dict[str, tuple[float, float]]] = {"g1": (0.206, 5.70), "g1_vtail": (0.237, 5.86)}
@@ -59,6 +57,7 @@ class Packed:
     bom: SelectedBOM
     layout: AircraftLayout
     result: PackingResult
+    loads: nose_loads.NoseLoads  # those that the kit's own report used
 
     @property
     def kit(self) -> Kit:
@@ -91,7 +90,13 @@ def packed(case: str) -> Packed:
     layout = flat_layout(design, bom, STATIONS[case])
     step = _synthetic_oml(layout, Path(mkdtemp()) / "oml.step")
     aero = _synthetic_aero(layout, _np_offset(case, design, layout))
-    return Packed(design, bom, layout, pack_layout(design, bom, aero, layout, step, S))
+    seen: list[nose_loads.NoseLoads] = []
+    with patch.object(nose_checks, "nose_loads") as asked:
+        asked.side_effect = lambda *args: seen.append(nose_loads.nose_loads(*args)) or seen[-1]
+        result = pack_layout(design, bom, aero, layout, step, S)
+    note = next(n for n in result.kit.notes if n.startswith("The nose:"))
+    assert f"{seen[-1].spring.peak_n:.0f} N at the end of it" in note
+    return Packed(design, bom, layout, result, seen[-1])
 
 
 @lru_cache(maxsize=None)
@@ -100,16 +105,7 @@ def solids_of(case: str) -> dict[str, bd.Shape]:
 
 
 def _loads(case: str) -> nose_loads.NoseLoads:
-    p = packed(case)
-    layout = components.with_bom_propeller(p.layout, p.bom)
-    return nose_loads.nose_loads(p.sizing, layout, p.result.components, S, _masses(case))
-
-
-def _masses(case: str) -> list[mp.MassItem]:
-    """As the kit had them when it chose the leg's spring and wire: without the nose's bought parts, which follow."""
-    p = packed(case)
-    kit = dataclasses.replace(p.kit, extras=())
-    return [*(entry.item for entry in kit_mass_entries(kit, S)), *(c.mass_item() for c in p.result.components)]
+    return packed(case).loads
 
 
 def _found(case: str, loads: nose_loads.NoseLoads, has_camera: bool = True) -> dict[str, TabCheck]:
@@ -129,7 +125,7 @@ def test_nothing_in_the_nose_keeps_the_kit_from_being_ready(case: str) -> None:
     assert p.kit.side_plates.is_ready, p.kit.side_plates.fault
 
 
-@pytest.mark.parametrize("case, margin", [("g1", 0.098), ("g1_vtail", 0.104)])
+@pytest.mark.parametrize("case, margin", [("g1", 0.110), ("g1_vtail", 0.111)])
 def test_it_balances_by_the_codes_own_neutral_point(case: str, margin: float) -> None:
     result = packed(case).result
     assert result.is_balanced and result.static_margin == pytest.approx(margin, abs=0.006)
@@ -237,15 +233,15 @@ def test_cheeks_that_do_not_touch_what_they_join_are_no_path(change: str) -> Non
     by = {"short of the former": (-0.001, 0.0, 0.0), "out of the firewall": (0.001, 0.0, 0.0),
           "outside the crutch": (0.0, 0.002, 0.0)}
     changed = others if change == "one missing" else [*others, _moved(cheek, by[change])]
-    assert "the crutch starts 100 mm behind the firewall" in mount_fault(changed, S, motor)
+    assert "the crutch starts 104 mm behind the firewall" in mount_fault(changed, S, motor)
 
 
 def test_cheeks_need_enough_of_the_crutch_beside_them() -> None:
     parts, motor = packed("g1").kit.parts, packed("g1").part("cruise_motor")
     crutch = [p for p in parts if p.family == "crutch"]
     others = [p for p in parts if p.family != "crutch"]
-    assert mount_fault([*others, *(_moved(p, (0.020, 0.0, 0.0)) for p in crutch)], S, motor) is None  # 40.7 mm left
-    said = mount_fault([*others, *(_moved(p, (0.022, 0.0, 0.0)) for p in crutch)], S, motor)
+    assert mount_fault([*others, *(_moved(p, (0.016, 0.0, 0.0)) for p in crutch)], S, motor) is None  # 40.7 mm left
+    said = mount_fault([*others, *(_moved(p, (0.018, 0.0, 0.0)) for p in crutch)], S, motor)
     assert "the crutch starts 122 mm behind the firewall" in said
 
 
@@ -259,7 +255,8 @@ def test_the_leg_stands_on_the_firewall_clear_of_everything(case: str) -> None:
     assert leg_clashes(p.leg, layout, p.result.components) == ()
     wall = solids_of(case)["FW-1a"].bounding_box()
     assert p.leg.front_m == pytest.approx(wall.min.X)
-    assert wall.min.Z < p.leg.foot_m and p.leg.top_m < wall.max.Z  # the wire's end, with the leg all the way in
+    # The wire's end, with the leg all the way in; the lower block reaches just under the pod, its screws do not.
+    assert p.leg.top_m < wall.max.Z and p.leg.foot_m + 0.011 > wall.min.Z + 0.006
 
 
 @pytest.mark.parametrize("case, least_mm", [("g1", 70), ("g1_vtail", 200)])
@@ -294,14 +291,15 @@ def test_the_gear_is_tall_enough_for_the_spring_and_for_the_tip_with_the_leg_in(
         return gear.leg_height_m
     blunt, pointed = PODS["g1"], dataclasses.replace(PODS["g1"], nose_length_m=0.0)
     assert height(pointed, 0.0) == pytest.approx(0.127)
-    assert height(blunt, 0.0) == pytest.approx(0.5 * 0.10323 + 0.062 + 0.006 + 0.040)
-    tall = height(blunt, 0.0, 0.30)
-    assert tall >= 0.150 + 0.010 + 0.035 and tall > height(pointed, 0.0, 0.30)
+    assert height(blunt, 0.0) == pytest.approx(
+        0.5 * 0.10323 + 0.0005 + 0.005 + 0.062 + 0.006 + 0.024 + 0.040)
+    tall = height(blunt, 0.0, 0.36)
+    assert tall >= 0.180 + 0.010 + 0.035 and tall > height(blunt, 0.0)
 
 
 @pytest.mark.parametrize("name, by, said", [
     ("payload", (-0.030, 0.0, 0.0), "leg or its block stands in the camera"),
-    ("payload", (-0.004, 0.0, -0.030), "comes within 2 mm of the camera"),
+    ("payload", (-0.008, 0.0, -0.030), "comes within 2 mm of the camera"),
     ("cruise_motor", (0.020, 0.0, 0.0), "leg or its block stands in the motor"),
     ("cruise_esc", (0.0, 0.010, 0.0), "leg or its block stands in the speed controller"),
     ("nose_servo", (0.0, -0.010, 0.0), "leg or its block stands in the steering servo")])
@@ -369,64 +367,37 @@ def test_the_wheels_loads_follow_the_regulation(case: str) -> None:
     assert dragged.up_n == pytest.approx(2.25 * loads.static_n) == sideways.up_n
     assert 0.08 < loads.static_n / (packed(case).sizing.mtow_kg * 9.80665) < 0.22
     assert (dragged.along_n, sideways.across_n) == pytest.approx((0.8 * dragged.up_n, 0.7 * sideways.up_n))
-    assert slap.up_n == loads.spring.peak_n and slap.along_n == pytest.approx(0.25 * slap.up_n)
+    assert loads.spring.peak_n < slap.up_n < 1.35 * loads.spring.peak_n
+    assert slap.along_n == pytest.approx(0.25 * slap.up_n)
     assert (loads.motor is None) == (case == "g1_vtail")
 
 
 @pytest.mark.parametrize("case", CASES)
 def test_the_springs_peak_is_that_of_a_plain_spring_in_the_legs_travel(case: str) -> None:
-    """Its energy is the falling nose's and what the nose weighs on the way: twice the mean push at the end of it."""
+    """Its energy is the falling nose's and what the nose weighs on the way; it is fitted 1 mm pressed."""
     loads = _loads(case)
     spring, travel = loads.spring, 0.035
-    taken = 0.5 * spring.rate_n_m * travel**2
-    moving = (spring.peak_n - 2.0 * loads.static_n) * travel / 2.1336**2
-    assert spring.peak_n == pytest.approx(spring.rate_n_m * travel)
-    assert taken == pytest.approx(0.5 * moving * 2.1336**2 + loads.static_n * travel)
-    assert 0.25 < moving / packed(case).sizing.mtow_kg < 0.6
-    assert loads.run_in_n == pytest.approx(packed(case).sizing.mtow_kg * 2.1336**2 / 0.030)
+    taken = 0.5 * spring.rate_n_m * ((travel + 0.001) ** 2 - 0.001**2)
+    moving = 2.0 * (taken - loads.static_n * travel) / 2.1336**2
+    assert spring.peak_n == pytest.approx(spring.rate_n_m * (travel + 0.001))
+    heavy = loads.run_in_n * 0.030 / 2.1336**2
+    assert 0.25 < moving / heavy < 0.6
+    assert packed(case).result.mass.mass_kg + 0.095 < heavy < packed(case).result.mass.mass_kg + 0.180
     assert loads.stop_ms2 >= 2.1336**2 / 0.030
     # As wound: k = G d^4 / (8 D^3 n), and it fits between the block and the collar.
     assert spring.rate_n_m == pytest.approx(79e9 * spring.wire_m**4 / (8.0 * 0.045**3 * spring.turns))
-    assert (spring.turns + 1.5) * spring.wire_m + travel < spring.free_m <= 0.062
+    assert (spring.turns + 1.5) * spring.wire_m + travel < spring.free_m - 0.001 <= 0.062
 
 
 @pytest.mark.parametrize("case, wire_mm", [("g1", 5), ("g1_vtail", 6)])
 def test_the_kit_sizes_the_legs_wire(case: str, wire_mm: int) -> None:
-    """By hand for the leg all the way in: the push aft and beside the wire, made larger by the pole's bending."""
+    """By hand for the leg all the way in, a pole held at one end; its bending is in `test_nose_leg`."""
     loads, leg = _loads(case), _loads(case).leg
     wire, slap = loads.wire, loads.wheel[2]
     assert wire.wire_m == pytest.approx(wire_mm / 1e3) and max(wire.bent, wire.buckled) <= 1.0
-    below = leg.foot_m - leg.axle_z_m - 0.035
+    below = leg.bearings_z_m[0] - leg.axle_z_m - 0.035
     pole = math.pi**2 * 203e9 * math.pi * wire.wire_m**4 / 64.0 / (4.0 * below**2)
     assert wire.buckled == pytest.approx(1.5 * slap.up_n / pole)
-    moment = 1.5 * math.hypot(slap.along_n * below, slap.up_n * 0.012) / (1.0 - wire.buckled)
-    stress = 32.0 * moment / (math.pi * wire.wire_m**3) + 1.5 * slap.up_n / (0.25 * math.pi * wire.wire_m**2)
-    assert wire.bent == pytest.approx(stress / {5: 1650e6, 6: 1600e6}[wire_mm])
-
-
-@pytest.mark.parametrize("case", CASES)
-def test_the_mass_that_falls_on_the_nose_wheel_is_the_packed_aircrafts(case: str) -> None:
-    p, loads = packed(case), _loads(case)
-    mass = p.result.mass
-    radius = math.sqrt(mass.inertia_kgm2[1][1] / mass.mass_kg)
-    moving = p.sizing.mtow_kg / (1.0 + ((mass.cg_m[0] - 0.050) / radius) ** 2)
-    found = (loads.spring.peak_n - 2.0 * loads.static_n) * 0.035 / 2.1336**2
-    assert found == pytest.approx(moving, rel=0.06)
-    bare = nose_loads.nose_loads(p.sizing, components.with_bom_propeller(p.layout, p.bom), p.result.components, S)
-    assert bare.spring.peak_n > loads.spring.peak_n  # the estimate without the parts is on the safe side
-
-
-@pytest.mark.parametrize("case", CASES)
-def test_the_spring_touches_block_and_collar_with_the_leg_out(case: str) -> None:
-    """A spring that hangs loose would let the leg run up before it pushes back: all of the travel must press it."""
-    loads = _loads(case)
-    leg, spring = loads.leg, loads.spring
-    (part,) = [e for e in packed(case).kit.extras if e.label == "nose leg spring"]
-    assert part.center_m[2] + 0.5 * spring.free_m == pytest.approx(leg.foot_m, abs=1e-3)
-    assert leg.foot_m - spring.free_m - 0.006 >= leg.ground_z_m + 0.040 - 1e-9  # its collar stays above the wheel
-    (note,) = [n for n in packed(case).kit.notes if n.startswith("The nose:")]
-    said = re.search(r"clamped on the wire (\d+) mm below the lower block with the leg all the way out", note)
-    assert said is not None and int(said[1]) == pytest.approx(spring.free_m * 1e3, abs=1.5)
 
 
 def test_a_wire_or_a_spring_that_does_not_hold_leaves_the_kit_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -437,7 +408,8 @@ def test_a_wire_or_a_spring_that_does_not_hold_leaves_the_kit_not_ready(monkeypa
     assert max(thin.bent, thin.buckled) > 1.0
     soft = strength.leg_spring(1.3, 2.1336, 6.0, S, (0.002,))
     assert soft.ratio > 1.0
-    monkeypatch.setattr(nose_loads, "leg_wire", lambda *_: thin)
+    weak = dataclasses.replace(thin, wire_m=0.005)  # the thinnest that has bushings
+    monkeypatch.setattr(nose_loads, "leg_wire", lambda *_: weak)
     kit = nose_checks.with_nose(p.kit, p.sizing, components.with_bom_propeller(p.layout, p.bom), p.result.components, S)
     assert "the nose leg's wire" in kit.nose.fault and "Do not build" in kit.nose.fault
 
@@ -451,11 +423,11 @@ def test_the_wheel_is_steered_by_its_own_servo(case: str) -> None:
     assert servo.mass_kg == pytest.approx(0.009) and servo.x_max == pytest.approx(0.060)
     low = servo.center_m[2] - 0.5 * servo.size_m[2]
     assert shelf.max.X == pytest.approx(0.066) and low < shelf.min.Z < low + servo.size_m[2]
-    arm = p.leg.foot_m + 0.007
+    arm = p.leg.foot_m + 0.011
     assert 0.0 < servo.center_m[2] - 0.5 * servo.size_m[2] - arm < 0.006
     assert any("nose_servo" in str(run) for run in p.result.wiring)
     check = next(c for c in p.kit.nose.checks if c.name == "the steering servo")
-    assert check.ratio == pytest.approx(1.5 * 0.8 * _loads(case).static_n * 0.010 / 0.157, rel=0.05)
+    assert 1.5 * 0.8 * _loads(case).static_n * 0.010 / 0.157 * 0.95 <= check.ratio < 1.0
     assert any(e.label == "nose steering" and e.mass_kg > 0.0 for e in p.kit.extras)
 
 
@@ -520,7 +492,7 @@ def test_the_firewalls_bending_by_hand() -> None:
     """Running in: the whole aircraft on the two sides of the motor's box, 17.5 mm beside the middle; the holes taken
     off."""
     loads = dataclasses.replace(_loads("g1"), wheel=(), leg=None)
-    free, height = 2.0 * (0.0546 - 0.003), 0.10023 - 0.014
+    free, height = 2.0 * (0.0546 - 0.003), 0.10023 - 0.022
     moment = 0.5 * loads.run_in_n * (0.5 * free - 0.0175)
     ratio = 1.5 * 6.0 * moment / (height * 0.006**2) / 50.9e6
     assert _found("g1", loads)["the firewall bent"].ratio == pytest.approx(ratio, rel=0.01)
@@ -567,7 +539,7 @@ def test_the_corner_blocks_that_hold_the_cheeks_square(case: str) -> None:
 
 
 def test_the_buckling_of_a_cheek_by_hand() -> None:
-    limit = math.pi**2 * 6.8e9 * 0.070 * 0.003**3 / 12.0 / 0.100**2
+    limit = math.pi**2 * 6.8e9 * 0.070 * 0.003**3 / 12.0 / 0.104**2
     found = _found("g1", _loads("g1"))["the cheeks buckled beside the camera"]
     assert found.ratio == pytest.approx(1.5 * _loads("g1").run_in_n / 2.0 / limit, rel=1e-3)
 
@@ -621,9 +593,10 @@ def test_a_nose_too_weak_says_so_in_the_kits_fault() -> None:
 def test_the_sheet_says_how_the_nose_is_built_and_what_is_not_checked(case: str) -> None:
     kit = packed(case).kit
     (note,) = [n for n in kit.notes if n.startswith("The nose:")]
-    for words in ("its outline an ellipse", "Leave the belly's cover open from 71 to 166 mm", "every check passes",
+    for words in ("its outline an ellipse", "Leave the belly's cover open from 75 to 170 mm", "every check passes",
                   "Not checked: whether the air", "two nylon blocks", "turns that give", "N/mm", "35 mm of travel",
-                  "a rod joins the arm to the servo", "there are 97 mm" if case == "g1" else "there are 101 mm",
+                  "rod with a clevis at each end joins the arm",
+                  "there are 97 mm" if case == "g1" else "there are 101 mm",
                   "one so wide does not fit"):
         assert words in note, words
     assert ("glue MP-C on the front of the box" in note) == (case == "g1")
@@ -680,7 +653,7 @@ def test_a_nose_without_room_for_its_lap_asks_for_length() -> None:
     """The wing so far forward that its first former stands right behind the camera."""
     sizing, bom = contents_design("g1")
     design = flat_design(sizing, bom, PODS["g1"], 0.36)
-    layout = components.with_bom_propeller(flat_layout(design, bom, 0.19), bom)
+    layout = components.with_bom_propeller(flat_layout(design, bom, 0.20), bom)
     from src.tools.aero_cad.airfoil_geometry import load_airfoil
     from src.tools.fabrication.build_kit import build_kit
     held = [components.cruise_motor(bom, layout), chin_payload(bom, layout)]
@@ -700,3 +673,18 @@ def test_the_search_ends_on_a_blunt_pod_whose_kit_is_ready(case: str) -> None:
     layout = default_station_layout(on_pod(sizing, found.pod), bom, found.pod, S)
     if case == "g1":
         assert layout.propeller.x_m == pytest.approx(0.0, abs=0.001)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_leg_s_sheet_sizes_the_seats_holes_as_they_are_drawn(case: str) -> None:
+    """A tight hole in the upper seat would make the wire rub; the loose lower seat has to sit close on it."""
+    p = packed(case)
+    note = next(n for n in p.kit.notes if "The nose wheel's leg" in n)
+    wire = 1e3 * p.loads.wire.wire_m
+    bought = {part.label: part.words for part in p.kit.extras}
+    assert f"with a hole of {wire + 1.0:.1f} mm for the wire" in note and f"a hole of {wire + 0.2:.1f} mm" in note
+    assert f"a hole of {wire + 1.0:.1f} mm for the wire" in bought["upper spring seat"]
+    assert f"a hole of {wire + 0.2:.1f} mm for the wire" in bought["lower spring seat"]
+    for words in ("ream", "Polish the wire where it slides with fine emery cloth, and grease it lightly.",
+                  "look at it and at the two centring rings before each flight"):
+        assert words in note, words

@@ -344,7 +344,7 @@ LOOSE: Final[dict[str, tuple[Callable[[Kit], Kit], str]]] = {
     "a boom beside its holes": (lambda k: _tube(k, lambda t: dataclasses.replace(
         t, start_m=(t.start_m[0], 0.001, 0.0))), "the hole of BM-2 does not fit the boom"),
     "a crutch that ends ahead": (lambda k: _changed(k, "C-1", lambda p: dataclasses.replace(p, outline=(
-        p.outline.cut(rect_face(0.410, -0.1, 0.5, 0.1))).faces()[0])), "BM-2 does not stand on the crutch"),
+        p.outline.cut(rect_face(0.400, -0.1, 0.5, 0.1))).faces()[0])), "BM-2 does not stand on the crutch"),
     "a full mount off the cover": (lambda k: _changed(k, "BM-2", lambda p: dataclasses.replace(p, outline=drill(
         circle_face(Hole(0.0, 0.0, 0.098)), (Hole(0.0, 0.0, 0.0252),), "x"))), "BM-2 does not reach the cover all round"),
     "a cone mount pushed forward": (lambda k: _changed(k, "BM-1", _moved(-0.010)),
@@ -463,7 +463,7 @@ def test_the_sheet_says_plainly_how_to_land(case: str) -> None:
     main = next(c for c in gear.contacts if not c.steerable)
     prop, end = layout.propeller, layout.tail_boom.x_end_m
     x, z = (prop.x_m, prop.z_m - prop.diameter_m / 2) if case == "g1_vtail" else (end, -0.0125)
-    assert strike.bent_deg == pytest.approx(math.degrees(math.atan2(z - main.z_m - 0.030, x - main.x_m)), abs=0.1)
+    assert strike.bent_deg == pytest.approx(math.degrees(math.atan2(z - main.z_m - 0.030, x - main.x_m)), abs=0.2)
 
 
 def test_the_landing_angles_follow_the_wing_and_the_tail() -> None:

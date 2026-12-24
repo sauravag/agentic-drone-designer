@@ -26,6 +26,7 @@ PAYLOAD_SCAN_POINTS: Final[int] = 200  # candidate internal-payload stations acr
 # Float tolerance on the sliders' free run (Task 11c): required_fuselage_length_m sizes the section exactly, so the run
 # beside a payload at a section end equals the reserve and rounding left it 1e-16 short (g1 + SIGINT receiver).
 RUN_TOL_M: Final[float] = 1e-9
+CAMERA_BEHIND_FIREWALL_M: Final[float] = 0.014  # clear of the leg's spring and seats, `nose_leg_parts` checks it
 SCREW_HEAD_M: Final[float] = 0.003  # stand-in: room over a camera's plate for the heads of its screws
 
 Kind = Literal["box", "cylinder"]
@@ -114,8 +115,8 @@ def chin_payload(bom: SelectedBOM, layout: AircraftLayout, hand_launched: bool =
     # PHASE B SEAM: the external turret placement replaces this
     p = bom.built_payload
     front: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m
-    if layout.pod.has_blunt_nose:  # behind the firewall's two sheets
-        front = layout.pod.nose_length_m + 2 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + COMPONENT_GAP_M
+    if layout.pod.has_blunt_nose:  # behind the firewall's two sheets and clear of the leg's spring (`nose_leg_parts`)
+        front = layout.pod.nose_length_m + 2 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + CAMERA_BEHIND_FIREWALL_M
     x: float = front + p.length_m / 2
     z: float = _chin_z_m(layout, x, p.height_m, hand_launched)
     return PlacedComponent(PAYLOAD_NAME, "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)
