@@ -3,6 +3,7 @@ panel's spar and pin through the boom, the tail's angle, the checks by hand, and
 
 import dataclasses
 import math
+import re
 from typing import Any, Final
 
 import pytest
@@ -426,7 +427,9 @@ def test_the_sheet_says_what_a_repair_takes_and_the_check_what_it_leaves_out() -
     for words in ("To repair a broken tail", "cannot be taken off whole", "drill the stubs out", "do not heat them out",
                   "built new"):
         assert words in note, words
-    assert "safe side" in tail_hold.ONE_PLACE_BASIS and "8.5 mm" in tail_hold.ONE_PLACE_BASIS
+    apart = abs(_hold("g1_vtail", "VR").spar.start_m[0] - _hold("g1_vtail", "VL").spar.start_m[0])
+    said = float(re.search(r"([\d.]+) mm apart", tail_hold.ONE_PLACE_BASIS)[1])
+    assert "safe side" in tail_hold.ONE_PLACE_BASIS and said == pytest.approx(apart * 1e3, abs=0.1)
 
 
 @pytest.mark.parametrize("case", CASES)
