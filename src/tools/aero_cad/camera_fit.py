@@ -9,10 +9,12 @@ from typing import Final, Optional, Sequence
 
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import HAND_LAUNCH, PAYLOAD_NAME, PlacedComponent
-from src.tools.gear import NOSE_GEAR_STATION, GearGeometry
+from src.tools.gear import GearGeometry, nose_leg_x_m
 from src.units import MM_PER_M
 
 SEEN_M: Final[float] = 0.0005  # less than this is not worth a word
+CAMERA_GROUND_M: Final[float] = 0.040
+CAMERA_GROUND_BASIS: Final[str] = "a design choice, controller's brief of 2026-12-24 (Task 11b): no source for it"
 NO_DRAG_TEXT: Final[str] = ("The drag of what stands out is not counted anywhere: speed and endurance are a little "
                             "optimistic")
 
@@ -39,7 +41,7 @@ def _camera(components: Sequence[PlacedComponent]) -> Optional[PlacedComponent]:
 
 def _leg_x_m(layout: AircraftLayout) -> float:
     """Where the nose wheel's leg comes out of the pod, in its middle (`gear.landing_gear`)."""
-    return NOSE_GEAR_STATION * layout.pod.length_m
+    return nose_leg_x_m(layout.pod)
 
 
 def _meets_leg(camera: PlacedComponent, layout: AircraftLayout) -> bool:
@@ -58,6 +60,15 @@ def nose_leg_fault(components: Sequence[PlacedComponent], layout: AircraftLayout
     return (f"Do not build or fly this kit: the nose wheel's leg, {_leg_x_m(layout) * MM_PER_M:.0f} mm from the nose, "
             f"stands inside the camera, which reaches from {camera.x_min * MM_PER_M:.0f} to "
             f"{camera.x_max * MM_PER_M:.0f} mm")
+
+
+def low_camera_fault(camera: PlacedComponent, leg_height_m: float) -> Optional[str]:
+    """Why a camera under a blunt nose must not fly on wheels that reach `leg_height_m` below the pod's axis."""
+    ground_m = leg_height_m + camera.center_m[2] - 0.5 * camera.size_m[2]
+    if ground_m >= CAMERA_GROUND_M - 1e-9:
+        return None
+    return (f"Do not build or fly this kit: with the wheels down the camera is {ground_m * MM_PER_M:.0f} mm above the "
+            f"ground and needs {CAMERA_GROUND_M * MM_PER_M:.0f} mm")
 
 
 def camera_fit(components: Sequence[PlacedComponent], layout: AircraftLayout,

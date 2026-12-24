@@ -29,7 +29,9 @@ from src.tools.fabrication.tubes import SparPlan
 from src.tools.fabrication.wing_parts import socket_axis_m
 
 STRUCTURE_CLEARANCE_M: Final[float] = COMPONENT_GAP_M / 2.0  # = the kit's opening allowance round a component
-STRUCTURE_PART_PREFIXES: Final[tuple[str, ...]] = ("WM-", "FW-", "BM-")  # wing-box plates, firewall, boom mounts
+STRUCTURE_PART_PREFIXES: Final[tuple[str, ...]] = (
+    "WM-", "FW-", "BM-",  # wing-box plates, firewall, boom mounts
+    "NC-", "NS-", "CM-")  # a blunt nose's plates (`nose_mount`)
 STRUCTURE_TUBE_ROLES: Final[tuple[str, ...]] = ("socket",)
 
 HATCH_LOOK_M: Final[float] = 0.002  # how far apart the battery's places are looked at for a hatch

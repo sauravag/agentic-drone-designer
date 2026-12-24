@@ -109,10 +109,25 @@ def test_a_record_refuses_a_nose_its_section_cannot_hold() -> None:
         PodRecord(width_m=0.1, height_m=0.044, corner_radius_m=0.005, length_m=0.6, nose_radius_m=0.022)
 
 
+# ------------------------------------------------------------------------------------------------- who gets it ---
+@pytest.mark.parametrize("case, is_blunt", [("g1", True), ("g1_vtail", True), ("g1_hand", False),
+                                            ("g1_epp_hand", False)])
+def test_a_flat_pod_on_wheels_with_a_nose_camera_is_blunt(case: str, is_blunt: bool) -> None:
+    sizing, bom = contents_design(case)
+    assert pod_for(components.pod_contents(sizing, bom), True).has_blunt_nose is is_blunt
+
+
+def test_a_camera_inside_the_pod_needs_no_blunt_nose() -> None:
+    sizing, bom = contents_design("g1")
+    inside = bom.built_payload.model_copy(update={"mount": "internal_window"})
+    held = bom.model_copy(update={"payload": inside, "payload_booked": inside})
+    assert not pod_for(components.pod_contents(sizing, held), True).has_blunt_nose
+
+
 def test_the_blunt_pod_has_the_pointed_ones_length() -> None:
     """The room the blunt nose frees goes to the tail boom's root (Task 11c)."""
     sizing, bom = contents_design("g1")
-    held = dataclasses.replace(components.pod_contents(sizing, bom), has_nose_camera_on_wheels=True)
+    held = components.pod_contents(sizing, bom)
     pointed = pod_for(dataclasses.replace(held, has_nose_camera_on_wheels=False), True)
     assert pod_for(held, True).has_blunt_nose and not pointed.has_blunt_nose
     assert dataclasses.replace(pod_for(held, True), nose_radius_m=0.0) == pointed

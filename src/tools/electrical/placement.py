@@ -233,7 +233,8 @@ def _blocked_bands(bom: SelectedBOM, layout: AircraftLayout, base_z_m: float,
     item = payload(bom, layout) if payload_item is None else payload_item
     root = [("wing root", wing.x_le_root_m, wing.x_le_root_m + wing.root_chord_m)] if layout.pod.is_round else []
     bands = [*root, *lids]
-    if _reaches_the_mast(item, base_z_m):
+    # In a blunt nose the screws of a camera's plate go in through the top over it (`fabrication.nose_mount`).
+    if _reaches_the_mast(item, base_z_m) or (layout.pod.has_blunt_nose and not item.is_internal):
         bands.append(("payload", item.x_min, item.x_max))
     bands += [(f"{t.name} root", t.planform.x_le_root_m, t.planform.x_le_root_m + t.planform.root_chord_m)
               for t in layout.tail_surfaces]
@@ -251,8 +252,9 @@ def gps_prop_clearance_m(propeller_diameter_m: float) -> float:
 
 def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: float,
            payload_item: Optional[PlacedComponent] = None, lids: Sequence[Band] = ()) -> float:
-    """Mast centre x in the constant section clear of every blocked band, nearest the wing trailing edge; in a flat pod
-    without such a place, where only the mast is clear of the lids, or on the gentle taper just ahead of the section."""
+    """Mast centre x in the constant section clear of every blocked band, nearest the wing trailing edge, or on a pod
+    with a blunt nose the foremost; in a flat pod without such a place, where only the mast is clear of the lids, or on
+    the gentle taper just ahead of the section."""
     start, end = layout.pod.constant_section_m
     lo, hi = start + half_m, end - half_m
     if hi < lo:
@@ -263,6 +265,8 @@ def _gps_x(bom: SelectedBOM, layout: AircraftLayout, half_m: float, base_z_m: fl
     wing = layout.wing
     preferred: float = wing.x_le_root_m + wing.root_chord_m + COMPONENT_GAP_M + half_m
     gap = COMPONENT_GAP_M
+    if layout.pod.has_blunt_nose:  # as far forward as it can, for the balance
+        preferred = lo
 
     def free_between(x0: float, x1: float, off_lids_m: float = half_m) -> list[float]:
         reach = [(off_lids_m if band in lids else half_m, band) for band in bands]

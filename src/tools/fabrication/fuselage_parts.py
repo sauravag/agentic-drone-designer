@@ -54,6 +54,7 @@ from src.tools.fabrication.formers import (
     yz_opening,
 )
 from src.tools.fabrication.kit import KitPart
+from src.tools.fabrication.nose_mount import nose_parts
 from src.tools.fabrication.rib_outline import (
     Hole,
     common,
@@ -146,7 +147,10 @@ def firewall_station(layout: AircraftLayout, settings: FabricationSettings,
                       components: Sequence[PlacedComponent]) -> float:
     """FIRST_FORMER_FRACTION of the length, or earlier so the firewall pair ends COMPONENT_GAP_M ahead of the
     foremost component in the pod (`_in_pod`: the tractor motor ahead of the nose and lift rotors out on the
-    booms don't count)."""
+    booms don't count). In a blunt nose where it becomes full: the camera is placed behind it
+    (`placed.chin_payload`)."""
+    if layout.pod.has_blunt_nose:
+        return layout.pod.nose_radius_m
     station = FIRST_FORMER_FRACTION * layout.fuselage_length_m
     in_pod = [c.x_min for c in components if _in_pod(layout, c)]
     if in_pod:
@@ -537,4 +541,5 @@ def fuselage_parts(
     _check_bolt_seats(frame, spar, bosses)
     if plates_only or box_only:
         return *formers, plates[-1], plates[1], *bosses
-    return (crutch_part(frame), *formers, *_firewall(frame), plates[-1], plates[1], *bosses, *_boom_mount_parts(frame))
+    nose = nose_parts(frame) if layout.pod.has_blunt_nose else _firewall(frame)
+    return (crutch_part(frame), *formers, *nose, plates[-1], plates[1], *bosses, *_boom_mount_parts(frame))

@@ -226,7 +226,7 @@ def _with_bom_propeller(layout: AircraftLayout, bom: SelectedBOM) -> AircraftLay
     if station.is_pusher and not math.isclose(station.diameter_m, diameter):
         raise CADPackingError(f"the pusher station was placed for a {station.diameter_m:.3f} m propeller but the "
                               f"BOM's is {diameter:.3f} m: build the layout with propeller_diameter_m from the BOM")
-    return replace(layout, propeller=replace(station, diameter_m=diameter))
+    return parts.with_bom_propeller(layout, bom)
 
 
 def _check_motor_mount(layout: AircraftLayout, bom: SelectedBOM) -> None:

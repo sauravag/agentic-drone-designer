@@ -27,6 +27,7 @@ from src.tools.fabrication.joint_access import SIDE_NAMES
 from src.tools.fabrication.joint_scene import CLASH_M3, Scene, common_m3, scaled, way_in
 from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt, part_solid
 from src.tools.fabrication.motor_mount import crutch_gap_m
+from src.tools.fabrication.nose_mount import (CAMERA_PLATE, CHEEK_PREFIX, FIREWALL_LABELS, STRIP_PREFIX, nose_label)
 from src.tools.fabrication.tubes import FIT_EPS_M
 from src.tools.fabrication.wing_box_bosses import PIN_BOSS_LABELS
 from src.units import MM_PER_M
@@ -92,10 +93,46 @@ def _on_the_bench(parts: Sequence[KitPart], mount: Mount, sleeve: Mapping[int, T
     return moves
 
 
+def _has_nose(parts: Sequence[KitPart]) -> bool:
+    return any(p.label.startswith(CHEEK_PREFIX) for p in parts)
+
+
+def _nose(parts: Sequence[KitPart]) -> list[Move]:
+    """A blunt nose (`nose_mount`), on the crutch and the lower formers: the cheeks from the sides with their hangers,
+    the strips behind them, the firewall from ahead, the camera's plate from above."""
+    if not _has_nose(parts):
+        return []
+    there, moves = {p.label for p in parts}, []
+
+    def of(*labels: str) -> tuple[str, ...]:
+        return tuple(label for label in labels if label in there)
+    for side, name in SIDE_NAMES.items():
+        cheek, hangers = f"{CHEEK_PREFIX}{name}", of(f"CM-{name}1", f"CM-{name}2")
+        first = f"glue {_and(hangers)} on the inner face of {cheek}, right above its middle; " if hangers else ""
+        moves += [Move(f"{first}glue {cheek} into the notch in the crutch's edge, its end against the first former",
+                       (cheek, *hangers), (0.0, side * 2.0 * CLEAR_M, 0.0))]
+        strips = [of(*(f"{STRIP_PREFIX}{name}{n}" for n in numbers)) for numbers in ((5,), (6,), (3, 4))]
+        ways = ((0.0, 0.0, 2.0 * CLEAR_M), (0.0, 0.0, -2.0 * CLEAR_M), (0.0, -side * 2.0 * CLEAR_M, 0.0))
+        words = ("on the crutch", "under it", "against the former")
+        moves += [Move(f"glue {_and(labels)} in the corner of {cheek} {where}", labels, way)
+                  for labels, way, where in zip(strips, ways, words)]
+    corners = of(*(f"{STRIP_PREFIX}{name}{n}" for name in SIDE_NAMES.values() for n in (1, 2)))
+    moves += [Move(f"glue {_and(FIREWALL_LABELS)} together and from ahead onto the tabs of both cheeks",
+                   FIREWALL_LABELS, (-2.0 * CLEAR_M, 0.0, 0.0))]
+    moves += [Move(f"glue {_and([c for c in corners if c.startswith(STRIP_PREFIX + name)])} in the corners behind the "
+                   "firewall", tuple(c for c in corners if c.startswith(STRIP_PREFIX + name)),
+                   (0.0, -side * 2.0 * CLEAR_M, 0.0)) for side, name in SIDE_NAMES.items()]
+    plate = of(CAMERA_PLATE)
+    return [*moves, *([Move(f"glue {CAMERA_PLATE} from above onto the hangers' tabs", plate, (0.0, 0.0, 2.0 * CLEAR_M))]
+                      if plate else [])]
+
+
 def _bulkheads_text(parts: Sequence[KitPart], settings: FabricationSettings) -> str:
     """Where the firewall and the boom mounts go: on the crutch's ends only where they touch it."""
     gap_m, texts = crutch_gap_m(parts, settings), []
-    if gap_m > 0.0:
+    if _has_nose(parts):
+        texts += ["the firewall comes with the nose, next"]
+    elif gap_m > 0.0:
         texts += [f"FW-1a and FW-1b, glued face to face, stand {gap_m * MM_PER_M:.0f} mm ahead of the crutch, so they "
                   "can only be glued into the nose of the cover when that goes on"]
     else:
@@ -112,14 +149,16 @@ def _bulkheads_text(parts: Sequence[KitPart], settings: FabricationSettings) -> 
 def _in_the_pod(parts: Sequence[KitPart], pod_height_m: float, bench: Iterable[Move],
                 settings: FabricationSettings) -> list[Move]:
     joined = tuple(label for move in bench for label in move.labels)
-    below = tuple(p.label for p in parts if p.family in ("crutch", "bulkhead") or
-                  (p.family == "former" and not _is_upper(p)))
+    later = nose_label if _has_nose(parts) else (lambda _: False)
+    below = tuple(p.label for p in parts if not later(p.label) and (p.family in ("crutch", "bulkhead") or
+                  (p.family == "former" and not _is_upper(p))))
     trays = tuple(p.label for p in parts if p.label.startswith(TRAY_PREFIX))
     on_trays = tuple(p.label for p in parts if p.label.startswith(RAIL_PREFIX))
     first = f"glue {_and(on_trays)} on their trays; " if on_trays else ""
     others = tuple(p.label for p in sorted(parts, key=_station) if _is_upper(p) and p.label not in joined)
     down = (0.0, 0.0, pod_height_m)
     return [Move(f"glue the lower formers under the crutch. The bulkheads: {_bulkheads_text(parts, settings)}", below),
+            *_nose(parts),
             *([Move(f"{first}let {_and(trays)} down through the crutch's openings and glue them on the lower formers",
                     (*trays, *on_trays), down)] if trays else []),
             Move("let the box down onto the crutch, its formers' tabs into their slots, and glue it", joined, down),

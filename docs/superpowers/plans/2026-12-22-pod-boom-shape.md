@@ -962,6 +962,37 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >     0.145 at least (0.391 on 780 mm), 0.005 too much.
 >   - g1_epp_hand with an arm of 1.8 chords needs 880 mm at 0.46 to 0.48 (0.093 to 0.118).
 
+### Task 11b: The blunt nose, the motor's mount and room for the nose wheel's leg
+
+**Files:**
+- Create: `src/tools/fabrication/nose_mount.py` (the parts), `nose_loads.py`, `nose_checks.py`,
+  `src/tools/aero_cad/nose_gear.py`; tests `tests/test_blunt_nose.py`, `tests/test_nose_mount.py`
+- Modify: `pod_shape.py`, `pod_contents.py`, `aero_model.py`, `gear.py`, `placed.py`, `components.py`, `camera_fit.py`,
+  `placement.py`, `crutch.py`, `formers.py`, `fuselage_parts.py`, `motor_mount.py`, `joint_assembly.py`, `openvsp_builder.py`
+
+> **As built (2026-12-24)**
+> - `PodShape.nose_radius_m`: 0 is the pointed nose, 22 mm the blunt one. `PodShape.profile` is its only owner. One rule
+>   gives it: a flat pod with a camera outside it and wheels (`components.pod_contents`, `has_nose_camera_on_wheels`).
+>   **Task 13a** has to pass that flag where sizing builds its own `PodContents` (`pod_contents.pod_options` does not).
+> - The front of the pod is x = 0, the firewall stands at 22 to 28 mm, the camera at 38 to 123. The study had the same
+>   nose with its front at -11 mm: its stations are about 11 mm smaller.
+> - A blunt pod keeps the length of the pointed one: the room it frees goes to the boom's root (Task 11c).
+> - **Drag:** a term of 0.17 on the full section, a stand-in from NASA's test van, and 10 % more skin. By it the blunt
+>   nose costs 17 to 19 % of the flight time. The study had taken it as free.
+> - The motor touches its plate and the propeller stands at -12 mm. The kit bounds thrust and torque from the matched
+>   climb point, since nothing in it knows the full-throttle figures.
+> - The nose wheel's leg stands on the front of the firewall, 14 mm behind the pod's front, ahead of the camera. On g1 the
+>   leg is 20 mm longer, so that the propeller's tip clears the wheel. The camera is 61 mm (g1) and 210 mm (g1_vtail) off
+>   the ground.
+> - The camera hangs under a plate on four hangers on the cheeks. Its screws go in through the top cover, so the GPS mast
+>   keeps off it. On a blunt pod the mast stands as far forward as it can.
+> - **Balance, by the code's own neutral point:** g1 on 687 mm at 0.36 to 0.40 (0.106 to 0.109). g1_vtail on 780 mm at
+>   0.44 to 0.46 (0.086 to 0.109) and on 800 mm at 0.44 to 0.46 (0.103 to 0.112), where the pointed nose needs 860 mm.
+> - **For Task 11c:** at 0.36 g1's battery ends at 489 mm and its tray at 494, 19 to 44 mm ahead of the boom's root (513
+>   to 538). On g1_vtail the root wants 597 to 622 mm on 780 mm of pod, where the battery ends at 595; on 800 mm it wants
+>   615 to 640 and the battery ends at 604. Take 800 mm at 0.44.
+> - Only the boom's mounts keep both kits from being ready.
+
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 
 **Files:**

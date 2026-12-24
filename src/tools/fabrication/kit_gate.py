@@ -97,7 +97,8 @@ def _json(model: BaseModel) -> str:
 
 
 def _unseated_layout(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape) -> AircraftLayout:
-    return layout_from_sizing(sizing, DEFAULT_WING_STATION, pod, propeller_diameter_m=bom.cruise_propeller.diameter_m)
+    diameter_m = bom.cruise_propeller.diameter_m
+    return components.with_bom_propeller(layout_from_sizing(sizing, DEFAULT_WING_STATION, pod, diameter_m), bom)
 
 
 def settled_on(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: FabricationSettings) -> WingJoint:
@@ -110,7 +111,9 @@ def default_station_layout(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape
     """The layout the kit gate builds on: `pod` (never below sizing's own, `layout_from_sizing`) with the wing at
     DEFAULT_WING_STATION, in a flat pod at the height of the joint settled there (`settled_on`)."""
     layout = _unseated_layout(sizing, bom, pod)
-    return layout if layout.pod.is_round else seated_layout(sizing, layout, settled_joint(sizing, layout, settings))
+    if layout.pod.is_round:
+        return layout
+    return components.with_bom_propeller(seated_layout(sizing, layout, settled_joint(sizing, layout, settings)), bom)
 
 
 def stand_in_battery(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, settings: FabricationSettings,

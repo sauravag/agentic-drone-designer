@@ -11,6 +11,14 @@ from src.tools.sizing.pod_shape import PodShape
 
 GEAR_CLEARANCE_FRACTION: Final[float] = 0.25  # extra ground clearance, fraction of the larger radius
 NOSE_GEAR_STATION: Final[float] = 0.12  # fraction of fuselage length
+# A blunt nose (`PodShape.nose_radius_m`): the leg stands in blocks on the firewall's front face (`aero_cad.nose_gear`).
+NOSE_LEG_AHEAD_M: Final[float] = 0.008  # its axis, ahead of that face
+NOSE_WIRE_DIAMETER_M: Final[float] = 0.004
+NOSE_WHEEL_DIAMETER_M: Final[float] = 0.040
+NOSE_WHEEL_GAP_M: Final[float] = 0.005  # from the wheel to the propeller, the camera and anything else
+NOSE_WHEEL_BASIS: Final[str] = (
+    "stand-ins, 2026-12-24: a bought 40 mm wheel on a 4 mm steel wire, its axis 8 mm ahead of the firewall, 5 mm clear "
+    "of everything. No rule for the wheel of an aircraft of 3 to 4 kg was found; a larger one needs a taller gear")
 MAIN_GEAR_AFT_OF_CG_CHORDS: Final[float] = 0.15
 TIP_BACK_ANGLE_DEG: Final[float] = 15.0  # main gear aft of the CG by at least h_cg * tan(15 deg)
 MAIN_GEAR_TRACK_FRACTION: Final[float] = 0.15  # of wingspan, each side
@@ -57,6 +65,20 @@ class GearInputs:
     propeller: PropellerDisc
 
 
+def nose_leg_x_m(pod: PodShape) -> float:
+    """Where the nose wheel's leg stands."""
+    return pod.nose_radius_m - NOSE_LEG_AHEAD_M if pod.has_blunt_nose else NOSE_GEAR_STATION * pod.length_m
+
+
+def _wheel_under_propeller_m(inputs: GearInputs) -> float:
+    """The leg with which a propeller ahead of a blunt nose clears the top of the nose wheel right behind it, standing
+    level; 0 for any other design."""
+    prop = inputs.propeller
+    if not inputs.pod.has_blunt_nose or prop.x_m > inputs.pod.nose_radius_m:
+        return 0.0
+    return prop.diameter_m / 2 - prop.z_m + NOSE_WHEEL_DIAMETER_M + NOSE_WHEEL_GAP_M
+
+
 def _rotation_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
     """Smallest leg height whose propeller tip clears the ground by PROP_TIP_CLEARANCE_FRACTION x radius with the
     aircraft rotated ROTATION_ANGLE_DEG about the main-gear contact. The main gear sits at
@@ -78,7 +100,7 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
     """The one landing-gear rule, in structural axes (x aft of nose, y right, z up; fuselage axis at z = 0).
     hand launch: no gear. Otherwise a tricycle whose leg is the tallest of: the ground clearance of the larger of
     the pod's height and the propeller (`base`), the level propeller clearance (vertical), or the clearance at
-    the rotation angle (runway)."""
+    the rotation angle (runway); with a propeller ahead of a blunt nose also tall enough for the nose wheel under it."""
     if inputs.launch == "hand":
         return GearGeometry("none", (), 0.0)
     radius: float = max(inputs.pod.height_m, inputs.propeller.diameter_m) / 2
@@ -89,13 +111,13 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
         needed: float = (1 + PROP_TIP_CLEARANCE_FRACTION) * prop.diameter_m / 2 - prop.z_m
     else:
         needed = _rotation_leg_height_m(inputs, x_main_min)
-    height: float = max(base, needed)
+    height: float = max(base, needed, _wheel_under_propeller_m(inputs))
     aft: float = max(MAIN_GEAR_AFT_OF_CG_CHORDS * inputs.mean_chord_m,
                      height * math.tan(math.radians(TIP_BACK_ANGLE_DEG)))
     x_main: float = inputs.x_cg_m + aft
     track: float = MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m
     z: float = -height
-    return GearGeometry("tricycle", (GearContact("NOSE", NOSE_GEAR_STATION * inputs.pod.length_m, 0.0, z, True),
+    return GearGeometry("tricycle", (GearContact("NOSE", nose_leg_x_m(inputs.pod), 0.0, z, True),
                                      GearContact("LEFT_MAIN", x_main, -track, z, False),
                                      GearContact("RIGHT_MAIN", x_main, track, z, False)), height, base)
 

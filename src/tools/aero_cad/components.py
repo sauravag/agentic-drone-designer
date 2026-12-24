@@ -10,15 +10,19 @@ in the airframe shell).
 """
 
 import math
+from dataclasses import replace
 from typing import Final, Sequence
 
 import build123d as bd
 
 from src.schemas.components import SelectedBOM
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.payload_mount import is_internal_mount, mount_of
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import CONSTANT_SECTION_FRACTION, AircraftLayout
 from src.tools.aero_cad.placed import (  # noqa: F401  (re-exported: callers import these from here)
     COMPONENT_GAP_M,
+    HAND_LAUNCH,
     NOSE_BAY_START_FRACTION,
     Kind,
     PlacedComponent,
@@ -79,14 +83,40 @@ def fits_section(item: PlacedComponent, layout: AircraftLayout) -> bool:
 
 
 # --------------------------------------------------------------------------------------- parts ---
+PROPELLER_HUB_M: Final[float] = 0.005  # stand-in: half a propeller's hub, on the front of the motor
+
+
+def _motor_group_kg(bom: SelectedBOM) -> float:
+    esc_kg: float = bom.cruise_esc.mass_kg if bom.cruise_esc is not None else 0.0
+    return bom.cruise_motor.mass_kg + bom.cruise_propeller.mass_kg + esc_kg
+
+
+def _nose_motor_back_m(layout: AircraftLayout) -> float:
+    """The front face of the motor's plate, on the firewall of a blunt nose."""
+    return layout.pod.nose_radius_m - DEFAULT_FABRICATION.sheet_for("plate").thickness_m
+
+
+def with_bom_propeller(layout: AircraftLayout, bom: SelectedBOM) -> AircraftLayout:
+    """The layout with the BOM's propeller diameter on its station (a layout built without the BOM has 0 there), and on
+    a blunt nose the propeller on the front of its motor."""
+    station = replace(layout.propeller, diameter_m=bom.cruise_propeller.diameter_m)
+    if layout.pod.has_blunt_nose and not station.is_pusher:
+        station = replace(station, x_m=_nose_motor_back_m(layout) - bom.cruise_motor.length_m - PROPELLER_HUB_M)
+    return replace(layout, propeller=station)
+
+
 def cruise_motor(bom: SelectedBOM, layout: AircraftLayout) -> PlacedComponent:
     """Cruise motor + propeller + ESC just ahead of the propeller station: a tractor's ahead of the nose bulkhead
-    (x = 0), a boom-end pusher's between the boom end and the hub (the mount length leaves room for any catalog
-    motor; a longer one runs into the boom and counts as a collision). A pre-matching bom.json has no ESC."""
+    (x = 0; on a blunt nose on the firewall's plate), a boom-end pusher's between the boom end and the hub (the mount
+    length leaves room for any catalog motor; a longer one runs into the boom and counts as a collision). A
+    pre-matching bom.json has no ESC."""
     m = bom.cruise_motor
     station = layout.propeller
-    esc_kg: float = bom.cruise_esc.mass_kg if bom.cruise_esc is not None else 0.0
-    mass: float = m.mass_kg + bom.cruise_propeller.mass_kg + esc_kg
+    if layout.pod.has_blunt_nose and not station.is_pusher:
+        x_m = _nose_motor_back_m(layout) - m.length_m / 2
+        return PlacedComponent("cruise_motor", "cylinder", _motor_group_kg(bom),
+                               (m.length_m, m.diameter_m, m.diameter_m), (x_m, station.y_m, station.z_m), False)
+    mass: float = _motor_group_kg(bom)
     aft_face: float = station.x_m if station.is_pusher else station.x_m - COMPONENT_GAP_M
     return PlacedComponent("cruise_motor", "cylinder", mass, (m.length_m, m.diameter_m, m.diameter_m),
                            (aft_face - m.length_m / 2, station.y_m, station.z_m), False)
@@ -166,9 +196,11 @@ def pod_contents(sizing: SizingOutput, bom: SelectedBOM, include_payload: bool =
     payload_box = internal_payload_box(bom) if include_payload else None
     gen = bom.ice_generator
     is_fuelled: bool = gen is not None and sizing.fuel_mass_kg > 0
+    has_nose_camera: bool = not is_internal_mount(mount_of(bom.built_payload))
     return PodContents(battery.size_m, bay.size_m, None if payload_box is None else payload_box.size_m,
                        None if gen is None else (gen.length_m, gen.width_m, gen.height_m),
-                       sizing.fuel_mass_kg / FUEL_DENSITY_KG_M3 if is_fuelled else 0.0)
+                       sizing.fuel_mass_kg / FUEL_DENSITY_KG_M3 if is_fuelled else 0.0,
+                       has_nose_camera and sizing.launch_method != HAND_LAUNCH)
 
 
 def _tank_width_height_m(section: PodSection) -> tuple[float, float]:

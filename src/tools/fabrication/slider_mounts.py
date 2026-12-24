@@ -21,7 +21,7 @@ gets how much depends on whether the beam or the formers give way more. Nobody k
 at, a stiff beam on yielding formers and a yielding beam on stiff ones, and the worse counts in every check.
 
 **Not checked** (`NOT_CHECKED`, on the build sheet): what holds each avionics box to its tray, and the mount of a camera
-outside the pod, for which the kit has no part."""
+outside the pod, for which the kit has no part (but in a blunt nose: `nose_mount`)."""
 
 import dataclasses
 import math
@@ -427,9 +427,10 @@ def _fault(failing: Sequence[TabCheck], missing: Sequence[str]) -> Optional[str]
     return f"Do not build or fly this kit: what holds the battery and the avionics is too weak: {'; '.join(said)}"
 
 
-def _camera_line(items: Sequence[PlacedComponent], is_belly_lander: bool, settings: FabricationSettings) -> list[str]:
+def _camera_line(items: Sequence[PlacedComponent], is_belly_lander: bool, has_nose_mount: bool,
+                 settings: FabricationSettings) -> list[str]:
     camera = next((c for c in items if c.name == PAYLOAD_NAME and not c.is_internal and c.mass_kg > 0.0), None)
-    if camera is None:
+    if camera is None or has_nose_mount:
         return []
     down_g, case = _down_g(camera, is_belly_lander, settings)
     more = f", and {camera.mass_kg * down_g * G0:.0f} N down in {LANDING}" if case == LANDING else ""
@@ -525,7 +526,7 @@ def with_mounts(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, componen
     checks = tuple(check for mounted in found for check in mounted.checks)
     straps = tuple(mounted.strap for mounted in found if mounted.strap is not None)
     rails = [label for label in parts if label.startswith(RAIL_PREFIX)]
-    unchecked = [*_camera_line(components, is_belly_lander, settings), *NOT_CHECKED]
+    unchecked = [*_camera_line(components, is_belly_lander, layout.pod.has_blunt_nose, settings), *NOT_CHECKED]
     sheets = [words for mounted in found for words in mounted.sheets]
     note = _note(checks, straps, rails, sheets, unchecked, is_belly_lander, settings)
     held = _fault([c for c in checks if not tabs.passes((c,))], missing)

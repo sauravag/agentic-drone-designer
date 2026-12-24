@@ -19,7 +19,7 @@ it) there is no estimate: CS-VLA 443's K_gt then takes its upper bound (`gust_lo
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Optional
 
 from src.schemas.state import SizingOutput
@@ -108,6 +108,16 @@ def wing_shares(sizing: SizingOutput, layout: AircraftLayout) -> tuple[float, fl
     mass, _, inertias = _centre_and_inertia(pieces)
     return (math.fsum(p.mass_kg for p in pieces if p.on_wing) / mass,
             math.fsum(i for p, i in zip(pieces, inertias) if p.on_wing) / math.fsum(inertias))
+
+
+def pitch_radius_m(sizing: SizingOutput, layout: AircraftLayout) -> Optional[float]:
+    """The radius of gyration in pitch, estimated from the same pieces: where they lie along the pod, and for what the
+    estimate does not know, their heights, half the pod's height. None with no booked mass breakdown."""
+    if not sizing.empty_mass_breakdown:
+        return None
+    flat = [replace(piece, y_m=0.0, length_y_m=0.0) for piece in mass_pieces(sizing, layout)]
+    mass, _, inertias = _centre_and_inertia(flat)
+    return math.hypot(math.sqrt(math.fsum(inertias) / mass), 0.5 * layout.pod.height_m)
 
 
 def yaw_gyration(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface) -> Optional[YawGyration]:

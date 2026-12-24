@@ -115,6 +115,7 @@ from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, i
                                                 spar_member_label)
 from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.landing_checks import with_landing
+from src.tools.fabrication.nose_checks import with_nose
 from src.tools.fabrication.side_plate_geometry import check_side_plates
 from src.tools.fabrication.side_plate_tabs import report_note
 from src.tools.fabrication.slider_mounts import with_mounts
@@ -708,7 +709,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
     if flat_box is None:
         return kit
-    kit = with_mounts(kit, sizing, layout, components, settings)
+    kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)

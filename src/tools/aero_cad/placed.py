@@ -10,7 +10,7 @@ from typing import Final, Literal, Optional, Sequence
 import build123d as bd
 
 from src.schemas.components import SelectedBOM
-from src.schemas.fabrication import DEFAULT_FUSELAGE_COVER_THICKNESS_M
+from src.schemas.fabrication import DEFAULT_FABRICATION, DEFAULT_FUSELAGE_COVER_THICKNESS_M
 from src.schemas.payload_mount import is_internal_mount, mount_has_window, mount_of
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.clearances import COMPONENT_GAP_M, MIN_WEB_M  # noqa: F401  (re-exported: its old home)
@@ -18,6 +18,7 @@ from src.tools.aero_cad.layout import (  # noqa: F401  (NOSE_BAY_START_FRACTION 
     NOSE_BAY_START_FRACTION,
     AircraftLayout,
 )
+from src.tools.sizing.pod_shape import PodShape
 
 PAYLOAD_NAME: Final[str] = "payload"
 HAND_LAUNCH: Final[str] = "hand"  # `SizingOutput.launch_method` of an aircraft that lands on its belly
@@ -25,6 +26,7 @@ PAYLOAD_SCAN_POINTS: Final[int] = 200  # candidate internal-payload stations acr
 # Float tolerance on the sliders' free run (Task 11c): required_fuselage_length_m sizes the section exactly, so the run
 # beside a payload at a section end equals the reserve and rounding left it 1e-16 short (g1 + SIGINT receiver).
 RUN_TOL_M: Final[float] = 1e-9
+SCREW_HEAD_M: Final[float] = 0.003  # stand-in: room over a camera's plate for the heads of its screws
 
 Kind = Literal["box", "cylinder"]
 
@@ -85,9 +87,21 @@ def overlap_volume_m3(a: bd.Shape, b: bd.Shape) -> float:
 HAND_LAUNCHED_CAMERA_HANGS: Final[bool] = False
 
 
+def hung_camera_top_m(pod: PodShape) -> float:
+    """The camera's top in a blunt nose: right under its plate (`fabrication.nose_mount`), which lies as high as the
+    heads of the screws in it and the pod's rounded upper corners let the hangers' tabs reach."""
+    room = pod.full_section.inset(DEFAULT_FUSELAGE_COVER_THICKNESS_M)
+    sheet: float = DEFAULT_FABRICATION.sheet_for("plate").thickness_m
+    into_corner: float = max(room.corner_radius_m - sheet, 0.0)  # of the cheeks' inner faces
+    side_m: float = room.half_height_m - room.corner_radius_m + math.sqrt(room.corner_radius_m**2 - into_corner**2)
+    return min(room.half_height_m - SCREW_HEAD_M, side_m) - sheet
+
+
 def _chin_z_m(layout: AircraftLayout, x_m: float, height_m: float, hand_launched: bool) -> float:
     """Flush with the belly. In a flat pod too low for the camera it hangs from the nose's inner top instead (at the
     middle of its bay, less the cover and a web), unless the aircraft lands on its belly."""
+    if layout.pod.has_blunt_nose:
+        return hung_camera_top_m(layout.pod) - height_m / 2
     flush: float = -layout.pod.height_m / 2 + height_m / 2
     if layout.pod.is_round or (hand_launched and not HAND_LAUNCHED_CAMERA_HANGS):
         return flush
@@ -99,7 +113,10 @@ def chin_payload(bom: SelectedBOM, layout: AircraftLayout, hand_launched: bool =
     """The chin payload at the booked mass (ruling K-17), in its catalogue envelope."""
     # PHASE B SEAM: the external turret placement replaces this
     p = bom.built_payload
-    x: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m + p.length_m / 2
+    front: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m
+    if layout.pod.has_blunt_nose:  # behind the firewall's two sheets
+        front = layout.pod.nose_radius_m + 2 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + COMPONENT_GAP_M
+    x: float = front + p.length_m / 2
     z: float = _chin_z_m(layout, x, p.height_m, hand_launched)
     return PlacedComponent(PAYLOAD_NAME, "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)
 

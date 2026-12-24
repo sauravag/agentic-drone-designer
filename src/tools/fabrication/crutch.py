@@ -15,6 +15,7 @@ import build123d as bd
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.aero_cad.structure import STATION_EPS
+from src.tools.fabrication import nose_mount
 from src.tools.fabrication.cover_doublers import crutch_notches
 from src.tools.fabrication.crutch_rails import check_rails, plan_rails, tab_filled
 from src.tools.fabrication.formers import (UP, WEB_TEXT, Cut, Frame, assert_web, cut_openings, former_tabs, overlaps,
@@ -54,7 +55,8 @@ def _crutch_openings(frame: Frame) -> list[tuple[PlacedComponent, Box2]]:
     the crutch plane, in aircraft x, y."""
     x0, x1 = frame.crutch_x
     gap, half_t = COMPONENT_GAP_M / 2.0, frame.crutch_t_m / 2.0
-    hits = [c for c in frame.components if overlaps(c, 0, x0, x1, gap)
+    is_blunt = frame.layout.pod.has_blunt_nose  # the crutch then starts behind the camera
+    hits = [c for c in frame.components if overlaps(c, 0, x0, x1, gap) and not (is_blunt and _is_nose_camera(c))
             and (c.is_internal or overlaps(c, 2, -half_t, half_t, gap))]
     return [(c, (c.x_min - gap, c.center_m[1] - (c.size_m[1] + COMPONENT_GAP_M) / 2.0,
                  c.x_max + gap, c.center_m[1] + (c.size_m[1] + COMPONENT_GAP_M) / 2.0)) for c in hits]
@@ -103,7 +105,7 @@ def crutch_part(frame: Frame) -> KitPart:
     cuts = [(name, rect_face(*box)) for name, plan in plans for box in (plan.opening, *plan.trims)]
     body = _crutch_body(frame, _crutch_outline(frame), cuts)
     slots = _crutch_slots(frame)
-    result = body.cut(*(face for _, face in slots), *crutch_notches(frame))
+    result = body.cut(*(face for _, face in slots), *crutch_notches(frame), *nose_mount.crutch_notches(frame))
     for name, face in slots:
         assert_web(result, face, [face], None, f"C-1: the slot for {name} leaves less than {WEB_TEXT} of crutch")
     # K-53: R28 on the finished crutch, each slot a former tab really fills counted as closed (the tab is glued in)

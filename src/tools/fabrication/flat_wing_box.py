@@ -15,6 +15,7 @@ from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME
 from src.tools.fabrication import boom_end, joint_assembly
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
@@ -184,7 +185,8 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
                             layout.pod.height_m, (LID_PREFIX,)))
     faults = [*([_too_weak(failing, settings)] if failing else []),
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
-    mounts = [mount_fault(kit.parts, settings),
+    mounts = [mount_fault(kit.parts, settings, next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)),
+              kit.nose.fault if kit.nose is not None else None,
               boom_end.fault(boom_end.checks(kit.parts, layout, chosen.boom, settings)),
               kit.mounts.fault if kit.mounts is not None else None,
               *(kit.landing.faults if kit.landing is not None else ())]
