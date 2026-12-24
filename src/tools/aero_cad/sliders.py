@@ -1,5 +1,5 @@
-"""The slider solver (moved out of `cad_packer`): battery and avionics bay slide along the pod until the static margin is
-centred in the layout's band, in slots clear of every fixed part and, in a kit, of its structure (SRS 4.3).
+"""The slider solver (moved out of `cad_packer`): battery and avionics bay slide along the pod until the static margin
+is centred in the layout's band, in slots clear of every fixed part and, in a kit, of its structure (SRS 4.3).
 
 A flat-sided pod is only a few millimetres longer than what rides in it, less than the steps of the scan. So there the
 scan also looks at every place where a part would just touch something: the ends of the full section, a fixed part, a

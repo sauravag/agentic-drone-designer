@@ -9,7 +9,8 @@ would relieve the pod a little.
 **The pod** is its balsa cover alone, less what the hatches take out of its top, and the boards where they stand. The
 crutch, the stringers and the wing's side plates are not counted on. Every ratio has the kit's safety factor in it.
 
-**Not covered here:** the battery's tray and strap, the avionics', the camera's mount, and the tail boom and its mounts.
+**Not covered here:** the camera's mount, and the tail boom and its mounts. The battery's and the avionics' trays are
+`slider_mounts`' question.
 Nothing checks the boom's root yet, so the kit is not ready to build (`_boom_fault`).
 """
 
@@ -276,8 +277,9 @@ def landing_notes(kit: Kit, sizing: SizingOutput, report: LandingReport, backing
         f"{x1:.0f} mm, take the landing, about {report.peak_g:.0f} g at any of these attitudes. Higher nose-up the end "
         "of the tail boom touches first; far nose-down the nose block does. The strip FB-BELLY only keeps the ground off "
         "the cover. Not checked: a sideways skid, which can fold the runners; the nose coming down after the runners "
-        "have stopped; the battery's tray and strap, the avionics', and the camera's mount. The wing's joint is checked "
-        "at half the peak, our own estimate of what a bending wing passes on. Look at all of these after every landing",
+        "have stopped; the camera's mount. The battery's and the avionics' trays have a note of their own. The wing's "
+        "joint is checked at half the peak, our own estimate of what a bending wing passes on. Look at all of these "
+        "after every landing",
         _weights_note(kit, sizing, backing, settings))
 
 

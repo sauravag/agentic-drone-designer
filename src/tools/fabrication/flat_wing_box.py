@@ -168,8 +168,8 @@ def _load_test_notes(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geomet
 def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],
              loads: PlateLoads, settings: FabricationSettings) -> tuple[TabReport, TabGeometry, tuple[str, ...]]:
     """Every check once more, on the kit's own parts, whether they can be put together, whether the finished pod
-    lets the battery out and a hand in, and whether the nose holds its motor and the tail cone its boom: (report, measures, the notes on the order
-    of assembly and the load test)."""
+    lets the battery out and a hand in, and whether the nose holds its motor and the tail cone its boom: (report,
+    measures, the notes on the order of assembly and the load test)."""
     geometry = flat_geometry(layout, kit.spar, settings, kit.parts, chosen.box)
     if geometry.flat is None or geometry.flat.nut is None:
         raise KitUnavailable("the kit has no root rib and nut plate for the wing bolts")

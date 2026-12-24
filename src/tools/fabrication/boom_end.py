@@ -79,10 +79,14 @@ def _mount_checks(part: KitPart, push_n: float, torque_nm: float, layout: Aircra
 
 def checks(parts: Sequence[KitPart], layout: AircraftLayout, load: BoomLoad,
            settings: FabricationSettings) -> tuple[TabCheck, ...]:
-    """Both mounts of a kit's `parts`; none without a tail boom."""
+    """Both mounts of a kit's `parts`; none without a tail boom. A boom without its two known mounts is held by nothing
+    this check knows, so it fails."""
     by_label = {part.label: part for part in parts}
-    if not all(label in by_label for label in MOUNTS):
+    if layout.tail_boom is None:
         return ()
+    missing = [label for label in MOUNTS if label not in by_label]
+    if missing:
+        return (TabCheck(f"{' and '.join(missing)}, which the kit does not have", math.inf, CASE, load.push_n),)
     fore, aft = (by_label[label] for label in MOUNTS)
     half_t = 0.5 * settings.sheet_for(fore.family).thickness_m
     at_fore, at_aft = (part.location.position.X + half_t for part in (fore, aft))

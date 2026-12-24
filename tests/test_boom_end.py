@@ -1,6 +1,7 @@
 """The two bulkheads that hold a flat pod's tail boom, checked on the kit as cut (pod and boom plan, Task 11a): glued to
 1.5 mm balsa in the tail cone and close together, they do not hold it, and the kit says so."""
 
+import dataclasses
 from typing import Final
 
 import pytest
@@ -54,7 +55,18 @@ def test_mounts_far_enough_apart_on_a_large_section_hold_it_whatever_the_design_
     built, load = flat_kit("g1"), _load("g1")
     wide = [_mount("BM-1", 0.45, 0.109, 0.100), _mount("BM-2", 0.65, 0.109, 0.100)]
     assert boom_end.fault(boom_end.checks(wide, built.layout, load, S)) is None
-    assert boom_end.checks([], built.layout, load, S) == ()  # no boom
+    without = dataclasses.replace(built.layout, tail_booms=())
+    assert boom_end.checks(wide, without, load, S) == ()
+
+
+def test_a_boom_without_its_two_mounts_fails() -> None:
+    """The check knows them by name. Renamed or gone, nothing is known to hold the boom."""
+    built, load = flat_kit("g1"), _load("g1")
+    fore, aft = _mount("BM-1", 0.45, 0.109, 0.100), _mount("BM-2", 0.65, 0.109, 0.100)
+    other = dataclasses.replace(aft, label="BM-3")
+    for parts, gone in (([], "BM-1 and BM-2"), ([fore], "BM-2"), ([fore, other], "BM-2"), ([aft], "BM-1")):
+        fault = boom_end.fault(boom_end.checks(parts, built.layout, load, S))
+        assert fault is not None and f"{gone}, which the kit does not have" in fault
 
 
 def test_the_boom_s_load_is_the_tail_boom_check_s_own() -> None:
