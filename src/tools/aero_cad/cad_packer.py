@@ -55,12 +55,14 @@ from src.tools.aero_cad.packing_errors import (  # noqa: F401  (re-exported for 
 )
 from src.tools.electrical import placement
 from src.tools.electrical.rc_loss_script import BUILD_SHEET_NOTES
+from src.tools.electrical.servo_masses import with_servos
 from src.tools.electrical.wiring import (WIRING_ITEM_PREFIX, WireRun, electrical_section, routed_wiring,
                                          wiring_mass_items, write_connections_csv)
 from src.schemas.electrical_files import CONNECTIONS_FILE, ELECTRICAL_SUBDIR
 from src.tools.aero_cad.placed import HAND_LAUNCH
 from src.tools.aero_cad.sliders import place_sliders, seated_sliders
 from src.tools.aero_cad.structure import COMPOSITE_DENSITY_KG_M3, WingStructure, build_wing_structure
+from src.tools.fabrication.balance_words import with_balance_note
 from src.tools.fabrication.build_kit import build_kit, kit_eligible
 from src.tools.fabrication.hatch import hatches
 from src.tools.fabrication.kit import Kit, KitUnavailable, with_clearance_notes
@@ -81,6 +83,8 @@ from src.tools.sizing.propulsion_loop import matched_hardware
 
 logger = logging.getLogger(__name__)
 
+WEIGHED_PASSES: Final[int] = 2  # of a flat pod's sliders with the finished kit's weights; each builds a kit
+WEIGHED_TOL_M: Final[float] = 0.002  # 2 mm of battery is under 0.004 of the static margin
 WIRING_RESOLVE_MAX_PASSES: Final[int] = 3  # re-solves with the routed wiring held fixed (fixed-point iteration)
 LID_PASSES: Final[int] = 3  # solves with the GPS mast moved off a flat pod's hatches, which follow the battery
 WIRING_RESOLVE_TOL_M: Final[float] = 1e-3  # converged when no slider moves more than this between solves
@@ -288,13 +292,13 @@ class _Packed:
 
 
 def _expanded(groups: tuple[placement.AvionicsBay, placement.AvionicsBay],
-              sliders: tuple[PlacedComponent, PlacedComponent]) -> tuple[tuple[PlacedComponent, ...],
-                                                                         tuple[mp.MassItem, ...]]:
+              sliders: tuple[PlacedComponent, PlacedComponent],
+              layout: AircraftLayout) -> tuple[tuple[PlacedComponent, ...], tuple[mp.MassItem, ...]]:
     """The battery group's members (the battery, and an in-line power module) and the bay's members where their
-    envelopes were placed, and the mass booked at the bay."""
+    envelopes were placed, and the mass booked at the bay (a flat pod's servos: where they sit)."""
     (battery_group, bay), (battery, envelope) = groups, sliders
     return ((*battery_group.placed(battery.center_m), *bay.placed(envelope.center_m)),
-            bay.systems_items(envelope.center_m))
+            with_servos(bay.systems_items(envelope.center_m), layout))
 
 
 # ------------------------------------------------------------------------------ payload station ---
@@ -402,7 +406,8 @@ def _pack_parts(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     """Fixed parts (incl. the external avionics, the payload solved with the sliders: `_solved_payload`), then
     battery + avionics bay solved against the pass-1 airframe; pass 2 rebuilds a kit around every placed part, and
     the sliders are re-solved if it falls back to the shell. A flat pod's kit gets the battery group and the bay as one
-    part each, so that each has one tray, and its GPS mast stands off the hatches (`_off_the_lids`). `shape` = (OML,
+    part each, so that each has one tray, and its GPS mast stands off the hatches (`_off_the_lids`); its sliders are
+    solved again with the finished kit's weights, whose trays, lids and straps pass 1 does not have. `shape` = (OML,
     airfoil, the residual gear at the target CG)."""
     oml, airfoil, target_gear = shape
     design: _Design = (sizing, bom, aero, layout)
@@ -415,10 +420,23 @@ def _pack_parts(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     sliders = _solved_sliders((*design, fixed), estimate, settings, band)
     if estimate.kit is not None and not layout.pod.is_round:
         fixed, sliders = _off_the_lids(design, item, others, (fixed, sliders), estimate, settings, band)
-    placed, extra = _expanded(_groups(sizing, bom), sliders)
+
+    def finished(parts_there: Sequence[PlacedComponent]) -> _Airframe:
+        return _airframe(sizing, layout, airfoil, oml, parts_there, settings, target_gear)
+    placed, extra = _expanded(_groups(sizing, bom), sliders, layout)
     held = placed if layout.pod.is_round else sliders
-    final = (estimate if estimate.kit is None
-             else _airframe(sizing, layout, airfoil, oml, (*fixed, *held), settings, target_gear))
+    final = estimate if estimate.kit is None else finished((*fixed, *held))
+    if final.kit is not None and not layout.pod.is_round:
+        for _ in range(WEIGHED_PASSES):  # once more with the trays, lids and straps, which only this kit has
+            weighed = replace(estimate, items=final.items)
+            solved = _solved_sliders((*design, fixed), weighed, settings, band)
+            moved = _off_the_lids(design, item, others, (fixed, solved), weighed, settings, band)
+            shift = max(abs(a.center_m[0] - b.center_m[0]) for a, b in zip(sliders, moved[1]))
+            again = finished((*moved[0], *moved[1])) if shift > WEIGHED_TOL_M else final
+            if again is final or again.kit is None:
+                break
+            (fixed, sliders), final = moved, again
+        placed, extra = _expanded(_groups(sizing, bom), sliders, layout)
     if estimate.kit is not None and final.kit is None:
         placed, extra = _wired_sliders((*design, fixed), final, settings, band)
     return _Packed(final, (*fixed, *placed), extra)
@@ -453,7 +471,8 @@ def _wired_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: Fabrica
                    band: StaticMarginBand, cap_log_level: int = logging.WARNING,
                    ) -> tuple[tuple[PlacedComponent, ...], tuple[mp.MassItem, ...]]:
     """The members of the solved battery group and bay (`_solved_sliders`), and the mass booked at the bay."""
-    return _expanded(_groups(inputs[0], inputs[1]), _solved_sliders(inputs, airframe, settings, band, cap_log_level))
+    return _expanded(_groups(inputs[0], inputs[1]), _solved_sliders(inputs, airframe, settings, band, cap_log_level),
+                     inputs[3])
 
 
 def _solved_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: FabricationSettings,
@@ -467,7 +486,7 @@ def _solved_sliders(inputs: _SliderInputs, airframe: _Airframe, settings: Fabric
     groups = _groups(sizing, bom)
     sliders = place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band)
     for _ in range(WIRING_RESOLVE_MAX_PASSES):
-        runs = routed_wiring(sizing, bom, layout, (*fixed, *_expanded(groups, sliders)[0]))
+        runs = routed_wiring(sizing, bom, layout, (*fixed, *_expanded(groups, sliders, layout)[0]))
         if not runs:
             break
         moved = place_sliders(sizing, bom, aero, layout, fixed, airframe, settings, band, wiring_mass_items(runs))
@@ -545,6 +564,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         kit_items=final.kit_items, wiring=runs, pod=layout.pod,
         as_built_ledger=_as_built_ledger(final, mass_items), capacity=final.capacity, camera=camera,
     )
+    result = with_balance_note(result, layout.wing.x_le_root_m, layout.wing.mac_m)
     if not result.is_balanced:
         logger.warning("packing unbalanced: SM %.3f (band %.2f-%.2f), %d collisions, %d skin interferences",
                        result.static_margin, band.minimum, band.maximum, result.collision_count,

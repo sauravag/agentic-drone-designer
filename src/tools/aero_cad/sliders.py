@@ -21,6 +21,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.packing_errors import PackingSlotError
 from src.tools.clearances import MIN_WEB_M, former_reach_m
 from src.tools.electrical import placement
+from src.tools.electrical.servo_masses import servo_items
 from src.tools.fabrication.kit import Kit
 from src.tools.fabrication.kit_pod import fits_kit, seat_low
 from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M, BatteryKeepouts, Box3, clear_of_structure
@@ -203,18 +204,24 @@ def place_sliders(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOut
                    wiring: Sequence[mp.MassItem] = ()) -> tuple[PlacedComponent, PlacedComponent]:
     """Solve battery + bay for static margin against `airframe`'s mass, under its rules (kit or shell). Only fixed
     parts reaching into the pod's cross-section are slot obstacles (a GPS on its mast above the skin is not).
-    `wiring`: routed runs held where an earlier solve routed them, replacing the estimate the bay carries."""
-    static_items = [*airframe.items, *(c.mass_item() for c in fixed), *wiring]
+    `wiring`: routed runs held where an earlier solve routed them, replacing the estimate the bay carries. A flat pod's
+    servos weigh where they sit (`servo_masses`)."""
+    bay = placement.avionics_bay(sizing, bom)
+    servos = servo_items(layout, bay.systems_kg)
+    static_items = [*airframe.items, *(c.mass_item() for c in fixed), *wiring, *servos]
     balance = _Balance(sum(i.mass_kg for i in static_items), sum(i.mass_kg * i.cg_m[0] for i in static_items),
                        aero.x_np_m, layout.wing.mac_m, band.target)
     booms = parts.boom_obstacles(layout)
     on_axis = [c for c in (*fixed, *booms) if reaches_into_pod(c, layout)]
     rules = None if airframe.kit is None else _KitRules(airframe.boxes, settings, airframe.keepouts)
-    bay = placement.avionics_bay(sizing, bom)
     battery, tray = seated_sliders(sizing, bom, layout, None if rules is None else settings)
     offset: float = bay.cg_offset_m  # members at their own x (review M4)
     if wiring:  # the bay without its estimate: the members' moment about the centre is unchanged
         tray = replace(tray, mass_kg=tray.mass_kg - bay.wiring_kg)
         offset *= bay.envelope.mass_kg / tray.mass_kg
+    if servos:
+        whole = tray.mass_kg
+        tray = replace(tray, mass_kg=whole - sum(item.mass_kg for item in servos))
+        offset *= whole / tray.mass_kg
     return _solve_battery_and_tray(battery, tray, on_axis, balance, layout, rules, offset,
                                    placement.battery_group(sizing, bom).cg_offset_m)
