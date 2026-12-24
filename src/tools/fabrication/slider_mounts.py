@@ -451,7 +451,7 @@ def _note(checks: Sequence[TabCheck], straps: Sequence[Strap], rails: Sequence[s
         f"in {STRAP_CLOSURES} openings and is checked at that: fit a new one after {STRAP_CLOSURES}." for s in straps)
     landing = f", and {LANDING_G:.0f} g down in {LANDING} (a provisional figure)" if is_belly_lander else ""
     return ("Battery and avionics: each tray stands on the lower formers and is glued to every one it crosses, the "
-            f"grain of its outer plies along the pod.{doubled}{glued}{held} Checked at {settings.n_limit:g} g in every "
+            f"grain of its outer plies along the pod.{glued}{doubled}{held} Checked at {settings.n_limit:g} g in every "
             f"direction, upside down too{landing}.{result} Not checked: {'; '.join(unchecked)}")
 
 
