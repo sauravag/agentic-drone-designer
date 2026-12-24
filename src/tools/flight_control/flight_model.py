@@ -336,7 +336,7 @@ def build_flight_model(req: OperationalRequirements, sizing: SizingOutput, bom: 
     cruise, lift = _propulsors(sizing, bom, pusher_installation_factor)
     lift_max_n: float = 0.0 if lift is None else lift.thrust_n(1.0, 0.0, rho, mu, sound)
     propeller: PropellerDisc = _propeller_disc(sizing, bom, cad)
-    gear: GearGeometry = as_built_gear(sizing, cad.x_cg_m, propeller)
+    gear: GearGeometry = as_built_gear(sizing, cad.x_cg_m, propeller, cad.tail_point_m)
     model = FlightModel(
         mass_kg=cad.as_built_mass_kg, ixx_kgm2=cad.ixx_kgm2, iyy_kgm2=cad.iyy_kgm2, izz_kgm2=cad.izz_kgm2,
         ixz_kgm2=cad.ixz_kgm2, x_cg_m=cad.x_cg_m, static_margin=cad.static_margin,

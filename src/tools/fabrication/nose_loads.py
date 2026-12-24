@@ -158,7 +158,7 @@ def nose_loads(sizing: SizingOutput, layout: AircraftLayout, components: Sequenc
     disc = PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m)
     # On the pod the kit is built on, which the pod search has not written into the sizing yet.
     inputs = GearInputs(sizing.launch_method, layout.pod, sizing.mean_chord_m, sizing.wingspan_m,
-                        _balance(sizing, layout, masses)[0], disc)
+                        _balance(sizing, layout, masses)[0], disc, layout.tail_point)
     wheels = residual_gear_item(sizing, layout, landing_gear(inputs)) if masses else None
     held = [*masses, *([] if wheels is None else [wheels])]
     heavy = _heaviest_kg(sizing, held)

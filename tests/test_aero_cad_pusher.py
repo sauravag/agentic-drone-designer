@@ -140,8 +140,8 @@ def test_prop_ground_strike_is_reported(vtail_g1, tmp_path: Path, monkeypatch: p
                                         no_kit: None) -> None:
     real = cad_packer.as_built_gear
 
-    def short_legs(sizing, x_cg_m: float, propeller: PropellerDisc) -> GearGeometry:
-        gear = real(sizing, x_cg_m, propeller)
+    def short_legs(sizing, x_cg_m: float, propeller: PropellerDisc, tail_point=None) -> GearGeometry:
+        gear = real(sizing, x_cg_m, propeller, tail_point)
         stub = sizing.fuselage_diameter_m / 2
         return _replace(gear, contacts=tuple(_replace(c, z_m=-stub) for c in gear.contacts), leg_height_m=stub)
 
@@ -261,8 +261,8 @@ def test_strike_is_warned_once_for_the_final_design(vtail_g1, tmp_path: Path, mo
 
     real = cad_packer.as_built_gear
 
-    def short_legs(sizing, x_cg_m: float, propeller: PropellerDisc) -> GearGeometry:
-        gear = real(sizing, x_cg_m, propeller)
+    def short_legs(sizing, x_cg_m: float, propeller: PropellerDisc, tail_point=None) -> GearGeometry:
+        gear = real(sizing, x_cg_m, propeller, tail_point)
         stub = sizing.fuselage_diameter_m / 2
         return _replace(gear, contacts=tuple(_replace(c, z_m=-stub) for c in gear.contacts), leg_height_m=stub)
 

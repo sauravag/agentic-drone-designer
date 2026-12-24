@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Final, Literal, Mapping
+from typing import Final, Literal, Mapping, Optional
 
 from src.tools.sizing.pod_shape import PodShape
 
@@ -32,6 +32,9 @@ TIP_BACK_ANGLE_DEG: Final[float] = 15.0  # main gear aft of the CG by at least h
 MAIN_GEAR_TRACK_FRACTION: Final[float] = 0.15  # of wingspan, each side
 ROTATION_ANGLE_DEG: Final[float] = 12.0  # runway take-off rotation the propeller must clear the ground at
 PROP_TIP_CLEARANCE_FRACTION: Final[float] = 0.25  # propeller tip to ground, fraction of propeller radius
+LEG_GIVE_M: Final[float] = 0.030
+LEG_GIVE_BASIS: Final[str] = (
+    "stand-in, 2026-12-24: how far the main wheels' legs, which the kit does not know, bend up in a firm landing")
 GEAR_FRACTION: Final[Mapping[str, float]] = MappingProxyType(
     {"fixed_wing": 0.04, "quadplane_vtol": 0.015})  # of MTOW, by topology
 
@@ -71,6 +74,7 @@ class GearInputs:
     wingspan_m: float
     x_cg_m: float
     propeller: PropellerDisc
+    tail_point: Optional[tuple[float, float]] = None  # (x, z) of the tail boom end's underside; None: not looked at
 
 
 def nose_leg_x_m(pod: PodShape) -> float:
@@ -95,18 +99,36 @@ def _sprung_leg_height_m(inputs: GearInputs, x_main_m: float) -> float:
 
 def _rotation_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
     """Smallest leg height whose propeller tip clears the ground by PROP_TIP_CLEARANCE_FRACTION x radius with the
-    aircraft rotated ROTATION_ANGLE_DEG about the main-gear contact. The main gear sits at
+    aircraft rotated ROTATION_ANGLE_DEG about the main-gear contact."""
+    radius: float = inputs.propeller.diameter_m / 2
+    return _clearing_height_m(inputs, x_main_min_m, (inputs.propeller.x_m, inputs.propeller.z_m - radius),
+                              PROP_TIP_CLEARANCE_FRACTION * radius)
+
+
+def _tail_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
+    """Smallest leg height at which nothing at the back touches ROTATION_ANGLE_DEG nose-up while the main legs bend by
+    LEG_GIVE_M: the end of the tail boom and, behind it, the tip of a pusher's propeller. To just clear is enough: no rule
+    for more was found. 0 without a tail point."""
+    if inputs.tail_point is None:
+        return 0.0
+    prop = inputs.propeller
+    points = [inputs.tail_point]
+    points += [(prop.x_m, prop.z_m - prop.diameter_m / 2)] if prop.x_m > inputs.tail_point[0] else []
+    return max(_clearing_height_m(inputs, x_main_min_m, (x, z - LEG_GIVE_M), 0.0) for x, z in points)
+
+
+def _clearing_height_m(inputs: GearInputs, x_main_min_m: float, point: tuple[float, float], gap_m: float) -> float:
+    """Smallest leg height that keeps `point` (x, z) `gap_m` off the ground at ROTATION_ANGLE_DEG. The main gear sits at
     max(x_main_min, x_cg + h tan(tip-back)); the clearance rises with h, so the answer is the smaller of the
     heights that satisfy each branch of that max."""
-    prop = inputs.propeller
-    radius: float = prop.diameter_m / 2
+    x, z = point
     theta: float = math.radians(ROTATION_ANGLE_DEG)
     cos_t, sin_t = math.cos(theta), math.sin(theta)
     tan_back: float = math.tan(math.radians(TIP_BACK_ANGLE_DEG))
-    # clearance = (z_tip + h) cos - (x_prop - x_main) sin >= c
-    required: float = PROP_TIP_CLEARANCE_FRACTION * radius - (prop.z_m - radius) * cos_t
-    fixed_main: float = (required + (prop.x_m - x_main_min_m) * sin_t) / cos_t
-    swung_main: float = (required + (prop.x_m - inputs.x_cg_m) * sin_t) / (cos_t + tan_back * sin_t)
+    # clearance = (z + h) cos - (x - x_main) sin >= gap
+    required: float = gap_m - z * cos_t
+    fixed_main: float = (required + (x - x_main_min_m) * sin_t) / cos_t
+    swung_main: float = (required + (x - inputs.x_cg_m) * sin_t) / (cos_t + tan_back * sin_t)
     return min(fixed_main, swung_main)
 
 
@@ -119,7 +141,8 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
     """The one landing-gear rule, in structural axes (x aft of nose, y right, z up; fuselage axis at z = 0).
     hand launch: no gear. Otherwise a tricycle whose leg is the tallest of: the ground clearance of the larger of
     the pod's height and the propeller (`base`), the level propeller clearance (vertical), or the clearance at
-    the rotation angle (runway); under a blunt nose also tall enough for the nose leg's spring and its travel."""
+    the rotation angle (runway), of the propeller and of the tail; under a blunt nose also tall enough for the nose leg's
+    spring and its travel."""
     if not has_wheels(inputs.launch):
         return GearGeometry("none", (), 0.0)
     radius: float = max(inputs.pod.height_m, inputs.propeller.diameter_m) / 2
@@ -129,7 +152,7 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
     if inputs.launch == "vertical":
         needed: float = (1 + PROP_TIP_CLEARANCE_FRACTION) * prop.diameter_m / 2 - prop.z_m
     else:
-        needed = _rotation_leg_height_m(inputs, x_main_min)
+        needed = max(_rotation_leg_height_m(inputs, x_main_min), _tail_leg_height_m(inputs, x_main_min))
     height: float = max(base, needed, _sprung_leg_height_m(inputs, x_main_min))
     aft: float = max(MAIN_GEAR_AFT_OF_CG_CHORDS * inputs.mean_chord_m,
                      height * math.tan(math.radians(TIP_BACK_ANGLE_DEG)))

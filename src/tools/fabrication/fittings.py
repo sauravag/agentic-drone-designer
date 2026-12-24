@@ -49,7 +49,7 @@ from src.tools.fabrication.formers import station_location
 from src.tools.fabrication.fuselage_parts import firewall_station
 from src.tools.fabrication.kit import Box2, KitPart
 from src.tools.fabrication.rib_outline import Hole, circle_face, drill, rect_face
-from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube
+from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, tail_boom_tube
 from src.tools.fabrication.wing_parts import socket_axis_m
 
 __all__ = ["boom_parts", "component_plates", "cruise_motor_plate", "join_notes", "split_to_bed"]
@@ -188,7 +188,7 @@ def _boom_end_mount(motor: PlacedComponent, layout: AircraftLayout,
         raise KitUnavailable(f"{BOOM_MOTOR_PLATE_LABEL}: a pusher motor needs a tail boom to mount on")
     if motor.x_min < boom.x_end_m + settings.sheet_for("plate").thickness_m - FIT_EPS_M:
         raise KitUnavailable(f"{BOOM_MOTOR_PLATE_LABEL}: the cruise motor reaches back into its mount plate")
-    hole_d = boom_tube(boom.diameter_m, settings).od_m + settings.fit_clearance_m
+    hole_d = tail_boom_tube(boom, settings).od_m + settings.fit_clearance_m
     diameter = max(motor_plate_diameter_m(motor.size_m[1]), hole_d + 2.0 * CLAMP_CHEEK_M)
     plate = motor_plate_outline(diameter).moved(bd.Location((motor.center_m[1], motor.center_m[2], 0.0)))
     ring = drill(circle_face(Hole(boom.y_m, boom.z_m, diameter)), (Hole(boom.y_m, boom.z_m, hole_d),),

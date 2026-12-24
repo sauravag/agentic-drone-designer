@@ -19,13 +19,18 @@ from src.tools.fabrication import flat_wing_box, kit_gate  # noqa: E402
 from src.tools.fabrication.boom_loads import MAIN_WHEELS, SLAP, TAIL, BoomCase  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, TubePart  # noqa: E402
 from src.tools.fabrication.kit_mass import kit_mass_entries  # noqa: E402
+from src.tools.fabrication import nose_loads as nose_loads_module  # noqa: E402
 from src.tools.fabrication.nose_loads import nose_loads  # noqa: E402
 from src.tools.fabrication.rib_outline import Hole, circle_face, drill, rect_face  # noqa: E402
 from src.tools.fabrication.side_plate_tabs import TabCheck  # noqa: E402
 from src.tools.fabrication.tail_boom import tail_panel_load_n  # noqa: E402
 from src.tools.fabrication.tubes import plate_loads  # noqa: E402
-from src.tools.sizing.pod_shape import PodSection  # noqa: E402
-from tests.pod_fixtures import FLAT_CASES, S, flat_kit  # noqa: E402
+from src.tools import gear  # noqa: E402
+from src.tools.gear import GearGeometry, landing_gear  # noqa: E402
+from src.tools.sizing import mass_model  # noqa: E402
+from src.tools.sizing.layouts import layout_spec  # noqa: E402
+from src.tools.sizing.pod_shape import PodSection, PodShape  # noqa: E402
+from tests.pod_fixtures import FLAT_CASES, S, contents_design, flat_kit  # noqa: E402
 from tests.test_nose_mount import Packed, packed  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
@@ -169,11 +174,48 @@ def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
     boom, prop = p.layout.tail_boom, p.result.propeller
     x, z = (boom.x_end_m, -0.0125) if case == "g1" else (prop.x_m, -0.5 * prop.diameter_m)
     by_hand = math.degrees(math.atan((z - main.z_m) / (x - main.x_m)))
-    strike = p.kit.boom.strike
+    strike = p.kit.boom.strike  # the check counts the bent legs
     assert strike.what == what and strike.angle_deg == pytest.approx(by_hand, abs=0.25)
     assert 13.0 < strike.angle_deg < 18.0 and strike.boom_angle_deg >= strike.angle_deg
     check = next(c for c in p.kit.boom.checks if c.name.startswith("the way of"))
-    assert check.ratio == pytest.approx(12.0 / strike.angle_deg)
+    assert check.ratio == pytest.approx(12.0 / strike.bent_deg) and check.ratio <= 1.0 + 1e-9
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_packing_kit_and_record_give_the_gear_the_same_tail(case: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tail boom's end reaches every reader of the gear's rule on a flat pod; on a round one none sees it."""
+    p = packed(case)
+    boom = p.layout.tail_boom
+    assert p.layout.tail_point == p.result.tail_point == (boom.x_end_m, -0.5 * boom.diameter_m)
+    assert dataclasses.replace(p.layout, pod=PodShape.round_pod(0.12, 0.8)).tail_point is None
+    asked: list[Any] = []
+    for module in (boom_loads, nose_loads_module):
+        monkeypatch.setattr(module, "landing_gear", lambda inputs: asked.append(inputs) or landing_gear(inputs))
+    boom_loads.gear_of(p.sizing, p.layout, 0.32)
+    nose_loads_module.nose_loads(p.sizing, p.layout, p.result.components, S)
+    assert len(asked) >= 2 and all(inputs.tail_point == p.layout.tail_point for inputs in asked)
+
+
+def test_sizing_s_own_gear_clears_its_long_boom_too() -> None:
+    """The mass of the longer legs is sizing's to book. A round pod's gear stays as it was."""
+    sizing, _ = contents_design("g1")
+    spec, arm = layout_spec(sizing.airframe_layout), 5.0 * sizing.mean_chord_m
+    tails = tuple(t.model_copy(update={"arm_m": arm}) for t in sizing.tail_surfaces)
+
+    def gear_on(pod: PodShape) -> GearGeometry:
+        geometry = mass_model.Geometry(
+            wing_area_m2=sizing.wing_area_m2, aspect_ratio=sizing.aspect_ratio, wingspan_m=sizing.wingspan_m,
+            mean_chord_m=sizing.mean_chord_m, pod=pod, horizontal_tail_area_m2=sizing.horizontal_tail_area_m2,
+            vertical_tail_area_m2=sizing.vertical_tail_area_m2, tail_arm_m=arm, tail_surfaces=tails)
+        end = mass_model._tail_boom_end_m(geometry, spec, 0.25)
+        found = mass_model.sizing_gear(geometry, spec, "runway", 0.25)
+        main, low = found.contacts[1], 0.5 * mass_model.sizing_booms(geometry, spec, 0.0, 0.25)[0].diameter_m
+        angles.append(math.degrees(math.atan2(-low - 0.030 - main.z_m, end - main.x_m)))
+        return found
+    angles: list[float] = []
+    flat = gear_on(PodShape.flat(0.1122, 0.10323, 0.725))
+    round_pod = gear_on(PodShape.round_pod(0.116, 0.725))
+    assert angles[0] == pytest.approx(12.0) and angles[1] < 12.0 and flat.leg_height_m > round_pod.leg_height_m
 
 
 @pytest.mark.parametrize(("angle_deg", "is_said"), [(-1.0, "there is none"), (0.0, "there is none"),
@@ -520,7 +562,7 @@ def test_the_square_check_s_lengths_by_hand() -> None:
 
 def test_the_mounts_sizes_say_where_they_come_from() -> None:
     assert "study" in boom_mounts.SIZES_BASIS and "stand-in" in boom_loads.UNBOOKED_BASIS
-    assert "stand-in" in boom_end.FIT_STIFFNESS_BASIS and "stand-in" in boom_loads.LEG_GIVE_BASIS
+    assert "stand-in" in boom_end.FIT_STIFFNESS_BASIS and "stand-in" in gear.LEG_GIVE_BASIS
     assert "stand-in" in boom_words.TAP_BASIS and "review" in boom_words.LANDING_BASIS
 
 

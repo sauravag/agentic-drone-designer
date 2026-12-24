@@ -123,6 +123,7 @@ class Boom:
     diameter_m: float
     y_m: float
     z_m: float
+    bore_m: Optional[float] = None  # of the stock tube the design chose; None: by the diameter (`tubes.tail_boom_tube`)
 
     @property
     def x_end_m(self) -> float:
@@ -207,6 +208,13 @@ class AircraftLayout:
         """The single centre boom, or None when the empennage sits on the fuselage."""
         return self.tail_booms[0] if self.tail_booms else None
 
+    @property
+    def tail_point(self) -> Optional[tuple[float, float]]:
+        """(x, z) of the underside of the centre boom's end, which the landing gear keeps off the ground; None on a round
+        pod, whose gear does not look at it."""
+        boom = self.tail_boom
+        return None if boom is None or self.pod.is_round else (boom.x_end_m, boom.z_m - 0.5 * boom.diameter_m)
+
 
 def fuselage_radius_at(layout: AircraftLayout, x_m: float) -> float:
     """Skin radius of a round pod at station x (0 at the nose and tail); a flat pod has none (`PodShape.section_at`)."""
@@ -287,10 +295,10 @@ def tail_trailing_edge_m(tail: tuple[PlacedTailSurface, ...]) -> float:
 
 
 def _tail_booms(spec: LayoutSpec, pod: PodShape, tail: tuple[PlacedTailSurface, ...],
-                propeller_diameter_m: float = 0.0) -> tuple[Boom, ...]:
+                propeller_diameter_m: float = 0.0, tube_m: Optional[tuple[float, float]] = None) -> tuple[Boom, ...]:
     """The centre boom from its buried root to the tail trailing edge (plus the propeller gap for a boom-end
     pusher), when `has_tail_boom` (a boom-end pusher's disc ending up ahead of the pod's tail is a clearance
-    failure, not a missing boom)."""
+    failure, not a missing boom). `tube_m`: the design's own tube, outside and inside; None: the pod's rule."""
     if spec.booms != "centre":
         raise ValueError(f"no tail-boom placement for {spec.booms!r} booms yet")
     start: float = tail_boom_root_m(pod)
@@ -299,8 +307,8 @@ def _tail_booms(spec: LayoutSpec, pod: PodShape, tail: tuple[PlacedTailSurface, 
         end += pusher_tail_gap_m(propeller_diameter_m)
     if not has_tail_boom(spec, start, end, pod.length_m):
         return ()  # empennage fits on the fuselage itself
-    diameter: float = pod_boom_diameter_m(pod)
-    return (Boom(x_start_m=start, length_m=end - start, diameter_m=diameter, y_m=0.0, z_m=0.0),)
+    diameter, bore = (pod_boom_diameter_m(pod), None) if tube_m is None else tube_m
+    return (Boom(x_start_m=start, length_m=end - start, diameter_m=diameter, y_m=0.0, z_m=0.0, bore_m=bore),)
 
 
 def _propeller_station(spec: LayoutSpec, tail_booms: tuple[Boom, ...], diameter_m: float) -> PropellerStation:
@@ -347,7 +355,7 @@ def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_
     wing: SurfacePlanform = _main_wing(sizing, wing_station, pod)
     tail = _place_tail(sizing, wing, pod)
     spec: LayoutSpec = layout_spec(sizing.airframe_layout)
-    tail_booms = _tail_booms(spec, pod, tail, propeller_diameter_m)
+    tail_booms = _tail_booms(spec, pod, tail, propeller_diameter_m, sizing.tail_boom_tube_m)
     is_quad: bool = sizing.airframe_topology == "quadplane_vtol"
     booms, rotors = _vtol_arrangement(sizing, wing, pod.width_m) if is_quad else ((), ())
     return AircraftLayout(

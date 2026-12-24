@@ -19,7 +19,8 @@ from src.tools.fabrication.structure_checks import tail_flutter_accept, tail_pan
 from src.tools.fabrication.surface_holes import line_lean
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_loads import can_be_joined
-from src.tools.fabrication.tubes import KitUnavailable, boom_tube, elliptic_root_moment_nm, passing_stock, smallest_passing
+from src.tools.fabrication.tubes import (KitUnavailable, elliptic_root_moment_nm, passing_stock, smallest_passing,
+                                         tail_boom_tube)
 from src.tools.fabrication.tail_parts import TailSpars, has_root_block, panel_planform, panel_start_m
 from src.tools.fabrication.wing_parts import spar_depth_at
 from src.tools.structures import flutter
@@ -39,7 +40,7 @@ def tail_spar_loads(sizing: SizingOutput, layout: AircraftLayout, settings: Fabr
     is_through = boom is not None and not layout.pod.is_round
 
     def held_m(surface: PlacedTailSurface) -> float:
-        return 0.5 * boom_tube(boom.diameter_m, settings).od_m if is_through else panel_start_m(layout, surface, settings)
+        return 0.5 * tail_boom_tube(boom, settings).od_m if is_through else panel_start_m(layout, surface, settings)
 
     def longer(surface: PlacedTailSurface) -> float:  # a spar that slants is bent by the way along it
         lean = line_lean(panel_planform(surface), load_airfoil(TAIL_AIRFOIL_NAME), SPAR_CHORD_STATION)

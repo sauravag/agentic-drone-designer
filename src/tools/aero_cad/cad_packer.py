@@ -118,6 +118,7 @@ class PackingResult:
     as_built_ledger: Optional[Mapping[str, float]] = None  # `mass_items` under sizing's keys (None: shell model)
     capacity: Optional[CapacityRecord] = None  # the wing spar refusal that left it without a kit (Task 6g's gate)
     camera: Optional[CameraFit] = None  # how far a camera outside a flat pod stands out
+    tail_point: Optional[tuple[float, float]] = None  # what the gear keeps off the ground (`AircraftLayout.tail_point`)
 
     @property
     def interference_count(self) -> int:
@@ -267,7 +268,8 @@ def _final_mass(sizing: SizingOutput, layout: AircraftLayout, final: _Airframe, 
     `extra`: mass carried without a solid (the systems and wiring booked at the avionics bay)."""
     placed = (*(c.mass_item() for c in components), *extra)
     estimate = (*final.items, *placed)
-    gear: GearGeometry = as_built_gear(sizing, mp.combine(list(estimate)).cg_m[0], _propeller_disc(layout))
+    gear: GearGeometry = as_built_gear(sizing, mp.combine(list(estimate)).cg_m[0], _propeller_disc(layout),
+                                       layout.tail_point)
     if final.kit is None:
         return estimate, gear
     return (*final.kit_items, *_gear_items(sizing, layout, gear), *placed), gear
@@ -540,7 +542,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     oml: bd.Shape = load_aircraft_oml(oml_step, layout)
     airfoil: AirfoilShape = load_airfoil(layout.airfoil)
     target_gear: GearGeometry = as_built_gear(sizing, aero.x_np_m - band.target * layout.wing.mac_m,
-                                              _propeller_disc(layout))
+                                              _propeller_disc(layout), layout.tail_point)
     packed = _pack_parts(sizing, bom, aero, layout, (oml, airfoil, target_gear), settings, band)
     final, components = packed.airframe, packed.components
     runs = routed_wiring(sizing, bom, layout, components)
@@ -563,6 +565,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         mass_items=mass_items, settings=settings,
         kit_items=final.kit_items, wiring=runs, pod=layout.pod,
         as_built_ledger=_as_built_ledger(final, mass_items), capacity=final.capacity, camera=camera,
+        tail_point=layout.tail_point,
     )
     result = with_balance_note(result, layout.wing.x_le_root_m, layout.wing.mac_m)
     if not result.is_balanced:
@@ -659,7 +662,7 @@ def export_artifacts(result: PackingResult, oml_vsp3: Path, oml_step: Path, out_
         build_sheet_path=str(kit_files.build_sheet) if kit_files else None,
         kit_mass_kg=sum(i.mass_kg for i in result.kit_items) if result.kit is not None else None,
         kit_warning=_kit_warning(result.kit_warning, files_warning, solids_warning),
-        propeller_x_m=result.propeller.x_m, propeller_z_m=result.propeller.z_m,
+        propeller_x_m=result.propeller.x_m, propeller_z_m=result.propeller.z_m, tail_point_m=result.tail_point,
         prop_strike=result.clearance.strike_description, needs_folding_prop=result.clearance.needs_folding_prop,
         spar_insert_note=spar_insert_note(result.kit),
         connections_path=str(connections) if connections else None,

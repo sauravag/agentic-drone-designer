@@ -20,7 +20,7 @@ from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.kit import KitPart, Vec3
 from src.tools.fabrication.rib_outline import Hole, keeps_web, notched_profile, rect_face
 from src.tools.fabrication.surface_holes import oblique_hole
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, boom_tube, depth_limit_m
+from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, depth_limit_m, tail_boom_tube
 from src.tools.fabrication.wing_parts import (FLAT_ROTATION_DEG, RIB_ROTATION_DEG, _in_span, _label, _mirrored,
                                               _rib_pieces, panel_rib_stations, spar_depth_at)
 
@@ -82,7 +82,7 @@ def root_block_face_m(layout: AircraftLayout, settings: FabricationSettings) -> 
     boom = layout.tail_boom
     if boom is None:
         raise KitUnavailable("the V-tail root block needs a tail boom to clamp on")
-    return (boom_tube(boom.diameter_m, settings).od_m + settings.fit_clearance_m) / 2.0 + MIN_WEB_M
+    return (tail_boom_tube(boom, settings).od_m + settings.fit_clearance_m) / 2.0 + MIN_WEB_M
 
 
 def _root_radius_m(layout: AircraftLayout, surface: SurfacePlanform) -> float:

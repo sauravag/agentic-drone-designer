@@ -37,7 +37,7 @@ from src.tools.fabrication.rib_outline import Hole, camber_point, common, drill,
 from src.tools.fabrication.servo_fit import least_pin_m
 from src.tools.fabrication.surface_holes import oblique_hole
 from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, SPAR_PREFIX
-from src.tools.fabrication.tubes import KitUnavailable, boom_tube
+from src.tools.fabrication.tubes import KitUnavailable, tail_boom_tube
 from src.tools.fabrication.tail_parts import (RibSeat, TailSpars, mirrored_tail_part, panel_planform,
                                               panel_point, panel_rib_location, panel_start_m, surface_ribs,
                                               tail_panels, tail_spar_depth_end_m, tail_spar_hole)
@@ -149,7 +149,7 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
         return ()
     panels = [(surface, side, name) for surface in layout.tail_surfaces for side, name in tail_panels(surface)]
     lines = [_spar_line(surface, airfoil) for surface, _, _ in panels]
-    reach = 0.5 * boom_tube(boom.diameter_m, settings).od_m
+    reach = 0.5 * tail_boom_tube(boom, settings).od_m
     ways = [side * math.radians(s.dihedral_deg) + (math.pi if side < 0.0 else 0.0) for s, side, _ in panels]
     at = _spread([x for x, _ in lines], [0.5 * spars[s.name].od_m for s, _, _ in panels], [k for _, k in lines], reach,
                  ways)
@@ -282,7 +282,7 @@ def joined_rods(layout: AircraftLayout, found: Sequence[PanelSeat],
                 settings: FabricationSettings) -> tuple[TubePart, ...]:
     boom = layout.tail_boom
     assert boom is not None
-    reach = 0.5 * boom_tube(boom.diameter_m, settings).od_m
+    reach = 0.5 * tail_boom_tube(boom, settings).od_m
     rods = {rod.label: rod for seat in reversed(found) for rod in reversed(_rods(seat, reach, settings))}
     return tuple(reversed(rods.values()))  # a shared pin once
 

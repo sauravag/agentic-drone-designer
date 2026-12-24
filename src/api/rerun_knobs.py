@@ -7,7 +7,7 @@ from typing import Final, Mapping, Optional
 
 from src.schemas.changes import ChangeSet, KnobChanges
 from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_DEFAULTS,
-                               ROOT_THICKNESS_SCALE_KEY)
+                               ROOT_THICKNESS_SCALE_KEY, TAIL_ARM_CHORDS_KEY)
 from src.ui.agent_service import STATUS_CONVERGED, AgentRunView
 from src.ui.change_format import approved_knobs
 from src.ui.explore_store import read_explored
@@ -33,6 +33,7 @@ RULE_KNOBS: Final[dict[str, tuple[str, str]]] = {
     ROOT_THICKNESS_SCALE_KEY: ("Wing root thickness scale", f"{OVERRIDE_DEFAULTS[ROOT_THICKNESS_SCALE_KEY]:g}"),
     MIN_POD_DIAMETER_KEY: ("Minimum pod width (m)", "none"),
     GUST_RATING_KEY: ("Gust rating (m/s)", "none"),
+    TAIL_ARM_CHORDS_KEY: ("Tail arm (wing chords)", f"{OVERRIDE_DEFAULTS[TAIL_ARM_CHORDS_KEY]:g}"),
     "reserve_fraction": ("Energy reserve", "the design assumptions"),
 }
 

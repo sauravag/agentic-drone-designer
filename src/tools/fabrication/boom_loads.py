@@ -27,7 +27,7 @@ from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR
 from src.tools.fabrication.nose_loads import MotorLoads, motor_loads, nose_loads
 from src.tools.fabrication.tail_boom import tail_boom_loads, tail_boom_push_n, tail_panel_count
-from src.tools.gear import GearGeometry, GearInputs, PropellerDisc, landing_gear
+from src.tools.gear import LEG_GIVE_M, GearGeometry, GearInputs, PropellerDisc, landing_gear
 from src.units import G0
 
 TAIL: Final[str] = "the tail's greatest load"
@@ -36,9 +36,6 @@ MAIN_WHEELS: Final[str] = "a landing on the main wheels"
 STRIKE: Final[str] = "nose-up on the main wheels"
 WIRES_KG_M: Final[float] = 0.09
 SERVO_LEAD_KG_M: Final[float] = 0.02
-LEG_GIVE_M: Final[float] = 0.030
-LEG_GIVE_BASIS: Final[str] = (
-    "stand-in, 2026-12-24: how far the main wheels' legs, which the kit does not know, bend up in a firm landing")
 UNBOOKED_BASIS: Final[str] = (
     "stand-in, 2026-12-24: what runs along the boom and the kit's own list leaves out. A servo at the tail for each of "
     "its control surfaces, 9 g as the one of the nose wheel (`nose_gear.SERVO_KG`), its lead at 19 g/m, and for a motor "
@@ -119,7 +116,7 @@ def gear_of(sizing: SizingOutput, layout: AircraftLayout, x_cg_m: float) -> Gear
     """The landing gear on the pod the kit is built on, as `nose_loads` has it."""
     prop = layout.propeller
     return landing_gear(GearInputs(sizing.launch_method, layout.pod, sizing.mean_chord_m, sizing.wingspan_m, x_cg_m,
-                                   PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m)))
+                                   PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m), layout.tail_point))
 
 
 def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],

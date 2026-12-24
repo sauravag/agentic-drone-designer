@@ -132,7 +132,7 @@ from src.tools.fabrication.tubes import (
     ROOT_SPAN_M,
     SparPlan,
     SparSegment,
-    boom_tube,
+    tail_boom_tube,
     plate_loads,
 )
 from src.tools.fabrication.tail_parts import (has_root_block, panel_planform, panel_point, panel_start_m,
@@ -567,7 +567,7 @@ def _boom_tip_mass(components: Sequence[PlacedComponent], boom_end: bool) -> Opt
 def _check_tail_boom(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
                      boom_end: bool, settings: FabricationSettings) -> None:
     if layout.tail_boom is not None:
-        tail_boom_check(boom_tube(layout.tail_boom.diameter_m, settings), sizing, layout, settings,
+        tail_boom_check(tail_boom_tube(layout.tail_boom, settings), sizing, layout, settings,
                         _boom_tip_mass(components, boom_end))
 
 

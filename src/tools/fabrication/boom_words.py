@@ -9,12 +9,13 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.tail_trim import wing_stall_deg
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.boom_loads import LEG_GIVE_M, TailStrike
+from src.tools.fabrication.boom_loads import TailStrike
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, RINGS, STRIP_PREFIX, WIRE_HOLE_M
 from src.tools.fabrication.boom_stiffness import as_free_boom_m
 from src.tools.fabrication.formers import inner_section
 from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR, LANDING_SINK_RATE_FLOOR_MS
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
+from src.tools.gear import LEG_GIVE_M
 from src.units import MM_PER_M
 
 if TYPE_CHECKING:  # boom_end imports this module

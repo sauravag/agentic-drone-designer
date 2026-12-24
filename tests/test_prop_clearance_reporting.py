@@ -47,8 +47,8 @@ def short_legs(monkeypatch: pytest.MonkeyPatch) -> None:
     """Gear legs cut to the pod radius: the pusher's disc reaches the ground at rotation."""
     real = cad_packer.as_built_gear
 
-    def stub(sizing: SizingOutput, x_cg_m: float, propeller: PropellerDisc) -> GearGeometry:
-        gear = real(sizing, x_cg_m, propeller)
+    def stub(sizing: SizingOutput, x_cg_m: float, propeller: PropellerDisc, tail_point: object = None) -> GearGeometry:
+        gear = real(sizing, x_cg_m, propeller, tail_point)
         leg = sizing.fuselage_diameter_m / 2
         return replace(gear, contacts=tuple(replace(c, z_m=-leg) for c in gear.contacts), leg_height_m=leg)
 

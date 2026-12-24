@@ -512,6 +512,17 @@ def test_flight_model_gear_uses_the_cad_propeller_station() -> None:
     assert pusher.gear.leg_height_m > tractor.gear.leg_height_m
 
 
+def test_flight_model_gear_uses_the_cad_tail_point() -> None:
+    """Only a flat pod's record has one; without it the gear is as it was."""
+    req, sizing, bom, aero, cad = load_design("g1")
+    assert cad.tail_point_m is None and "tail_point_m" not in cad.model_dump_json()
+    plain = build_flight_model(req, sizing, bom, aero, cad)
+    held = build_flight_model(req, sizing, bom, aero, cad.model_copy(update={"tail_point_m": (1.4, -0.0125)}))
+    main = held.gear.contacts[1]
+    assert held.gear.leg_height_m > plain.gear.leg_height_m
+    assert math.degrees(math.atan2(-0.0125 - 0.030 - main.z_m, 1.4 - main.x_m)) == pytest.approx(12.0)
+
+
 def test_pusher_flight_model_needs_the_cad_propeller_station() -> None:
     req, sizing, bom, aero, cad = load_design("g1")
     no_station = cad.model_copy(update={"propeller_x_m": None, "propeller_z_m": None})  # a record from before it

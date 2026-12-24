@@ -9,8 +9,8 @@ Four items, all from the kit's own rules and stock:
   sized pod (the drag sees it too; sizing's own pod, the cruise-propeller limit and the gear stay sized);
 - the pod's areal density is the kit's plywood crutch-and-former pod's (`KIT_POD_AREAL_DENSITY_KG_M2`, derived by
   `scripts/derive_kit_pod_density.py`), over sizing's wetted area at the kit pod;
-- the tail boom is the stock tube rule R13 picks at the kit pod (`tubes.boom_tube` of `pod_boom_diameter_m`), at the
-  run's carbon density;
+- the tail boom is the tube the design chose, else the stock tube rule R13 picks at the kit pod (`tubes.boom_tube` of
+  `pod_boom_diameter_m`), at the run's carbon density;
 - the glue is the kit's `glue_fraction` of the glued structure: the pod less its 1.5 mm balsa sheet cover, the tail
   boom, and the wing and tail spar tubes (the foam itself is bonded with thin glue lines, `kit_mass`).
 Lift booms are untouched. All values SI.
@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
-from src.schemas.fabrication import FabricationSettings
+from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.tools.sizing.layouts import BoomSet, pod_boom_diameter_m
 from src.tools.sizing.pod_shape import PodShape
 
@@ -60,14 +60,15 @@ def kit_pod(sized: PodShape, kit: KitStructure) -> PodShape:
 
 
 def _tail_boom_kg(booms: Sequence[BoomSet], pod: PodShape, settings: FabricationSettings) -> dict[str, float]:
-    """The centre tail boom at the R13 stock tube for the kit pod (none without a tail boom)."""
+    """The centre tail boom at the design's own tube, else at the R13 stock tube for the kit pod (none without one)."""
     from src.tools.fabrication.tubes import boom_tube  # noqa: PLC0415 (lazy: the CAD stack is optional for sizing)
 
     tail = [boom for boom in booms if boom.name == TAIL_BOOM_KEY]
     if not tail:
         return {}
-    area_m2 = boom_tube(pod_boom_diameter_m(pod), settings).area_m2
-    return {TAIL_BOOM_KEY: sum(b.count * b.length_m for b in tail) * area_m2 * settings.carbon_density_kg_m3}
+    section = boom_tube(pod_boom_diameter_m(pod), settings) if tail[0].bore_m is None else TubeStock(
+        od_m=tail[0].diameter_m, id_m=tail[0].bore_m)
+    return {TAIL_BOOM_KEY: sum(b.count * b.length_m for b in tail) * section.area_m2 * settings.carbon_density_kg_m3}
 
 
 def _check_glued(name: str, glued_kg: float, item_kg: float) -> None:

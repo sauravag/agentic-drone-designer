@@ -78,7 +78,7 @@ from src.tools.fabrication.tubes import (
     PodSide,
     StationRefusal,
     SparPlan,
-    boom_tube,
+    tail_boom_tube,
 )
 from src.tools.fabrication.overwrap import overwrap_layers, size_overwrap
 from src.tools.fabrication.pin_holes import hole_tab_bottom_m, hole_tabs, pin_boss_width_m
@@ -266,7 +266,7 @@ def _boom_mount_stations(layout: AircraftLayout, settings: FabricationSettings) 
     if boom is None or not layout.pod.is_round:
         return ()
     t, cover = settings.sheet_for("bulkhead").thickness_m, settings.fuselage_cover_thickness_m
-    hole = boom_tube(boom.diameter_m, settings).od_m + settings.fit_clearance_m
+    hole = tail_boom_tube(boom, settings).od_m + settings.fit_clearance_m
 
     def has_rim(x: float) -> bool:
         inner = layout.pod.section_at(x + t).inset(cover)
@@ -513,7 +513,7 @@ def _boom_mount_parts(frame: Frame) -> list[KitPart]:
         for part in (p for p in parts if not p.label.startswith(STRIP_PREFIX)):
             _assert_clear(frame, part.label, part.location.position.X, part.outline, grows="length")
         return parts
-    hole = Hole(boom.y_m, boom.z_m, boom_tube(boom.diameter_m, frame.settings).od_m + frame.settings.fit_clearance_m)
+    hole = Hole(boom.y_m, boom.z_m, tail_boom_tube(boom, frame.settings).od_m + frame.settings.fit_clearance_m)
     parts = []
     for k, x in enumerate(frame.boom_mounts, start=1):
         label = f"BM-{k}"

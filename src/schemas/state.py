@@ -245,6 +245,27 @@ class SizingOutput(_Frozen):
     # The wing's joint, as the kit settled it (`tools/fabrication/wing_joint.py`): it sets the height of the wing's
     # tubes in a flat pod and the pod's least width. None, and left out of the record, for a round pod or without a kit.
     wing_joint: Optional[WingJointRecord] = Field(None, exclude_if=lambda value: value is None)
+    # The tail's arm in mean wing chords, why it is not the default, and the stock tube of the tail boom, outside and
+    # inside (`tools/fabrication/boom_choice.py`), which layout, kit model and kit build. None, and left out of the
+    # record, before them: the arm by the pod's length, and the tube by its diameter (`layouts.pod_boom_diameter_m`).
+    tail_arm_chords: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    tail_arm_note: Optional[str] = Field(None, exclude_if=lambda value: value is None)
+    tail_boom_od_m: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    tail_boom_id_m: Optional[NonNegative] = Field(None, exclude_if=lambda value: value is None)
+
+    @property
+    def tail_boom_tube_m(self) -> Optional[tuple[float, float]]:
+        """(outside, inside) of the design's own tail-boom tube."""
+        if self.tail_boom_od_m is None or self.tail_boom_id_m is None:
+            return None
+        return self.tail_boom_od_m, self.tail_boom_id_m
+
+    @model_validator(mode="after")
+    def _tail_boom_is_a_tube(self) -> "SizingOutput":
+        od, bore = self.tail_boom_od_m, self.tail_boom_id_m
+        if (od is None) != (bore is None) or (od is not None and bore is not None and bore >= od):
+            raise ValueError(f"the tail boom's tube needs an outside over an inside diameter, got {od} and {bore}")
+        return self
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":
@@ -349,6 +370,9 @@ class CADArtifacts(_Frozen):
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None
     propeller_z_m: Optional[Finite] = None
+    # (x, z) of the underside of the tail boom's end, for the landing gear's height (`gear.GearInputs.tail_point`). None,
+    # and left out of the record, for a round pod, whose gear does not look at it.
+    tail_point_m: Optional[tuple[Finite, Finite]] = Field(None, exclude_if=lambda value: value is None)
     # What the propeller strikes (tail or ground, with the gap), counted in collision_count; None when it clears and in
     # records saved before it existed. needs_folding_prop: shown with or without a kit (False in older records).
     prop_strike: Optional[str] = None

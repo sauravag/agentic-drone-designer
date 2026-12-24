@@ -27,7 +27,7 @@ import numpy as np
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD
+from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, Boom
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
 from src.tools.clearances import MIN_WEB_M  # noqa: F401  (re-exported: its old home)
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
@@ -381,6 +381,16 @@ def boom_tube(diameter_m: float, settings: FabricationSettings) -> TubeStock:
     if floor is None:
         raise KitUnavailable(f"no stock tube for a {diameter_m * 1e3:.0f} mm boom")
     return floor
+
+
+def tail_boom_tube(boom: Boom, settings: FabricationSettings) -> TubeStock:
+    """The stock tube of the centre tail boom: the one the design chose (`boom_choice`), else by its diameter."""
+    if boom.bore_m is None:
+        return boom_tube(boom.diameter_m, settings)
+    for tube in settings.tubes:
+        if abs(tube.od_m - boom.diameter_m) <= FIT_EPS_M and abs(tube.id_m - boom.bore_m) <= FIT_EPS_M:
+            return tube
+    raise KitUnavailable(f"the design's {boom.diameter_m * 1e3:g}x{boom.bore_m * 1e3:g} mm tail boom is not in stock")
 
 
 def cantilever_deflection_m(tube: TubeStock, load_n: float, arm_m: float, settings: FabricationSettings) -> float:

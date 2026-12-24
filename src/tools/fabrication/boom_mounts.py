@@ -30,7 +30,7 @@ from src.tools.fabrication.formers import (CRUTCH_TAIL_MARGIN_M, DOWN, UP, Frame
 from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.rib_outline import Hole, circle_face, drill, lightening_holes, rect_face, single_face
 from src.tools.fabrication.skin import section_face
-from src.tools.fabrication.tubes import KitUnavailable, boom_tube
+from src.tools.fabrication.tubes import KitUnavailable, tail_boom_tube
 from src.tools.sizing.layouts import BOOM_ROOT_AHEAD_M, tail_boom_root_m, tail_cone_mount_m
 from src.units import MM_PER_M
 
@@ -77,7 +77,7 @@ def boom_places(layout: AircraftLayout, settings: FabricationSettings) -> Option
         return None
     t, root, cone = settings.sheet_for(FAMILY).thickness_m, tail_boom_root_m(layout.pod), tail_cone_mount_m(layout.pod)
     collar = root + BOOM_ROOT_AHEAD_M, root + BOOM_ROOT_AHEAD_M + RINGS * t
-    od_m = boom_tube(boom.diameter_m, settings).od_m
+    od_m = tail_boom_tube(boom, settings).od_m
     return BoomPlaces(root, collar, (collar[1], collar[1] + t), (cone + t, cone + 2.0 * t),
                       Hole(boom.y_m, boom.z_m, od_m + settings.fit_clearance_m))
 
@@ -119,11 +119,17 @@ def _rings(at: BoomPlaces, sheet_m: float) -> list[KitPart]:
             for k in range(RINGS)]
 
 
+def cone_rim_m(layout: AircraftLayout, at: BoomPlaces, settings: FabricationSettings) -> float:
+    """The wood that a hole for the boom leaves of the cone's mount at its thinnest; under MIN_WEB_M the boom is too fat."""
+    section = inner_section(layout, settings, at.cone_m[1])
+    middle_m = min(section.half_width_m - abs(at.bore.x_m), section.half_height_m - abs(at.bore.y_m))
+    return middle_m - 0.5 * at.bore.diameter_m
+
+
 def _cone_mount(layout: AircraftLayout, at: BoomPlaces, settings: FabricationSettings) -> KitPart:
     """The cone narrows aft, so the plate is as large as the section at its aft face."""
     section = inner_section(layout, settings, at.cone_m[1])
-    rim_m = min(section.half_width_m - abs(at.bore.x_m), section.half_height_m - abs(at.bore.y_m))
-    if rim_m - 0.5 * at.bore.diameter_m < MIN_WEB_M:
+    if cone_rim_m(layout, at, settings) < MIN_WEB_M:
         lower = "height" if layout.pod.height_m <= layout.pod.width_m else "width"
         raise KitUnavailable(f"{CONE_MOUNT}: the tail cone is too thin for the {at.bore.diameter_m * MM_PER_M:.0f} mm "
                              "boom hole", grows=lower)
