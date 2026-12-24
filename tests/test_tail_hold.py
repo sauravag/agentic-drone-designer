@@ -242,9 +242,9 @@ def test_the_v_tail_s_root_by_hand() -> None:
     moment = (whole - load * R) * math.hypot(1.0, lean)  # inside the boom's wall next to nothing; along the spar
     solid = math.pi / 64 * (0.006**4 - 0.004**4 + 0.004**4)
     assert load == pytest.approx(19.0, abs=0.1)
-    assert _ratio("g1_vtail", "VR", "the spar TS-VR bent") == pytest.approx(1.5 * moment * 0.003 / solid / 500e6, rel=0.02)
+    assert _ratio("g1_vtail", "VR", "the spar TS-VR bent") == pytest.approx(1.5 * moment * 0.003 / solid / 500e6, rel=0.005)
     assert _ratio("g1_vtail", "VR", "the boom's wall pressed by TS") == pytest.approx(
-        1.5 * (moment / 0.024 + load) / (0.006 * 0.001) / 69e6, rel=0.02)
+        1.5 * (moment / 0.024 + load) / (0.006 * 0.001) / 69e6, rel=0.005)
     twist = tail_hold.panel_twist_nm(built.sizing, at, load, S)
     assert _ratio("g1_vtail", "VR", "glue of TS-VR") == pytest.approx(
         1.5 * twist / (math.pi / 2 * 0.006**2 * 0.0045) / 6.89e6, rel=0.01)
