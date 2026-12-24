@@ -3,7 +3,8 @@ aircraft frame; `tail_hold` checks them).
 
 - **Each panel's spar goes right through the boom**, in at one wall and out at the other, and is glued in both. So the
   walls take the panel's bending as a pair of pushes, and no part has to be bent or bought. All the spars want the same
-  place on the boom, so they stand one behind the other, as near to their own lines as they fit (`_spread`).
+  place on the boom, so they stand one behind the other, as near to their own lines as they fit (`_spread`), and far
+  enough ahead of the pins for each panel's servo with SERVO_ROOM_M to spare.
 - **A rod in the spar's bore** (`TJ-<panel>`), where the walls press it: a thin tube would crack along its length there.
 - **A pin behind the spar** (`TP-<panel>`), through both walls too, keeps the panel from turning about the spar. The two
   halves of a flat horizontal tail lie in one line and share one pin right through, `TP-H`.
@@ -37,6 +38,7 @@ from src.tools.fabrication.rib_outline import Hole, camber_point, common, drill,
 from src.tools.fabrication.servo_fit import least_pin_m
 from src.tools.fabrication.surface_holes import oblique_hole
 from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, SPAR_PREFIX
+from src.tools.fabrication.tail_loads import OFF_LINE_M
 from src.tools.fabrication.tubes import KitUnavailable, tail_boom_tube
 from src.tools.fabrication.tail_parts import (RibSeat, TailSpars, mirrored_tail_part, panel_planform,
                                               panel_point, panel_rib_location, panel_start_m, surface_ribs,
@@ -54,6 +56,7 @@ RIB_GAP_M: Final[float] = 0.100
 PLATE_END_M: Final[float] = 0.005  # of the root plate beyond its holes
 PLUG_PAST_M: Final[float] = 0.005  # of the rod in the spar beyond the root plate
 STEP_M: Final[float] = 0.001
+SERVO_ROOM_M: Final[float] = 0.001  # beyond what a servo needs (`servo_fit`): a servo a little longer still fits
 SIZES_BASIS: Final[str] = (
     "chosen, 2026-12-24, and checked by `tail_hold` on every kit: the gaps, the pin's place and size, the ribs' distance. "
     "The wall between two holes is as wide as the wider hole of g1's horizontal tail, so that hand-drilled holes half a "
@@ -87,10 +90,11 @@ class PanelSeat:
 
 
 def _spread(wanted: Sequence[float], radii: Sequence[float], leans: Sequence[float], boom_m: float,
-            ways: Sequence[float] = ()) -> list[float]:
+            ways: Sequence[float] = (), least: Sequence[float] = (), last: Sequence[float] = ()) -> list[float]:
     """Places along the boom for rods that would stand at `wanted`: in that order, clear of each other to the boom's far
     wall, `boom_m` from its axis, and moved as little as that allows. `ways`: each rod's angle round the boom; two in one
-    line leave WALL_M of the wall between their holes."""
+    line leave WALL_M of the wall between their holes. None stands behind its `last` place or ahead of its `least` one:
+    the others make way, and where both can't be had, `least` counts."""
     def gap(a: int, b: int) -> float:
         """From middle to middle along the boom's axis."""
         turn = math.sin(ways[a] - ways[b]) if ways else 0.0
@@ -112,6 +116,12 @@ def _spread(wanted: Sequence[float], radii: Sequence[float], leans: Sequence[flo
             (a, n), (b, m) = groups[-2:]
             groups = [*groups[:-2], ((a * n + b * m) / (n + m), n + m)]
     first = [value for value, n in groups for _ in range(n)]
+    if last:
+        ends = [last[k] - off for k, off in zip(order, offsets)]
+        first = [min(value, *ends[k:]) for k, value in enumerate(first)]
+    if least:
+        starts = [least[k] - off for k, off in zip(order, offsets)]
+        first = [max(value, *starts[:k + 1]) for k, value in enumerate(first)]
     placed = {k: value + off for k, value, off in zip(order, first, offsets)}
     return [placed[k] for k in range(len(wanted))]
 
@@ -151,16 +161,19 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
     lines = [_spar_line(surface, airfoil) for surface, _, _ in panels]
     reach = 0.5 * tail_boom_tube(boom, settings).od_m
     ways = [side * math.radians(s.dihedral_deg) + (math.pi if side < 0.0 else 0.0) for s, side, _ in panels]
-    at = _spread([x for x, _ in lines], [0.5 * spars[s.name].od_m for s, _, _ in panels], [k for _, k in lines], reach,
-                 ways)
     starts = [panel_start_m(layout, surface, settings) for surface, _, _ in panels]
     roots = [(s.planform.x_le_at(start), s.planform.chord_at(start)) for (s, _, _), start in zip(panels, starts)]
     sheets = settings.sheet_for("rib").thickness_m + settings.sheet_for("plate").thickness_m
-    behind = [x + least_pin_m(spars[s.name].od_m, lean, start + sheets, PIN_OD_M)
-              for x, (_, lean), start, (s, _, _) in zip(at, lines, starts, panels)]
-    middles = [min(max(front + PIN_CHORD * chord, beyond), front + PIN_LAST_CHORD * chord)
-               for (front, chord), beyond in zip(roots, behind)]
-    pins = _pins(middles, [name for _, _, name in panels], reach)
+    names, places = [name for _, _, name in panels], [x for x, _ in lines]
+    needs = [least_pin_m(spars[s.name].od_m, lean, start + sheets, PIN_OD_M)
+             for (_, lean), start, (s, _, _) in zip(lines, starts, panels)]
+    rods = places, [0.5 * spars[s.name].od_m for s, _, _ in panels], [k for _, k in lines], reach, ways
+    middles = [min(max(front + PIN_CHORD * chord, x + need), front + PIN_LAST_CHORD * chord)
+               for (front, chord), x, need in zip(roots, _spread(*rods), needs)]
+    pins = _pins(middles, names, reach)
+    # The spars make way for the servos, but no further than their loads count on.
+    at = _spread(*rods, least=[x - OFF_LINE_M for x in places],
+                 last=[pin - need - SERVO_ROOM_M for pin, need in zip(pins, needs)])
     trim = tail_trim(sizing, layout)
     half, found = 0.5 * settings.sheet_for("rib").thickness_m, []
     for (surface, side, name), (line_x, lean), x, pin_x, start in zip(panels, lines, at, pins, starts):

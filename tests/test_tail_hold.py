@@ -13,13 +13,15 @@ import build123d as bd  # noqa: E402
 
 from src.schemas.fabrication import TubeStock  # noqa: E402
 from src.tools.aero_cad import tail_trim  # noqa: E402
+from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, layout_from_sizing  # noqa: E402
 from src.tools.as_built.ledger import _part, _tube  # noqa: E402
 from src.tools.fabrication import boom_mounts, flat_wing_box, kit_gate, tail_hold, tail_joint, tail_loads, tail_measure  # noqa: E402
 from src.tools.fabrication import tail_words  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, TubePart, part_solid, tube_solid  # noqa: E402
 from src.tools.fabrication.tail_boom import tail_panel_load_n  # noqa: E402
-from src.tools.fabrication.tail_spars import tail_spar_loads  # noqa: E402
+from src.tools.fabrication.servo_fit import least_pin_m  # noqa: E402
+from src.tools.fabrication.tail_spars import tail_spar_loads, tail_spar_tubes  # noqa: E402
 from src.tools.fabrication.tail_measure import PanelHold, tail_holds  # noqa: E402
 from src.tools.fabrication.tubes import plate_loads  # noqa: E402
 from src.tools.flight_control import flight_model  # noqa: E402
@@ -498,3 +500,56 @@ def test_every_figure_says_where_it_comes_from() -> None:
     assert "CFA-005" in tail_hold.CARBON_CROSSWISE_BASIS and "stand-in" in tail_hold.CARBON_CROSSWISE_BASIS
     assert "checked by" in tail_joint.SIZES_BASIS and "NeuralFoil" in tail_trim.TRIM_BASIS
     assert isinstance(next(p for p in flat_kit("g1").kit.parts if p.label == "HR-RP"), KitPart)
+
+
+# --------------------------------------------------------------------------------------- room for the tail's servos ---
+def _on_arm(case: str, chords: float) -> tuple[Any, Any]:
+    """The aircraft with wheels and its tail `chords` behind the wing, as small as sizing's volumes ask for."""
+    p = packed(case)
+    sizing, arm = p.sizing, chords * p.sizing.mean_chord_m
+    less = sizing.tail_arm_m / arm
+    tails = tuple(t.model_copy(update={"arm_m": arm, "area_m2": less * t.area_m2, "span_m": math.sqrt(less) * t.span_m})
+                  for t in sizing.tail_surfaces)
+    small = sizing.model_copy(update={
+        "tail_arm_m": arm, "tail_surfaces": tails, "horizontal_tail_area_m2": less * sizing.horizontal_tail_area_m2,
+        "vertical_tail_area_m2": less * sizing.vertical_tail_area_m2})
+    return small, layout_from_sizing(small, p.layout.wing_station, None, p.layout.propeller.diameter_m)
+
+
+def _rooms_mm(sizing: Any, layout: Any) -> dict[str, float]:
+    airfoil = load_airfoil(TAIL_AIRFOIL_NAME)
+    sheets = S.sheet_for("rib").thickness_m + S.sheet_for("plate").thickness_m
+    found = tail_joint.seats(sizing, layout, airfoil, tail_spar_tubes(sizing, layout, airfoil, S), S)
+    return {seat.name: 1e3 * (seat.pin_x_m - seat.spar_x_m - least_pin_m(
+        seat.spar.od_m, seat.lean, seat.ribs.stations[0] + sheets, tail_joint.PIN_OD_M)) for seat in found}
+
+
+@pytest.mark.parametrize("case, chords", [("g1", 4.0), ("g1", 4.5), ("g1", 5.0), ("g1_vtail", 3.5), ("g1_vtail", 5.0)])
+def test_the_spars_stand_where_every_servo_fits(case: str, chords: float) -> None:
+    """The two spars of g1's horizontal tail stand one behind the other and share a pin: at 4.5 chords the rear one's
+    servo was 1.6 mm short while the front one's had 6.6 to spare."""
+    sizing, layout = _on_arm(case, chords)
+    rooms = _rooms_mm(sizing, layout)
+    assert len(rooms) == len(PANELS[case]) and min(rooms.values()) >= 1.0 - 1e-6, rooms
+    airfoil = load_airfoil(TAIL_AIRFOIL_NAME)
+    for seat in tail_joint.seats(sizing, layout, airfoil, tail_spar_tubes(sizing, layout, airfoil, S), S):
+        assert abs(seat.ribs.shift_m) <= tail_loads.OFF_LINE_M + 1e-9
+
+
+def test_spars_with_room_stay_where_they_stood() -> None:
+    """Three rods in a line, and what the last places they may take do to them."""
+    wanted, radii, leans, boom = (0.10, 0.10, 0.13), (0.003,) * 3, (0.0,) * 3, 0.0125
+    free = tail_joint._spread(wanted, radii, leans, boom)
+    assert tail_joint._spread(wanted, radii, leans, boom, last=(1.0, 1.0, 1.0)) == free
+    held = tail_joint._spread(wanted, radii, leans, boom, last=(1.0, 0.100, 1.0))
+    assert held[1] == pytest.approx(0.100) and held[0] == pytest.approx(0.100 - 0.007) and held[2] == free[2]
+    tied = tail_joint._spread(wanted, radii, leans, boom, least=(0.095, 0.0, 0.0), last=(1.0, 0.100, 1.0))
+    assert tied[0] == pytest.approx(0.095) and tied[1] == pytest.approx(0.102)  # the loads count before the room
+
+
+def test_a_spar_moves_no_further_than_its_loads_count_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With less leave to move, the servo stays short, and `control_servos` refuses the kit."""
+    monkeypatch.setattr(tail_joint, "OFF_LINE_M", 0.005)
+    sizing, layout = _on_arm("g1", 5.0)
+    rooms = _rooms_mm(sizing, layout)
+    assert -4.0 < min(rooms.values()) < 1.0
