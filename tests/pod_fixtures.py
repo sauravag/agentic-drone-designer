@@ -148,7 +148,7 @@ def passes_but_for_its_boom(kit: Kit) -> bool:
     """Every check passes and nothing is stuck, but for what no flat pod of these fixtures cures: what holds the tail boom
     (`boom_end`) on the hand-launched pair, whose tails load it ten times as hard; the boom's end touching the ground
     too early on the fixtures' g1, whose wheels a pointed nose leaves short; that g1's motor, which stands off its plate
-    (`motor_mount`); and the strips under a foam aircraft's trays in a belly landing (`tray_floor`). The two aircraft
+    (`motor_mount`); a foam tail that only butts on the boom (`tail_hold`); and the strips under a foam aircraft's trays in a belly landing (`tray_floor`). The two aircraft
     with wheels on their own pods are ready (`test_boom_end.py`)."""
     report = kit.side_plates
     if report is None or report.worst is None or kit.boom is None:
@@ -159,7 +159,8 @@ def passes_but_for_its_boom(kit: Kit) -> bool:
     if any(not c.name.startswith("floor of ") or c.case != "a belly landing" for c in strips):
         return False
     return (report.worst.ratio <= 1.0 + 1e-9 and report.fault == report.mount_fault
-            and fault.count("Do not build") == (kit.boom.fault is not None) + bool(strips) + is_off_its_plate)
+            and fault.count("Do not build") == ((kit.boom.fault is not None) + (kit.tail.fault is not None)
+                                                 + bool(strips) + is_off_its_plate))
 
 
 def solids(built: FlatKit, prefixes: Sequence[str] = ()) -> dict[str, bd.Shape]:

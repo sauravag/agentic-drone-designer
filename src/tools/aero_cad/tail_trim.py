@@ -20,8 +20,10 @@ TAIL_EFFICIENCY: Final[float] = 0.9  # `flight_model.TAIL_EFFICIENCY`; a test ho
 PASSES: Final[int] = 30  # the wing gives up what little the tail lifts
 TRIM_BASIS: Final[str] = (
     "wing and tail by Helmbold's lift slope, the section's zero-lift angle and moment by NeuralFoil at the cruise "
-    "Reynolds number, the downwash of an elliptic wing far behind it, 2 CL / (pi AR), the pod by the kit's own fuselage "
-    "term, the balance point where the design's target margin puts it. Within half a degree of OpenVSP, 2026-12-24")
+    "Reynolds number, the downwash of an elliptic wing far behind it, 2 CL / (pi AR), the pod by the kit's own "
+    "fuselage term, the balance point the design's target margin ahead of the neutral point, that one with a tail "
+    "without losses, as OpenVSP has it for the packer. OpenVSP itself asks for 1.5 degrees a panel on g1_vtail and "
+    "about 2.2 on g1 (2026-12-24, stations 0.44 and 0.38)")
 
 
 @dataclass(frozen=True)
@@ -60,7 +62,7 @@ def tail_trim(sizing: SizingOutput, layout: AircraftLayout) -> Optional[TailTrim
     downwash = 2.0 / (math.pi * ratio)  # radians for each unit of the wing's lift coefficient
     pod = fuselage_cm_alpha_per_rad(layout, ReferenceGeometry(area, chord, 2.0 * wing.semi_span_m, wing.x_ac_m))
     arm = (plan.x_ac_m - wing.x_ac_m) / chord
-    steady = share * (1.0 - downwash * wing_slope)
+    steady = share / TAIL_EFFICIENCY * (1.0 - downwash * wing_slope)
     neutral = (steady * arm - pod) / (wing_slope + steady)
     balance = neutral - static_margin_band(sizing.airframe_layout).target
     zero, moment = math.radians(airfoil_zero_lift_deg(sizing.airfoil, reynolds)), airfoil_cm0(sizing.airfoil, reynolds)

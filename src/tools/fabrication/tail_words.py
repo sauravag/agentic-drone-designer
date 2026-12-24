@@ -21,7 +21,7 @@ ANGLE_BASIS: Final[str] = (
     "stand-in, 2026-12-24: half a degree, about a millimetre over a tail's root, what a ruler shows; the trim it costs "
     "is far inside the control's way")
 NOT_CHECKED: Final[tuple[str, ...]] = (
-    "the tail's hinges, horns and pushrods",
+    "the tail's hinges, horns and pushrods, and how its servos are fastened: the kit cuts no place for them",
     "the film and its hold on the ribs",
     "a tail that is dropped or knocked",
     "a boom whose fibres run round it badly or hardly at all")

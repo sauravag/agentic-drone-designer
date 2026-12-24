@@ -10,10 +10,11 @@ import pytest
 pytest.importorskip("build123d")
 import build123d as bd  # noqa: E402
 
+from src.schemas.fabrication import TubeStock  # noqa: E402
 from src.tools.aero_cad import tail_trim  # noqa: E402
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, layout_from_sizing  # noqa: E402
 from src.tools.as_built.ledger import _part, _tube  # noqa: E402
-from src.tools.fabrication import flat_wing_box, kit_gate, tail_hold, tail_joint, tail_measure  # noqa: E402
+from src.tools.fabrication import flat_wing_box, kit_gate, tail_hold, tail_joint, tail_loads, tail_measure  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, TubePart, part_solid, tube_solid  # noqa: E402
 from src.tools.fabrication.tail_boom import tail_panel_load_n  # noqa: E402
 from src.tools.fabrication.tail_measure import PanelHold, tail_holds  # noqa: E402
@@ -100,6 +101,10 @@ def test_a_hole_that_is_off_or_too_wide_is_not_a_hold() -> None:
     assert "VR-RP has no hole that fits TP-VR" in str(tail_holds(thin, built.layout, S)[1])
     away = _changed(built.kit, "VR-RP", location=bd.Location((0.0, 0.004, 0.004)) * plate.location)
     assert tail_holds(away, built.layout, S)[1]
+    beside = _tube_of(flat_kit("g1").kit, "TS-V")
+    assert tail_measure.goes_through(beside, _tube_of(flat_kit("g1").kit, "TB-1"))
+    beside = dataclasses.replace(beside, start_m=(beside.start_m[0], 0.003, beside.start_m[2]))
+    assert not tail_measure.goes_through(beside, _tube_of(flat_kit("g1").kit, "TB-1"))
 
 
 @pytest.mark.parametrize("case", ("g1_epp_hand",))
@@ -172,7 +177,7 @@ def test_the_tail_s_angle_balances_the_cruise_by_hand(case: str) -> None:
     s, layout = built.sizing, built.layout
     trim = tail_trim.tail_trim(s, layout)
     tail = tail_trim.lifting_tail(layout).planform
-    q, wing = 0.5 * 1.225 * s.v_cruise_ms**2, layout.wing
+    q = 0.5 * 1.225 * s.v_cruise_ms**2
     lift = s.mtow_kg * 9.80665 / (q * s.wing_area_m2)
 
     def slope(ratio: float) -> float:
@@ -185,7 +190,7 @@ def test_the_tail_s_angle_balances_the_cruise_by_hand(case: str) -> None:
                * math.cos(math.radians(tail.dihedral_deg)) ** 2 * seen)
     assert on_wing + on_tail == pytest.approx(lift, rel=0.02)
     assert on_tail / lift == pytest.approx(trim.tail_share, abs=0.004)
-    assert 2.0 < trim.nose_down_deg < 3.5 and abs(trim.tail_share) < 0.03
+    assert 2.0 < trim.nose_down_deg < 2.6 and abs(trim.tail_share) < 0.03
     assert trim.panel_deg(60.0) == pytest.approx(0.5 * trim.nose_down_deg)
 
 
@@ -252,11 +257,11 @@ def test_a_panel_s_twist_is_that_of_its_control_at_the_stop() -> None:
     plan, e = at.surface.planform, 0.35
     v_a = built.sizing.v_stall_ms * math.sqrt(S.n_limit)
     q = 0.5 * 1.225 * max(v_a, built.sizing.v_loiter_ms) ** 2
-    q = max([q, *(c.q_pa for c in tail_hold.design_gust_cases(built.sizing))])
+    q = max([q, *(c.q_pa for c in tail_loads.design_gust_cases(built.sizing))])
     n = 400
     chords = [plan.chord_at((0.05 + 0.9 * (k + 0.5) / n) * plan.semi_span_m) ** 2 for k in range(n)]
     area = sum(chords) / n * 0.9 * plan.semi_span_m
-    stop = tail_hold.TAIL_MAX_DEFLECTION_RAD["ruddervator"]
+    stop = tail_loads.TAIL_MAX_DEFLECTION_RAD["ruddervator"]
     flap = q * area * 2.0 * math.sqrt(e * (1 - e) ** 3) * stop
     along, _ = tail_measure.crossing_m(at.spar, at.boom)
     off = abs(at.spar.start_m[0] + along * at.spar.axis[0] - plan.x_le_root_m - 0.25 * plan.root_chord_m)
@@ -284,6 +289,29 @@ def test_every_check_passes_and_a_boom_with_thinner_wood_does_not(case: str) -> 
     weak = dataclasses.replace(at, sheet_m=0.0015)
     failing = [c for c in tail_hold.panel_checks(built.kit, weak, built.sizing, built.layout, S) if c.ratio > 1.0]
     assert [c.name.split(" ")[0] for c in failing] == ["glue"]
+
+
+@pytest.mark.parametrize("case,station", [("g1", 0.22), ("g1", 0.40), ("g1_vtail", 0.22)])
+def test_the_spar_is_chosen_for_its_joint_too(case: str, station: float) -> None:
+    """Far forward the tail stands on the pod's cone, where g1's fin spar was chosen for the bending at the skin alone:
+    4 mm, too thin for its glue (1.25 times its limit)."""
+    built = flat_kit(case, station)
+    holds, loose = tail_holds(built.kit, built.layout, S)
+    assert loose == () and all(at.has_rod for at in holds)
+    for at in holds:
+        found = tail_hold.panel_checks(built.kit, at, built.sizing, built.layout, S)
+        assert max(c.ratio for c in found if at.spar.label in c.name and not c.name.startswith("the boom")) <= 1.0
+
+
+def test_what_can_be_joined() -> None:
+    built = flat_kit("g1_vtail")
+    (surface,) = built.layout.tail_surfaces
+    fits = tail_loads.can_be_joined(built.sizing, built.layout, surface, S)
+
+    def stock(od_mm: float, id_mm: float) -> TubeStock:
+        return TubeStock(od_m=od_mm / 1e3, id_m=id_mm / 1e3)
+    assert fits(stock(6, 4)) and fits(stock(6, 0)) and fits(stock(10, 8))
+    assert not fits(stock(4, 0)) and not fits(stock(12, 10)) and 0.010 not in S.rods_m
 
 
 def test_a_smaller_tail_on_a_longer_arm_gets_its_own_joint() -> None:
@@ -318,7 +346,7 @@ def test_a_round_pod_keeps_its_tail() -> None:
 def test_the_sheet_gives_the_holes_the_angle_and_the_load_test() -> None:
     notes = {case: next(n for n in flat_kit(case).kit.notes if n.startswith("The tail on the boom:")) for case in CASES}
     for words in ("0.93 kg on HR, 90 mm out", "0.93 kg on HL, 90 mm out", "1.56 kg on V, 108 mm out",
-                  "TJ-V into TS-V", "HR-RP, HL-RP, V-RP", "leading edge down against the boom.", "5.6 mm lower"):
+                  "TJ-V into TS-V", "HR-RP, HL-RP, V-RP", "leading edge down against the boom.", "4.6 mm lower"):
         assert words in notes["g1"], words
     for words in ("1.94 kg on VR, 139 mm out", "for each panel about its own spar", "with its elevator straight",
                   "both walls", "before the film goes on", "lets 6.0 mm through", "every check passes"):

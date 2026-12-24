@@ -2,21 +2,19 @@
 sit, the battery is placed by the weights of the finished kit, and the build sheet says where the balance point is."""
 
 import dataclasses
-from pathlib import Path
 from typing import Final
 
 import pytest
 
 pytest.importorskip("build123d")
 
-from src.tools.aero_cad import cad_packer, mass_properties as mp  # noqa: E402
+from src.tools.aero_cad import mass_properties as mp  # noqa: E402
 from src.tools.aero_cad.layout import layout_from_sizing  # noqa: E402
 from src.tools.electrical import placement, servo_masses  # noqa: E402
 from src.tools.electrical.wiring import servo_stations  # noqa: E402
 from src.tools.fabrication.balance_words import BALANCE_TITLE, with_balance_note  # noqa: E402
-from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
-from tests.pod_fixtures import S, closed_design, contents_design, flat_design, flat_layout  # noqa: E402
-from tests.test_nose_mount import PODS, Packed, _np_offset, packed  # noqa: E402
+from tests.pod_fixtures import closed_design  # noqa: E402
+from tests.test_nose_mount import Packed, packed  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
 SERVO_KG: Final[float] = 0.012
@@ -57,16 +55,12 @@ def test_more_servos_than_the_systems_weigh_are_not_made_up() -> None:
 
 
 # ----------------------------------------------------------------------------------------------- the battery's place ---
-def test_the_battery_is_placed_by_the_finished_kits_weights(tmp_path: Path) -> None:
-    """g1_vtail with its wing at 0.44 of the pod: the battery has room both ways there, and landed 0.01 to 0.03 short of
-    target while its trays, lids and straps were not weighed."""
-    sizing, bom = contents_design("g1_vtail")
-    design = flat_design(sizing, bom, PODS["g1_vtail"], 0.44)
-    layout = flat_layout(design, bom, 0.44)
-    aero = _synthetic_aero(layout, _np_offset("g1_vtail", design, layout))
-    result = cad_packer.pack_layout(design, bom, aero, layout, _synthetic_oml(layout, tmp_path / "oml.step"), S)
-    assert result.static_margin == pytest.approx(result.band.target, abs=0.006)
-    assert result.interference_count == 0
+@pytest.mark.parametrize("case", CASES)
+def test_the_battery_is_placed_by_the_finished_kits_weights(case: str) -> None:
+    """At these stations the battery has room both ways. With its trays, lids and straps not weighed it left g1 at
+    0.094, not at the band's target."""
+    result = packed(case).result
+    assert result.static_margin == pytest.approx(result.band.target, abs=0.003) and result.interference_count == 0
 
 
 # --------------------------------------------------------------------------------------------------- the build sheet ---

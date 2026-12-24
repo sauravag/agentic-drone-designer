@@ -16,27 +16,24 @@ import dataclasses
 import math
 from typing import Final, Optional, Sequence
 
-import numpy as np
-
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.layout import TAIL_CONTROL_CHORD_FRACTION, TAIL_CONTROL_ETA, AircraftLayout
+from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.boom_end import HOLE_FACTOR
 from src.tools.fabrication.boom_loads import boom_cases
-from src.tools.fabrication.foam_checks import DEFAULT_TAIL_DEFLECTION_RAD, TAIL_MAX_DEFLECTION_RAD
 from src.tools.fabrication.kit import Kit
 from src.tools.fabrication.kit_mass import kit_mass_entries
 from src.tools.fabrication.side_plate_tabs import BENDING_FACTOR, TabCheck
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.fabrication.tail_boom import tail_panel_load_n
+from src.tools.fabrication.tail_loads import control_twist_nm, glue_ratio
 from src.tools.fabrication.tail_measure import PanelHold, crossing_m, tail_holds
 from src.tools.fabrication.tail_words import tail_note
-from src.tools.fabrication.tubes import design_gust_cases, elliptic_root_moment_nm, flight_dynamic_pressure_pa, tube_ratio
+from src.tools.fabrication.tubes import elliptic_root_moment_nm, tube_ratio
 from src.tools.fabrication.wing_parts import panel_planform
-from src.tools.fabrication.wing_stiffness import flap_derivatives
 from src.tools.fabrication.wood_basis import BALSA_CRUSH_PA
 
 FAULT: Final[str] = "Do not build or fly this kit: what holds its tail on the boom is too weak or loose"
@@ -46,9 +43,7 @@ CARBON_CROSSWISE_BASIS: Final[str] = (
     "materials/cmh17/T700SDataSheet.pdf): 90-degree tensile strength 69 MPa, 60 % fibre, 250 F epoxy. Applied to the "
     "boom's wall where a rod presses it round the boom, across the fibres of a tube that has them all along: pressed, "
     "not pulled, such a wall holds more. The maker of the kit's tubes is not known, so this is a stand-in for them")
-SECTION_SLOPE: Final[float] = 2.0 * math.pi  # a thin section's lift for a radian, as `foam_checks` has it
 BENT_HOLE_FACTOR: Final[float] = 3.0  # `boom_end.HOLE_BASIS`: three times a pull, four times a pure shear
-STRIPS: Final[int] = 200
 EDGE_SHARE: Final[float] = 0.75
 EDGE_PEAK: Final[float] = 4.0 / math.pi
 EDGE_BASIS: Final[str] = (
@@ -57,18 +52,11 @@ EDGE_BASIS: Final[str] = (
 
 
 def panel_twist_nm(sizing: SizingOutput, at: PanelHold, load_n: float, settings: FabricationSettings) -> float:
-    """The most that turns a panel about its spar (module docstring). The section is symmetric: no moment of its own."""
+    """The most that turns a panel about its spar (module docstring)."""
     plan = panel_planform(at.surface)
-    q = max([flight_dynamic_pressure_pa(sizing, settings), *(case.q_pa for case in design_gust_cases(sizing))])
-    _, slope = flap_derivatives(TAIL_CONTROL_CHORD_FRACTION, SECTION_SLOPE)
-    stop = TAIL_MAX_DEFLECTION_RAD.get(at.surface.control, DEFAULT_TAIL_DEFLECTION_RAD)
-    a, b = (eta * plan.semi_span_m for eta in TAIL_CONTROL_ETA)
-    s = a + (b - a) * (np.arange(STRIPS) + 0.5) / STRIPS
-    chords = np.array([plan.chord_at(float(v)) for v in s])
-    flap = q * abs(slope) * stop * float(np.sum(chords**2)) * (b - a) / STRIPS
     along, _ = crossing_m(at.spar, at.boom)
     line = plan.x_le_root_m + SPAR_CHORD_STATION * plan.root_chord_m
-    return flap + load_n * abs(at.spar.start_m[0] + along * at.spar.axis[0] - line)
+    return control_twist_nm(sizing, at.surface, settings) + load_n * abs(at.spar.start_m[0] + along * at.spar.axis[0] - line)
 
 
 _Row = tuple[str, float, float]  # what, stress over allowable, load
@@ -89,11 +77,10 @@ def _spar_rows(at: PanelHold, load_n: float, twist_nm: float, settings: Fabricat
     plug = 0.0 if at.plug is None else at.plug.tube.second_moment_m4
     bent = moment * 0.5 * spar.od_m / (spar.second_moment_m4 + plug)
     pressed = _walls_n(moment, load_n, at) / (spar.od_m * _wall_m(at))
-    glue = twist_nm / (0.5 * math.pi * spar.od_m**2 * at.sheet_m)
-    holds = min(settings.epoxy_lap_shear_pa, settings.ply_shear_allow_pa)
     return [(f"the spar {at.spar.label} bent at the boom's wall", bent / settings.sigma_allow_pa, load_n),
             (f"the boom's wall pressed by {at.spar.label}", pressed / CARBON_CROSSWISE_PA, load_n),
-            (f"glue of {at.spar.label} in its root rib and plate", glue / holds, load_n)]
+            (f"glue of {at.spar.label} in its root rib and plate",
+             glue_ratio(spar.od_m, twist_nm, at.sheet_m, settings), load_n)]
 
 
 def _pin_rows(at: PanelHold, twist_nm: float, settings: FabricationSettings) -> list[_Row]:

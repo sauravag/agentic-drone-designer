@@ -25,6 +25,7 @@ Tubes (`TubePart.start_m` + `length_m` along the unit `axis`):
   or to where the tail's depth stops admitting it, short of the first rib too thin for its hole (the tail ribs' own
   rule). A tube's end faces are square to its
   axis, which leans (taper), so a tail spar starts just far enough off its root surface for its rim to clear it.
+  On a flat pod they go right through the boom instead, without `TM-1` and `VR-1` (`tail_joint`).
 Linear stock (balsa, `stringer_density_kg_m3`): `ST-1…` stringers in the former notches from the first former
 after the firewall to the aft face of the last former; `LE-…` / `TE-…` strips per wing panel and tail panel.
 Covering: film over both faces of the wing and of each tail surface outside the fuselage, boom or root block
@@ -494,8 +495,7 @@ def _built_up_surfaces(sizing: SizingOutput, layout: AircraftLayout, airfoil: Ai
                            kit_covering(layout, airfoil, spar, settings), goes_through=True)
     ribs = (*wing_ribs(layout, airfoil, spar, settings), *tail_ribs(layout, tail, tails, settings))
     return KitSurfaces(ribs, tails, tuple(_tail_spars(layout, tail, tails, settings)),
-                     edges,
-                     kit_covering(layout, airfoil, spar, settings))
+                     edges, kit_covering(layout, airfoil, spar, settings))
 
 
 def _root_member(members: Sequence[SparSegment], start_m: float, surface: str) -> TubeStock:
@@ -723,8 +723,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     if flat_box is None:
         return kit
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
-    kit = with_tail(with_boom(kit, sizing, layout, components, settings), sizing, layout,
-                    components, settings)
+    kit = with_tail(with_boom(kit, sizing, layout, components, settings), sizing, layout, components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)

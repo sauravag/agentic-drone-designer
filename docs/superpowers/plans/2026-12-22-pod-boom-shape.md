@@ -1027,7 +1027,28 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >   weighed and lands up to 0.03 short of its target.
 > - A pointed flat pod's length still counts its contents alone, without the boom's front end: g1's 687 mm and
 >   g1_epp_hand's 643 no longer pack. Only blunt pods have the room (`pod_contents.pod_for`).
-> - Both kits read ready.
+> - Both kits read ready. The review took that back: the tail's own hold on the boom was only listed as unchecked.
+
+> **Fix round 1 (2026-12-24), with the nose's branch merged (`49e4f9a2`)**
+> - **The tail's joint** (`tail_joint.py`, checked by `tail_measure.py` and `tail_hold.py`, worded by `tail_words.py`;
+>   `tail_loads.py` lets `tail_spars.py` choose spars that can be joined).
+>   Each panel's spar goes right through the boom and is glued in both walls, one behind the other, with a rod in its bore
+>   (`TJ-`) and a 3 mm pin behind it (`TP-`). A 3 mm plate on the root rib (`-RP`) brings the twist from the spar to the
+>   pin. No `VR-1` and no `TM-1` on flat pods. Ribs stand at most 100 mm apart: g1's tail halves had one rib at the root,
+>   and their spars touched nothing beyond it. It is sized from the panels' loads, not by design. Foam tails still butt on
+>   the boom, so foam kits on flat pods stay not ready (**Task 13** needs a joint for them).
+> - **The tail's angle** (`aero_cad/tail_trim.py`): 2.2 degrees leading edge down on g1, 2.3 on g1_vtail (1.6 a panel).
+>   The root ribs' holes for the pin hold it. The flight model takes that angle for granted; OpenVSP still draws the tail
+>   level.
+> - **Balance:** the control servos weigh where they sit (`electrical/servo_masses.py`), and the battery is placed again by
+>   the finished kit's weights. Both on flat pods only. g1: 725 mm at 0.38, margin 0.110 (0.37: 0.103, 0.365: 0.084, 0.36
+>   is out). g1_vtail: 838 mm at 0.44, 0.110 (0.107 to 0.112 from 0.42 to 0.45). No longer nose or pod was needed.
+> - The build sheet gives the balance point and its band, the holes in the boom, a load test of each tail panel, blocks
+>   under the boom until the cover is on, the landing angles, and that the flutter of the tail on its boom is **not
+>   checked**, with a tap test and stepwise speeds.
+> - **For Task 12:** the boom at the holes for its tail stands at 0.98 of its limit on g1_vtail, mostly twist, with four
+>   times the stress at a hole's edge; a thinner tube would fail there. `boom_stiffness.tap_hz` has the first swing (116
+>   and 41 a second). The flutter estimate is still to be made, for the new arm.
 
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 
