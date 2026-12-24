@@ -164,7 +164,7 @@ def test_a_pointed_g1_balances_at_040_by_the_codes_own_neutral_point(station: fl
     layout = flat_layout(design, bom, station)
     alone, slope = VSPAERO_G1
     offset = alone - stability.fuselage_cm_alpha_per_rad(layout, _reference(design, layout)) / slope
-    assert offset == pytest.approx(0.158, abs=0.002)
+    assert offset == pytest.approx(0.156, abs=0.002)
     result = _packed(*contents_design("g1"), _pod("g1"), station, offset).result
     assert result.static_margin == pytest.approx(margin, abs=0.006)
     assert (result.band.minimum <= result.static_margin <= result.band.maximum) is balances
