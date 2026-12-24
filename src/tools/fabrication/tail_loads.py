@@ -17,10 +17,10 @@ from src.tools.fabrication.wing_stiffness import flap_derivatives
 
 SECTION_SLOPE: Final[float] = 2.0 * math.pi  # a thin section's lift for a radian, as `foam_checks` has it
 STRIPS: Final[int] = 200
-OFF_LINE_M: Final[float] = 0.005
+OFF_LINE_M: Final[float] = 0.008
 OFF_LINE_BASIS: Final[str] = (
-    "what a spar moves off its line at most so that all of them find a place in the boom (`tail_joint`): 4.3 mm on the "
-    "two aircraft with wheels, rounded up")
+    "what a spar moves off its line at most so that all of them find a place in the boom (`tail_joint`): 7.9 mm on "
+    "g1, whose three spars leave the wall between their holes, 4.3 on g1_vtail")
 
 
 def control_twist_nm(sizing: SizingOutput, surface: PlacedTailSurface, settings: FabricationSettings) -> float:

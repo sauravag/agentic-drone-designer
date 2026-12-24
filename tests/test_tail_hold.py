@@ -276,6 +276,11 @@ def test_the_two_halves_share_one_pin_and_leave_the_wall_between_their_spars() -
     kit, right, left = flat_kit("g1").kit, _hold("g1", "HR"), _hold("g1", "HL")
     assert right.pin is left.pin and right.pin.label == "TP-H"
     assert [t.label for t in kit.tubes if t.label.startswith("TP-")] == ["TP-H", "TP-V"]
+    for case in CASES:
+        for at in (_hold(case, name) for name in PANELS[case]):  # what the choice of the spars allows for
+            along, _ = tail_measure.crossing_m(at.spar, at.boom)
+            line = at.surface.planform.x_le_root_m + 0.25 * at.surface.planform.root_chord_m
+            assert abs(at.spar.start_m[0] + along * at.spar.axis[0] - line) <= tail_loads.OFF_LINE_M
     ends = [right.pin.start_m[1], right.pin.start_m[1] + right.pin.length_m]
     assert min(-ends[0], ends[1]) > 0.0134 + 0.0045
     for y in (R, -R):  # at both walls, between the holes' edges
