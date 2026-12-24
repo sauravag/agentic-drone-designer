@@ -960,8 +960,7 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >   - g1_vtail needs 860 mm at 0.48 to 0.49 (0.091 to 0.109). At 840 mm and 0.48 it has 0.078.
 >   - g1_hand balances nowhere on today's nose. With the battery behind the tubes it has -0.03 at most, ahead of them
 >     0.145 at least (0.391 on 780 mm), 0.005 too much.
->   - g1_epp_hand with an arm of 1.8 chords needs 880 mm at 0.46 to 0.48 (0.093 to 0.118). With 2.07 chords it balances
->     on 643 mm at 0.38 to 0.42, but gets no kit there: the plate on its boom strikes the ground before the belly pad.
+>   - g1_epp_hand with an arm of 1.8 chords needs 880 mm at 0.46 to 0.48 (0.093 to 0.118).
 
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance
 

@@ -92,7 +92,7 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "what holds each avionics box on its tray (tape or ties, which the kit does not name)",
     "what holds a power module that rides above the battery",
     "the glue of the lower formers under the trays to the crutch and the pod's cover",
-    "the strap when it is worn, wet or cold")
+    "the strap when it is wet or cold")
 Span = tuple[float, float]
 
 
