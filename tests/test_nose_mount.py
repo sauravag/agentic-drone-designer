@@ -100,11 +100,11 @@ def _loads(case: str) -> nose_loads.NoseLoads:
     return nose_loads.nose_loads(p.sizing, components.with_bom_propeller(p.layout, p.bom), p.result.components, S)
 
 
-def _found(case: str, loads: nose_loads.NoseLoads) -> dict[str, TabCheck]:
+def _found(case: str, loads: nose_loads.NoseLoads, has_camera: bool = True) -> dict[str, TabCheck]:
     p = packed(case)
     at = nose_checks.geometry_of(p.kit.parts, p.layout, S)
     plate_m = nose_checks._plate_width_m(p.kit)
-    return {c.name: c for c in nose_checks.checks(at, loads, p.part("payload"), plate_m, S)}
+    return {c.name: c for c in nose_checks.checks(at, loads, p.part("payload") if has_camera else None, plate_m, S)}
 
 
 # ------------------------------------------------------------------------------------------------ the two designs ---
@@ -189,6 +189,15 @@ def test_cheeks_that_do_not_touch_what_they_join_are_no_path(change: str) -> Non
           "outside the crutch": (0.0, 0.002, 0.0)}
     changed = others if change == "one missing" else [*others, _moved(cheek, by[change])]
     assert "the crutch starts 100 mm behind the firewall" in mount_fault(changed, S, motor)
+
+
+def test_cheeks_need_enough_of_the_crutch_beside_them() -> None:
+    parts, motor = packed("g1").kit.parts, packed("g1").part("cruise_motor")
+    crutch = [p for p in parts if p.family == "crutch"]
+    others = [p for p in parts if p.family != "crutch"]
+    assert mount_fault([*others, *(_moved(p, (0.020, 0.0, 0.0)) for p in crutch)], S, motor) is None  # 40.7 mm left
+    said = mount_fault([*others, *(_moved(p, (0.022, 0.0, 0.0)) for p in crutch)], S, motor)
+    assert "the crutch starts 122 mm behind the firewall" in said
 
 
 # ---------------------------------------------------------------------------------------- the leg and the camera ---
@@ -306,25 +315,42 @@ def test_the_wheels_loads_follow_the_regulation(case: str) -> None:
     assert sideways.up_n == dragged.up_n and slap.along_n == pytest.approx(0.25 * slap.up_n)
     assert 0.2 < slap.up_n / loads.run_in_n < 0.7  # the study had 0.23 of the mass at the nose
     assert (loads.motor is None) == (case == "g1_vtail")
+    # The kit does not know where the aircraft balances: its leg is within 2 % of the packed one's.
+    assert loads.leg.axle_z_m == pytest.approx(-(p.result.gear.leg_height_m - 0.020), rel=0.02)
 
 
 # ------------------------------------------------------------------------------------------------- the checks ---
-def test_the_cheeks_bending_by_hand() -> None:
-    """The nose slapping down, just ahead of the first former: up at the wheel, a quarter of it aft at the axle."""
-    p, loads = packed("g1"), _loads("g1")
-    slap, leg = loads.wheel[2], loads.leg
-    cheek = solids_of("g1")["NC-R"].bounding_box()
-    x = cheek.min.X + 0.006 + (59.5 / 60.0) * (cheek.max.X - cheek.min.X - 0.006)
-    moment = slap.up_n * (x - 0.014) + slap.along_n * (p.result.gear.leg_height_m - 0.020)
-    gap = 0.003 / 0.060
-    modulus = 2.0 * 0.003 * 0.060**2 / 6.0 * (1.0 - gap**3)  # both cheeks, less the notch for the crutch's edge
+def _slap_alone(case: str) -> tuple[nose_loads.NoseLoads, nose_loads.WheelLoad]:
+    loads = _loads(case)
+    slap = loads.wheel[2]
+    return dataclasses.replace(loads, wheel=(slap,), motor=None, run_in_n=0.0), slap
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_cheeks_bending_by_hand(case: str) -> None:
+    """The nose slapping down, at the last place looked at ahead of the first former: up at the wheel, and a quarter of
+    it aft at the axle, 20 mm above the ground."""
+    alone, slap = _slap_alone(case)
+    cheek = solids_of(case)["NC-R"].bounding_box()
+    front = cheek.min.X + 0.006  # behind the firewall
+    x = front + (59.5 / 60.0) * (cheek.max.X - front)
+    moment = slap.up_n * (x - 0.014) + slap.along_n * abs(alone.leg.axle_z_m)
+    modulus = 2.0 * 0.003 * 0.060**2 / 6.0 * (1.0 - 0.05**3)  # both cheeks, less the notch for the crutch's edge
     pressed = 0.5 * slap.along_n / (0.057 * 0.003)
-    only = dataclasses.replace(loads, wheel=(slap,), motor=None, run_in_n=0.0)
-    found = _found("g1", only)["the cheeks NC-R and NC-L bent"]
-    in_flight = _found("g1", dataclasses.replace(loads, wheel=(), motor=None, run_in_n=0.0))[found.name]
-    assert found.ratio == pytest.approx(1.5 * max(moment / modulus + pressed, 0.0) / 23.4423e6, rel=0.01) or (
-        found.ratio == in_flight.ratio)
-    assert leg.axle_z_m == pytest.approx(-(p.result.gear.leg_height_m - 0.020))
+    found = _found(case, alone, has_camera=False)["the cheeks NC-R and NC-L bent"]
+    assert found.case == "the nose slapping down"
+    assert found.ratio == pytest.approx(1.5 * (moment / modulus + pressed) / 23.4423e6, rel=0.01)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_glue_of_the_cheeks_tabs_by_hand(case: str) -> None:
+    """The wheel's aft push turns the firewall: each cheek pulls at one tab and pushes at the other, 40 mm apart. A tab
+    is 6 mm deep, 14 mm high and 3 mm thick and glued on three of its long sides."""
+    alone, slap = _slap_alone(case)
+    pull = slap.along_n * abs(alone.leg.axle_z_m) / 2.0 / 0.040
+    ratio = 1.5 * pull / (0.006 * (0.014 + 2.0 * 0.003)) / min(S.epoxy_lap_shear_pa, 3.20e6)
+    found = _found(case, alone, has_camera=False)["glue of the cheeks' tabs in the firewall"]
+    assert found.ratio == pytest.approx(ratio)
 
 
 def test_the_firewalls_bending_by_hand() -> None:

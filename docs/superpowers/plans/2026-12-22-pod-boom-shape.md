@@ -986,11 +986,12 @@ def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom(): ...
 >   the ground.
 > - The camera hangs under a plate on four hangers on the cheeks. Its screws go in through the top cover, so the GPS mast
 >   keeps off it. On a blunt pod the mast stands as far forward as it can.
-> - **Balance, by the code's own neutral point:** g1 on 687 mm at 0.36 to 0.40 (0.106 to 0.109). g1_vtail on 780 mm at
->   0.44 to 0.46 (0.086 to 0.109) and on 800 mm at 0.44 to 0.46 (0.103 to 0.112), where the pointed nose needs 860 mm.
-> - **For Task 11c:** at 0.36 g1's battery ends at 489 mm and its tray at 494, 19 to 44 mm ahead of the boom's root (513
->   to 538). On g1_vtail the root wants 597 to 622 mm on 780 mm of pod, where the battery ends at 595; on 800 mm it wants
->   615 to 640 and the battery ends at 604. Take 800 mm at 0.44.
+> - **Balance, by the code's own neutral point** (checked again in OpenVSP at 0.36 and 0.44): g1 on 687 mm at 0.355 to
+>   0.40 (0.092 to 0.109). g1_vtail on 760 mm at 0.45 (0.086), on 780 mm at 0.44 to 0.46 (0.086 to 0.109) and on 800 mm at
+>   0.43 to 0.46 (0.084 to 0.112), where the pointed nose needs 860 mm.
+> - **For Task 11c:** the boom's root wants 80 to 105 mm more. On g1 at 0.36 the battery's tray ends at 494 mm and the
+>   root would start at 513 to 538: 19 to 44 mm free. On g1_vtail take 800 mm at 0.44: the tray ends at 609, the root at
+>   615 to 640: 6 to 31 mm free. On 780 mm (0.45) and 760 mm (0.45) only the shorter root fits, with 14 and 5 mm.
 > - Only the boom's mounts keep both kits from being ready.
 
 ### Task 12: Tail arm by chord, tube choice and tail ground clearance

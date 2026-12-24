@@ -350,8 +350,8 @@ def _leg_words(loads: NoseLoads) -> str:
     wheel_mm, ground_mm = NOSE_WHEEL_DIAMETER_M * MM_PER_M, abs(leg.ground_z_m) * MM_PER_M
     return (f" The nose wheel: screw {how_many}, its middle {heights} the pod's axis, on the front of the firewall "
             "with four M3 screws each and 9 mm washers. The 4 mm wire stands "
-            f"{leg.x_m * MM_PER_M:.0f} mm behind the front of the pod and reaches {ground_mm:.0f} mm below its axis to "
-            f"the ground; the wheel is {wheel_mm:.0f} mm. The steering's rod goes back beside the camera.")
+            f"{leg.x_m * MM_PER_M:.0f} mm behind the front of the pod and reaches about {ground_mm:.0f} mm below its "
+            f"axis to the ground; the wheel is {wheel_mm:.0f} mm. The steering's rod goes back beside the camera.")
 
 
 def _camera_words(camera: Optional[PlacedComponent]) -> str:
