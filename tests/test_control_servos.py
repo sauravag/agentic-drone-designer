@@ -3,6 +3,7 @@ set through the wiring, the masses and the shopping list to the flight controlle
 nothing moves is not ready."""
 
 import dataclasses
+import math
 import re
 from types import SimpleNamespace
 from typing import Any, Final
@@ -124,7 +125,6 @@ def test_the_tail_s_servo_has_room_and_a_way_for_its_lead(case: str) -> None:
     built = flat_kit(case)
     holds, _ = tail_holds(built.kit, built.layout, S)
     for at in holds:
-        assert abs(at.spar_to_pin_m) - 0.5 * (at.spar.tube.od_m + at.pin.tube.od_m) >= 0.0235
         rib = next(p for p in built.kit.parts if p.label == f"{at.name}-01")
         boxes = [w.bounding_box() for w in rib.outline.inner_wires()]
         spar = tail_measure._hole(rib, at.spar, 0.0015)[0].X
@@ -134,12 +134,14 @@ def test_the_tail_s_servo_has_room_and_a_way_for_its_lead(case: str) -> None:
         assert hole.min.X > 0.005  # behind the leading edge's strip
     if case == "g1":  # far forward the tail's root is short and its spars thin: the pin makes way for the servo
         front, _ = tail_holds(flat_kit("g1", 0.22).kit, flat_kit("g1", 0.22).layout, S)
-        assert min(abs(at.spar_to_pin_m) - 0.5 * (at.spar.tube.od_m + at.pin.tube.od_m) for at in front) >= 0.0235
+        assert min(control_servos.room_m(at) for at in front) >= 0.0
+    for at in holds:
+        assert control_servos.room_m(at) >= 0.0, at.name
     crowded = dataclasses.replace(built.kit, tubes=tuple(
         dataclasses.replace(t, start_m=(t.start_m[0] - 0.014, *t.start_m[1:])) if t.label.startswith("TP-") else t
         for t in built.kit.tubes))
     assert control_servos.fault(crowded, built.layout, S) is None  # its ribs' holes no longer fit: `tail_hold` says so
-    assert control_servos.room_fault(0.020) is not None and control_servos.room_fault(0.026) is None
+    assert "1.5 mm short" in str(control_servos.room_fault(-0.0015)) and control_servos.room_fault(0.0) is None
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -153,6 +155,75 @@ def test_the_sheet_says_where_the_servos_go_and_which_output_they_have(case: str
         assert words in note, words
     text = build_sheet_text(p.kit, S, nest(p.kit.parts, S))
     assert text.count("1 micro servo, 9 g, about") == len(HALVES[case])
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_servo_s_body_and_both_ears_have_a_millimetre_on_each_side(case: str) -> None:
+    """By solids: the body from the plate outwards, its two ears 16 to 18.5 mm up it, against the spar, which runs on past
+    the plate and slants, and the pin, which ends a millimetre outside it."""
+    built = flat_kit(case)
+    holds, _ = tail_holds(built.kit, built.layout, S)
+    for at in holds:
+        out = at.face_m + at.sheet_m
+        lean = at.spar.axis[0] / math.hypot(*at.spar.axis[1:])
+        along, _ = tail_measure.crossing_m(at.spar, at.boom)
+        spar_x = at.spar.start_m[0] + along * at.spar.axis[0]
+        pin_x = at.pin.start_m[0]
+        back = pin_x - 0.0015 - 0.001  # the body's rear end
+        for up, front in ((0.0, back - 0.023), (0.024, back - 0.023), (0.016, back - 0.023 - 0.0047),
+                          (0.0185, back - 0.023 - 0.0047)):
+            edge = spar_x + lean * (out + up) + 0.5 * at.spar.tube.od_m * math.hypot(1.0, lean)
+            assert front - edge >= 0.001 - 1e-6, (at.name, up)
+        assert back + 0.0047 + 0.001 < at.surface.planform.x_le_root_m + 0.65 * at.surface.planform.root_chord_m
+    assert "ears" in control_servos.SERVO_BASIS
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_ground_check_finds_a_reversed_or_swapped_tail(case: str) -> None:
+    """Right rudder turns the nose right, so the air pushes the tail to the left. A fin does that with its trailing edge
+    to the right. A V's right panel leans out to the right: more lift on it pushes up and left, so its edge goes down;
+    the left one's goes up. Swapped leads look right in pitch, where both edges move alike."""
+    note = next(n for n in packed(case).kit.notes if n.startswith("Servos:"))
+    assert "right rudder stick" in note and "the nose wheel turns right" in note
+    if case == "g1":
+        assert "the fin's trailing edge goes right" in note and "V-tail" not in note
+    else:
+        assert "the right panel's trailing edge goes down and the left one's up" in note
+        assert "outputs 2 and 4" in note and "swap" in note
+
+
+def test_the_v_tail_s_ground_check_by_forces() -> None:
+    layout = packed("g1_vtail").layout
+    (tail,) = layout.tail_surfaces
+    g = math.radians(tail.planform.dihedral_deg)
+    normals = {1.0: (-math.sin(g), math.cos(g)), -1.0: (math.sin(g), math.cos(g))}  # (y to the right, z up) of more lift
+    push = {side: -1.0 * n[0] for side, n in normals.items()}  # what each gives to the left with its edge down
+    assert push[1.0] > 0.0 > push[-1.0]  # to push the tail left: the right edge down, the left one up
+
+
+def test_the_sheet_and_the_parameter_file_number_a_pointed_pod_alike() -> None:
+    """A pointed V-tail pod on wheels has no servo of the kit's at its nose wheel, but the controller steers one."""
+    built = flat_kit("g1_vtail")
+    assert not built.layout.pod.has_blunt_nose
+    note = next(n for n in built.kit.notes if n.startswith("Servos:"))
+    model = dataclasses.replace(build_flight_model(*load_design("g1_vtail")), pod=built.layout.pod)
+    functions = pg.fw_servo_functions(model)
+    left = int(re.search(r"WL \(output (\d+)\)", note).group(1))
+    assert functions[f"SERVO{left}_FUNCTION"] == 4 and left == 6 and functions["SERVO5_FUNCTION"] == 26
+    runs = wiring.output_numbers(built.layout, tuple(wiring.servo_stations(built.layout)), False, True)
+    assert runs["aileron_servo_left"] == left
+    by_hand = flat_kit("g1_epp_hand")
+    assert "WL (output 5)" in next(n for n in by_hand.kit.notes if n.startswith("Servos:"))  # no wheels at all
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_kit_that_lost_its_moving_parts_is_not_ready(case: str) -> None:
+    built = flat_kit(case)
+    bare = dataclasses.replace(built.kit, parts=tuple(p for p in built.kit.parts if not p.label.endswith("A")))
+    said = control_servos.fault(bare, built.layout, S)
+    assert said is not None
+    for half in HALVES[case]:
+        assert f"half {half}: the kit has no moving part for it" in said
 
 
 # ------------------------------------------------------------------------------------- names on the sheets ---

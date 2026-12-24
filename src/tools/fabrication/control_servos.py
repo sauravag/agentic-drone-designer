@@ -8,28 +8,29 @@ kit's shopping list, which come from the same rule as the wiring, the masses and
 the nose (`nose_gear`)."""
 
 import dataclasses
+import math
 import re
 from typing import Final, Mapping, Optional
 
 from src.schemas.fabrication import FabricationSettings
+from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import SERVO_NAME
 from src.tools.electrical.wiring import output_numbers, servo_stations
+from src.tools.fabrication.epp_kit import is_epp
 from src.tools.fabrication.kit import BoughtPart, Kit
+from src.tools.fabrication.servo_fit import SERVO_BASIS, SERVO_M, least_pin_m  # noqa: F401 (its readers look here)
 from src.tools.fabrication.slider_mounts import MountReport
-from src.tools.fabrication.tail_measure import tail_holds
+from src.tools.fabrication.tail_measure import PanelHold, tail_holds
 from src.tools.fabrication.tail_parts import tail_panels
 from src.tools.fabrication.wing_parts import SERVO_PLATE_LABELS
+from src.tools.gear import has_wheels
 from src.units import MM_PER_M
 
 LABEL: Final[str] = "servo "
-SERVO_M: Final[tuple[float, float, float]] = (0.023, 0.0125, 0.024)
-SERVO_BASIS: Final[str] = (
-    "a 9 g micro servo, as the one of the nose wheel (`nose_gear.SERVO_SIZE_M`): 23 mm long and 12.5 mm thick without "
-    "its ears, 24 mm deep")
-ROOM_M: Final[float] = 0.0005  # between the servo and the rods beside it, together
 MOVING_RIB: Final[re.Pattern[str]] = re.compile(r"^(W[RL]|H[RL]|V[RL]?)-\d+A$")
 MOVING_FOAM: Final[re.Pattern[str]] = re.compile(r"^FC-(W[RL]|H[RL]|V[RL]?)\d*$")
+ROUND_M: Final[float] = 1e-6
 FAULT: Final[str] = "Do not build or fly this kit"
 
 
@@ -59,23 +60,36 @@ def _what(half: str, layout: AircraftLayout) -> str:
     return next(t.control for t in layout.tail_surfaces if half in [name for _, name in tail_panels(t)])
 
 
-def room_fault(room_m: float) -> Optional[str]:
-    """`room_m`: between the spar and the pin behind it, on the root plate."""
-    if room_m >= SERVO_M[0] + ROOM_M:
+def room_m(at: PanelHold) -> float:
+    """What is left of the way between spar and pin once a servo with both ears stands there (`servo_fit`)."""
+    lean = at.spar.axis[0] / math.hypot(at.spar.axis[1], at.spar.axis[2])
+    return at.spar_to_pin_m - least_pin_m(at.spar.tube.od_m, lean, at.face_m + at.sheet_m, at.pin.tube.od_m)
+
+
+def room_fault(room: float) -> Optional[str]:
+    if room >= -ROUND_M:
         return None
-    return (f"only {room_m * MM_PER_M:.1f} mm between a tail panel's spar and its pin, where a servo of "
-            f"{SERVO_M[0] * MM_PER_M:.0f} mm has to go")
+    return (f"the way between a tail panel's spar and its pin is {-room * MM_PER_M:.1f} mm short for its servo, "
+            f"{SERVO_M[0] * MM_PER_M:.0f} mm long with an ear at each end")
 
 
-def fault(kit: Kit, layout: AircraftLayout, settings: FabricationSettings) -> Optional[str]:
-    """Why not every half can be moved, in words for the build sheet; None when each can."""
+def expected_halves(layout: AircraftLayout) -> set[str]:
+    """Every aircraft has an aileron in each wing and a control surface in each panel of its tail."""
+    return {"WR", "WL", *(name for surface in layout.tail_surfaces for _, name in tail_panels(surface))}
+
+
+def fault(kit: Kit, layout: AircraftLayout, settings: FabricationSettings, without_foam: bool = False) -> Optional[str]:
+    """Why not every half can be moved, in words for the build sheet; None when each can. `without_foam`: a foam
+    aircraft's kit before its foam, whose moving parts are not there yet."""
     there = {extra.label.removeprefix(LABEL) for extra in kit.extras if extra.label.startswith(LABEL)}
+    moving, wanted = moving_halves(kit), expected_halves(layout)
     said = [f"nothing moves the {_what(half, layout)} half {half}: it has no servo, and no part joins it to another half"
-            for half in sorted(moving_halves(kit) - there)]
+            for half in sorted(wanted - there)]
+    said += [] if without_foam else [f"the {_what(half, layout)} half {half}: the kit has no moving part for it"
+                                     for half in sorted(wanted - moving)]
     holds, _ = tail_holds(kit, layout, settings)
-    rooms = [abs(at.spar_to_pin_m) - 0.5 * (at.spar.tube.od_m + at.pin.tube.od_m) for at in holds]
-    said += [room_fault(min(rooms))] if rooms and room_fault(min(rooms)) is not None else []
-    return f"{FAULT}: {'; '.join(filter(None, said))}" if said else None
+    said += [short for short in {room_fault(room_m(at)) for at in holds} if short is not None]
+    return f"{FAULT}: {'; '.join(said)}" if said else None
 
 
 def _bought(layout: AircraftLayout, outputs: Mapping[str, int]) -> tuple[BoughtPart, ...]:
@@ -89,6 +103,19 @@ def _bought(layout: AircraftLayout, outputs: Mapping[str, int]) -> tuple[BoughtP
                                  f"{SERVO_M[2] * MM_PER_M:.0f} mm, with a horn and 15 cm of 1.5 mm wire for the "
                                  f"{_what(half, layout)} half {half}, on the controller's output {outputs[name]}")]
     return tuple(found)
+
+
+def _yaw_words(layout: AircraftLayout, halves: Mapping[str, int]) -> str:
+    """Right rudder turns the nose to the right, so the air has to push the tail to the left. A fin does that with its
+    trailing edge to the right. A V's right panel leans out to the right, and more lift on it pushes up and to the left:
+    its edge goes down, the left one's up. Leads swapped between the two panels pitch as they should and yaw the wrong
+    way."""
+    wheel = ", and the nose wheel turns right" if layout.pod.has_blunt_nose else ""
+    if "VR" in halves:
+        return (f"the right panel's trailing edge goes down and the left one's up{wheel}. If they do it the other way "
+                f"round though both rose before, the leads of the two are swapped between outputs {halves['VL']} and "
+                f"{halves['VR']}")
+    return f"the fin's trailing edge goes right{wheel}"
 
 
 def _note(kit: Kit, layout: AircraftLayout, outputs: Mapping[str, int], has_plates: bool) -> str:
@@ -107,20 +134,21 @@ def _note(kit: Kit, layout: AircraftLayout, outputs: Mapping[str, int], has_plat
     return (f"Servos: every moving half has its own, for nothing joins two halves: {listed}. Each has its own output "
             f"on the flight controller, as the parameter file sets them.{where} Before the first flight, with the "
             "propeller off, in FBWA: tilt the aircraft's nose down by hand, and both trailing edges rise at the tail; "
-            "bank it to the right, and the right aileron goes down and the left one up. Where one half goes the wrong "
+            f"bank it to the right, and the right aileron goes down and the left one up. Then push the right rudder "
+            f"stick: {_yaw_words(layout, halves)}. Where one half goes the wrong "
             f"way, reverse its own output (for WL that is SERVO{halves['WL']}_REVERSED) and try again: two halves "
             "that work against each other roll the aircraft instead of pitching it")
 
 
-def with_servos(kit: Kit, layout: AircraftLayout, settings: FabricationSettings) -> Kit:
+def with_servos(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` with its servos on the shopping list, the report on them and their note; any other kit as it
     is."""
     if layout.pod.is_round:
         return kit
     names = tuple(servo_stations(layout))
     outputs = output_numbers(layout, (*names, *([SERVO_NAME] if layout.pod.has_blunt_nose else [])),
-                             bool(layout.rotor_positions))
+                             bool(layout.rotor_positions), has_wheels(sizing.launch_method))
     fitted = dataclasses.replace(kit, extras=(*kit.extras, *_bought(layout, outputs)))
-    said = fault(fitted, layout, settings)
+    said = fault(fitted, layout, settings, is_epp(sizing) and not kit.foam)
     return dataclasses.replace(fitted, controls=MountReport((), (said,) if said else ()),
                                notes=(_note(kit, layout, outputs, bool(tail_holds(kit, layout, settings)[0])), *kit.notes))

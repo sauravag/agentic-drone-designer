@@ -122,8 +122,9 @@ def _test_words(holds: Sequence[PanelHold], sizing: SizingOutput, layout: Aircra
             "panel: hold the boom right ahead of the tail, turn it until the panel lies level, and lay a bag of sand "
             f"on its spar: {'; '.join(said)}. That is the greatest load the kit is made for. Hold it for a minute, "
             f"then turn the boom half round and do it again. Then all of it at once, which twists the boom most where "
-            f"the holes are and tests its mounts too: {both}, a minute each. Nothing may crack, and the panels have "
-            "to come back to where they were.")
+            f"the holes are and tests its mounts too: {both}, a minute each. Wear gloves and eye protection "
+            "for this: carbon that breaks throws splinters. Nothing may crack, and the panels have to come back to "
+            "where they were.")
 
 
 REPAIR: Final[str] = (

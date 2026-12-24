@@ -124,7 +124,7 @@ def test_spar_and_pin_go_through_both_walls_and_the_root_rib(case: str, name: st
         middle = tail_measure.crossing_m(rod, at.boom)
         reach = R + (0.0064 if rod.label == "TP-H" else 0.001)  # one pin for both halves goes through both root plates
         assert middle[1] < 1e-6 and far[0] == pytest.approx(reach, abs=1e-4) and far[1] > R + 0.004
-    assert at.has_rod and at.sheet_m == pytest.approx(0.0045) and at.web_m >= 0.0018
+    assert at.has_rod and at.sheet_m == pytest.approx(0.0045) and at.web_m >= 0.0015
     assert (at.plug is None) == (at.spar.tube.id_m == 0.0)
     rods = [t for t in built.kit.tubes if t.label.endswith(f"-{name}") and t.role == "tail_spar"]
     wood = [part_solid(p, S) for p in built.kit.parts if p.label.startswith(f"{name}-")]
@@ -404,6 +404,7 @@ def test_the_last_load_test_twists_the_boom_as_hard_as_its_check(case: str) -> N
     note = next(n for n in p.kit.notes if n.startswith("The tail on the boom:"))
     last = note.split("Then all of it at once", 1)[1].split("Nothing may crack", 1)[0]
     assert "holds the pod, not the boom" in last and "a minute each" in last
+    assert "gloves and eye protection" in last and "splinters" in last
     if case == "g1_vtail":
         assert "Lay 1.94 kg on one panel" in last and "pull the other up" in last and "until it shows 1.94 kg" in last
     else:

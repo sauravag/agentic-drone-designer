@@ -34,6 +34,7 @@ from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.fabrication.kit import KitPart, LinearStock, TubePart, Vec3
 from src.tools.fabrication.rib_outline import Hole, camber_point, common, drill, keeps_web, notched_profile, rect_face
+from src.tools.fabrication.servo_fit import least_pin_m
 from src.tools.fabrication.surface_holes import oblique_hole
 from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, SPAR_PREFIX
 from src.tools.fabrication.tubes import KitUnavailable, boom_tube
@@ -48,7 +49,6 @@ LEAD_HOLE_M: Final[float] = 0.004  # in the root rib, for the three thin wires o
 PAST_M: Final[float] = 0.001  # a rod stands out this far
 PIN_CHORD: Final[float] = 0.5  # of the root's chord: ahead of the hinge, far behind the spar
 PIN_LAST_CHORD: Final[float] = 0.58  # no further back than this, for the hinge
-SERVO_ROOM_M: Final[float] = 0.0237  # between spar and pin at least, for the servo on the root plate (`control_servos`)
 PIN_OD_M: Final[float] = 0.003  # the thinnest rod in stock
 RIB_GAP_M: Final[float] = 0.100
 PLATE_END_M: Final[float] = 0.005  # of the root plate beyond its holes
@@ -143,7 +143,9 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
                  ways)
     starts = [panel_start_m(layout, surface, settings) for surface, _, _ in panels]
     roots = [(s.planform.x_le_root_m, s.planform.chord_at(start)) for (s, _, _), start in zip(panels, starts)]
-    behind = [x + 0.5 * (spars[s.name].od_m + PIN_OD_M) + SERVO_ROOM_M for x, (s, _, _) in zip(at, panels)]
+    sheets = settings.sheet_for("rib").thickness_m + settings.sheet_for("plate").thickness_m
+    behind = [x + least_pin_m(spars[s.name].od_m, lean, start + sheets, PIN_OD_M)
+              for x, (_, lean), start, (s, _, _) in zip(at, lines, starts, panels)]
     middles = [min(max(front + PIN_CHORD * chord, beyond), front + PIN_LAST_CHORD * chord)
                for (front, chord), beyond in zip(roots, behind)]
     pins = _pins(middles, [name for _, _, name in panels], reach)

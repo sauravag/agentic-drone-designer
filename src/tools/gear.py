@@ -110,12 +110,17 @@ def _rotation_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
     return min(fixed_main, swung_main)
 
 
+def has_wheels(launch: str) -> bool:
+    """A hand-launched aircraft has none; every other has a nose wheel, which the controller steers."""
+    return launch != "hand"
+
+
 def landing_gear(inputs: GearInputs) -> GearGeometry:
     """The one landing-gear rule, in structural axes (x aft of nose, y right, z up; fuselage axis at z = 0).
     hand launch: no gear. Otherwise a tricycle whose leg is the tallest of: the ground clearance of the larger of
     the pod's height and the propeller (`base`), the level propeller clearance (vertical), or the clearance at
     the rotation angle (runway); under a blunt nose also tall enough for the nose leg's spring and its travel."""
-    if inputs.launch == "hand":
+    if not has_wheels(inputs.launch):
         return GearGeometry("none", (), 0.0)
     radius: float = max(inputs.pod.height_m, inputs.propeller.diameter_m) / 2
     base: float = radius * (1 + GEAR_CLEARANCE_FRACTION)

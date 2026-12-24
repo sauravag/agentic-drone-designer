@@ -713,7 +713,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         return kit
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
     kit = with_tail(with_boom(kit, sizing, layout, components, settings), sizing, layout, components, settings)
-    kit = with_servos(kit, layout, settings)
+    kit = with_servos(kit, sizing, layout, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)

@@ -30,6 +30,7 @@ from src.tools.electrical.supply_rails import UNKNOWN, SupplyRange, supply_of
 from src.tools.fabrication.tail_parts import panel_planform, panel_point, tail_panels
 from src.tools.fabrication.wing_parts import SERVO_CHORD_FRACTION
 from src.tools.flight_control.control_channels import STEERING_SURFACE, servo_outputs
+from src.tools.gear import has_wheels as launch_has_wheels
 
 WIRING_ITEM_PREFIX: Final[str] = "wiring:"
 # Ruling A2/T5-1: estimate and routed wiring share the run set and mass basis, so they differ by geometry only (pod
@@ -85,14 +86,17 @@ def servo_roles(layout: AircraftLayout, names: Collection[str]) -> dict[str, str
     return {**roles, **({NOSE_SERVO_NAME: STEERING_SURFACE} if NOSE_SERVO_NAME in names else {})}
 
 
-def output_numbers(layout: AircraftLayout, names: Collection[str], quad_motors: bool) -> dict[str, int]:
+def output_numbers(layout: AircraftLayout, names: Collection[str], quad_motors: bool,
+                   has_wheels: bool) -> dict[str, int]:
     """The controller's output for each servo of a flat pod's aircraft, as the parameter file sets them
-    (`param_generator.fw_servo_functions`); none on a round pod, whose servos of one surface share its output."""
+    (`param_generator.fw_servo_functions`), which steers a nose wheel wherever there are
+    wheels (`gear.has_wheels`), with a servo of the kit's or not; none on a round pod, whose
+    servos of one surface share its output."""
     if layout.pod.is_round:
         return {}
     roles = servo_roles(layout, names)
     surfaces = tuple(dict.fromkeys(role.split(" ")[0] for role in roles.values() if role != STEERING_SURFACE))
-    outputs = servo_outputs(surfaces, quad_motors, STEERING_SURFACE in roles.values())
+    outputs = servo_outputs(surfaces, quad_motors, has_wheels)
     return {name: outputs[role][0] for name, role in roles.items()}
 
 
@@ -119,14 +123,14 @@ def _positions(components: Sequence[PlacedComponent], layout: AircraftLayout) ->
 
 def route_wiring(components: Sequence[PlacedComponent], layout: AircraftLayout, match: PropulsionMatch,
                  avionics: AvionicsSet, payload_power_w: float = 0.0, strict: bool = True,
-                 payload_supply: SupplyRange = UNKNOWN) -> tuple[WireRun, ...]:
+                 payload_supply: SupplyRange = UNKNOWN, has_wheels: bool = True) -> tuple[WireRun, ...]:
     """Every run of the aircraft from the packed `components` (`run_set`). Raises WiringError for a run no gauge
     carries, a bus above the wire's insulation rating or a missing end part."""
     names = {c.name for c in components}
     lifts = tuple(sorted(n for n in names if n.startswith("vtol_motor_")))
     servos = _servos(layout, names)
     inputs = RunInputs(match, avionics, payload_power_w, "generator" in names, lifts, servos, payload_supply,
-                       output_numbers(layout, names, bool(lifts)))
+                       output_numbers(layout, names, bool(lifts), has_wheels))
     return wire_runs(inputs, _positions(components, layout), strict)
 
 
@@ -137,7 +141,7 @@ def routed_wiring(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout
     if sizing.avionics_set is None or sizing.propulsion_match is None or not placement.has_named_avionics(bom):
         return ()
     return route_wiring(components, layout, sizing.propulsion_match, sizing.avionics_set, bom.built_payload.power_w,
-                        payload_supply=supply_of(bom.built_payload))
+                        payload_supply=supply_of(bom.built_payload), has_wheels=launch_has_wheels(sizing.launch_method))
 
 
 def wiring_mass_items(runs: Sequence[WireRun]) -> tuple[mp.MassItem, ...]:
