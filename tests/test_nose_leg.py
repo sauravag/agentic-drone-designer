@@ -150,6 +150,23 @@ def test_the_sheets_spring_is_for_the_packed_aircraft_and_the_booms_root(case: s
     assert f"{said[1]} N/mm" in _bought(case)["nose leg spring"].words
 
 
+@pytest.mark.parametrize("case", CASES)
+def test_the_kit_weighs_itself_with_the_spring_it_buys(case: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The spring that is chosen is heavier than the first one tried: it has to ride on the nose wheel too."""
+    p, weighed = packed(case), []
+    real = nose_checks.nose_loads
+
+    def asked(*args):  # noqa: ANN002, ANN202
+        weighed.append({item.name: item.mass_kg for item in args[4]})
+        return real(*args)
+    monkeypatch.setattr(nose_checks, "nose_loads", asked)
+    layout = components.with_bom_propeller(p.layout, p.bom)
+    kit = nose_checks.with_nose(p.kit, p.sizing, layout, p.result.components, S)
+    for extra in kit.extras:
+        assert extra.mass_kg == 0.0 or weighed[-1][extra.label] >= extra.mass_kg - 0.0005, extra.label
+    assert len(weighed) <= 5
+
+
 # ---------------------------------------------------------------------------------------------- 3: the pin ---
 @pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("up_m", [0.0, 0.012, 0.024, TRAVEL_M])

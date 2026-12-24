@@ -64,6 +64,8 @@ WIDEST_CAMERA_M: Final[float] = 0.100  # by dealers' pages (pod-ends study of 20
 TYRE_M: Final[float] = 0.010  # stand-in: half the patch the wheel turns on, standing
 TYRE_FRICTION: Final[float] = 0.8  # `jsbsim_exporter.STATIC_FRICTION`
 OFF_LINE_M: Final[float] = 0.001  # how far beside the wire's line the wheel may run, on the sheet
+WEIGHINGS: Final[int] = 4  # at most, each with the leg that the one before asks for
+WEIGHED_TO_KG: Final[float] = 0.0005
 LOOKS: Final[int] = 60  # stations along a cheek
 LOOK_M: Final[float] = 1e-5
 FLIGHT: Final[str] = "the limit load factor with full thrust and a turn"
@@ -549,6 +551,21 @@ def _drawn_faults(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedC
     return nose_leg_parts.leg_faults(loads.leg, loads.spring, loads.wire.wire_m, LANDING_DRAG, around)
 
 
+def _loads_with_its_own_mass(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
+                             settings: FabricationSettings, masses: Sequence[mp.MassItem]) -> NoseLoads:
+    """The leg and the cowl ride on the nose wheel too, and a heavier nose asks for a heavier spring: weighed again
+    until what is counted is no lighter than what is bought."""
+    loads = nose_loads(sizing, layout, components, settings, masses)
+    bought = _bought(layout, components, loads)
+    for _ in range(WEIGHINGS):
+        own = [mp.box_item(e.label, e.mass_kg, e.center_m, e.size_m) for e in bought if e.mass_kg]
+        loads, counted = nose_loads(sizing, layout, components, settings, [*masses, *own]), bought
+        bought = _bought(layout, components, loads)
+        if sum(e.mass_kg for e in bought) <= sum(e.mass_kg for e in counted) + WEIGHED_TO_KG:
+            break
+    return loads
+
+
 def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
               settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` with the report on its blunt nose; any other kit as it is."""
@@ -557,11 +574,7 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     bare = dataclasses.replace(kit, extras=())
     masses = [*(e.item for e in kit_mass_entries(bare, settings)), *(c.mass_item() for c in components)]
     camera = nose.camera_of(components)
-    first = nose_loads(sizing, layout, components, settings, masses)
-    # The leg and the cowl ride on the nose wheel too: once more with them.
-    masses += [mp.box_item(e.label, e.mass_kg, e.center_m, e.size_m) for e in _bought(layout, components, first)
-               if e.mass_kg]
-    loads = nose_loads(sizing, layout, components, settings, masses)
+    loads = _loads_with_its_own_mass(sizing, layout, components, settings, masses)
     at = geometry_of(kit.parts, layout, settings)
     found = checks(at, loads, camera, _plate_width_m(kit), settings)
     faults = _fault([c for c in found if not tabs.passes((c,))])
