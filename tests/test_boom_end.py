@@ -162,13 +162,15 @@ def test_a_motor_behind_the_tail_pulls_with_what_one_in_the_nose_would() -> None
 # ------------------------------------------------------------------------------------------------- the tail strike ---
 @pytest.mark.parametrize(("case", "what"), [("g1", "the end of the tail boom"), ("g1_vtail", "the propeller")])
 def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
+    """The kit places the main wheels by its own balance point, without the wires and the servos: 2 to 3 mm further back
+    or forward, a quarter of a degree."""
     p = packed(case)
     main = next(c for c in p.result.gear.contacts if not c.steerable)
     boom, prop = p.layout.tail_boom, p.result.propeller
     x, z = (boom.x_end_m, -0.0125) if case == "g1" else (prop.x_m, -0.5 * prop.diameter_m)
     by_hand = math.degrees(math.atan((z - main.z_m) / (x - main.x_m)))
     strike = p.kit.boom.strike
-    assert strike.what == what and strike.angle_deg == pytest.approx(by_hand, abs=0.15)
+    assert strike.what == what and strike.angle_deg == pytest.approx(by_hand, abs=0.25)
     assert 13.0 < strike.angle_deg < 18.0 and strike.boom_angle_deg >= strike.angle_deg
     check = next(c for c in p.kit.boom.checks if c.name.startswith("the way of"))
     assert check.ratio == pytest.approx(12.0 / strike.angle_deg)
