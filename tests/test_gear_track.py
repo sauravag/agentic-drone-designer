@@ -1,0 +1,68 @@
+"""The main wheels' track (Task 13f, Fix 3): on a runway aircraft the narrowest that keeps the lateral overturn angle
+within OVERTURN_DEG, not under MIN_TRACK_FRACTION of the span a side; every other design keeps today's 0.15."""
+import math
+
+import pytest
+
+from src.tools import gear as g
+from src.tools.gear import GearInputs, PropellerDisc, landing_gear
+from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape
+
+G1_POD = PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M)
+VTAIL_POD = PodShape.flat(0.1161, 0.10733, 0.838, NOSE_LENGTH_M)
+# (pod, chord, span, x_cg, propeller, tail point): the two wheeled test designs of `test_nose_mount`, roughly
+DESIGNS = {
+    "g1": (G1_POD, 0.157, 1.751, 0.3155, PropellerDisc(0.0, 0.0, 0.2032), None),
+    "g1_vtail": (VTAIL_POD, 0.16, 1.906, 0.4106, PropellerDisc(1.103, 0.0, 0.254), (1.05, -0.01)),
+}
+
+
+def _gear(name: str, launch: str = "runway"):
+    pod, chord, span, x_cg, prop, tail = DESIGNS[name]
+    return landing_gear(GearInputs(launch, pod, chord, span, x_cg, prop, tail)), DESIGNS[name]
+
+
+def _track(gear) -> float:
+    return max(abs(c.y_m) for c in gear.contacts if not c.steerable)
+
+
+def test_the_overturn_angle_is_the_usual_one() -> None:
+    """psi = atan(h / d), d the CG's distance in plan from the line through the nose and a main wheel."""
+    contacts = (g.GearContact("NOSE", 0.0, 0.0, -0.2, True), g.GearContact("R", 0.4, 0.3, -0.2, False))
+    d = 0.3 * 0.3 / math.hypot(0.4, 0.3)
+    assert g.overturn_deg(contacts, 0.3, 0.25) == pytest.approx(math.degrees(math.atan(0.25 / d)))
+
+
+@pytest.mark.parametrize("name", list(DESIGNS))
+def test_a_runway_track_is_the_narrowest_that_does_not_overturn(name: str) -> None:
+    gear, (pod, _, span, x_cg, _, _) = _gear(name)
+    track, height = _track(gear), gear.leg_height_m + g.CG_ABOVE_AXIS_SHARE * pod.height_m
+    angle = g.overturn_deg(gear.contacts, x_cg, height)
+    assert track >= g.MIN_TRACK_FRACTION * span - 1e-12
+    assert angle <= g.OVERTURN_DEG + 1e-9
+    assert track == pytest.approx(g.MIN_TRACK_FRACTION * span) or angle == pytest.approx(g.OVERTURN_DEG)
+
+
+def test_g1_narrows_and_g1_vtail_must_widen() -> None:
+    """g1's track comes in from 0.15 of the span; g1_vtail's tall legs need more than 0.15 to stay within 55 deg."""
+    g1, (_, _, span1, _, _, _) = _gear("g1")
+    vt, (_, _, span2, _, _, _) = _gear("g1_vtail")
+    assert _track(g1) < g.MAIN_GEAR_TRACK_FRACTION * span1
+    assert _track(vt) > g.MAIN_GEAR_TRACK_FRACTION * span2
+
+
+@pytest.mark.parametrize("launch", ["vertical"])
+def test_other_launches_keep_todays_track(launch: str) -> None:
+    gear, (_, _, span, _, _, _) = _gear("g1", launch)
+    assert _track(gear) == g.MAIN_GEAR_TRACK_FRACTION * span
+
+
+@pytest.mark.parametrize("name", list(DESIGNS))
+def test_a_wing_tip_clears_the_ground_rolled_five_degrees(name: str) -> None:
+    gear, (pod, _, span, _, _, _) = _gear(name)
+    assert g.tip_roll_deg(gear, pod, span) >= g.ROLL_CLEAR_DEG
+
+
+def test_the_criteria_say_where_they_come_from() -> None:
+    assert "55" in g.OVERTURN_BASIS and "Schaufele" in g.OVERTURN_BASIS and "read 2026-12-25" in g.OVERTURN_BASIS
+    assert "5" in g.ROLL_CLEAR_BASIS and "stand-in" in g.CG_HEIGHT_BASIS

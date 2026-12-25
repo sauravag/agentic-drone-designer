@@ -29,7 +29,25 @@ NOSE_WHEEL_BASIS: Final[str] = (
     "aircraft of 3 to 4 kg was found; a larger one needs a taller gear")
 MAIN_GEAR_AFT_OF_CG_CHORDS: Final[float] = 0.15
 TIP_BACK_ANGLE_DEG: Final[float] = 15.0  # main gear aft of the CG by at least h_cg * tan(15 deg)
-MAIN_GEAR_TRACK_FRACTION: Final[float] = 0.15  # of wingspan, each side
+MAIN_GEAR_TRACK_FRACTION: Final[float] = 0.15  # of wingspan, each side (every launch but a runway's)
+MIN_TRACK_FRACTION: Final[float] = 0.10  # the narrowest a runway aircraft's track may go, a side (the user, 13f)
+OVERTURN_DEG: Final[float] = 55.0
+OVERTURN_BASIS: Final[str] = (
+    "lecture slides '7 Landing Gear' (webpage-a360a5.gitlab.io/pdf/7-LandingGear.pdf, made 2025-08-02, read "
+    "2026-12-25), 'Tip-over criteria - 1', item 7, after Schaufele: 'The lateral tip-over or overturn angle psi should "
+    "be no more than approx. 55 deg when CG is at its foremost location. This sets the lateral spread of the landing "
+    "gear.' Raymer's 63 deg is quoted second-hand elsewhere (not read); the stricter 55 is taken. psi = atan(h / d), "
+    "d the centre of gravity's distance in plan from the line through the nose and a main wheel, h its height")
+CG_ABOVE_AXIS_SHARE: Final[float] = 0.25
+CG_HEIGHT_BASIS: Final[str] = (
+    "stand-in, 2026-12-25: the gear knows no height of the centre of gravity, so it is taken a quarter of the pod's "
+    "height above the pod's axis. The packed test designs put it 6 to 8 mm below the axis without the wing, which sits "
+    "on top and raises it by about 10 mm: on the safe side")
+ROLL_CLEAR_DEG: Final[float] = 5.0
+ROLL_CLEAR_BASIS: Final[str] = (
+    "the same slides, 'Tip-over criteria - 2', item 16: the gear 'must also be long enough that the aircraft can roll "
+    "a reasonable amount (approx. 5 deg) without striking any part of the aircraft on the ground'. The wing tip is "
+    "taken on the pod's top, with no dihedral, rolled about the aircraft's middle line (on the safe side)")
 ROTATION_ANGLE_DEG: Final[float] = 12.0  # runway take-off rotation the propeller must clear the ground at
 PROP_TIP_CLEARANCE_FRACTION: Final[float] = 0.25  # propeller tip to ground, fraction of propeller radius
 LEG_GIVE_M: Final[float] = 0.030
@@ -136,6 +154,41 @@ def _clearing_height_m(inputs: GearInputs, x_main_min_m: float, point: tuple[flo
     return min(fixed_main, swung_main)
 
 
+def overturn_deg(contacts: tuple[GearContact, ...], x_cg_m: float, height_m: float) -> float:
+    """The lateral overturn angle (OVERTURN_BASIS) of a centre of gravity `height_m` above the ground."""
+    nose = next(c for c in contacts if c.steerable)
+    main = next(c for c in contacts if not c.steerable)
+    along, aside = main.x_m - nose.x_m, abs(main.y_m)
+    distance = (x_cg_m - nose.x_m) * aside / math.hypot(along, aside)
+    return 90.0 if distance <= 0.0 else math.degrees(math.atan(height_m / distance))
+
+
+def _overturn_track_m(x_nose_m: float, x_main_m: float, x_cg_m: float, height_m: float) -> Optional[float]:
+    """The narrowest track a side whose overturn angle is OVERTURN_DEG; None when no track gets there."""
+    least = height_m / math.tan(math.radians(OVERTURN_DEG))
+    ahead = x_cg_m - x_nose_m
+    if ahead <= least:
+        return None
+    return least * (x_main_m - x_nose_m) / math.sqrt(ahead**2 - least**2)
+
+
+def _track_m(inputs: GearInputs, x_main_m: float, height_m: float) -> float:
+    """MAIN_GEAR_TRACK_FRACTION of the span a side; on a runway aircraft the narrowest within OVERTURN_DEG, not under
+    MIN_TRACK_FRACTION (and today's where no track gets within it)."""
+    if inputs.launch != "runway":
+        return MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m
+    needed = _overturn_track_m(nose_leg_x_m(inputs.pod), x_main_m, inputs.x_cg_m,
+                               height_m + CG_ABOVE_AXIS_SHARE * inputs.pod.height_m)
+    if needed is None:
+        return MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m
+    return max(MIN_TRACK_FRACTION * inputs.wingspan_m, needed)
+
+
+def tip_roll_deg(gear: GearGeometry, pod: PodShape, wingspan_m: float) -> float:
+    """How far the aircraft rolls standing before a wing tip touches (ROLL_CLEAR_BASIS)."""
+    return math.degrees(math.atan((gear.leg_height_m + 0.5 * pod.height_m) / (0.5 * wingspan_m)))
+
+
 def has_wheels(launch: str) -> bool:
     """A hand-launched aircraft has none; every other has a nose wheel, which the controller steers."""
     return launch != "hand"
@@ -161,7 +214,7 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
     aft: float = max(MAIN_GEAR_AFT_OF_CG_CHORDS * inputs.mean_chord_m,
                      height * math.tan(math.radians(TIP_BACK_ANGLE_DEG)))
     x_main: float = inputs.x_cg_m + aft
-    track: float = MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m
+    track: float = _track_m(inputs, x_main, height)
     z: float = -height
     return GearGeometry("tricycle", (GearContact("NOSE", nose_leg_x_m(inputs.pod), 0.0, z, True),
                                      GearContact("LEFT_MAIN", x_main, -track, z, False),
