@@ -66,7 +66,7 @@ def test_a_blunt_flat_nose_counts_its_spring_seats_and_collar() -> None:
     for term in found.terms:
         assert 0.0 <= term.low_m2 <= term.area_m2 <= term.high_m2, term.name
     assert found.area_m2 == pytest.approx(sum(t.area_m2 for t in found.terms))
-    assert found.high_m2 == pytest.approx(sum(t.high_m2 for t in found.terms) / (1.0 - 0.44))
+    assert found.outer_bound_m2 == pytest.approx(sum(t.high_m2 for t in found.terms) / (1.0 - 0.44))
     legs = found.terms[0]
     wire = gd.main_leg_wire_m(3.65 * G0, gd.main_leg_lever_m(gear, FLAT))
     assert legs.area_m2 == pytest.approx(2.0 * wire * gd.main_leg_m(gear, FLAT)
@@ -142,6 +142,33 @@ def test_the_constants_are_the_kits_own() -> None:
     from src.tools.aero_cad.nose_gear import ARM_M, LOWER_BLOCK_M, UPPER_SEAT_M
     under_block = nose_leg_parts.PIN_LENGTH_M - nose_leg_parts.PIN_IN_CLAMP_M - LOWER_BLOCK_M
     assert gd.PIN_IN_COIL_M == pytest.approx(under_block - UPPER_SEAT_M) and ARM_M
+    assert gd.PIN_IN_COIL_M is nose_leg_strength.PIN_IN_COIL_M  # derived from the leg's geometry, no literal
+    assert ARM_M is nose_leg_strength.ARM_M and nose_leg_parts.PIN_END_M is nose_leg_strength.PIN_END_M
+
+
+def test_the_outer_bound_is_labelled_and_nothing_sizes_on_it() -> None:
+    """Task 13f: the stacked worst cases over 0.56 are an outer bound only."""
+    found = gd.gear_drag(_gear(FLAT), FLAT, 3.65, SPEED, RHO, MU)
+    assert not hasattr(found, "high_m2")
+    assert found.outer_bound_m2 > found.area_m2
+    assert "outer bound" in gd.OUTER_BOUND_BASIS and "nothing sizes" in gd.OUTER_BOUND_BASIS
+
+
+def test_the_wire_in_the_coil_takes_the_thickest_wire_at_its_high_end() -> None:
+    from src.tools.fabrication.nose_leg_strength import LEG_WIRES_M, PIN_M, PRELOAD_M
+    s = _spring()
+    term = next(t for t in gd.gear_drag(_gear(FLAT), FLAT, 3.65, SPEED, RHO, MU).terms
+                if t.name == "leg wire and pin in the coil")
+    thick, inside = LEG_WIRES_M[-1], s.free_m - PRELOAD_M
+    high = ((gd.wire_cd(RHO * SPEED * thick / MU) + 0.05) * thick * inside
+            + (gd.wire_cd(RHO * SPEED * PIN_M / MU) + 0.05) * PIN_M * gd.PIN_IN_COIL_M)
+    assert term.high_m2 == pytest.approx(high)
+
+
+def test_no_line_of_the_leg_modules_is_too_long() -> None:
+    from pathlib import Path
+    for name in ("src/tools/fabrication/nose_leg_parts.py", "src/tools/gear_drag.py"):
+        assert max(len(line) for line in Path(name).read_text().splitlines()) <= 120, name
 
 
 def test_what_is_not_counted_is_said() -> None:

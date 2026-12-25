@@ -24,6 +24,7 @@ from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
+from src.tools.fabrication.nose_leg_strength import ARM_M  # the arm's slot, from the lower block's foot
 from src.tools.gear import (NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_SEATS_M, NOSE_SPRING_ROOM_M,
                             NOSE_UNDER_POD_M, NOSE_WHEEL_DIAMETER_M, NOSE_WHEEL_GAP_M, GearGeometry, nose_leg_x_m)
 from src.tools.sizing.pod_shape import PodShape
@@ -38,7 +39,6 @@ SERVO_NAME: Final[str] = "nose_servo"
 PITOT_NAME: Final[str] = "pitot"
 BLOCK_WIDTH_M: Final[float] = 0.030
 LOWER_BLOCK_M: Final[float] = 0.018  # high: 9 mm, the arm's 4 mm slot, 5 mm; it reaches just under the pod
-ARM_M: Final[tuple[float, float]] = (0.009, 0.013)  # the arm's slot, from the lower block's foot
 DRIVER_M: Final[float] = 0.005  # the clamp with the pin
 SPARE_M: Final[float] = 0.001  # between the clamp and the upper block with the leg all the way in
 UPPER_BLOCK_M: Final[float] = 0.008

@@ -17,16 +17,14 @@ import build123d as bd
 from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, DRIVER_M, LOWER_BLOCK_M, LOWER_SEAT_M, UPPER_BLOCK_M,
                                           UPPER_SEAT_M, NoseLeg)
 from src.tools.fabrication.joint_scene import common_m3
-from src.tools.fabrication.nose_leg_strength import (AXLE_END_M, BUSHINGS, COLLAR_M, FLANGE_M, PIN_AT_M, PIN_M, PRELOAD_M,
-                                                     WHEEL_HALF_M, ring_slack_m, seat_shift_m, LegSpring,
-                                                     bend_radius_m, wheel_beside_m)
+from src.tools.fabrication.nose_leg_strength import (AXLE_END_M, BUSHINGS, COLLAR_M, FLANGE_M, PIN_AT_M, PIN_END_M,
+                                                     PIN_IN_CLAMP_M, PIN_M, PRELOAD_M, WHEEL_HALF_M, LegSpring,
+                                                     bend_radius_m, ring_slack_m, seat_shift_m, wheel_beside_m)
 from src.tools.gear import NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_WHEEL_DIAMETER_M
 
 Aside = tuple[float, float]
 WAYS: Final[tuple[Aside, ...]] = ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0))
 STEER_DEG: Final[float] = 20.0
-PIN_IN_CLAMP_M: Final[float] = 0.005
-PIN_END_M: Final[float] = 0.002  # it still stands out under the arm with the leg all the way in
 PIN_LENGTH_M: Final[float] = PIN_IN_CLAMP_M + NOSE_LEG_TRAVEL_M + LOWER_BLOCK_M - ARM_M[0] + PIN_END_M
 ROD_AT_M: Final[float] = 0.012  # the rod's hole in the arm, from the wire's middle
 ARM_TIP_M: Final[float] = 0.0155
@@ -154,7 +152,8 @@ def leg_solids(leg: NoseLeg, spring: LegSpring, wire_m: float, up_m: float = 0.0
     coil = _bar(0.5 * (spring.coil_m + spring.wire_m), *coil_z) - _bar(
         0.5 * (spring.coil_m - spring.wire_m), coil_z[0] - 0.01, coil_z[1] + 0.01)
     placed["spring"] = bd.Location((leg.x_m + coil_m[0], coil_m[1], 0.0)) * coil
-    return {**placed, **{name: bd.Location((leg.x_m, 0.0, 0.0)) * solid for name, solid in _fixed(leg, spring, wire_m).items()}}
+    fixed = _fixed(leg, spring, wire_m)
+    return {**placed, **{name: bd.Location((leg.x_m, 0.0, 0.0)) * solid for name, solid in fixed.items()}}
 
 
 def _touching(one: bd.Shape, other: bd.Shape) -> bool:

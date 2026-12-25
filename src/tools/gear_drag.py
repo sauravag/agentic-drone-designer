@@ -21,8 +21,8 @@ import numpy as np
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
 from src.tools.fabrication.nose_leg_strength import (AXLE_END_M, COLLAR_M, END_TURNS, LEG_WIRES_M, MUSIC_WIRE_PA,
-                                                     PIN_M, PRELOAD_M, WHEEL_HALF_M, LegSpring, leg_spring,
-                                                     wire_tensile_pa)
+                                                     PIN_IN_COIL_M, PIN_M, PRELOAD_M, WHEEL_HALF_M, LegSpring,
+                                                     leg_spring, wire_tensile_pa)
 from src.tools.gear import (NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_SHARE, NOSE_SEATS_M, NOSE_WHEEL_DIAMETER_M,
                             GearGeometry)
 from src.tools.sizing.pod_shape import PodShape
@@ -48,6 +48,10 @@ WHEEL_CD_BASIS: Final[str] = (
     "diameter, some 40 times ours. The high end is a cylinder across the stream, 1.2 (Wieselsberger). Hoerner's "
     "Fluid-Dynamic Drag (1965) could not be read: no copy was reachable")
 JOINT_SHARE: Final[float] = 0.44
+OUTER_BOUND_BASIS: Final[str] = (
+    "an outer bound only, 2026-12-25 (Task 13f): every term at its high end, stacked, and the joints' share of NACA "
+    "Report 485 (JOINT_BASIS) taken on top by dividing by 1 - 0.44. No source makes all of them happen together, so "
+    "it is not a plausible high: nothing sizes or decides on it, and no plausible high is given beside it")
 JOINT_BASIS: Final[str] = (
     "NACA Report 485, summary: 'Fitting-plus-interference drag of ordinary type of landing gears average about 44 "
     "percent of the drag due to these gears'. Full-sized gears with fittings: taken at the high end only")
@@ -85,7 +89,6 @@ NOSE_AXLE_END_M: Final[float] = AXLE_END_M
 NOSE_WHEEL_WIDTH_M: Final[float] = 2.0 * WHEEL_HALF_M
 COLLAR_ACROSS_M: Final[float] = 2.0 * COLLAR_M
 NOSE_OPEN_WIRE_M: Final[float] = NOSE_CRANK_M + 0.5 * NOSE_WHEEL_DIAMETER_M + AXLE_END_M  # below the collar
-PIN_IN_COIL_M: Final[float] = 0.026  # the steering pin under the upper seat, the leg out (`nose_leg_parts`; a test)
 NOSE_WIRE_BASIS: Final[str] = (
     "the kit's own leg wire (`nose_leg_strength.LEG_WIRES_M`, chosen by its check on the packed aircraft: 5 mm on g1, "
     "6 mm on g1_vtail): sizing counts the thinnest it can build, the high end the thickest")
@@ -117,7 +120,8 @@ class GearDrag:
         return sum(t.low_m2 for t in self.terms)
 
     @property
-    def high_m2(self) -> float:
+    def outer_bound_m2(self) -> float:
+        """OUTER_BOUND_BASIS: reported, never sized on."""
         return sum(t.high_m2 for t in self.terms) / (1.0 - JOINT_SHARE)
 
 
@@ -182,13 +186,14 @@ def _spring_terms(spring: LegSpring, reynolds_per_m: float) -> list[DragTerm]:
     seats = SOLID_CD * spring.seat_m * sum(NOSE_SEATS_M)
     collar = _wire_term("spring collar", 1, COLLAR_ACROSS_M, NOSE_COLLAR_M, reynolds_per_m)
     inside = _wire_term("leg wire", 1, LEG_WIRES_M[0], spring.free_m - PRELOAD_M, reynolds_per_m)
+    thick = _wire_term("leg wire", 1, LEG_WIRES_M[-1], spring.free_m - PRELOAD_M, reynolds_per_m)  # NOSE_WIRE_BASIS
     pin = _wire_term("pin", 1, PIN_M, PIN_IN_COIL_M, reynolds_per_m)
     open_share = 1.0 - spring.wire_m * turns / spring.free_m
     in_coil = inside.area_m2 + pin.area_m2
     return [DragTerm("spring coil", min(rings, solid), min(0.5 * rings, solid), solid),
             DragTerm("spring seats", seats, 0.0, seats), collar,
             DragTerm("leg wire and pin in the coil", in_coil, open_share * (inside.low_m2 + pin.low_m2),
-                     inside.high_m2 + pin.high_m2)]
+                     thick.high_m2 + pin.high_m2)]
 
 
 def gear_drag(gear: GearGeometry, pod: PodShape, mtow_kg: float, speed_ms: float, rho: float,
