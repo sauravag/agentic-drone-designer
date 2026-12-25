@@ -194,6 +194,27 @@ def tail_boom_choice(sizing: SizingOutput, layout: AircraftLayout, settings: Fab
     raise _refusal(sizing, layout, settings, tip_mass, failed)
 
 
+def held_choice(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
+                tip_mass: Optional[BoomTipMass], build: BuildKit, tube: TubeStock) -> Optional[BoomChoice]:
+    """The kit on `tube` alone, with what `tail_boom_choice` reports of it, when the tube still passes every check that
+    the choice asks of it (`_before_the_kit`, the kit's checks that the tube enters, HANDLING_PUSH_N); None when it does
+    not, and the whole choice has to be made again. Whether a lighter tube would pass now is not asked: the closure
+    that holds a tube chooses it afresh on the state it settles on (`as_built.closure`)."""
+    held = on_tube(layout, tube)
+    if _before_the_kit(sizing, held, settings, tip_mass, tube) is not None:
+        return None
+    try:
+        kit = build(held)
+        checks = _tubes_checks(kit)
+    except KitUnavailable:
+        return None
+    if _why_not(checks, _tubes_push_n(kit)) is not None:
+        return None
+    ratio = tail_boom_ratio(tube, sizing, held, settings, tip_mass)
+    worst = max((TabCheck(TAIL_RULE, ratio, "", 0.0), *checks), key=lambda check: check.ratio)
+    return BoomChoice(tube, worst.ratio, worst.name, _push_n(kit), (), kit)
+
+
 def _first(layout: AircraftLayout, settings: FabricationSettings, fit: Sequence[TubeStock]) -> Optional[TubeStock]:
     """The tube to build the first kit with: the one the layout has, or the nearest of those that fit."""
     assert layout.tail_boom is not None

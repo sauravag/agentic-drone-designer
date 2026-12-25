@@ -22,13 +22,14 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import COMPONENT_GAP_M
-from src.tools.fabrication.boom_choice import BoomChoice, TailBoomRefusal, tail_boom_choice, with_tube
+from src.tools.fabrication.boom_choice import BoomChoice, TailBoomRefusal, held_choice, tail_boom_choice, with_tube
 from src.tools.fabrication.build_kit import boom_tip_mass, build_kit
 from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.fabrication.kit_gate import (PodRefusal, default_station_kit, default_station_layout,
                                             default_station_parts, not_ready)
 from src.tools.fabrication.kit_pod import KitPod, kit_pod, pod_before_kit
 from src.tools.fabrication.slider_fit import fits_kit, seat_low
+from src.tools.fabrication.tail_boom import tail_boom_loads
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import WingJoint
@@ -39,8 +40,33 @@ CLEAR_M: Final[float] = COMPONENT_GAP_M - 1e-9
 # Kits kept within one closure (`forget_kits` empties it when the closure ends, so a server holds none between runs).
 # Basis: a reference closure builds at most 20 distinct kits (g1_vtail, Task 13a fix round 3, 2026-12-25).
 CHOICE_CACHE_SIZE: Final[int] = 32
+# Task 13e: a closure chooses the tail boom's tube once, and again only when what decides it moved past this fraction:
+# the arm, the bending moment and the twist at the boom's root, the pod's length (`TubeHold`).
+TUBE_HOLD_TOL: Final[float] = 0.05
+TUBE_HOLD_TOL_BASIS: Final[str] = (
+    "stand-in, 2026-12-25: it sets only how often a closure chooses the tube again, never the tube a design gets: the "
+    "state a closure settles on is built again with the tube chosen afresh, and has to come out the same kit "
+    "(`as_built.closure`). Between closure passes of g1 and g1_vtail the mass moves by 1 to 4 %")
 NO_BAY_NOTE: Final[str] = ("The kit was weighed without its avionics bay: there is no place for it beside the battery "
                            "with the wing at its default station. The CAD step must find one")
+
+
+@dataclass(frozen=True)
+class TubeHold:
+    """The tube a closure chose, (outside, inside) diameter, with what decided it: the arm, the bending moment and
+    the twist at the boom's root (`tail_boom.tail_boom_loads`) and the pod's length."""
+
+    tube_m: tuple[float, float]
+    arm_m: float
+    moment_nm: float
+    torque_nm: float
+    pod_length_m: float
+
+    def holds(self, now: "TubeHold") -> bool:
+        """The same tube, and what decided it within TUBE_HOLD_TOL of what it is now."""
+        then = (self.arm_m, self.moment_nm, self.torque_nm, self.pod_length_m)
+        moved = (now.arm_m, now.moment_nm, now.torque_nm, now.pod_length_m)
+        return self.tube_m == now.tube_m and all(abs(a - b) <= TUBE_HOLD_TOL * abs(b) for a, b in zip(then, moved))
 
 
 @dataclass(frozen=True)
@@ -54,6 +80,8 @@ class ClosureKit:
     kit: Optional[Kit] = None
     refusal: Optional[str] = None
     note: Optional[str] = None  # what the kit was weighed without (NO_BAY_NOTE)
+    hold: Optional[TubeHold] = None  # the tube the closure chose, and on what (None: none was chosen)
+    is_held: bool = False  # the tube was held from an earlier pass, not chosen afresh
 
 
 def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, parts: Sequence[PlacedComponent],
@@ -100,15 +128,18 @@ def _is_clear(a: PlacedComponent, b: PlacedComponent) -> bool:
                for ca, cb, sa, sb in zip(a.center_m, b.center_m, a.size_m, b.size_m))
 
 
-def _choice(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
-            settings: FabricationSettings) -> tuple[BoomChoice, Optional[str]]:
+Chosen = tuple[BoomChoice, Optional[str], TubeHold, bool]  # the choice, NO_BAY_NOTE or None, its hold, whether held
+
+
+def _choice(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: FabricationSettings,
+            hold: Optional[TubeHold] = None) -> Chosen:
     """The tube and the kit on `pod` (`_chosen`), each once: a closure asks the same pod again within a pass and when a
     cycle repeats a pass (a g1_vtail run built 12 of its 32 kits a second time). Its refusals are kept too."""
     return _fresh_or_kept(_kept_choice(sizing.model_dump_json(), bom.model_dump_json(), pod,
-                                       settings.model_dump_json()))
+                                       settings.model_dump_json(), hold))
 
 
-def _fresh_or_kept(kept: tuple[BoomChoice, Optional[str]] | Exception) -> tuple[BoomChoice, Optional[str]]:
+def _fresh_or_kept(kept: Chosen | Exception) -> Chosen:
     """The kept choice, or a copy of the kept refusal raised afresh: the kept one stays without a traceback."""
     if isinstance(kept, Exception):
         raise copy.copy(kept)
@@ -121,25 +152,35 @@ def forget_kits() -> None:
 
 
 @functools.lru_cache(maxsize=CHOICE_CACHE_SIZE)
-def _kept_choice(sizing_json: str, bom_json: str, pod: PodShape,
-                 settings_json: str) -> tuple[BoomChoice, Optional[str]] | Exception:
+def _kept_choice(sizing_json: str, bom_json: str, pod: PodShape, settings_json: str,
+                 hold: Optional[TubeHold] = None) -> Chosen | Exception:
     sizing, bom = SizingOutput.model_validate_json(sizing_json), SelectedBOM.model_validate_json(bom_json)
     try:
-        return _chosen(sizing, bom, pod, FabricationSettings.model_validate_json(settings_json))
+        return _chosen(sizing, bom, pod, FabricationSettings.model_validate_json(settings_json), hold)
     except (KitUnavailable, PusherBoomClearanceError) as exc:  # TailBoomRefusal among them
         exc.__traceback__, exc.__context__ = None, None  # kept without the frames (and the kits) it was raised in
         return exc
 
 
-def _chosen(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
-            settings: FabricationSettings) -> tuple[BoomChoice, Optional[str]]:
+def _chosen(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: FabricationSettings,
+            hold: Optional[TubeHold] = None) -> Chosen:
+    """The tube chosen (`tail_boom_choice`), or the held one when what decided it has not moved past TUBE_HOLD_TOL and
+    it still passes its own checks on this kit (`held_choice`)."""
     layout = default_station_layout(sizing, bom, pod, settings)
     parts, note = with_avionics(sizing, bom, layout, default_station_parts(sizing, bom, layout, settings), settings)
 
     def build(at: AircraftLayout) -> Kit:
         return build_kit(sizing, at, load_airfoil(at.airfoil), parts, settings)
     tip = boom_tip_mass(parts, layout.propeller.is_pusher)
-    return tail_boom_choice(sizing, layout, settings, tip, build), note
+    moment, torque = tail_boom_loads(sizing, layout, settings, tip)
+    now = TubeHold(sizing.tail_boom_tube_m or (0.0, 0.0), sizing.tail_arm_m, moment, torque, layout.pod.length_m)
+    tube = None if hold is None or not hold.holds(now) else next(
+        (stock for stock in settings.tubes if _tube_m(stock) == hold.tube_m), None)
+    held = None if tube is None else held_choice(sizing, layout, settings, tip, build, tube)
+    if held is not None and hold is not None:
+        return held, note, hold, True
+    choice = tail_boom_choice(sizing, layout, settings, tip, build)
+    return choice, note, dataclasses.replace(now, tube_m=_tube_m(choice.tube)), False
 
 
 def _refused(found: KitPod, text: str) -> ClosureKit:
@@ -157,37 +198,39 @@ def _on_its_own_tube(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricati
 
 
 def flat_closure_kit(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
-                     anchor_m: Optional[float]) -> ClosureKit:
-    """The kit on the pod that passes the search's cheap checks, when it is ready there; else the whole search."""
+                     anchor_m: Optional[float], hold: Optional[TubeHold] = None) -> ClosureKit:
+    """The kit on the pod that passes the search's cheap checks, when it is ready there; else the whole search. `hold`:
+    the tube an earlier pass of the closure chose, kept while it holds (`TubeHold`, `_chosen`)."""
     quick = pod_before_kit(sizing, bom, settings, anchor_m)
     if quick.refusal is not None:
         return _refused(quick, "")
     try:
-        choice, note = _choice(sizing, bom, quick.pod, settings)
+        choice, note, chose, is_held = _choice(sizing, bom, quick.pod, settings, hold)
         if not_ready(choice.kit) is None:
-            return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit, note=note)
+            return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit, note=note, hold=chose, is_held=is_held)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         logger.info("the closure's kit is not ready on the contents' own pod: %s", exc)
-    return _searched(sizing, bom, settings, anchor_m)
+    return _searched(sizing, bom, settings, anchor_m, hold)
 
 
 def _searched(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
-              anchor_m: Optional[float]) -> ClosureKit:
+              anchor_m: Optional[float], hold: Optional[TubeHold]) -> ClosureKit:
     found = kit_pod(sizing, bom, settings, anchor_m=anchor_m)
     if found.refusal is not None and not found.refusal.of_whole_kit:
         return _refused(found, "")
     try:
-        choice, note = _choice(sizing, bom, found.pod, settings)
+        choice, note, chose, is_held = _choice(sizing, bom, found.pod, settings, hold)
         if found.refusal is not None and _tube_m(choice.tube) != sizing.tail_boom_tube_m:
             sizing = with_tube(sizing, choice.tube)
             found = kit_pod(sizing, bom, settings, anchor_m=anchor_m)
-            choice, note = _choice(sizing, bom, found.pod, settings) if found.refusal is None else (choice, note)
+            if found.refusal is None:
+                choice, note, chose, is_held = _choice(sizing, bom, found.pod, settings, hold)
     except TailBoomRefusal as exc:  # every tube is too weak: the kit is cut with the one it has, and is not ready
         return _on_its_own_tube(sizing, bom, settings, found, str(exc))
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         return _refused(found, str(exc))
     fault: Optional[PodRefusal] = found.refusal or not_ready(choice.kit)
-    built = ClosureKit(found.pod, found.joint, choice.tube, choice.kit, note=note)
+    built = ClosureKit(found.pod, found.joint, choice.tube, choice.kit, note=note, hold=chose, is_held=is_held)
     return built if fault is None else dataclasses.replace(built, refusal=fault.text)
 
 

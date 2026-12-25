@@ -35,8 +35,7 @@ with K-57).
 import functools
 import logging
 import json
-import math
-from dataclasses import astuple, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final, Generic, Mapping, Optional, Sequence, TypeVar
 
@@ -51,10 +50,13 @@ from src.schemas.state import AS_BUILT_LEDGER_SOURCE, SizingOutput
 from src.tools.aero_cad import components
 from src.tools.aero_cad.payload_fit import exceeds, flown_pod_needed_m, needed_pod_m, pod_size_text
 from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL, CAD_UNCOMPARED_KEYS,  # noqa: F401
+                                             ClosureState, StateKey, _kit_text, _pod_text, as_built_kg,
+                                             describe_states,
                                              CYCLE_RESOLVED_KIT_SOURCE, GEAR_KEY, REPORT_NOTE_COUNT, ClosedDesign,
                                              _cad_result, _cap_result, cad_moved, cap_reason, needs_rerun,
                                              rerun_skipped)
 from src.tools.as_built.ledger import kit_ledger
+from src.tools.as_built.pack_pin import _pack_pin, _pinned_note  # noqa: F401
 from src.tools.as_built.root_step import root_note, stepped_root, wing_tube_refused
 from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
@@ -63,7 +65,7 @@ from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, ensur
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
 from src.tools.fabrication.closure_kit import flat_closure_kit, forget_kits
 from src.tools.fabrication.kit import KitUnavailable
-from src.tools.fabrication.kit_gate import (POD_KEY_DECIMALS, default_station_kit, default_station_layout,
+from src.tools.fabrication.kit_gate import (default_station_kit, default_station_layout,
                                             kit_eligible, settled_on)
 from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M, kit_pod, pod_search_start_m
 from src.tools.sizing.built_mass import BuiltMass
@@ -123,38 +125,8 @@ CYCLE_SKIP_FLAG: Final[str] = ("CAD re-run skipped: the kit is cycle-resolved (n
                                "mass, so a re-size would re-enter the cycle); its sized vs built gap is left to the "
                                "agreement gate")
 
-StateKey = tuple[bool, Optional[str], Optional[tuple[float, ...]]]
 T = TypeVar("T")
 ModelT = TypeVar("ModelT", bound=BaseModel)
-
-
-@dataclass(frozen=True)
-class ClosureState:
-    """One pass: `sizing` (sized on `sized_on`), its BOM, and the built mass of the kit built from it (`next_built`;
-    None when the kit is refused or does not cover the design; `refusal` says why, or why a flat pod's kit is not
-    ready). `anchor_m` is the pod the growth cap is anchored on (frozen from the first pass)."""
-
-    sizing: SizingOutput
-    bom: SelectedBOM
-    sized_on: Optional[BuiltMass]
-    next_built: Optional[BuiltMass]
-    anchor_m: Optional[float] = None
-    refusal: Optional[str] = None
-    pod_cap_m: Optional[float] = None  # the effective cap of the pod search that built `next_built`
-    kit_model_pod_m: Optional[float] = None  # the pod floor the first pass was re-sized on (kit-structure model)
-
-    @property
-    def key(self) -> StateKey:
-        """(kit yes/no, pack, pod rounded to POD_KEY_DECIMALS: a round one's diameter; a flat one's three sides, the
-        wing's joint and the tail boom's tube, which the next sizing starts from)."""
-        built = self.next_built
-        if built is None:
-            return False, self.sizing.battery_pack_name, None
-        pod, sides = built.pod, (built.pod.width_m,)
-        if not pod.is_round:
-            joint = () if built.wing_joint is None else astuple(built.wing_joint)
-            sides = (pod.width_m, pod.height_m, pod.length_m, *joint, *(built.tail_boom_tube_m or ()))
-        return True, self.sizing.battery_pack_name, tuple(round(side, POD_KEY_DECIMALS) for side in sides)
 
 
 @dataclass(frozen=True)
@@ -224,7 +196,7 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
     contents' is kept from pass to pass (`sized_on`): it follows the joint and the avionics, not the battery, so sizing
     can choose the battery's box by it. A width that the kit added is not handed on: a wider pod is heavier, asks the kit
     for more, and the two would climb together."""
-    found = flat_closure_kit(sizing, bom, settings, anchor_m)
+    found = flat_closure_kit(sizing, bom, settings, anchor_m, None if sized_on is None else sized_on.tube_hold)
     if found.kit is None or found.tube is None:
         return None, found.refusal or "no kit was built"
     gear_kg = sizing.empty_mass_breakdown["landing_gear"]  # sized on a kit: the main legs already (`_with_built`)
@@ -233,7 +205,8 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
     has_grown = found.pod.height_m > sized_pod(sizing).height_m + POD_DIAMETER_TOLERANCE_M
     least_m = found.pod.height_m if has_grown else 0.0 if sized_on is None else sized_on.least_pod_height_m
     return BuiltMass(ledger, found.pod, anchor_m, wing_joint=found.joint, least_pod_height_m=least_m,
-                     tail_boom_tube_m=(found.tube.od_m, found.tube.id_m), kit_note=found.note), found.refusal
+                     tail_boom_tube_m=(found.tube.od_m, found.tube.id_m), kit_note=found.note, tube_hold=found.hold,
+                     is_held=found.is_held), found.refusal
 
 
 def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],
@@ -288,23 +261,6 @@ def _pass(inputs: _Inputs, sized_on: Optional[BuiltMass], anchor_m: Optional[flo
     built, refusal = _kit_built(sizing, bom, anchor, inputs.settings, sized_on)
     cap = pod_search_start_m(sizing, bom, anchor) * MAX_POD_GROWTH
     return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap, kit_pod_m)
-
-
-def _pod_text(state: ClosureState) -> str:
-    built = state.next_built
-    return "-" if built is None else f"{built.pod.width_m * MM_PER_M:.1f} mm"
-
-
-def _kit_text(state: ClosureState) -> str:
-    if state.next_built is None:
-        return f"kit no ({state.refusal})"
-    return "kit yes" if state.refusal is None else f"kit yes, not ready ({state.refusal})"
-
-
-def describe_states(states: Sequence[ClosureState]) -> str:
-    """One readable entry per pass: MTOW, kit yes/no (with the refusal), pack and pod."""
-    return "; ".join(f"pass {i}: {s.sizing.mtow_kg:.3f} kg, {_kit_text(s)}, pack {s.sizing.battery_pack_name or '-'}, "
-                     f"pod {_pod_text(s)}" for i, s in enumerate(states, 1))
 
 
 def margin_note(mtow_kg: float) -> str:
@@ -377,15 +333,6 @@ def _result(state: ClosureState, built: Optional[BuiltMass], passes: int, extra:
              *_no_flat_kit_note(state, reported), *kit_note)
     cap = None if reported is None else state.pod_cap_m
     return ClosedDesign(state.sizing.model_copy(update=update), state.bom, reported, passes, notes, cap)
-
-
-def as_built_kg(state: ClosureState) -> float:
-    """The state's sized MTOW with the items of the kit built from it in place of the ones it was sized with."""
-    if state.next_built is None:
-        raise ValueError("as-built mass: the state built no kit")
-    breakdown = state.sizing.empty_mass_breakdown
-    return state.sizing.mtow_kg + math.fsum(mass - breakdown.get(key, 0.0)
-                                            for key, mass in state.next_built.items.items())
 
 
 def _gap(state: ClosureState) -> float:
@@ -557,42 +504,6 @@ def _held_class(inputs: _Inputs, first_kg: float, state: ClosureState, number: i
     return replace(inputs, overrides={**over, BATTERY_CLASS_KG_KEY: state.sizing.mtow_kg}), note
 
 
-def _pack_pin(cycle: Sequence[ClosureState]) -> Optional[tuple[ClosureState, PackPin, str]]:
-    """A cycle whose passes took turns between packs (another cell, series count or strings): the pack that holds the
-    most energy (then the heavier) is pinned whole, as the pack loop inside one sizing keeps the heavier pack
-    (`pack_loop._cycle_choice`): it holds the energy at every mass of the cycle. Returns its pass (one with a ready kit,
-    else with a kit, where that pack has one), the pin and the note; None when the pack never changed."""
-    packs = {s.bom.battery.name: s.bom.battery for s in cycle if s.bom.battery is not None}
-    if len(packs) < 2:
-        return None
-    pack = max(packs.values(), key=lambda b: (b.capacity_wh, b.mass_kg, b.name))
-    heavy = min((s for s in cycle if s.bom.battery is not None and s.bom.battery.name == pack.name),
-                key=lambda s: (s.next_built is None, s.refusal is not None))
-    names = " / ".join(sorted(packs))
-    note = (f"battery packs took turns between closure passes ({names}); pinned the pack that holds the most energy, "
-            f"{pack.name} ({pack.capacity_wh:.0f} Wh, {pack.mass_kg:.3f} kg), which holds it at every mass of the "
-            "cycle: its cell, series count and strings, a string more only where it no longer holds; sized on it")
-    return heavy, (pack.cell_name, pack.series, pack.parallel), note
-
-
-def _alternates(cycle: Sequence[ClosureState]) -> str:
-    """What still takes turns in a cycle under a pinned pack, in words."""
-    built = [s.next_built for s in cycle if s.next_built is not None]
-    found = [("kit yes/no", len({s.next_built is None for s in cycle}) > 1),
-             ("kit ready or not", len({s.refusal is None for s in cycle if s.next_built is not None}) > 1),
-             ("the strings", len({s.sizing.battery_pack_name for s in cycle}) > 1),
-             ("the tail boom's tube", len({b.tail_boom_tube_m for b in built}) > 1),
-             ("the pod", len({tuple(round(x, 4) for x in (b.pod.width_m, b.pod.height_m, b.pod.length_m))
-                              for b in built}) > 1)]
-    return ", ".join(what for what, differs in found if differs) or "the mass"
-
-
-def _pinned_note(pin: PackPin, cycle: Sequence[ClosureState]) -> str:
-    cell, series, parallel = pin
-    return (f"the pinned pack {cell} {series}S{parallel}P did not settle the closure: under it the passes still take "
-            f"turns in {_alternates(cycle)} ({describe_states(cycle)})")
-
-
 def _restarted(inputs: _Inputs, first_kg: float, state: ClosureState, number: int) -> Optional[ClosedDesign]:
     """The closure started again under a rule the pass brought in: past Group 1 on the round pod, or with the battery
     class of its new weight held; None when the pass brought in neither."""
@@ -651,6 +562,26 @@ def _with_root(closed: ClosedDesign, stepped: Optional[tuple[_Inputs, ClosureSta
                    rule_overrides={ROOT_THICKNESS_SCALE_KEY: root, **closed.rule_overrides})
 
 
+def _unheld(built: Optional[BuiltMass]) -> Optional[BuiltMass]:
+    """`built` without the tube its closure held: the next pass chooses the tube afresh."""
+    return None if built is None else replace(built, tube_hold=None)
+
+
+def _same_kit(a: ClosureState, b: ClosureState) -> bool:
+    """The same kit to the closure: kit or none alike, the same verdict and reasons, the same tube, a pod and joint the
+    same to the pod search's resolution, and the same as-built mass within BUILT_LOOP_TOL."""
+    if a.next_built is None or b.next_built is None:
+        return a.next_built is b.next_built and a.refusal == b.refusal
+    moved = abs(as_built_kg(a) - as_built_kg(b)) / as_built_kg(b)
+    return a.refusal == b.refusal and moved < BUILT_LOOP_TOL and _is_same_flat_kit(a, b)
+
+
+def _checked_afresh(state: ClosureState, settings: FabricationSettings) -> ClosureState:
+    """`state` with its kit built again as without a held tube (the tube chosen afresh)."""
+    built, refusal = _kit_built(state.sizing, state.bom, state.anchor_m or 0.0, settings, _unheld(state.sized_on))
+    return replace(state, next_built=built, refusal=refusal)
+
+
 def _close(inputs: _Inputs) -> ClosedDesign:
     """The closure loop (module docstring). A pass may bring in a rule that starts it again (`_restarted`). Packs that
     take turns are pinned whole (`_pack_pin`), with a budget of their own; a pinned run that still cycles is resolved as
@@ -661,9 +592,10 @@ def _close(inputs: _Inputs) -> ClosedDesign:
     pin_note: Optional[str] = None
     first_kg: Optional[float] = None
     stepped: Optional[tuple[_Inputs, ClosureState, str]] = None
+    is_holding = True  # the tube chosen once is kept (`closure_kit.TubeHold`) until a check afresh disagrees
     passes, budget = 0, MAX_BUILT_PASSES
     while passes < budget:
-        state = _pass(inputs, sized_on, anchor_m)
+        state = _pass(inputs, sized_on if is_holding else _unheld(sized_on), anchor_m)
         passes += 1
         stepped = _root_stepped(inputs, state) if passes == 1 else stepped
         if passes == 1 and stepped is not None:
@@ -683,6 +615,17 @@ def _close(inputs: _Inputs) -> ClosedDesign:
             sized_on, anchor_m = heavy.next_built, heavy.anchor_m
             continue
         found = _outcome(states, passes)
+        held = [s for s in (found[1] or states[-2:]) if s.next_built is not None and s.next_built.is_held] if found else []
+        if found is not None and held:  # checked afresh: settled, on the same kit; else the tube is chosen each pass
+            afresh = _checked_afresh(state, inputs.settings) if found[1] is None else None
+            if afresh is not None and _same_kit(state, afresh):
+                return _with_root(_closed_on(inputs, (_result(afresh, afresh.next_built, passes), None), states,
+                                             pin_note), stepped)
+            logger.info("a held tube's state did not hold when checked afresh: the tube is chosen on every pass")
+            is_holding, budget, states = False, passes + MAX_BUILT_PASSES, []
+            sized_on, anchor_m = (state.next_built, state.anchor_m) if afresh is None else (afresh.next_built,
+                                                                                          afresh.anchor_m)
+            continue
         if found is not None:
             return _with_root(_closed_on(inputs, found, states, pin_note), stepped)
         sized_on, anchor_m = state.next_built, state.anchor_m

@@ -3,14 +3,16 @@
 (pod and boom plan Task 13e) to keep that module under its line limit; `closure` re-exports every name."""
 
 import math
-from dataclasses import dataclass, field, replace
-from typing import Final, Mapping, Optional
+from dataclasses import astuple, dataclass, field, replace
+from typing import Final, Mapping, Optional, Sequence
 
 from src.schemas.components import SelectedBOM
+from src.units import MM_PER_M
 from src.schemas.state import AS_BUILT_LEDGER_SOURCE, CADArtifacts, SizingOutput
 from src.tools.aero_cad.payload_fit import pod_size_text
 from src.tools.database.packs import PackPin
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
+from src.tools.fabrication.kit_gate import POD_KEY_DECIMALS
 from src.tools.fabrication.kit_pod import POD_DIAMETER_TOLERANCE_M
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.mission_solver import WIRING_KEY
@@ -126,3 +128,57 @@ def _cap_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM) -> C
                         host.rule_overrides, host.pack_pin)
 
 
+StateKey = tuple[bool, Optional[str], Optional[tuple[float, ...]]]
+@dataclass(frozen=True)
+class ClosureState:
+    """One pass: `sizing` (sized on `sized_on`), its BOM, and the built mass of the kit built from it (`next_built`;
+    None when the kit is refused or does not cover the design; `refusal` says why, or why a flat pod's kit is not
+    ready). `anchor_m` is the pod the growth cap is anchored on (frozen from the first pass)."""
+
+    sizing: SizingOutput
+    bom: SelectedBOM
+    sized_on: Optional[BuiltMass]
+    next_built: Optional[BuiltMass]
+    anchor_m: Optional[float] = None
+    refusal: Optional[str] = None
+    pod_cap_m: Optional[float] = None  # the effective cap of the pod search that built `next_built`
+    kit_model_pod_m: Optional[float] = None  # the pod floor the first pass was re-sized on (kit-structure model)
+
+    @property
+    def key(self) -> StateKey:
+        """(kit yes/no, pack, pod rounded to POD_KEY_DECIMALS: a round one's diameter; a flat one's three sides, the
+        wing's joint and the tail boom's tube, which the next sizing starts from)."""
+        built = self.next_built
+        if built is None:
+            return False, self.sizing.battery_pack_name, None
+        pod, sides = built.pod, (built.pod.width_m,)
+        if not pod.is_round:
+            joint = () if built.wing_joint is None else astuple(built.wing_joint)
+            sides = (pod.width_m, pod.height_m, pod.length_m, *joint, *(built.tail_boom_tube_m or ()))
+        return True, self.sizing.battery_pack_name, tuple(round(side, POD_KEY_DECIMALS) for side in sides)
+
+
+def _pod_text(state: ClosureState) -> str:
+    built = state.next_built
+    return "-" if built is None else f"{built.pod.width_m * MM_PER_M:.1f} mm"
+
+
+def _kit_text(state: ClosureState) -> str:
+    if state.next_built is None:
+        return f"kit no ({state.refusal})"
+    return "kit yes" if state.refusal is None else f"kit yes, not ready ({state.refusal})"
+
+
+def describe_states(states: Sequence[ClosureState]) -> str:
+    """One readable entry per pass: MTOW, kit yes/no (with the refusal), pack and pod."""
+    return "; ".join(f"pass {i}: {s.sizing.mtow_kg:.3f} kg, {_kit_text(s)}, pack {s.sizing.battery_pack_name or '-'}, "
+                     f"pod {_pod_text(s)}" for i, s in enumerate(states, 1))
+
+
+def as_built_kg(state: ClosureState) -> float:
+    """The state's sized MTOW with the items of the kit built from it in place of the ones it was sized with."""
+    if state.next_built is None:
+        raise ValueError("as-built mass: the state built no kit")
+    breakdown = state.sizing.empty_mass_breakdown
+    return state.sizing.mtow_kg + math.fsum(mass - breakdown.get(key, 0.0)
+                                            for key, mass in state.next_built.items.items())
