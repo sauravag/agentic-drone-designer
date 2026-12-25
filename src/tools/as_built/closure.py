@@ -416,16 +416,17 @@ def _cycle_kind(states: Sequence[ClosureState]) -> str:
 def resolve_cycle(states: Sequence[ClosureState], passes: Optional[int] = None) -> ClosedDesign:
     """A closure cycle (spec 8, ruling K-57): the kit if any state's kit builds at its own sized MTOW (`kit_eligible`:
     the cap compares the sized MTOW; the as-built mass is not checked against it), else no kit (the state sized
-    without one). Of several building states, the one whose sized MTOW is closest to its as-built mass, then the
-    heavier; its sizing is reported as is (CYCLE_RESOLVED_KIT_SOURCE). In the loop every kit state is eligible, so
+    without one). Of several building states, a ready kit before one that is cut but not ready (a flat pod's, booked
+    with its `refusal`), then the one whose sized MTOW is closest to its as-built mass, then the heavier; its sizing is reported as is (CYCLE_RESOLVED_KIT_SOURCE). In the loop every kit state is eligible, so
     the no-kit branch is reached only by a period with no kit at all (callers' synthetic states). A note records
     which, with the states."""
     count = len(states) if passes is None else passes
     kind = _cycle_kind(states)
     building = [s for s in states if kit_eligible(s.sizing) and s.next_built is not None]
     if building:
-        state = min(building, key=lambda s: (abs(_gap(s)), -s.sizing.mtow_kg))
-        note = (f"{kind} cycle resolved to the kit: its kit builds at the sized {state.sizing.mtow_kg:.3f} kg, "
+        state = min(building, key=lambda s: (s.refusal is not None, abs(_gap(s)), -s.sizing.mtow_kg))
+        kit = "its kit builds" if state.refusal is None else f"its kit is cut but not ready ({state.refusal})"
+        note = (f"{kind} cycle resolved to the kit: {kit} at the sized {state.sizing.mtow_kg:.3f} kg, "
                 f"as built {as_built_kg(state):.3f} kg ({_gap(state):+.1%}) ({describe_states(states)})")
         return _result(state, state.next_built, count, (note,), CYCLE_RESOLVED_KIT_SOURCE)
     model = next((s for s in states if s.sized_on is None), None)

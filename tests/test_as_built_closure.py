@@ -1,5 +1,6 @@
 """Kit-fix Task 14: the host kit/mass closure at the default wing station (`as_built.closure`)."""
 
+import dataclasses
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -272,6 +273,26 @@ def test_a_cycle_tie_on_the_as_built_gap_resolves_to_the_heavier_state(
     heavy = _building_state(sizing, bom, 8.0, built_wing_kg=2.0)  # +12.5 %
     assert resolve_cycle([light, heavy]).sizing.mtow_kg == 8.0
     assert resolve_cycle([heavy, light]).sizing.mtow_kg == 8.0
+
+
+def test_a_cycle_takes_a_ready_kit_over_one_that_is_not(g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
+    """A flat pod's kit that is cut but not ready is booked with its reason; a ready one is the better end of a cycle,
+    however far its as-built mass is from its sizing."""
+    sizing, bom = g1_model
+    stuck = dataclasses.replace(_building_state(sizing, bom, 4.0, built_wing_kg=1.0), refusal="a key cannot turn")
+    ready = _building_state(sizing, bom, 8.0, built_wing_kg=2.0)
+    for states in ([stuck, ready], [ready, stuck]):
+        resolved = resolve_cycle(states)
+        assert resolved.sizing.mtow_kg == 8.0
+        assert any("resolved to the kit: its kit builds at the sized 8.000 kg" in note for note in resolved.notes)
+
+
+def test_a_cycle_of_kits_none_ready_says_so(g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, bom = g1_model
+    states = [dataclasses.replace(_building_state(sizing, bom, mtow, built_wing_kg=1.0), refusal=f"fault {mtow:g}")
+              for mtow in (4.0, 8.0)]
+    note = next(n for n in resolve_cycle(states).notes if "cycle resolved" in n)
+    assert "its kit builds" not in note and "its kit is cut but not ready (fault 8) at the sized 8.000 kg" in note
 
 
 def test_kit_cycle_with_no_buildable_state_resolves_to_no_kit(fake_states_all_over: list[ClosureState]) -> None:
