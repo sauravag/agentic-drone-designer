@@ -184,7 +184,7 @@ def test_the_motor_stands_on_its_plate_and_the_propeller_on_the_motor() -> None:
 
 def test_the_firewall_is_as_large_as_the_pod_inside_its_cover() -> None:
     size = packed("g1").ply("FW-1a").outline.bounding_box().size
-    assert (size.X, size.Y) == pytest.approx((0.1092, 0.10023), abs=1e-6)
+    assert (size.X, size.Y) == pytest.approx((0.1092, 0.109), abs=1e-6)  # Task 13f: the pod as high as the leg
 
 
 def test_the_load_path_past_the_camera_counts_and_a_motor_off_its_plate_does_not() -> None:
@@ -239,7 +239,7 @@ def test_cheeks_that_do_not_touch_what_they_join_are_no_path(change: str) -> Non
     by = {"short of the former": (-0.001, 0.0, 0.0), "out of the firewall": (0.001, 0.0, 0.0),
           "outside the crutch": (0.0, 0.002, 0.0)}
     changed = others if change == "one missing" else [*others, _moved(cheek, by[change])]
-    assert "the crutch starts 104 mm behind the firewall" in mount_fault(changed, S, motor)
+    assert "the crutch starts 150 mm behind the firewall" in mount_fault(changed, S, motor)  # Task 13f: +46 mm
 
 
 def test_cheeks_need_enough_of_the_crutch_beside_them() -> None:
@@ -248,19 +248,20 @@ def test_cheeks_need_enough_of_the_crutch_beside_them() -> None:
     others = [p for p in parts if p.family != "crutch"]
     assert mount_fault([*others, *(_moved(p, (0.016, 0.0, 0.0)) for p in crutch)], S, motor) is None  # 40.7 mm left
     said = mount_fault([*others, *(_moved(p, (0.018, 0.0, 0.0)) for p in crutch)], S, motor)
-    assert "the crutch starts 122 mm behind the firewall" in said
+    assert "the crutch starts 168 mm behind the firewall" in said
 
 
 # ---------------------------------------------------------------------------------------- the leg and the camera ---
 @pytest.mark.parametrize("case", CASES)
-def test_the_leg_stands_on_the_firewall_clear_of_everything(case: str) -> None:
+def test_the_leg_stands_behind_the_firewall_clear_of_everything(case: str) -> None:
+    """Task 13f: its axis 30 mm behind the firewall's back face, inside the pod."""
     p = packed(case)
     nose_contact = next(c for c in p.result.gear.contacts if c.steerable)
-    assert nose_contact.x_m == pytest.approx(0.050) == nose_leg_x_m(p.layout.pod)
+    assert nose_contact.x_m == pytest.approx(0.060 + 0.006 + 0.030) == nose_leg_x_m(p.layout.pod)
     layout = dataclasses.replace(p.layout, propeller=p.result.propeller)
     assert leg_clashes(p.leg, layout, p.result.components) == ()
-    wall = solids_of(case)["FW-1a"].bounding_box()
-    assert p.leg.front_m == pytest.approx(wall.min.X)
+    wall = solids_of(case)["FW-1b"].bounding_box()
+    assert p.leg.front_m == pytest.approx(wall.max.X)
     # The wire's end, with the leg all the way in; the lower block reaches just under the pod, its screws do not.
     assert p.leg.top_m < wall.max.Z and p.leg.foot_m + 0.011 > wall.min.Z + 0.006
 
@@ -283,7 +284,7 @@ def test_nothing_touches_the_ground_or_the_wheel_on_the_legs_whole_way() -> None
     out, dipped = tip_ground_m(layout, p.result.gear, p.leg)
     main = next(c.x_m for c in p.result.gear.contacts if not c.steerable)
     assert out == pytest.approx(p.result.gear.leg_height_m - 0.1016)
-    assert out - dipped == pytest.approx(0.035 * (main - layout.propeller.x_m) / (main - 0.050)) and dipped >= 0.010
+    assert out - dipped == pytest.approx(0.035 * (main - layout.propeller.x_m) / (main - p.leg.x_m)) and dipped >= 0.010
     assert p.leg.wheel[0][0] - (layout.propeller.x_m + 0.005) > 0.020
     assert p.leg.wheel[1][2] == pytest.approx(p.leg.ground_z_m + 0.040 + 0.035)
     camera = p.part("payload")
@@ -297,8 +298,8 @@ def test_the_gear_is_tall_enough_for_the_spring_and_for_the_tip_with_the_leg_in(
         return gear.leg_height_m
     blunt, pointed = PODS["g1"], dataclasses.replace(PODS["g1"], nose_length_m=0.0)
     assert height(pointed, 0.0) == pytest.approx(0.127)
-    assert height(blunt, 0.0) == pytest.approx(
-        0.5 * 0.10323 + 0.0005 + 0.005 + 0.062 + 0.006 + 0.024 + 0.040)
+    # Task 13f: the spring is inside; under the pod the travel, 5 mm, the crank and the wheel (a small pusher's disc)
+    assert height(blunt, 0.0) >= 0.5 * blunt.height_m + 0.035 + 0.005 + 0.024 + 0.040 - 1e-9  # the formula: test_nose_inside
     tall = height(blunt, 0.0, 0.36)
     assert tall >= 0.180 + 0.010 + 0.035 and tall > height(blunt, 0.0)
 
@@ -306,9 +307,9 @@ def test_the_gear_is_tall_enough_for_the_spring_and_for_the_tip_with_the_leg_in(
 @pytest.mark.parametrize("name, by, said", [
     ("payload", (-0.030, 0.0, 0.0), "leg or its block stands in the camera"),
     ("payload", (-0.008, 0.0, -0.030), "comes within 2 mm of the camera"),
-    ("cruise_motor", (0.020, 0.0, 0.0), "leg or its block stands in the motor"),
-    ("cruise_esc", (0.0, 0.010, 0.0), "leg or its block stands in the speed controller"),
-    ("nose_servo", (0.0, -0.010, 0.0), "leg or its block stands in the steering servo")])
+    ("cruise_motor", (0.070, 0.0, 0.0), "leg or its block stands in the motor"),  # Task 13f: into the leg's bay
+    ("cruise_esc", (0.040, 0.0, 0.0), "leg or its block stands in the speed controller"),
+    ("nose_servo", (0.040, 0.0, 0.0), "leg or its block stands in the steering servo")])
 def test_what_stands_in_the_legs_way_is_named(name: str, by: tuple[float, float, float], said: str) -> None:
     p = packed("g1")
     item = p.part(name)
@@ -425,13 +426,14 @@ def test_a_wire_or_a_spring_that_does_not_hold_leaves_the_kit_not_ready(monkeypa
 # ------------------------------------------------------------------------------------------------- the steering ---
 @pytest.mark.parametrize("case", CASES)
 def test_the_wheel_is_steered_by_its_own_servo(case: str) -> None:
-    """A placed part with its mass, a shelf, a lead and a check; its rod runs level to the arm in the lower block."""
+    """A placed part with its mass, a shelf, a lead and a check; its rod runs level to the arm in the block, through
+    the firewall (Task 13f)."""
     p = packed(case)
     servo, shelf = p.part("nose_servo"), solids_of(case)["NV-1"].bounding_box()
     assert servo.mass_kg == pytest.approx(0.009) and servo.x_max == pytest.approx(0.060)
     low = servo.center_m[2] - 0.5 * servo.size_m[2]
     assert shelf.max.X == pytest.approx(0.066) and low < shelf.min.Z < low + servo.size_m[2]
-    arm = p.leg.foot_m + 0.011
+    arm = p.leg.foot_m + 0.021  # the middle of the arm's slot
     assert 0.0 < servo.center_m[2] - 0.5 * servo.size_m[2] - arm < 0.006
     assert any("nose_servo" in str(run) for run in p.result.wiring)
     check = next(c for c in p.kit.nose.checks if c.name == "the steering servo")
@@ -439,14 +441,16 @@ def test_the_wheel_is_steered_by_its_own_servo(case: str) -> None:
     assert any(e.label == "nose steering" and e.mass_kg > 0.0 for e in p.kit.extras)
 
 
-def test_the_pitot_goes_through_the_cowl_beside_the_leg() -> None:
+def test_the_pitot_goes_through_the_cowl_clear_of_the_leg() -> None:
+    """Task 13f: the leg stands behind the firewall; the pitot's tube ends 4 mm behind it, short of the coil, even in
+    the pod's middle."""
     p = packed("g1_vtail")
     tube = pitot_tube(p.result.components, p.layout)
-    assert tube is not None and tube[1][0] > 0.066
+    assert tube is not None and tube[1][0] > 0.066 and tube[1][0] < p.leg.x_m - 0.025
     assert leg_clashes(p.leg, p.layout, p.result.components) == ()
     probe = p.part("pitot")
     middle = dataclasses.replace(probe, center_m=(probe.center_m[0], 0.0, 0.0))
-    assert "stands in the pitot tube" in " ".join(leg_clashes(p.leg, p.layout, [middle]))
+    assert "stands in the pitot tube" not in " ".join(leg_clashes(p.leg, p.layout, [middle]))
     hole = [w.bounding_box() for w in p.ply("FW-1a").outline.inner_wires() if w.bounding_box().size.X < 0.006
             and w.bounding_box().size.Y > 0.0035]
     assert any(h.center().X == pytest.approx(-0.025, abs=1e-4) for h in hole)
@@ -477,7 +481,7 @@ def test_the_cheeks_bending_by_hand(case: str) -> None:
     cheek = solids_of(case)["NC-R"].bounding_box()
     front = cheek.min.X + 0.006  # behind the firewall
     x = front + (59.5 / 60.0) * (cheek.max.X - front)
-    moment = slap.up_n * (x - 0.050) + slap.along_n * abs(alone.leg.axle_z_m)
+    moment = slap.up_n * (x - alone.leg.x_m) + slap.along_n * abs(alone.leg.axle_z_m)
     modulus = 2.0 * 0.003 * 0.070**2 / 6.0 * (1.0 - (3.0 / 70.0) ** 3)  # both, less the notch
     pressed = 0.5 * slap.along_n / (0.067 * 0.003)
     found = _found(case, alone, has_camera=False)["the cheeks NC-R and NC-L bent"]
@@ -500,7 +504,7 @@ def test_the_firewalls_bending_by_hand() -> None:
     """Running in: the whole aircraft on the two sides of the motor's box, 17.5 mm beside the middle; the holes taken
     off."""
     loads = dataclasses.replace(_loads("g1"), wheel=(), leg=None)
-    free, height = 2.0 * (0.0546 - 0.003), 0.10023 - 0.022
+    free, height = 2.0 * (0.0546 - 0.003), 0.109 - 0.022
     moment = 0.5 * loads.run_in_n * (0.5 * free - 0.0175)
     ratio = 1.5 * 6.0 * moment / (height * 0.006**2) / 50.9e6
     assert _found("g1", loads)["the firewall bent"].ratio == pytest.approx(ratio, rel=0.01)
@@ -547,7 +551,7 @@ def test_the_corner_blocks_that_hold_the_cheeks_square(case: str) -> None:
 
 
 def test_the_buckling_of_a_cheek_by_hand() -> None:
-    limit = math.pi**2 * 6.8e9 * 0.070 * 0.003**3 / 12.0 / 0.104**2
+    limit = math.pi**2 * 6.8e9 * 0.070 * 0.003**3 / 12.0 / 0.150**2  # Task 13f: the camera 46 mm further back
     found = _found("g1", _loads("g1"))["the cheeks buckled beside the camera"]
     assert found.ratio == pytest.approx(1.5 * _loads("g1").run_in_n / 2.0 / limit, rel=1e-3)
 
@@ -601,8 +605,8 @@ def test_a_nose_too_weak_says_so_in_the_kits_fault() -> None:
 def test_the_sheet_says_how_the_nose_is_built_and_what_is_not_checked(case: str) -> None:
     kit = packed(case).kit
     (note,) = [n for n in kit.notes if n.startswith("The nose:")]
-    for words in ("its outline an ellipse", "Leave the belly's cover open from 75 to 170 mm", "every check passes",
-                  "Not checked: whether the air", "two nylon blocks", "turns that give", "N/mm", "35 mm of travel",
+    for words in ("its outline an ellipse", "Leave the belly's cover open from 121 to 216 mm", "every check passes",
+                  "Not checked: whether the air", "a nylon block", "turns that give", "N/mm", "35 mm of travel",
                   "rod with a clevis at each end joins the arm",
                   "there are 97 mm" if case == "g1" else "there are 101 mm",
                   "one so wide does not fit"):
@@ -675,7 +679,7 @@ def test_the_search_ends_on_a_blunt_pod_whose_kit_is_ready(case: str) -> None:
     sizing, bom = contents_design(case)
     found = kit_pod(sizing, bom, S)
     assert found.pod.has_blunt_nose
-    assert found.pod.length_m == pytest.approx({"g1": 0.725, "g1_vtail": 0.745}[case], abs=1e-3)
+    assert found.pod.length_m == pytest.approx({"g1": 0.771, "g1_vtail": 0.791}[case], abs=1e-3)  # +46: the leg
     assert (found.pod.width_m, found.pod.height_m) == pytest.approx((PODS[case].width_m, PODS[case].height_m), abs=2e-4)
     assert found.refusal is None
     layout = default_station_layout(on_pod(sizing, found.pod), bom, found.pod, S)
@@ -694,5 +698,5 @@ def test_the_leg_s_sheet_sizes_the_seats_holes_as_they_are_drawn(case: str) -> N
     assert f"a hole of {wire + 1.0:.1f} mm for the wire" in bought["upper spring seat"]
     assert f"a hole of {wire + 0.2:.1f} mm for the wire" in bought["lower spring seat"]
     for words in ("ream", "Polish the wire where it slides with fine emery cloth, and grease it lightly.",
-                  "look at it and at the two centring rings before each flight"):
+                  "Look at the collar's solder and at the two centring rings before each flight"):
         assert words in note, words

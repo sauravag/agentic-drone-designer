@@ -50,12 +50,13 @@ def _block(leg: NoseLeg, wire_m: float) -> str:
             "for the steering rod")
 
 
-def _plate(leg: NoseLeg, spring: LegSpring) -> str:
+def _plate(leg: NoseLeg, spring: LegSpring, wire_m: float) -> str:
     under = leg.plate_m(spring.free_m, strength.PRELOAD_M)
     return (f"(3) Glue {PLATE[0]} and {PLATE[1]} face to face, then glue them on edge to the firewall's back face and "
             f"to both sides of the pod, level, their underside {_mm(under - leg.foot_m)} mm above the block's foot. "
             f"Screw the upper seat under them, a disc {_mm(spring.seat_m, 1)} mm across and {_mm(UPPER_SEAT_M)} mm "
-            "thick, its middle over the wire, with two M3 x 8 countersunk screws, and glue the plywood ring "
+            f"thick with a hole of {_mm(wire_m + 2.0 * parts.CLEAR_M, 1)} mm for the wire, its middle over the wire, "
+            "with two M3 x 8 countersunk screws, and glue the plywood ring "
             f"{strength.RING_PREFIX}1 under it")
 
 
@@ -79,7 +80,8 @@ def _spring(leg: NoseLeg, spring: LegSpring, wire_m: float) -> str:
 
 
 def _steering() -> str:
-    return ("(5) A 1.5 mm rod with a clevis at each end joins the arm, through the firewall's hole, to the servo on "
+    return ("(5) Look at the collar's solder and at the two centring rings before each flight. "
+            "A 1.5 mm rod with a clevis at each end joins the arm, through the firewall's hole, to the servo on "
             f"NV-1: at the servo it goes in the hole {_mm(parts.ROD_AT_M)} mm from the middle of its shaft, with the "
             "servo's arm at mid travel pointing back like the leg's. Set the servo to "
             f"{parts.STEER_DEG:.0f} degrees each way. How the spring is changed in the finished pod is not worked "
@@ -88,7 +90,7 @@ def _steering() -> str:
 
 def leg_words(leg: NoseLeg, spring: LegSpring, wire_m: float, drag_share: float) -> str:
     risen, locks = strength.friction_rise(leg, drag_share)
-    steps = (_wire(leg, wire_m), _block(leg, wire_m), _plate(leg, spring), _spring(leg, spring, wire_m), _steering())
+    steps = (_wire(leg, wire_m), _block(leg, wire_m), _plate(leg, spring, wire_m), _spring(leg, spring, wire_m), _steering())
     return (f" The nose wheel's leg, inside the pod, {_mm(leg.x_m)} mm behind the front of the cowl. "
             f"{'. '.join(steps)}. Polish the wire where it slides with fine emery cloth, and grease it lightly. The "
             f"bushings' maker gives a friction of up to {strength.FRICTION}, and with that it is checked: it raises "
