@@ -59,6 +59,8 @@ def test_the_coil_rests_on_both_seats_and_touches_nothing_else(case: str, up_m: 
     for name, solid in parts.items():
         assert name == "spring" or common_m3(coil, solid) < 1e-13, name
     for name, solid in solids_of(case).items():
+        if name.startswith("NR-"):  # the leg's own rings, cut with the kit: drawn with the leg as it moves
+            continue
         for own in ("spring", "upper seat", "lower seat", "collar", "wire", "wheel", "pin", "clamp"):
             assert common_m3(parts[own], solid) < 1e-13, (own, name)
     pod = p.layout.pod
@@ -422,7 +424,7 @@ def test_the_sheet_says_what_the_builder_must_not_do(case: str) -> None:
                   "a clevis at each end", "grease it lightly", "rings"):
         assert words in said, words
     bought = _bought(case)
-    assert "2 rings" in bought["spring rings"].words and _loads(case).spring.ring.name in bought["spring rings"].words
+    assert "2 rings" in bought["spring rings"].words and "NR-1 and NR-2" in bought["spring rings"].words
     assert "thread lock" in bought["nose steering"].words
 
 

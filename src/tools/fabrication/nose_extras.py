@@ -16,7 +16,8 @@ from src.tools.aero_cad.nose_gear import BLOCK_WIDTH_M, CRUISE_ESC_NAME, CRUISE_
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit import BoughtPart
 from src.tools.fabrication.nose_leg_parts import CLEAR_M, FIT_M, PIN_LENGTH_M, leg_solids
-from src.tools.fabrication.nose_leg_strength import (BUSHINGS, COLLAR_M, SEAT_KG_M3, STEEL_KG_M3, LegSpring,
+from src.tools.fabrication.nose_leg_strength import (BUSHINGS, COLLAR_M, RING_PREFIX, SEAT_KG_M3, STEEL_KG_M3,
+                                                     LegSpring,
                                                      bend_radius_m)
 from src.tools.gear import NOSE_COLLAR_M
 
@@ -92,11 +93,11 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
         _drawn("lower spring seat", solids["lower seat"], SEAT_KG_M3,
                f"1 disc {seat_words} and {nose_gear.LOWER_SEAT_M * 1e3:.0f} mm thick, with a hole of "
                f"{(wire_m + 2.0 * FIT_M) * 1e3:.1f} mm for the wire"),
-        BoughtPart("spring rings", 2.0 * SEAT_KG_M3 * solids["upper ring"].volume,
+        BoughtPart("spring rings", 0.0,
                    (leg.x_m, 0.0, leg.foot_m - nose_gear.UPPER_SEAT_M - 0.5 * spring.free_m),
                    (ring, ring, spring.free_m),
-                   f"2 rings {ring_high * 1e3:.0f} mm high, sawn off an aluminium tube of {spring.ring.name}, "
-                   f"{ring * 1e3:.1f} mm across and {bore * 1e3:.1f} mm inside, for the 2 discs"),
+                   f"2 rings {RING_PREFIX}1 and {RING_PREFIX}2 cut with the kit from its plywood, {ring * 1e3:.1f} mm "
+                   f"across and {bore * 1e3:.1f} mm inside, for the 2 discs: epoxy and a sheet of emery cloth"),
         BoughtPart("nose leg bushings", BUSHING_KG_M3 * 2.0 * solids["upper bushing"].volume, (leg.x_m, 0.0, middle),
                    (BUSHINGS[wire_m].flange_m, BUSHINGS[wire_m].flange_m, leg.bearing_m),
                    f"2 flange bushings igus iglidur G {BUSHINGS[wire_m].name} for {wire_m * 1e3:.0f} mm wire"),

@@ -381,6 +381,7 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
     pin = strength.pin_ratio(SERVO_TORQUE_NM, loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1], settings)
     peak = loads.spring.peak_n
     bushings = strength.bushing_ratio(loads.leg, loads.wire.wire_m, LANDING_DRAG * loads.wheel[-1].up_n, settings)
+    fit, lip, glue = strength.ring_ratios(loads.spring, settings)
     return [TabCheck("the bushings of the nose leg pressed", bushings, SLAP, peak),
             TabCheck("the upper seat of the nose leg's spring bent", upper, SLAP, peak),
             TabCheck("the lower seat of the nose leg's spring bent", lower, SLAP, peak),
@@ -388,6 +389,9 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
             TabCheck("the steering pin bent", pin, "the servo pushing with all it has",
                      SERVO_TORQUE_NM / strength.PIN_AT_M),
             TabCheck("the nose leg's spring", loads.spring.ratio, SLAP, loads.spring.peak_n),
+            TabCheck("the nose spring's rings fit inside the coil", fit, SLAP, peak),
+            TabCheck("the nose spring's rings hold the coil's end", lip, SLAP, peak),
+            TabCheck("the glue of the nose spring's rings to their seats", glue, SLAP, peak),
             TabCheck("the nose leg's wire bent", loads.wire.bent, SLAP, loads.spring.peak_n),
             TabCheck("the nose leg's wire buckled", loads.wire.buckled, SLAP, loads.spring.peak_n),
             TabCheck("the steering servo", settings.safety_factor * wheel_nm / SERVO_TORQUE_NM,
@@ -575,6 +579,17 @@ def _loads_with_its_own_mass(sizing: SizingOutput, layout: AircraftLayout, compo
     return loads
 
 
+def ring_parts(leg: NoseLeg, spring: strength.LegSpring) -> tuple[KitPart, KitPart]:
+    """The spring's two centring rings, cut from the kit's plywood: on the upper seat's underside and on the lower
+    seat, with the leg out (`nose_leg_parts.leg_solids`)."""
+    across, bore, high = spring.ring_m
+    face = bd.Face(bd.Wire([bd.Edge.make_circle(0.5 * across)]), [bd.Wire([bd.Edge.make_circle(0.5 * bore)])])
+    upper = leg.foot_m - UPPER_SEAT_M - high
+    lower = leg.foot_m - UPPER_SEAT_M - spring.free_m + strength.PRELOAD_M
+    return tuple(KitPart(f"{strength.RING_PREFIX}{k}", nose.FAMILY, face, bd.Location((leg.x_m, 0.0, z)))
+                 for k, z in ((1, upper), (2, lower)))  # type: ignore[return-value]
+
+
 def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
               settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` with the report on its blunt nose; any other kit as it is."""
@@ -594,4 +609,6 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
     said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m, pitot_tube(components, layout))
-    return dataclasses.replace(kit, nose=MountReport(found, tuple(faults)), extras=bought, notes=(said, *kit.notes))
+    rings = () if loads.leg is None or loads.spring is None else ring_parts(loads.leg, loads.spring)
+    return dataclasses.replace(kit, parts=(*kit.parts, *rings), nose=MountReport(found, tuple(faults)), extras=bought,
+                               notes=(said, *kit.notes))
