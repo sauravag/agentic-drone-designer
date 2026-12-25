@@ -24,7 +24,9 @@ inputs are the same. Its key holds the content of every file under `src/` and `d
 Python and package versions, the closure's inputs (the catalogue by its rows), the app's environment variables and
 its loggers' levels. It is neither read nor written while a test has patched anything in `src` (bar the round-pod
 switch, which is in the key), nor after a test clears the closure cache in its own body. A run ends with
-`closure cache: N read, N stored, N closed live under a patch`.
+`closure cache: N read, N stored, N closed live under a patch`; a run that lost the cache says so apart, at the end
+of that line (`OFF from the moment src/ or data/ changed: N closed live ...`) or instead of it (`OFF for this run (app code was
+imported before the digest ...)`). `.DS_Store` and sqlite `-journal`/`-wal`/`-shm` files are not watched.
 
 - **Editing src/ during a run is safe:** the digest is taken as conftest loads, before any app module, and taken again
   before every read and write; once it differs, that session reads and stores nothing more.
