@@ -8,6 +8,7 @@ Where this one is not, the whole search follows (`kit_pod`). It builds on the tu
 pod's own rule; where that tube is why it was refused, it is asked again with the chosen one."""
 
 import dataclasses
+import functools
 import logging
 from dataclasses import dataclass
 from typing import Final, Optional, Sequence
@@ -34,6 +35,7 @@ from src.tools.sizing.wing_seat import WingJoint
 
 logger = logging.getLogger(__name__)
 CLEAR_M: Final[float] = COMPONENT_GAP_M - 1e-9
+CHOICE_CACHE_SIZE: Final[int] = 64
 NO_BAY_NOTE: Final[str] = ("The kit was weighed without its avionics bay: there is no place for it beside the battery "
                            "with the wing at its default station. The CAD step must find one")
 
@@ -96,6 +98,26 @@ def _is_clear(a: PlacedComponent, b: PlacedComponent) -> bool:
 
 
 def _choice(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
+            settings: FabricationSettings) -> tuple[BoomChoice, Optional[str]]:
+    """The tube and the kit on `pod` (`_chosen`), each once: a closure asks the same pod again within a pass and when a
+    cycle repeats a pass (a g1_vtail run built 12 of its 32 kits a second time). Its refusals are kept too."""
+    kept = _kept_choice(sizing.model_dump_json(), bom.model_dump_json(), pod, settings.model_dump_json())
+    if isinstance(kept, Exception):
+        raise kept
+    return kept
+
+
+@functools.lru_cache(maxsize=CHOICE_CACHE_SIZE)
+def _kept_choice(sizing_json: str, bom_json: str, pod: PodShape,
+                 settings_json: str) -> tuple[BoomChoice, Optional[str]] | Exception:
+    sizing, bom = SizingOutput.model_validate_json(sizing_json), SelectedBOM.model_validate_json(bom_json)
+    try:
+        return _chosen(sizing, bom, pod, FabricationSettings.model_validate_json(settings_json))
+    except (KitUnavailable, PusherBoomClearanceError) as exc:  # TailBoomRefusal among them
+        return exc
+
+
+def _chosen(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
             settings: FabricationSettings) -> tuple[BoomChoice, Optional[str]]:
     layout = default_station_layout(sizing, bom, pod, settings)
     parts, note = with_avionics(sizing, bom, layout, default_station_parts(sizing, bom, layout, settings), settings)

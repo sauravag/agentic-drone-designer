@@ -96,3 +96,27 @@ def test_a_blunt_noses_propeller_is_the_same_for_the_layout_and_the_packing(tmp_
 
 def sizing_has_blunt_nose(sizing: SizingOutput) -> bool:
     return sized_pod(sizing).has_blunt_nose
+
+
+def test_the_pusher_mount_takes_the_runs_own_plate() -> None:
+    """Review of fix round 2: the mount was sized on the default plate whatever the run's sheet."""
+    sizing, bom = _design("g1_vtail")
+    ten_inch = next(p for p in catalog_rows("propellers") if p.name == "Carbon cruise prop 10x8in")
+    hub = [layout_from_sizing(sizing, 0.30, propeller_diameter_m=ten_inch.diameter_m, plate_m=plate).propeller.x_m
+           for plate in (0.003, 0.006)]
+    assert hub[1] - hub[0] == pytest.approx(0.003, abs=1e-12)
+
+
+# ------------------------------------------------------------------------------------------------ run time ---
+def test_the_same_closure_kit_is_built_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A g1_vtail run from the picker built 32 kits, 12 of them the same kit again (fix round 3's profile)."""
+    sizing, bom = _design("g1")
+    pod = sized_pod(sizing)
+    built: list[int] = []
+    real = closure_kit.build_kit
+    monkeypatch.setattr(closure_kit, "build_kit", lambda *a, **k: built.append(1) or real(*a, **k))
+    closure_kit._kept_choice.cache_clear()
+    first = closure_kit._choice(sizing, bom, pod, S)
+    once = len(built)
+    again = closure_kit._choice(sizing.model_copy(), bom.model_copy(), pod, S)
+    assert again == first and len(built) == once > 0

@@ -49,6 +49,9 @@ def _fresh_spar_choice_cache() -> None:
     choice = sys.modules.get("src.tools.fabrication.spar_choice")
     if choice is not None:
         choice.clear_spar_choice_cache()
+    kits = sys.modules.get("src.tools.fabrication.closure_kit")  # a test may patch what a cached kit was built with
+    if kits is not None:
+        kits._kept_choice.cache_clear()
 
 
 @pytest.fixture(autouse=True, scope="module")
