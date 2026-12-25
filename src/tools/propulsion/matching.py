@@ -30,7 +30,7 @@ from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_pre
 from src.tools.database.packs import LOADED_MIN_V_CELL, PackLimitError, bus_window_v, cell_current_a
 from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.ampacity import WiringError
-from src.tools.propulsion.match_result import assemble_match, peak_power_w
+from src.tools.propulsion.match_result import assemble_match, pack_estimate, peak_power_w
 from src.tools.propulsion.match_search import (
     MOTOR_OVERSIZE_FACTOR, PROP_OVERSIZE_FACTOR, RULE_MODEL, RULE_OVERSIZE, Bus, Drive, Motor, Option, Rejection,
     drive_for, hardest_ideal_w, option_at, propeller_shafts,
@@ -284,8 +284,13 @@ def _current_limited_kg(context: MatchContext, options: tuple[Option, ...], cell
 def _set_objective_kg(context: MatchContext, c: Option, lo: Optional[Option], bus: Bus,
                       cells: tuple[Cell, ...]) -> float:
     """Hardware + continuous storage: the priced energy, or the current-limited pack mass when that is heavier
-    (rulings K-8, K-13: continuous, no string rounding)."""
+    (rulings K-8, K-13: continuous, no string rounding); with `storage_as_bought`, the rounded pack instead."""
     options: tuple[Option, ...] = (c,) if lo is None else (c, lo)
+    if context.storage_as_bought and not context.is_hybrid:
+        try:
+            return sum(o.hardware_kg for o in options) + pack_estimate(context, options, cells)[1].mass_kg
+        except PackLimitError:  # no whole pack of this class holds it: never the pick
+            return math.inf
     energy_kg: float = sum(o.storage_kg for o in options) + _hotel_kg(context, bus)
     storage_kg: float = max(energy_kg, _current_limited_kg(context, options, cells))
     return sum(o.hardware_kg for o in options) + storage_kg

@@ -83,6 +83,9 @@ class MatchContext:
     # The wire a matched set needs on this airframe (sizing's estimate, `electrical.wiring_estimate`): the ranking adds
     # it, so that a lower voltage pays for its heavier wire. None: not counted (round pods, until the re-baseline).
     wiring_kg: Optional[Callable[[PropulsionMatch], float]] = field(default=None, compare=False)
+    # Rank on the pack that will be bought (`match_result.pack_estimate`: whole strings of the class's cells) instead
+    # of storage without rounding (K-8). Flat pods only, until the re-baseline; never a hybrid's buffer.
+    storage_as_bought: bool = False
 
     def __post_init__(self) -> None:
         names: list[str] = [p.name for p in self.points]
