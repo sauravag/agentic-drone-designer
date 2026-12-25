@@ -175,3 +175,31 @@ closure takes turns between 6S4P (3.936 kg) and 6S5P (4.033 kg).
 Round designs keep their results. Had they ranked on the pack bought and its wire (whole closures, same knobs):
 g1_epp_hand 3.796 -> 3.920 kg, g1_hand 4.417 -> 4.235 kg (no kit: no stock tube fits its wing), g2 26.07 -> 25.19,
 g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before; the wire moves it).
+
+## Task 13e: steady and quick (2026-12-25)
+
+- **The battery rule (the user, 2026-12-25):** a flat design is offered 4S and 6S up to 5 kg, 6S and 12S to 10 kg, 12S
+  above (`propulsion.series_offer`, basis: the battery survey of the same day); among them the lightest hardware + pack
+  as bought + wire, as before. `all_series_counts` (rule-only, hidden from the agent) switches every count back on.
+  The class is the closure's own weight, held once a pass crosses into another class (`battery_class_kg`).
+- **The pin holds:** a closure whose passes take turns between packs pins the pack that holds the most energy, whole
+  (cell, series, strings); the matcher is offered its series and its cell's class alone, and the pack gains a string
+  only where it no longer holds. A pinned run that still cycles says what still takes turns.
+- **The root step:** a flat design refused "no stock tube fits the wing" on its first pass is stepped by the critic's
+  0.03 to the first root where that refusal is gone, before any kit pass; the run's notes say so. g1: 1.00 -> 1.03.
+- **The tube chosen once:** the tail boom's tube is kept while the arm, the boom root's moment and twist and the pod's
+  length stay within 5 % (`TUBE_HOLD_TOL`, a stand-in that sets only how often it is chosen); the settled state is
+  built again with the tube chosen afresh and must be the same kit, else the closure chooses it every pass.
+- **Moved by the rule:** the 4 h hybrid g1 (a flat design at ~9 kg) takes 12S, 8.938 kg, not 8S, 8.313 kg
+  (`test_propulsion_matching::test_g1_class_hybrid_fallback_matches_a_powertrain`, updated in Task 13e).
+- **What the rule will do to the round designs at the re-baseline (Task 17)** (each design's first sizing, the rule
+  forced on; whole closures not run): g1_epp_hand 3S4P 2.439 kg -> 21700 4S2P 2.243 kg; g1_hand 4S8P, g2 12S20P and
+  g2_vtail 12S19P unchanged; **g3 no longer closes**: its hybrid bus is 49S and over 10 kg the rule offers 12S alone
+  (electric: mass spiral; hybrid: no set meets every rule). The rule needs a ruling for hybrids and high-voltage buses
+  before it reaches round designs.
+- **Round closures keep Task 13a's pin**: the whole-pack pin is the flat designs'; on g1_epp_hand it caught a kit/no-kit
+  cycle of two cells and the run grew to 7.1 kg. The six round closures are byte for byte those of `fd2f637d`.
+- **g1_vtail, not ready at the default root:** with the bay behind the camera and the battery behind the wing box, the
+  wing bolts get their own hatch, which starts 8.5 mm (the nut strip's lap) behind F-03, the aft socket former (x = 313
+  mm, aft face 316 mm); the bolt is at 320.1 mm, its 7 mm washer from 316.6 mm: the opening (from 324.5 mm) misses it
+  by 4.4 mm at the bolt's centre. A kit rule for a ruling (report, Task 13e).
