@@ -285,21 +285,24 @@ def parasite_drag_coefficient(
     rotor_diameter_m: float,
     wing_profile_delta: float = 0.0,
     camera_open_m2: float = 0.0,
+    gear_drag_m2: float = 0.0,
 ) -> float:
     """CD0 referenced to wing area: lifting surfaces + fuselage + boom tubes + stopped lift rotors, times misc
     factor. The booms see the fuselage's Reynolds number per metre, applied to their own length.
     `wing_profile_delta` is the blended root's addition to the wing's profile drag (`wing_profile_drag_delta`,
     referenced to the wing area; the tails keep the base polar). `camera_open_m2`: how much of a camera stands out of a
-    flat pod (`camera_fit.camera_open_m2`), outside that factor (`camera_drag_area_m2`)."""
+    flat pod (`camera_fit.camera_open_m2`), outside that factor (`camera_drag_area_m2`). `gear_drag_m2`: the landing
+    gear's drag area in the open (`gear_drag.sizing_gear_drag_m2`), outside that factor too, which names no gear."""
     lifting: float = profile_cd * (wing_area_m2 + tail_area_m2) / wing_area_m2 + wing_profile_delta
     fuselage: float = fuselage_drag_ratio(pod, fuselage_reynolds, wing_area_m2)
     reynolds_per_m: float = fuselage_reynolds / pod.length_m
     boom_drag: float = sum(boom_drag_area_ratio(b, reynolds_per_m, wing_area_m2) for b in booms)
     rotors: float = rotor_count * STOPPED_ROTOR_DRAG_COEFF * rotor_diameter_m**2 / wing_area_m2
     clean: float = lifting + fuselage + boom_drag + rotors
+    gear: float = gear_drag_m2 / wing_area_m2
     if camera_open_m2 <= 0.0:
-        return MISC_DRAG_FACTOR * clean
-    return MISC_DRAG_FACTOR * clean + camera_drag_area_m2(camera_open_m2, clean * wing_area_m2) / wing_area_m2
+        return MISC_DRAG_FACTOR * clean + gear
+    return MISC_DRAG_FACTOR * clean + camera_drag_area_m2(camera_open_m2, clean * wing_area_m2) / wing_area_m2 + gear
 
 
 def lift_to_drag(cl: float, cd0: float, k: float) -> float:

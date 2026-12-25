@@ -18,14 +18,20 @@ the coil is chosen with the wire, from the least that keeps its ring off the ste
 is taken (`fitted_kg`). The coil goes over a centring ring with RING_SLACK_M to either side; the rings are cut by the
 laser from the kit's 3 mm plywood to fit any coil (`RING_PREFIX`), and are checked (`ring_ratios`)."""
 
+from __future__ import annotations
+
 import math
 from dataclasses import dataclass
-from typing import Final, Sequence
+from typing import TYPE_CHECKING, Final, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.load_case_basis import PLY_ROLLING_SHEAR_ALLOW_PA
-from src.tools.aero_cad.nose_gear import UPPER_SEAT_M, NoseLeg
 from src.tools.gear import NOSE_COLLAR_M, NOSE_LEG_TRAVEL_M, NOSE_SEATS_M, NOSE_SPRING_ROOM_M
+
+if TYPE_CHECKING:  # the CAD kernel stays out of sizing, which counts the spring's drag (`gear_drag`)
+    from src.tools.aero_cad.nose_gear import NoseLeg
+
+UPPER_SEAT_M: Final[float] = NOSE_SEATS_M[0]  # `aero_cad.nose_gear.UPPER_SEAT_M`
 
 MUSIC_WIRE_PA: Final[tuple[tuple[float, float], ...]] = ((0.0045, 1680e6), (0.005, 1650e6), (0.006, 1600e6),
                                                          (0.007, 1550e6))

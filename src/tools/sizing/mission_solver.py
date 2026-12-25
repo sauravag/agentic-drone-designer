@@ -42,6 +42,7 @@ from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
 from src.tools.database.packs import PackLimitError, class_cells, lightest_pack, rounded_packs
 from src.tools.gear import NOSE_LEG_SHARE, GearGeometry, cuts_nose_leg
+from src.tools.gear_drag import sizing_gear_drag_m2
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
                                               PropulsionMatchError)
 from src.tools.sizing.built_mass import BuiltMass
@@ -273,6 +274,9 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
         reynolds_number(rho_c, req.cruise_speed_ms, pod.length_m, mu_c),
         booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d, wing_profile_delta=root_delta,
         camera_open_m2=0.0 if design.pod_pass is None else design.pod_pass.camera_open_m2,
+        gear_drag_m2=sizing_gear_drag_m2(resolved_launch_method(req), sizing_gear(
+            geom, spec, resolved_launch_method(req), _propeller_diameter_m(design)), pod, mtow, req.cruise_speed_ms,
+            rho_c, mu_c),
     )
     cd0 += p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured drag-area gap (0 unless VSPAERO booked one)
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms

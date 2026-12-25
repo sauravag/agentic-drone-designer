@@ -46,9 +46,10 @@ from src.tools.aero_cad.stability import (
     VspaeroCases,
     derive_stability,
 )
-from src.tools.sizing.aero_model import (MISC_DRAG_FACTOR, camera_drag_area_m2, corner_drag_factor,
+from src.tools.sizing.aero_model import (MISC_DRAG_FACTOR, air_properties, camera_drag_area_m2, corner_drag_factor,
                                          nose_drag_area_m2, surface_drag_factor,
                                          with_surface_drag_factor)
+from src.tools.gear_drag import layout_gear_drag_m2
 from src.tools.sizing.pod_shape import PodSection
 from src.tools.sizing.topology import surface_laminar_fraction
 
@@ -612,6 +613,8 @@ def analyse_layout(layout: AircraftLayout, sizing: SizingOutput, cruise_altitude
     if camera_open_m2 > 0.0:
         others_m2: float = clean * sizing.wing_area_m2 / MISC_DRAG_FACTOR
         cd0 += camera_drag_area_m2(camera_open_m2, others_m2) / sizing.wing_area_m2
+    _, mu = air_properties(cruise_altitude_m, temperature_offset_c)  # the landing gear in the open, as sizing books it
+    cd0 += layout_gear_drag_m2(layout, sizing, cond.vinf_ms, cond.rho, mu) / sizing.wing_area_m2
     fused: str = ensure_whole_oml(model, layout, step)
     if sizing.cl_cruise is None:
         raise AeroAnalysisError("the sizing record predates the same-CL L/D check; re-run the sizing")
