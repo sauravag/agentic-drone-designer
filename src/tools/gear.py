@@ -59,6 +59,10 @@ CG_HEIGHT_BASIS: Final[str] = (
     "stand-in, 2026-12-25: the gear knows no height of the centre of gravity, so it is taken a quarter of the pod's "
     "height above the pod's axis. The packed test designs put it 6 to 8 mm below the axis without the wing, which sits "
     "on top and raises it by about 10 mm: on the safe side")
+TRACK_CAP_BASIS: Final[str] = (
+    "design choice, 2026-12-25 (Task 13f): the track is narrowed from today's 0.15 of the span a side, never widened "
+    "past it. Where 55 degrees needs more, the gear keeps 0.15 and its overturn angle is reported as a fault; near "
+    "the CG's limit the rule would ask for tracks of metres, which no leg can reach")
 ROLL_CLEAR_DEG: Final[float] = 5.0
 ROLL_CLEAR_BASIS: Final[str] = (
     "the same slides, 'Tip-over criteria - 2', item 16: the gear 'must also be long enough that the aircraft can roll "
@@ -203,13 +207,19 @@ def _overturn_track_m(x_nose_m: float, x_main_m: float, x_cg_m: float, height_m:
     return least * (x_main_m - x_nose_m) / math.sqrt(ahead**2 - least**2)
 
 
-def _track_m(inputs: GearInputs, x_main_m: float, height_m: float) -> float:
-    """MAIN_GEAR_TRACK_FRACTION of the span a side; on a runway aircraft the narrowest within OVERTURN_DEG, not under
-    MIN_TRACK_FRACTION (and today's where no track gets within it)."""
-    if inputs.launch != "runway":
-        return MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m
+def _overturn_need_m(inputs: GearInputs, x_main_m: float, height_m: float) -> Optional[float]:
+    """The narrowest track a side within OVERTURN_DEG; None when none as narrow as today's is (TRACK_CAP_BASIS)."""
     needed = _overturn_track_m(nose_leg_x_m(inputs.pod), x_main_m, inputs.x_cg_m,
                                height_m + CG_ABOVE_AXIS_SHARE * inputs.pod.height_m)
+    return None if needed is None or needed > MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m else needed
+
+
+def _track_m(inputs: GearInputs, x_main_m: float, height_m: float) -> float:
+    """MAIN_GEAR_TRACK_FRACTION of the span a side; on a runway aircraft the narrowest within OVERTURN_DEG, not under
+    MIN_TRACK_FRACTION, and today's where none as narrow is (TRACK_CAP_BASIS: the gear then says it overturns)."""
+    if inputs.launch != "runway":
+        return MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m
+    needed = _overturn_need_m(inputs, x_main_m, height_m)
     if needed is None:
         return MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m
     return max(MIN_TRACK_FRACTION * inputs.wingspan_m, needed)
@@ -260,24 +270,23 @@ def _tricycle(inputs: GearInputs, height: float, x_main_min: float) -> GearGeome
     x_main: float = inputs.x_cg_m + aft
     track: float = _track_m(inputs, x_main, height)
     z: float = -height
-    return GearGeometry("tricycle", (GearContact("NOSE", nose_leg_x_m(inputs.pod), 0.0, z, True),
+    gear = GearGeometry("tricycle", (GearContact("NOSE", nose_leg_x_m(inputs.pod), 0.0, z, True),
                                      GearContact("LEFT_MAIN", x_main, -track, z, False),
                                      GearContact("RIGHT_MAIN", x_main, track, z, False)), height,
                         radius * (1 + GEAR_CLEARANCE_FRACTION))
-
-
-def _overturns(inputs: GearInputs, gear: GearGeometry) -> bool:
-    """No track keeps this gear within OVERTURN_DEG."""
-    main = next(c for c in gear.contacts if not c.steerable)
-    return _overturn_track_m(nose_leg_x_m(inputs.pod), main.x_m, inputs.x_cg_m,
-                             gear.leg_height_m + CG_ABOVE_AXIS_SHARE * inputs.pod.height_m) is None
+    if inputs.launch != "runway" or _overturn_need_m(inputs, x_main, height) is not None:
+        return gear
+    angle = overturn_deg(gear.contacts, inputs.x_cg_m, height + CG_ABOVE_AXIS_SHARE * inputs.pod.height_m)
+    return dataclasses.replace(gear, faults=(
+        f"the gear overturns sideways: {angle:.1f} degrees at its {track * 1e3:.0f} mm track a side, over the "
+        f"{OVERTURN_DEG:.0f} the rule allows (OVERTURN_BASIS)",))
 
 
 def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
     """The lowest gear whose own leaves (`main_leaf`) let every clearance hold: the leaves' give and sag set the height
-    it needs, and the height sets the leaves. Searched up from the least height in HEIGHT_STEP_M, then halved to
-    SETTLED_M. Where none holds before no track keeps it from overturning, the one that comes nearest is given: its
-    leaves' give then fails the gear's checks (`main_leg_faults`)."""
+    it needs, and the height sets the leaves. Searched up from the least height in HEIGHT_STEP_M to HIGHEST_M, then
+    halved to SETTLED_M. Where none holds, the one that comes nearest is given, with a fault. An overturning gear says
+    so on its own (`_tricycle`)."""
     def tried(height: float) -> tuple[GearGeometry, float]:
         gear = _tricycle(inputs, height, x_main_min)
         leaf = _leaf(inputs, gear)
@@ -285,7 +294,7 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
             return gear, math.inf
         short = _needed_m(inputs, base, x_main_min, leaf.give_m, leaf.sag_m) - height
         over = leaf.give_m - min(height - 0.5 * inputs.pod.height_m, LINEAR_SHARE * leaf.long_m)
-        return dataclasses.replace(gear, main_leaf=leaf), max(short, over)
+        return dataclasses.replace(gear, main_leaf=leaf), max(short, over)  # keeps the gear's own faults
     low = _needed_m(inputs, base, x_main_min, 0.0, 0.0)
     nearest, height = tried(low), low
     if nearest[1] <= 0.0:
@@ -293,7 +302,7 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
     while height < HIGHEST_M:
         height += HEIGHT_STEP_M
         found = tried(height)
-        if _overturns(inputs, found[0]) or found[1] == math.inf:
+        if found[1] == math.inf:  # no leaf holds any more
             break
         if found[1] <= 0.0:
             below = height - HEIGHT_STEP_M
@@ -304,16 +313,15 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
         nearest = min(nearest, found, key=lambda one: one[1])
     gear, short = nearest
     if gear.main_leaf is None:
-        return dataclasses.replace(gear, faults=("no 7075-T6 leaf of the stock list holds the landing",))
+        return dataclasses.replace(gear, faults=(*gear.faults, "no 7075-T6 leaf of the stock list holds the landing"))
     leaf = gear.main_leaf
     tail = _tail_leg_height_m(inputs, x_main_min, leaf.give_m)
     rotation = _rotation_leg_height_m(inputs, x_main_min) + leaf.sag_m
     what = ("the tail and a pusher's propeller, 12 degrees nose-up with the leaves at their landing give"
             if tail >= rotation else "the propeller at rotation with the leaves sagging")
-    return dataclasses.replace(gear, faults=(
+    return dataclasses.replace(gear, faults=(*gear.faults,
         f"no main legs hold: the nearest gear, {gear.leg_height_m * 1e3:.0f} mm tall, is {short * 1e3:.0f} mm short "
-        f"for {what} (give {leaf.give_m * 1e3:.0f} mm), and a taller one cannot be kept within {OVERTURN_DEG:.0f} "
-        f"degrees of overturning",))
+        f"for {what} (give {leaf.give_m * 1e3:.0f} mm) at any height to {HIGHEST_M * 1e3:.0f} mm",))
 
 
 def _leaf(inputs: GearInputs, gear: GearGeometry) -> Optional[MainLeaf]:

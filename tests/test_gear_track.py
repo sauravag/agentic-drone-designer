@@ -33,7 +33,7 @@ def test_the_overturn_angle_is_the_usual_one() -> None:
     assert g.overturn_deg(contacts, 0.3, 0.25) == pytest.approx(math.degrees(math.atan(0.25 / d)))
 
 
-@pytest.mark.parametrize("name", list(DESIGNS))
+@pytest.mark.parametrize("name", ["g1"])
 def test_a_runway_track_is_the_narrowest_that_does_not_overturn(name: str) -> None:
     gear, (pod, _, span, x_cg, _, _) = _gear(name)
     track, height = _track(gear), gear.leg_height_m + g.CG_ABOVE_AXIS_SHARE * pod.height_m
@@ -43,12 +43,23 @@ def test_a_runway_track_is_the_narrowest_that_does_not_overturn(name: str) -> No
     assert track == pytest.approx(g.MIN_TRACK_FRACTION * span) or angle == pytest.approx(g.OVERTURN_DEG)
 
 
-def test_g1_narrows_and_g1_vtail_must_widen() -> None:
-    """g1's track comes in from 0.15 of the span; g1_vtail's tall legs need more than 0.15 to stay within 55 deg."""
+def test_g1_narrows_and_g1_vtail_keeps_todays_track_and_says_it_overturns() -> None:
+    """g1's track comes in from 0.15 of the span; g1_vtail's tall legs would need more than 0.15 to stay within 55 deg:
+    it keeps 0.15 (TRACK_CAP_BASIS) and its gear names the overturn."""
     g1, (_, _, span1, _, _, _) = _gear("g1")
-    vt, (_, _, span2, _, _, _) = _gear("g1_vtail")
-    assert _track(g1) < g.MAIN_GEAR_TRACK_FRACTION * span1
-    assert _track(vt) > g.MAIN_GEAR_TRACK_FRACTION * span2
+    vt, (pod, _, span2, x_cg, _, _) = _gear("g1_vtail")
+    assert _track(g1) < g.MAIN_GEAR_TRACK_FRACTION * span1 and g1.faults == ()
+    assert _track(vt) == pytest.approx(g.MAIN_GEAR_TRACK_FRACTION * span2)
+    angle = g.overturn_deg(vt.contacts, x_cg, vt.leg_height_m + g.CG_ABOVE_AXIS_SHARE * pod.height_m)
+    assert angle > g.OVERTURN_DEG and any("overturns sideways" in f for f in vt.faults)
+
+
+def test_the_track_never_runs_off_to_metres() -> None:
+    """Near the CG's limit the rule asks for metres (a mass spiral in sizing, Task 13f): the cap holds it."""
+    pod, chord, span, _, prop, _ = DESIGNS["g1"]
+    for x_cg in (0.20, 0.25, 0.28, 0.30, 0.3155, 0.35):
+        gear = landing_gear(GearInputs("runway", pod, chord, span, x_cg, prop))
+        assert _track(gear) <= g.MAIN_GEAR_TRACK_FRACTION * span + 1e-12
 
 
 @pytest.mark.parametrize("launch", ["vertical"])

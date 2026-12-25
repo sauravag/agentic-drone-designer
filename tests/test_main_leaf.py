@@ -61,15 +61,16 @@ def test_the_runway_gear_carries_its_leaves_and_uses_their_give() -> None:
 
 
 def test_a_pusher_with_tall_legs_gets_the_lowest_gear_whose_tail_clears_at_its_leaves_give() -> None:
-    """g1_vtail: its leaves' give raises the gear for the tail, the taller gear needs a wider track for the overturn
-    angle, and the longer leaves give more. No height holds before it overturns: the nearest is given, with a fault."""
+    """g1_vtail: its leaves' give raises the gear for the tail. Its track stays 0.15 of the span, where it overturns
+    past 55 degrees (a fault of its own); either a height lets the tail clear or the gear says none does."""
     gear = landing_gear(_vtail())
     leaf = gear.main_leaf
-    assert leaf is not None and len(gear.faults) == 1 and "no main legs hold" in gear.faults[0]
+    assert leaf is not None and any("overturns sideways" in f for f in gear.faults)
     inputs = _vtail()
     x_main_min = inputs.x_cg_m + g.MAIN_GEAR_AFT_OF_CG_CHORDS * inputs.mean_chord_m
-    assert g._tail_leg_height_m(inputs, x_main_min, leaf.give_m) > gear.leg_height_m  # the pusher's tip would touch
-    assert "pusher's propeller" in gear.faults[0] or "tail" in gear.faults[0]
+    tail = g._tail_leg_height_m(inputs, x_main_min, leaf.give_m)
+    held = tail <= gear.leg_height_m + 1e-9 and ml.is_within_room(leaf, gear.leg_height_m - 0.5 * VTAIL_POD.height_m)
+    assert held != any("no main legs hold" in f for f in gear.faults)  # either the tail clears or the gear says not
 
 
 def test_the_rotation_clearance_holds_with_the_leaves_sagging() -> None:
