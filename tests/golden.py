@@ -49,6 +49,7 @@ from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from tests.reference_designs import CASES, FPV_CASES, KIT_DESIGN_DIR, KIT_VARIANT_KNOBS, KIT_VARIANTS
+from tests.round_pods import round_pods
 
 GOLDEN_DIR: Final[Path] = Path(__file__).parent / "data" / "golden" / "propulsion_matching"
 FIXED_WING_GOLDEN_ROOTS: Final[tuple[Path, ...]] = (GOLDEN_DIR, KIT_DESIGN_DIR)
@@ -204,7 +205,8 @@ def _kit_text(case: str) -> str:
     from src.tools.aero_cad.airfoil_geometry import load_airfoil
 
     req = {**CASES, **KIT_VARIANTS}[case]
-    sizing = size_aircraft(req, KIT_VARIANT_KNOBS.get(case))  # g1_kit at its building root step (master merge)
+    with round_pods():  # the snapshot is of a round pod's kit
+        sizing = size_aircraft(req, KIT_VARIANT_KNOBS.get(case))  # g1_kit at its building root step (master merge)
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
     layout = _fitted_layout(sizing, bom)

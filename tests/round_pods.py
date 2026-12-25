@@ -1,0 +1,45 @@
+"""Wheeled Group 1 aircraft on the round pod they had before the pod and boom plan's Task 13a, for the tests whose subject
+is the round pod's code. Belly landers, aircraft with lift booms, payloads inside and old runs still go through that code,
+and g1 and g1_vtail are the cases its hand sums and pins were worked out on. What the switched aircraft look like is
+tested in `test_pod_switch.py` and in the files on flat pods.
+
+The shared fixtures `designs` and `matched_g1` size with `round_pods`. ROUND_POD_FILES size live themselves; `conftest`
+wraps each of them whole."""
+
+import contextlib
+import sys
+from typing import Final, Iterator
+from unittest import mock
+
+from src.tools.sizing import mission_solver
+
+ROUND_POD_FILES: Final[dict[str, str]] = {
+    "test_avionics_placement": "mast, pitot and boxes on a round pod's top (flat: test_flat_packing)",
+    "test_as_built_closure": "how a round pod's closure settles and cycles (flat: test_pod_switch)",
+    "test_fabrication_tubes": "the spar and its insertion in a round pod (flat: test_wing_joint, test_flat_wing_box)",
+    "test_cad_rerun": "the CAD re-run of a round pod's closure (flat: test_pod_switch)",
+}
+
+
+def _forget_closures() -> None:
+    """A closed design is cached by its inputs, which do not say what a test has patched."""
+    closure = sys.modules.get("src.tools.as_built.closure")
+    if closure is not None:
+        closure.size_as_built.cache_clear()
+
+
+@contextlib.contextmanager
+def round_pods() -> Iterator[None]:
+    with mock.patch.object(mission_solver, "round_pod_reason", lambda *_: "a test of the round pod"):
+        yield
+
+
+@contextlib.contextmanager
+def round_pods_for(module: str) -> Iterator[None]:
+    if module not in ROUND_POD_FILES:
+        yield
+        return
+    _forget_closures()
+    with round_pods():
+        yield
+    _forget_closures()

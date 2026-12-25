@@ -8,7 +8,8 @@ One rule, `sizing/pod_pass.round_pod_reason`, by how the aircraft lands and what
 
 | Aircraft | Pod | Why |
 |---|---|---|
-| Rolls on wheels off a runway, Group 1 | flat | what Tasks 1 to 12 were built and checked for |
+| Rolls on wheels off a runway, camera outside, Group 1 | flat | what Tasks 1 to 12 were built and checked for |
+| The same with its payload inside | round, results unchanged | the battery finds no place beside the wing's tubes (g1 and g1_vtail with a 1 kg box: pods of 953 and 898 mm, no kit) |
 | Lands on its belly (hand launch) | round, results unchanged | the user, 2026-12-24: until the foam pod exists |
 | Lift booms (all Group 2 and 3 references) | round, results unchanged | see "Group 2 and 3" |
 | On wheels, past Group 1 | round, results unchanged | see "Group 2 and 3" |
@@ -24,3 +25,48 @@ A wheeled Group 1 aircraft that closes only with a round pod keeps it, and its r
   of these; where the wing's joint needs more width than the contents, the first pass is sized once more at that width.
 - A kit that can be cut but is not ready to fly is booked with its masses, and its reason goes to the user as a warning.
 - Two passes count as the same when pack and tube are the same and every side of the pod and the joint is within 0.5 mm.
+- A closed design with a round pod is unchanged to the byte: nine closures of the seven references, 2026-12-25.
+
+## Task 13a: before and after
+
+The critic's root lever at 1.06, where both kits build. "Before" is today's app; its g1 needs a second look, below.
+
+| | g1 before | g1 after | g1_vtail before | g1_vtail after |
+|---|---|---|---|---|
+| Take-off mass, kg | 3.181 (its own kit makes it 3.35) | 3.582 | 3.751 | 4.365 or 4.240, takes turns |
+| Pod W x H x L, mm | 162 x 162 x 809 | 111 x 114 x 715 | 164 x 164 x 854 | 110 x 103 x 839 or 118 x 109 x 752 |
+| Tail arm, chords (mm) | 3.33 (485) | 4.0 (619) | 3.24 (513) | 4.0 (683) |
+| Boom's tube, mm | by the pod's size | 25 x 23 | by the pod's size | 25 x 23 or 24 x 20 |
+| Battery, kg | 3S8P, 1.081 | 4S4P, 1.209 | 4S6P, 1.297 | 2S16P, 1.441 or 2S11P, 1.387 |
+| Loiter the pack holds, min (120 asked) | 123 | 123 | 122 | 121 |
+| Fuselage by the kit, kg | 0.465 | 0.622 | 0.483 | 0.654 |
+| Kit at the default station | built | ready | built | ready |
+| Closure passes, seconds alone | 4, 109 | 5, 101 to 120 | 5, 87 | 6, 283 to 327 |
+| OpenVSP: station, margin | not run | 0.40, 0.119, ready | not run | **balances nowhere on this pod** |
+
+- **The round g1 was never at rest.** The app's 3.181 kg is the first pass of a cycle: with its own kit's masses it weighs
+  3.243, then 3.367, then the kit is refused for the hole in a thin rib. With the cure of commit `02d8f6cf` the round g1
+  settles at 3.352 kg. Against that the flat one is 0.23 kg heavier, not 0.40.
+- **Where g1's 0.23 kg is:** the fuselage +0.172 (nose mount, hangers, trays, boom mounts, side doublers, hatches), the
+  landing gear +0.042, battery, tail, motor and small parts +0.05, wing and boom -0.04.
+- **g1_vtail's 0.6 kg:** fuselage +0.17, wiring +0.15, battery +0.14, landing gear +0.08, the wing and the rest follow.
+  The wiring is a matter of voltage: past some 270 Wh the matching takes two cells in series instead of four, for a
+  battery 54 g lighter, and does not see that the wires get 0.13 to 0.15 kg heavier. With two cells left out, g1_vtail
+  settles in 4 passes at **4.162 kg**, its kit ready.
+- **g1_vtail for Task 13b:** its battery is 236 mm long, and on 839 mm of pod it finds no place from station 0.40 to 0.55.
+- **For Task 13b, the tube:** the closure picks it with the wing at 0.30. At 0.40, where g1 balances, the same tube holds a
+  push of 36 N at the boom's end, not 40. The sheet says both figures. Pick it again at the balanced station.
+- Sizing's own first guess is 1.7 % light on g1 and 1 to 4 % on g1_vtail. The kit's masses replace it on the next pass.
+- **Not counted, on any design:** the drag of the landing gear.
+
+## Group 2 and 3, tried on flat pods and kept round
+
+| | round | flat | what happened |
+|---|---|---|---|
+| g2 | 26.07 kg | 24.62 kg, 185 x 196 x 1480 mm | sizes, packs at five stations; lighter than the kit's line now, and its kit is refused at the wing's spar |
+| g2_vtail | 28.00 kg | 27.06 kg, 167 x 229 x 1471 mm | sizes, packs at five stations; in OpenVSP it balances at 0.45 with a margin of 0.102 and nothing collides; no kit (Group 3 by weight) |
+| g3 | 339 kg | 381 kg, 422 x 683 x 6477 mm | the fuel makes the pod 6.5 m long: 42 kg heavier |
+| g1 for 6 hours | not run | 13.3 kg, 150 x 132 x 1301 mm | wheeled Group 2: its kit fails at the side plates' tabs, 1.42 times the limit |
+
+The flat kit has never been built with lift booms, and none of these gets one. The two g2 would gain 3 to 6 % of weight:
+worth a switch of their own, after a kit with lift booms.

@@ -37,6 +37,7 @@ from src.tools.sizing.pod_record import built_pod, sized_pod, wing_joint_of  # n
 from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape  # noqa: E402
 from src.tools.sizing.wing_seat import WingJoint, least_pod_width_m  # noqa: E402
 from tests.reference_designs import CASES, DESIGN_KNOBS, G1_CUSTOM_PAYLOAD, LEVER_END_KNOBS  # noqa: E402
+from tests.round_pods import round_pods  # noqa: E402
 
 WHEELED: Final[tuple[str, ...]] = ("g1", "g1_vtail")
 BELLY: Final[tuple[str, ...]] = ("g1_epp_hand", "g1_hand")
@@ -89,6 +90,31 @@ def test_the_rule_reads_how_the_aircraft_lands_not_its_name() -> None:
     thrown = CASES["g1"].model_copy(update={"launch_method": "hand", "runway_available": False})
     assert pod_pass.round_pod_reason(renamed) is None
     assert "belly" in pod_pass.round_pod_reason(thrown)
+    assert "lift booms" in pod_pass.round_pod_reason(CASES["g2"])
+    assert "inside" in pod_pass.round_pod_reason(G1_CUSTOM_PAYLOAD)
+    assert pod_pass.round_pod_reason(G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "eo_ir"})) is None
+    assert pod_pass.round_pod_reason(CASES["g1"], 9.06) is None
+    assert "Group 1" in pod_pass.round_pod_reason(CASES["g1"], 9.07)
+
+
+def test_a_wheeled_aircraft_past_group_1_is_sized_round_again() -> None:
+    heavy = CASES["g1"].model_copy(update={"endurance_hours": 6.0, "propulsion_type": "electric"})
+    s = size_aircraft(heavy)
+    with round_pods():
+        assert s == size_aircraft(heavy)
+    assert s.dod_group == 2 and s.pod is None
+
+
+def test_a_design_that_closes_only_with_a_round_pod_keeps_it_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = mission_solver._size_on
+
+    def only_round(*args: object) -> object:
+        if args[-1]:
+            raise mission_solver.SizingDivergenceError("no box holds the pack")
+        return real(*args)
+    monkeypatch.setattr(mission_solver, "_size_on", only_round)
+    s = size_aircraft(CASES["g1"])
+    assert s.pod is None and any("round pod kept" in n and "no box holds the pack" in n for n in s.sizing_notes)
 
 
 def test_another_arm_can_be_asked_for() -> None:
@@ -116,6 +142,25 @@ def test_the_pod_depends_on_the_contents_not_the_weight() -> None:
     assert light.aero.geom.tail_arm_m < heavy.aero.geom.tail_arm_m  # by the chord
 
 
+@pytest.mark.parametrize("case", WHEELED)
+def test_every_pass_settles_on_its_pod(case: str, caplog: pytest.LogCaptureFixture,
+                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    """The polars are read at a rounded Reynolds number. Read anew whenever the pod moves, they made g1_vtail's pod swing
+    by 0.9 mm for ever."""
+    counts, one = [], []
+    converge, size = mission_solver._converge, mission_solver._size_airfoil
+    monkeypatch.setattr(mission_solver, "_converge", lambda design: one.append(1) or converge(design))
+
+    def counted(*args: object, **more: object) -> object:
+        one.clear()
+        found = size(*args, **more)
+        counts.append(len(one))
+        return found
+    monkeypatch.setattr(mission_solver, "_size_airfoil", counted)
+    size_aircraft(CASES[case], ROOT)
+    assert max(counts) <= 4 and "did not settle" not in caplog.text
+
+
 def test_a_longer_flight_changes_the_pod_only_through_the_battery() -> None:
     longer = size_aircraft(CASES["g1"].model_copy(update={"endurance_hours": 2.4}))
     short, long = sized("g1"), longer
@@ -138,8 +183,11 @@ def test_the_nose_and_the_camera_in_the_open_are_sizings_too(case: str, closed: 
 
 
 @pytest.mark.parametrize("sensor", [None, "eo_ir", "sar"])
-def test_a_custom_payload_gets_the_box_that_the_parts_list_carries(sensor: Optional[str], db: Path) -> None:
-    """An imager or a radio rides inside, and the pod's nose is then pointed; a turret hangs outside."""
+def test_a_custom_payload_gets_the_box_that_the_parts_list_carries(sensor: Optional[str], db: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """A turret hangs outside. An imager or a radio rides inside a pod with a pointed nose: such aircraft are not switched
+    yet, but the pod is right for the day they are."""
+    monkeypatch.setattr(mission_solver, "round_pod_reason", lambda *_: None)
     req = G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": sensor})
     s = size_aircraft(req)
     bom = select_bom(db, component_needs(s, req), A)

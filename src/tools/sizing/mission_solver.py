@@ -512,18 +512,22 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     if is_flat:
         design = replace(design, pod_pass=pod_for_pass(_checked_eval(_seed_mtow_kg(design), design), pack))
     visited: list[_Design] = []
-    for _ in range(MAX_POD_PASSES if is_flat else MAX_AIRFOIL_PASSES):
+    passes: int = MAX_POD_PASSES if is_flat else MAX_AIRFOIL_PASSES
+    for _ in range(passes):
         visited.append(design)
         ev = _converge(design)
         name: str = select_airfoil(ev.wing_reynolds)
         pod: Optional[PodPass] = pod_for_pass(ev, pack) if is_flat else None
-        if _is_self_consistent(ev, name) and same_pod(pod, design.pod_pass):
-            return ev
+        if _is_self_consistent(ev, name):
+            if same_pod(pod, design.pod_pass):
+                return ev
+            design = replace(design, pod_pass=pod)  # the polars stay: their rounded Re would keep the pod swinging
+            continue
         design = replace(design, pod_pass=pod, cruise_polar=_polar_at(name, ev.wing_reynolds),
                          stall_polar=_polar_at(name, ev.stall_reynolds))
     conservative = min(visited, key=lambda d: d.stall_polar.cl_max_3d)
     logger.warning("Airfoil selection did not settle in %d passes; using conservative %s (CLmax %.3f)",
-                   MAX_AIRFOIL_PASSES, conservative.stall_polar.name, conservative.stall_polar.cl_max_3d)
+                   passes, conservative.stall_polar.name, conservative.stall_polar.cl_max_3d)
     return _converge(conservative)
 
 

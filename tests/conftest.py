@@ -24,6 +24,7 @@ from src.tools.database.seed_data import seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from tests.reference_designs import (CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, LEVER_END_KNOBS, saved_g1_at_its_lever_end,
                                      saved_kit_design)
+from tests.round_pods import round_pods, round_pods_for
 
 if TYPE_CHECKING:  # the kit fixtures need build123d; sizing-only tests must collect without it (M5)
     from src.tools.fabrication.tubes import SparPlan
@@ -48,6 +49,12 @@ def _fresh_spar_choice_cache() -> None:
         choice.clear_spar_choice_cache()
 
 
+@pytest.fixture(autouse=True, scope="module")
+def _round_pods_where_they_are_the_subject(request: pytest.FixtureRequest) -> Iterator[None]:
+    with round_pods_for(request.module.__name__.rsplit(".", 1)[-1]):
+        yield
+
+
 # ---------------------------------------------------------------------------- shared design fixtures ---
 @pytest.fixture(scope="module")
 def catalog(tmp_path_factory: pytest.TempPathFactory) -> Path:
@@ -64,9 +71,11 @@ def kit_closure_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def designs(catalog: Path) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
+    """The references, all on round pods (`round_pods`): they feed the tests of the round pod's code."""
     out: dict[str, tuple[SizingOutput, SelectedBOM]] = {}
     for key, req in CASES.items():
-        sizing: SizingOutput = size_aircraft(req, DESIGN_KNOBS.get(key))
+        with round_pods():
+            sizing: SizingOutput = size_aircraft(req, DESIGN_KNOBS.get(key))
         out[key] = (sizing, select_bom(catalog, component_needs(sizing, req)))
     return out
 
@@ -78,7 +87,8 @@ def lever_end_designs(catalog: Path, designs: dict[str, tuple[SizingOutput, Sele
     under the V_C gust (Task 17 group (d)); for the tests that need those kits."""
     out = dict(designs)
     for key, knobs in LEVER_END_KNOBS.items():
-        sizing = size_aircraft(CASES[key], knobs)
+        with round_pods():
+            sizing = size_aircraft(CASES[key], knobs)
         out[key] = (sizing, select_bom(catalog, component_needs(sizing, CASES[key])))
     return out
 

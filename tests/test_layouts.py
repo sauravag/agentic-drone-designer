@@ -351,15 +351,19 @@ def test_layout_lift_booms_use_shared_geometry() -> None:
 
 
 def test_layout_tail_boom_diameter_is_shared() -> None:
-    layout = layout_from_sizing(size_aircraft(G1_ELECTRIC_FW))
+    with round_pods():
+        layout = layout_from_sizing(size_aircraft(G1_ELECTRIC_FW))
     assert layout.tail_boom is not None
     assert layout.tail_boom.diameter_m == tail_boom_diameter_m(layout.fuselage_diameter_m)
+    flat = layout_from_sizing(size_aircraft(G1_ELECTRIC_FW))
+    assert flat.tail_boom.diameter_m == layouts.pod_boom_diameter_m(flat.pod)
 
 
 # ------------------------------------------------------------- V-tail pusher (phase 2, Task 6) ---
 import math  # noqa: E402
 
 from src.schemas.assumptions import DesignAssumptions  # noqa: E402
+from tests.round_pods import round_pods  # noqa: E402
 from src.tools.aero_cad.layout import PropellerStation  # noqa: E402
 from src.tools.sizing import layouts  # noqa: E402
 from src.tools.sizing import mass_model as mm  # noqa: E402

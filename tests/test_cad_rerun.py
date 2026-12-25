@@ -213,7 +213,7 @@ def test_size_from_cad_sizes_on_the_cad_ledger_with_routed_wiring(vtail_closed: 
     host = vtail_closed.built
     assert host is not None
     ledger = _moved_ledger(vtail_closed, HELD_SET_WIRING_STEP_KG)
-    pod = replace(host.pod, width_m=host.pod.width_m + 0.004, length_m=host.pod.length_m + 0.01)
+    pod = PodShape.round_pod(host.pod.width_m + 0.004, host.pod.length_m + 0.01)
     rerun = size_from_cad(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, S, db, ledger, pod)
     assert rerun.built is not None and rerun.sizing.propulsion_match is not None
     assert vtail_closed.sizing.propulsion_match is not None  # the set the wiring was routed for holds
@@ -329,11 +329,12 @@ def test_size_from_cad_reports_the_resized_design_without_a_kit_past_the_group_2
 
 
 # ------------------------------------------------------------------------------------- orchestration ---
-def _cad(ledger: Optional[Mapping[str, float]], pod: Optional[tuple[float, float]],
+def _cad(ledger: Optional[Mapping[str, float]], pod: Optional[PodShape],
          kit_warning: Optional[str] = None) -> CADArtifacts:
     return CADArtifacts(oml_vsp3_path="a", oml_step_path="b", assembly_step_path="c", x_cg_m=0.3, static_margin=0.11,
                         collision_count=0, as_built_mass_kg=MTOW_KG, ixx_kgm2=1.0, iyy_kgm2=1.0, izz_kgm2=1.0,
-                        ixz_kgm2=0.0, as_built_ledger=None if ledger is None else dict(ledger), built_pod_m=pod,
+                        ixz_kgm2=0.0, as_built_ledger=None if ledger is None else dict(ledger),
+                        built_pod_m=None if pod is None else (pod.equivalent_diameter_m, pod.length_m),
                         kit_warning=kit_warning)
 
 

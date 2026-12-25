@@ -12,6 +12,7 @@ import pytest
 
 pytest.importorskip("build123d")
 
+from src.tools.aero_cad import components  # noqa: E402
 from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
 from src.tools.aero_cad.layout import layout_from_sizing  # noqa: E402
 from src.tools.electrical import run_set, wiring  # noqa: E402
@@ -266,7 +267,8 @@ def test_a_rib_too_thin_for_a_servos_plug_gets_a_hole_for_its_bare_wires() -> No
                                      "mean_chord_m": base.mean_chord_m * 1.05, "root_thickness_scale": 1.09})
     sizing = flat_design(larger, bom, PODS["g1"], 0.36)
     layout = flat_layout(sizing, bom, 0.36)
-    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), (), S)
+    held = (components.cruise_motor(bom, layout), components.chin_payload(bom, layout))
+    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), held, S)
     ribs = {p.label: [round(1e3 * w.bounding_box().size.X, 3) for w in p.outline.inner_wires()] for p in kit.parts}
     assert 4.0 in ribs["WR-04"] and 8.0 in ribs["WR-02"] and 4.0 not in ribs["WR-02"]
     (note,) = [n for n in kit.notes if n.startswith("Servos:")]

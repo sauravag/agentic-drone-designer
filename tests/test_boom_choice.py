@@ -1,5 +1,5 @@
-"""The tail arm by wing chords and the choice of the tail boom's tube (pod and boom plan, Task 12). Sizing uses neither
-before the plan's Task 13."""
+"""The tail arm by wing chords and the choice of the tail boom's tube (pod and boom plan, Task 12). Sizing uses
+both on flat pods (`test_pod_switch.py`)."""
 
 import dataclasses
 import math
@@ -52,10 +52,10 @@ def _named(tube: TubeStock) -> tuple[int, int]:
 
 
 # ------------------------------------------------------------------------------------------------- the arm ---
-def test_the_arm_is_four_and_a_half_chords() -> None:
-    assert TAIL_ARM_CHORDS == 4.5
+def test_the_arm_is_four_chords() -> None:
+    assert TAIL_ARM_CHORDS == 4.0  # the controller's setting of 2026-12-25; the user has not picked yet
     assert tail_arm_by_chord_m(SPEC, 0.146, 4.5) == pytest.approx(0.657)
-    assert tail_arm_by_chord_m(SPEC, 0.146, TAIL_ARM_CHORDS) == pytest.approx(0.657)
+    assert tail_arm_by_chord_m(SPEC, 0.146, TAIL_ARM_CHORDS) == pytest.approx(0.584)
     assert "2026-12-23-reference-aircraft-proportions.md" in TAIL_ARM_CHORDS_BASIS
 
 

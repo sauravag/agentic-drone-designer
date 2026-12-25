@@ -1,7 +1,8 @@
 """Which pod a sizing pass flies, and the flat one from what is inside it (SI). The only caller of `best_pod`.
 
-**Who gets a flat pod** (`round_pod_reason`, the one owner of the rule): an aircraft that rolls on wheels off a runway
-and sizes to Group 1. One that lands on its belly keeps the round pod until its foam pod exists (the user, 2026-12-24).
+**Who gets a flat pod** (`round_pod_reason`, the one owner of the rule): an aircraft that rolls on wheels off a runway,
+carries its camera outside and sizes to Group 1. One that lands on its belly keeps the round pod until its foam pod
+exists (the user, 2026-12-24).
 
 **One pass.** The contents (battery, avionics, an internal payload, a generator, fuel), the wing's joint, the tail
 boom's tube and the two rates that rank the packs are worked out before a mass iteration and held through it, so that the
@@ -41,7 +42,7 @@ if TYPE_CHECKING:  # mission_solver imports this module
 
 MAX_POD_PASSES: Final[int] = 12
 MAX_POD_PASSES_BASIS: Final[str] = (
-    "controller's plan, 2026-12-25: g1 and g1_vtail need 2 or 3 (tests/test_pod_switch.py); 12 as MAX_PACK_PASSES")
+    "2026-12-25: g1 and g1_vtail need 4 at most (tests/test_pod_switch.py); 12 as MAX_PACK_PASSES")
 POD_PASS_TOL_M: Final[float] = 0.0002
 POD_PASS_TOL_BASIS: Final[str] = (
     "under half of the kit pod search's 0.5 mm, so a settled pod is the same pod to it. Only a pass without a pack, "
@@ -75,6 +76,8 @@ def round_pod_reason(req: OperationalRequirements, mtow_kg: float = 0.0) -> Opti
         return "it lands on its belly, and a flat pod that can do that, a foam one, is not designed yet"
     if launch != FLAT_LAUNCH:
         return "it has lift booms, and the flat pod's kit was never built with any"
+    if is_internal_mount(requirement_mount(req)):
+        return "its payload rides inside, and beside it the flat pod's kit has no place for the battery"
     if mtow_kg >= GROUP1_UPPER_KG:
         return "it is past Group 1, and the flat pod's kit was checked in Group 1 only"
     return None
