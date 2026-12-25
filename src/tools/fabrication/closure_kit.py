@@ -7,6 +7,7 @@ is the CAD step's work and would take minutes here. Most kits are ready on the p
 Where this one is not, the whole search follows (`kit_pod`). It builds on the tube the design has, on the first pass the
 pod's own rule; where that tube is why it was refused, it is asked again with the chosen one."""
 
+import copy
 import dataclasses
 import functools
 import logging
@@ -35,7 +36,9 @@ from src.tools.sizing.wing_seat import WingJoint
 
 logger = logging.getLogger(__name__)
 CLEAR_M: Final[float] = COMPONENT_GAP_M - 1e-9
-CHOICE_CACHE_SIZE: Final[int] = 64
+# Kits kept within one closure (`forget_kits` empties it when the closure ends, so a server holds none between runs).
+# Basis: a reference closure builds at most 20 distinct kits (g1_vtail, Task 13a fix round 3, 2026-12-25).
+CHOICE_CACHE_SIZE: Final[int] = 32
 NO_BAY_NOTE: Final[str] = ("The kit was weighed without its avionics bay: there is no place for it beside the battery "
                            "with the wing at its default station. The CAD step must find one")
 
@@ -101,10 +104,20 @@ def _choice(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
             settings: FabricationSettings) -> tuple[BoomChoice, Optional[str]]:
     """The tube and the kit on `pod` (`_chosen`), each once: a closure asks the same pod again within a pass and when a
     cycle repeats a pass (a g1_vtail run built 12 of its 32 kits a second time). Its refusals are kept too."""
-    kept = _kept_choice(sizing.model_dump_json(), bom.model_dump_json(), pod, settings.model_dump_json())
+    return _fresh_or_kept(_kept_choice(sizing.model_dump_json(), bom.model_dump_json(), pod,
+                                       settings.model_dump_json()))
+
+
+def _fresh_or_kept(kept: tuple[BoomChoice, Optional[str]] | Exception) -> tuple[BoomChoice, Optional[str]]:
+    """The kept choice, or a copy of the kept refusal raised afresh: the kept one stays without a traceback."""
     if isinstance(kept, Exception):
-        raise kept
+        raise copy.copy(kept)
     return kept
+
+
+def forget_kits() -> None:
+    """Let the kept kits go (a closure's end)."""
+    _kept_choice.cache_clear()
 
 
 @functools.lru_cache(maxsize=CHOICE_CACHE_SIZE)
@@ -114,6 +127,7 @@ def _kept_choice(sizing_json: str, bom_json: str, pod: PodShape,
     try:
         return _chosen(sizing, bom, pod, FabricationSettings.model_validate_json(settings_json))
     except (KitUnavailable, PusherBoomClearanceError) as exc:  # TailBoomRefusal among them
+        exc.__traceback__, exc.__context__ = None, None  # kept without the frames (and the kits) it was raised in
         return exc
 
 

@@ -55,7 +55,7 @@ from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, ensure_catalog
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
-from src.tools.fabrication.closure_kit import flat_closure_kit
+from src.tools.fabrication.closure_kit import flat_closure_kit, forget_kits
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_gate import (POD_KEY_DECIMALS, default_station_kit, default_station_layout,
                                             kit_eligible, settled_on)
@@ -470,15 +470,16 @@ def _cycle(states: Sequence[ClosureState]) -> Optional[Sequence[ClosureState]]:
     return None if start is None else states[start:-1]
 
 
-def _outcome(states: Sequence[ClosureState]) -> Optional[ClosedDesign]:
-    """The closed design once the loop has settled or cycled, else None."""
+def _outcome(states: Sequence[ClosureState], passes: int) -> Optional[ClosedDesign]:
+    """The closed design once the loop has settled or cycled, else None; `passes`: every pass the closure took (a pin
+    starts `states` afresh)."""
     current = states[-1]
     if current.sized_on is None and current.next_built is None:  # no kit, sized without one: a re-size repeats it
-        return _result(current, None, len(states))
+        return _result(current, None, passes)
     if len(states) > 1 and _repeats(states[-2], current):  # settled: the previous pass repeats
-        return _result(current, current.sized_on, len(states))
+        return _result(current, current.sized_on, passes)
     cycle = _cycle(states)
-    return None if cycle is None else resolve_cycle(cycle, len(states))
+    return None if cycle is None else resolve_cycle(cycle, passes)
 
 
 def _with_overwrap_growth(closed: ClosedDesign, inputs: _Inputs) -> ClosedDesign:
@@ -565,18 +566,19 @@ def _past_group_1(inputs: _Inputs, state: ClosureState, number: int) -> Optional
 
 def _pack_pin(cycle: Sequence[ClosureState]) -> Optional[tuple[ClosureState, tuple[str, int, int], str]]:
     """A kit-only cycle whose states differ in their pack alone (same series, kits that build or not alike): the state
-    with the heavier pack, its pin and the note. The pack loop's rule inside one sizing (`pack_loop._cycle_choice`):
-    the heavier pack holds the energy at every mass of the cycle."""
+    with the pack that holds the most energy (then the heavier), its pin and the note. As the pack loop inside one
+    sizing (`pack_loop._cycle_choice`): that pack holds the energy at every mass of the cycle."""
     packs = {s.bom.battery.name: s.bom.battery for s in cycle if s.bom.battery is not None}
     is_pack_only = (len(packs) > 1 and all(s.next_built is not None for s in cycle)
                     and len({p.series for p in packs.values()}) == 1 and len({s.refusal is None for s in cycle}) == 1)
     if not is_pack_only:
         return None
-    heavy = max(cycle, key=lambda s: (s.bom.battery.mass_kg, s.bom.battery.name))
+    heavy = max(cycle, key=lambda s: (s.bom.battery.capacity_wh, s.bom.battery.mass_kg, s.bom.battery.name))
     pack = heavy.bom.battery
     names = " / ".join(sorted(packs))
-    note = (f"battery packs took turns between closure passes ({names}); pinned the heavier pack {pack.name} "
-            f"({pack.mass_kg:.3f} kg), which holds the energy at every mass of the cycle, and sized on it")
+    note = (f"battery packs took turns between closure passes ({names}); pinned the pack that holds the most energy, "
+            f"{pack.name} ({pack.capacity_wh:.0f} Wh, {pack.mass_kg:.3f} kg), which holds it at every mass of the "
+            "cycle, and sized on it")
     return heavy, (pack.cell_name, pack.series, pack.parallel), note
 
 
@@ -608,7 +610,7 @@ def _close(inputs: _Inputs) -> ClosedDesign:
             continue
         if cycle is not None and before_pin is not None:  # the pinned pack cycles too: the first cycle stands
             return _unpinned(inputs, before_pin, passes)
-        outcome = _outcome(states)
+        outcome = _outcome(states, passes)
         if outcome is not None:
             outcome = replace(outcome, notes=(*outcome.notes, *(() if before_pin is None else (before_pin[1],))))
             outcome = _with_kit_model_note(_with_overwrap_growth(outcome, inputs), states[0])
@@ -637,8 +639,12 @@ def _unpinned(inputs: _Inputs, before_pin: tuple[Sequence[ClosureState], str], p
 
 @functools.lru_cache(maxsize=CLOSURE_CACHE_SIZE)
 def _closed(inputs: _Keyed[_Inputs], code_catalog_version: int) -> ClosedDesign:
-    """`_close`, cached on the inputs' JSON (with the DB file's catalogue version) and the code's (spec 6)."""
-    return _close(inputs.value)
+    """`_close`, cached on the inputs' JSON (with the DB file's catalogue version) and the code's (spec 6). The kits
+    the closure kept are let go when it ends (`closure_kit.forget_kits`)."""
+    try:
+        return _close(inputs.value)
+    finally:
+        forget_kits()
 
 
 def _file_catalog_version(db_path: Path) -> Optional[int]:

@@ -36,7 +36,7 @@ bought in the voltage choice, each gear leg counted once, the kit making its own
 | | g1 before (round) | g1 after | g1_vtail after |
 |---|---|---|---|
 | Take-off mass, kg | 3.352 | 3.561, settled in 6 | 4.033, a cycle (3.936 / 4.033) the pinned pack did not settle |
-| Pod W x H x L, mm | 162 x 162 x 809 | 110.8 x 114.1 x 715 | 116.9 x 99.3 x 801 |
+| Pod W x H x L, mm | about 157 x 157 x 823 (its own kit's pod; the re-review of 2026-12-25) | 110.8 x 114.1 x 715 | 116.9 x 99.3 x 801 |
 | Battery | 4680 3S1P, 1.189 | 21700 power 4S4P, 1.209 | 18650 high-drain 6S5P, 1.351 |
 | Drag area CD0 x S, m2 | 0.00631 | 0.00647 (+2.5 %) | 0.00716 |
 | Kit at the default station | built (rib cured) | ready | ready |
@@ -70,7 +70,7 @@ Red on purpose since Task 13a: each stores a figure of the round g1.
 
 | Test | Was | Is |
 |---|---|---|
-| `test_layout_golden.py::test_reference_outputs_unchanged[g1-sizing]` | 3.181 kg, 116 x 809 mm round, arm 485 mm | 3.511 kg, 92 x 95 x 947 mm, arm 613 mm (the first sizing, before any kit) |
+| `test_layout_golden.py::test_reference_outputs_unchanged[g1-sizing]` | 3.181 kg, 116 x 809 mm round, arm 485 mm | 3.386 kg, 107.9 x 111.0 x 719 mm, 6S3P, arm 602 mm (the first sizing at the default root, before any kit; `f4e67741`, 2026-12-25) |
 | `test_layout_golden.py::test_reference_outputs_unchanged[g1-layout]` | the layout of it | the layout of it |
 | `test_fpv_isolation.py::test_fixed_wing_run_outputs_match_the_goldens` | files of a quick G1 run | the same files, flat pod. No FPV figure moved |
 | `test_avionics.py::test_reference_designs_unchanged_without_jetson[G1 electric fixed-wing]` | 3.181 kg | 3.511 kg |
