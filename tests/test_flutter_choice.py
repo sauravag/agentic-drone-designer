@@ -6,7 +6,7 @@ gated tail takes the next stock tube that closes it (built-up) or the next root 
 tube is kept and the shortfall reported (Task 10)."""
 
 import dataclasses
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 import pytest
 
@@ -114,6 +114,19 @@ def g1():
     return sizing, layout, load_airfoil(layout.airfoil)
 
 
+def _clear_choice_memo_after() -> Iterator[None]:
+    """After the test, whatever it passed or patched: no forced-flutter choice stays in the memo."""
+    try:
+        yield
+    finally:
+        clear_spar_choice_cache()
+
+
+@pytest.fixture(autouse=True)
+def _choice_memo_cleared_after_each_test() -> Iterator[None]:
+    yield from _clear_choice_memo_after()
+
+
 def _choice(g1, **kwargs) -> SparPlan:
     clear_spar_choice_cache()
     sizing, layout, airfoil = g1
@@ -182,6 +195,15 @@ def test_a_gated_wing_a_fix_closes_records_no_best_fix(g1, monkeypatch):
     _force_wing_flutter(monkeypatch, lambda spar, e: e.flutter_speed_ms
                         * (JUST_MET if spar.dbox_thickness_m is not None else JUST_SHORT))
     assert _choice(g1).stiffness.flutter_best_fix is None
+
+
+def test_a_forced_flutter_choice_is_not_left_in_the_memo_when_the_test_ends():
+    teardown = _clear_choice_memo_after()
+    next(teardown)
+    spar_choice._CHOICE_CACHE["forced"] = object()
+    with pytest.raises(StopIteration):
+        next(teardown)
+    assert not spar_choice._CHOICE_CACHE
 
 
 # ------------------------------------------------------------------------------------------ the EPP wing ---
