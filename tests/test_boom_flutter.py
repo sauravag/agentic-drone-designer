@@ -112,7 +112,8 @@ def test_the_lift_a_bent_boom_keeps_by_hand() -> None:
 
 
 def test_the_estimate_says_what_it_cannot_see() -> None:
-    assert "commonest flutter" in bf.__doc__ and "order of\nmagnitude" in bf.__doc__
+    said = " ".join(bf.__doc__.split())
+    assert "commonest flutter" in said and "an order of magnitude, not a margin" in said
 
 
 def test_the_panels_of_a_real_tail() -> None:

@@ -552,4 +552,7 @@ def test_a_spar_moves_no_further_than_its_loads_count_on(monkeypatch: pytest.Mon
     monkeypatch.setattr(tail_joint, "OFF_LINE_M", 0.005)
     sizing, layout = _on_arm("g1", 5.0)
     rooms = _rooms_mm(sizing, layout)
-    assert -4.0 < min(rooms.values()) < 1.0
+    assert -4.0 < min(rooms.values()) < 0.5
+    airfoil = load_airfoil(TAIL_AIRFOIL_NAME)
+    seats = tail_joint.seats(sizing, layout, airfoil, tail_spar_tubes(sizing, layout, airfoil, S), S)
+    assert min(seat.ribs.shift_m for seat in seats) == pytest.approx(-0.005)
