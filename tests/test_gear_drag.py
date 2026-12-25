@@ -40,11 +40,15 @@ def test_a_wheel_grows_with_the_square_root_of_the_mass() -> None:
 
 
 def test_a_main_leg_is_sized_by_the_nose_legs_bending_rule() -> None:
-    """Each takes half the weight times 2.25 (14 CFR 23.499) at its end, with the kit's factor 1.5."""
-    weight, long = 3.65 * G0, 0.30
-    moment = 1.5 * 2.25 * 0.5 * weight * long
-    wire = gd.main_leg_wire_m(weight, long)
+    """Each takes half the weight times 2.25 (14 CFR 23.499) at its wheel, with the kit's factor 1.5; the lever of that
+    push up is the leg's offset across the pod, not its length."""
+    weight, lever = 3.65 * G0, 0.22
+    moment = 1.5 * 2.25 * 0.5 * weight * lever
+    wire = gd.main_leg_wire_m(weight, lever)
     assert 32.0 * moment / (math.pi * wire**3) == pytest.approx(gd.wire_strength_pa(wire), rel=1e-6)
+    gear = _gear(FLAT)
+    track = max(abs(c.y_m) for c in gear.contacts if not c.steerable)
+    assert gd.main_leg_lever_m(gear, FLAT) == pytest.approx(track - 0.5 * FLAT.width_m)
 
 
 def test_no_wheels_no_drag() -> None:
@@ -58,13 +62,13 @@ def test_a_blunt_flat_nose_counts_its_spring_seats_and_collar() -> None:
     found = gd.gear_drag(gear, FLAT, 3.65, SPEED, RHO, MU)
     names = [t.name for t in found.terms]
     assert names == ["main legs", "main wheels", "nose wheel", "nose leg wire", "spring coil", "spring seats",
-                     "spring collar"]
+                     "spring collar", "leg wire and pin in the coil"]
     for term in found.terms:
         assert 0.0 <= term.low_m2 <= term.area_m2 <= term.high_m2, term.name
     assert found.area_m2 == pytest.approx(sum(t.area_m2 for t in found.terms))
     assert found.high_m2 == pytest.approx(sum(t.high_m2 for t in found.terms) / (1.0 - 0.44))
     legs = found.terms[0]
-    wire = gd.main_leg_wire_m(3.65 * G0, gd.main_leg_m(gear, FLAT))
+    wire = gd.main_leg_wire_m(3.65 * G0, gd.main_leg_lever_m(gear, FLAT))
     assert legs.area_m2 == pytest.approx(2.0 * wire * gd.main_leg_m(gear, FLAT)
                                          * gd.wire_cd(RHO * SPEED * wire / MU))
     across, wide = gd.main_wheel_m(3.65)
@@ -84,3 +88,92 @@ def test_sizing_books_it_outside_the_misc_factor() -> None:
     base = parasite_drag_coefficient(0.29, 0.05, 0.010, pod, 8e5, (), 0, 0.0)
     more = parasite_drag_coefficient(0.29, 0.05, 0.010, pod, 8e5, (), 0, 0.0, gear_drag_m2=0.002)
     assert more - base == pytest.approx(0.002 / 0.29)
+
+
+def _spring():
+    from src.tools.fabrication.nose_leg_strength import leg_spring
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    return leg_spring(0.40 * 3.65, 2.1336, 0.18 * 3.65 * G0, DEFAULT_FABRICATION)
+
+
+def test_the_coil_counts_its_turns_as_rings_in_cross_flow() -> None:
+    """Cross-flow on a ring of the wire: the push on each piece goes with the square of the stream's share across it,
+    sin^2; round the ring that is pi D / 2 of wire at full stream, pi / 4 of the 2 D a turn shows."""
+    from src.tools.fabrication.nose_leg_strength import END_TURNS
+    found = {t.name: t for t in gd.gear_drag(_gear(FLAT), FLAT, 3.65, SPEED, RHO, MU).terms}
+    s = _spring()
+    cd = gd.wire_cd(RHO * SPEED * s.wire_m / MU)
+    rings = 0.5 * math.pi * cd * s.coil_m * s.wire_m * (s.turns + END_TURNS)
+    assert found["spring coil"].area_m2 == pytest.approx(min(rings, 1.2 * (s.coil_m + s.wire_m) * s.free_m))
+
+
+def test_the_nose_leg_wire_is_the_one_the_kit_builds() -> None:
+    """The kit takes 5 to 7 mm (`LEG_WIRES_M`); sizing counts the thinnest it builds, the thickest as the high end."""
+    from src.tools.fabrication.nose_leg_strength import LEG_WIRES_M
+    term = next(t for t in gd.gear_drag(_gear(FLAT), FLAT, 3.65, SPEED, RHO, MU).terms if t.name == "nose leg wire")
+    long = gd.NOSE_OPEN_WIRE_M
+    thin, thick = LEG_WIRES_M[0], LEG_WIRES_M[-1]
+    assert term.area_m2 == pytest.approx(gd.wire_cd(RHO * SPEED * thin / MU) * thin * long)
+    assert term.high_m2 == pytest.approx((gd.wire_cd(RHO * SPEED * thick / MU) + 0.05) * thick * long)
+
+
+def test_the_wire_and_pin_inside_the_open_coil_are_counted() -> None:
+    """The coil is mostly open: the leg's wire between the seats and the steering pin under the block stand in the
+    stream. The low end shields them by the coil's closed share."""
+    from src.tools.fabrication.nose_leg_strength import LEG_WIRES_M, PIN_M, PRELOAD_M
+    s = _spring()
+    term = next(t for t in gd.gear_drag(_gear(FLAT), FLAT, 3.65, SPEED, RHO, MU).terms
+                if t.name == "leg wire and pin in the coil")
+    wire = LEG_WIRES_M[0]
+    inside = s.free_m - PRELOAD_M
+    area = (gd.wire_cd(RHO * SPEED * wire / MU) * wire * inside
+            + gd.wire_cd(RHO * SPEED * PIN_M / MU) * PIN_M * gd.PIN_IN_COIL_M)
+    assert term.area_m2 == pytest.approx(area)
+    closed = s.wire_m * (s.turns + 1.5) / s.free_m
+    assert term.low_m2 == pytest.approx((1.0 - closed) * area, rel=0.06)
+    assert 0.5 < 1.0 - closed < 0.8  # about 65 % open
+
+
+def test_the_constants_are_the_kits_own() -> None:
+    from src.tools.fabrication import nose_leg_parts, nose_leg_strength
+    assert gd.NOSE_AXLE_END_M is nose_leg_strength.AXLE_END_M
+    assert nose_leg_parts.AXLE_END_M is nose_leg_strength.AXLE_END_M
+    assert gd.COLLAR_ACROSS_M == 2.0 * nose_leg_strength.COLLAR_M
+    from src.tools.aero_cad.nose_gear import ARM_M, LOWER_BLOCK_M, UPPER_SEAT_M
+    under_block = nose_leg_parts.PIN_LENGTH_M - nose_leg_parts.PIN_IN_CLAMP_M - LOWER_BLOCK_M
+    assert gd.PIN_IN_COIL_M == pytest.approx(under_block - UPPER_SEAT_M) and ARM_M
+
+
+def test_what_is_not_counted_is_said() -> None:
+    for words in ("slipstream", "interference", "boundary layer", "possibly low"):
+        assert words in gd.NOT_COUNTED_BASIS, words
+
+
+def test_a_non_runway_designs_cd0_is_bit_identical() -> None:
+    gear = landing_gear(GearInputs("vertical", FLAT, 0.157, 1.878, 0.30, PropellerDisc(-0.01, 0.0, 0.33)))
+    for launch in ("hand", "vertical"):
+        booked = gd.sizing_gear_drag_m2(launch, gear, FLAT, 3.65, SPEED, RHO, MU)
+        for camera in (0.0, 0.002):
+            plain = parasite_drag_coefficient(0.29, 0.05, 0.010, FLAT, 8e5, (), 0, 0.0, camera_open_m2=camera)
+            same = parasite_drag_coefficient(0.29, 0.05, 0.010, FLAT, 8e5, (), 0, 0.0, camera_open_m2=camera,
+                                             gear_drag_m2=booked)
+            assert same == plain and booked == 0.0
+
+
+def test_the_openvsp_path_agrees_with_sizing_on_the_same_design() -> None:
+    """g1 sized; what sizing booked at its mass, against the layout's own figure: within 3 %."""
+    from src.tools.aero_cad.layout import layout_from_sizing
+    from src.tools.sizing import mission_solver as ms
+    from tests.reference_designs import CASES
+    seen, real = [], ms.sizing_gear_drag_m2
+
+    def spy(*args):  # noqa: ANN002, ANN202
+        seen.append((args, real(*args)))
+        return seen[-1][1]
+    import unittest.mock as mock
+    with mock.patch.object(ms, "sizing_gear_drag_m2", spy):
+        sizing = ms.size_aircraft(CASES["g1"])
+    args, booked = min(seen, key=lambda one: abs(one[0][3] - sizing.mtow_kg))
+    layout = layout_from_sizing(sizing, propeller_diameter_m=sizing.propulsion_match.cruise_propeller_diameter_m)
+    assert booked > 0.0
+    assert gd.layout_gear_drag_m2(layout, sizing, *args[4:]) == pytest.approx(booked, rel=0.03)

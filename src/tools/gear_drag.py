@@ -4,8 +4,10 @@ sizing books it (`sizing.aero_model.parasite_drag_coefficient`, outside the misc
 OpenVSP path adds the same area. Only an aircraft that takes off from a runway has wheels to count; a hand launch has
 none, and a vertical one lands on its legs, which are not counted here.
 
-Every term is an area (drag coefficient x the area it is taken on) with a low and a high end. The steering parts stand
-in the cowl and inside the coil, out of the stream, so they are not counted; the axle's end is counted with the wire.
+Every term is an area (drag coefficient x the area it is taken on) with a low and a high end. The coil is mostly open
+(about 65 % on g1's), so the leg's wire between the seats and the steering pin hanging under the lower block stand in
+the stream and are counted; the steering arm, clamp and servo stand in the cowl. The axle's end is counted with the
+wire below the collar. What is not counted: NOT_COUNTED_BASIS.
 
 The coefficients: wires and round legs by Wieselsberger (WIRE_CD_BASIS), wheels by NACA Report 485 (WHEEL_CD_BASIS),
 the joints of legs, wheels and pod by the same report's fitting-plus-interference share, as the high end only."""
@@ -18,7 +20,8 @@ import numpy as np
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
-from src.tools.fabrication.nose_leg_strength import (END_TURNS, MUSIC_WIRE_PA, WHEEL_HALF_M, LegSpring, leg_spring,
+from src.tools.fabrication.nose_leg_strength import (AXLE_END_M, COLLAR_M, END_TURNS, LEG_WIRES_M, MUSIC_WIRE_PA,
+                                                     PIN_M, PRELOAD_M, WHEEL_HALF_M, LegSpring, leg_spring,
                                                      wire_tensile_pa)
 from src.tools.gear import (NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_SHARE, NOSE_SEATS_M, NOSE_WHEEL_DIAMETER_M,
                             GearGeometry)
@@ -70,14 +73,27 @@ NOSE_SPRING_BASIS: Final[str] = (
     "shares of g1's closure of Task 13d (1.472 of 3.650 kg moving with the nose, 6.49 N of its weight on the nose "
     "wheel); the kit chooses its own on the packed aircraft. Its wire is counted in two rows, the front and the back "
     "of each turn, at the wire's coefficient; the low end is the front row alone, the high end the whole coil as a "
-    "solid cylinder (1.2)")
+    "solid cylinder (1.2). A turn is a ring of wire in a cross-stream: by the cross-flow principle (the push on each "
+    "piece of wire goes with the square of the stream's share across it, sin^2 round the ring) a turn of diameter D "
+    "takes pi D / 2 of wire at the full stream, pi / 4 of the 2 D its front and back show; a modelling rule, not a "
+    "measurement, and no wake shielding is taken off")
 SEAT_CD_BASIS: Final[str] = (
     "stand-in: a seat's edge counted as a cylinder across the stream, 1.2 (WIRE_CD_BASIS), as the high end and the "
     "middle; the low end is nothing")
 SOLID_CD: Final[float] = 1.2  # WIRE_CD_BASIS, p. 7
-NOSE_AXLE_END_M: Final[float] = WHEEL_HALF_M + 0.006  # `nose_leg_parts.AXLE_END_M`
+NOSE_AXLE_END_M: Final[float] = AXLE_END_M
 NOSE_WHEEL_WIDTH_M: Final[float] = 2.0 * WHEEL_HALF_M
-COLLAR_ACROSS_M: Final[float] = 0.014  # `nose_leg_strength.COLLAR_M`, twice
+COLLAR_ACROSS_M: Final[float] = 2.0 * COLLAR_M
+NOSE_OPEN_WIRE_M: Final[float] = NOSE_CRANK_M + 0.5 * NOSE_WHEEL_DIAMETER_M + AXLE_END_M  # below the collar
+PIN_IN_COIL_M: Final[float] = 0.026  # the steering pin under the upper seat, the leg out (`nose_leg_parts`; a test)
+NOSE_WIRE_BASIS: Final[str] = (
+    "the kit's own leg wire (`nose_leg_strength.LEG_WIRES_M`, chosen by its check on the packed aircraft: 5 mm on g1, "
+    "6 mm on g1_vtail): sizing counts the thinnest it can build, the high end the thickest")
+NOT_COUNTED_BASIS: Final[str] = (
+    "not counted, 2026-12-25: the propeller's slipstream over the nose parts of a tractor (faster air there); the "
+    "interference where legs meet the pod and the wheels, which only the high end holds (JOINT_BASIS), not the "
+    "middle; a tyre's coefficient at our Reynolds number, 0.35 being a full-sized wheel's and possibly low for a 40 mm "
+    "one; the upper seat standing in the belly's boundary layer, which would make its figure high")
 
 
 @dataclass(frozen=True)
@@ -124,9 +140,10 @@ def _leg_wire_m(load_n: float, long_m: float) -> float:
     return wire
 
 
-def main_leg_wire_m(weight_n: float, long_m: float) -> float:
-    """One main leg's music wire (LEG_BASIS)."""
-    return _leg_wire_m(0.5 * weight_n, long_m)
+def main_leg_wire_m(weight_n: float, lever_m: float) -> float:
+    """One main leg's music wire (LEG_BASIS): its share of the weight pushing up at the wheel, `lever_m` across from
+    where the leg is held."""
+    return _leg_wire_m(0.5 * weight_n, lever_m)
 
 
 def main_wheel_m(mtow_kg: float) -> tuple[float, float]:
@@ -142,6 +159,11 @@ def main_leg_m(gear: GearGeometry, pod: PodShape) -> float:
     return math.hypot(track - 0.5 * pod.width_m, gear.leg_height_m - 0.5 * pod.height_m)
 
 
+def main_leg_lever_m(gear: GearGeometry, pod: PodShape) -> float:
+    """How far across the pod the main wheel stands from the pod's lower corner: the push up's lever."""
+    return max(abs(c.y_m) for c in gear.contacts if not c.steerable) - 0.5 * pod.width_m
+
+
 def _wire_term(name: str, count: int, wire_m: float, long_m: float, reynolds_per_m: float) -> DragTerm:
     cd, area = wire_cd(reynolds_per_m * wire_m), count * wire_m * long_m
     return DragTerm(name, cd * area, (cd - WIRE_CD_READ) * area, (cd + WIRE_CD_READ) * area)
@@ -154,12 +176,19 @@ def _wheel_term(name: str, count: int, across_m: float, wide_m: float) -> DragTe
 
 def _spring_terms(spring: LegSpring, reynolds_per_m: float) -> list[DragTerm]:
     cd = wire_cd(reynolds_per_m * spring.wire_m)
-    row = spring.coil_m * spring.wire_m * (spring.turns + END_TURNS)
+    turns = spring.turns + END_TURNS
+    rings = 0.5 * math.pi * cd * spring.coil_m * spring.wire_m * turns  # NOSE_SPRING_BASIS
     solid = SOLID_CD * (spring.coil_m + spring.wire_m) * spring.free_m
     seats = SOLID_CD * spring.seat_m * sum(NOSE_SEATS_M)
     collar = _wire_term("spring collar", 1, COLLAR_ACROSS_M, NOSE_COLLAR_M, reynolds_per_m)
-    return [DragTerm("spring coil", min(2.0 * cd * row, solid), min(cd * row, solid), solid),
-            DragTerm("spring seats", seats, 0.0, seats), collar]
+    inside = _wire_term("leg wire", 1, LEG_WIRES_M[0], spring.free_m - PRELOAD_M, reynolds_per_m)
+    pin = _wire_term("pin", 1, PIN_M, PIN_IN_COIL_M, reynolds_per_m)
+    open_share = 1.0 - spring.wire_m * turns / spring.free_m
+    in_coil = inside.area_m2 + pin.area_m2
+    return [DragTerm("spring coil", min(rings, solid), min(0.5 * rings, solid), solid),
+            DragTerm("spring seats", seats, 0.0, seats), collar,
+            DragTerm("leg wire and pin in the coil", in_coil, open_share * (inside.low_m2 + pin.low_m2),
+                     inside.high_m2 + pin.high_m2)]
 
 
 def gear_drag(gear: GearGeometry, pod: PodShape, mtow_kg: float, speed_ms: float, rho: float,
@@ -169,19 +198,19 @@ def gear_drag(gear: GearGeometry, pod: PodShape, mtow_kg: float, speed_ms: float
         return GearDrag(())
     per_m, weight = rho * speed_ms / mu, mtow_kg * G0
     legs_m = main_leg_m(gear, pod)
-    terms = [_wire_term("main legs", 2, main_leg_wire_m(weight, legs_m), legs_m, per_m),
+    terms = [_wire_term("main legs", 2, main_leg_wire_m(weight, main_leg_lever_m(gear, pod)), legs_m, per_m),
              _wheel_term("main wheels", 2, *main_wheel_m(mtow_kg)),
              _wheel_term("nose wheel", 1, NOSE_WHEEL_DIAMETER_M, NOSE_WHEEL_WIDTH_M)]
-    extra: list[DragTerm] = []
-    if pod.has_blunt_nose and not pod.is_round:  # the kit's sprung leg: only its crank and axle below the collar
-        nose_m = NOSE_CRANK_M + 0.5 * NOSE_WHEEL_DIAMETER_M + NOSE_AXLE_END_M
+    if pod.has_blunt_nose and not pod.is_round:  # the kit's sprung leg (NOSE_WIRE_BASIS), its wire below the collar
         spring = leg_spring(NOSE_MOVING_SHARE * mtow_kg, LANDING_SINK_RATE_FLOOR_MS, NOSE_STATIC_SHARE * weight,
                             DEFAULT_FABRICATION)
-        extra = _spring_terms(spring, per_m)
-    else:
-        nose_m = gear.leg_height_m - 0.5 * pod.height_m + NOSE_AXLE_END_M
-    nose_wire = _leg_wire_m(NOSE_LEG_SHARE * weight, nose_m)
-    return GearDrag((*terms, _wire_term("nose leg wire", 1, nose_wire, nose_m, per_m), *extra))
+        thin = _wire_term("nose leg wire", 1, LEG_WIRES_M[0], NOSE_OPEN_WIRE_M, per_m)
+        thick = _wire_term("nose leg wire", 1, LEG_WIRES_M[-1], NOSE_OPEN_WIRE_M, per_m)
+        nose = DragTerm("nose leg wire", thin.area_m2, thin.low_m2, thick.high_m2)
+        return GearDrag((*terms, nose, *_spring_terms(spring, per_m)))
+    nose_m = gear.leg_height_m - 0.5 * pod.height_m + NOSE_AXLE_END_M
+    nose = _wire_term("nose leg wire", 1, _leg_wire_m(NOSE_LEG_SHARE * weight, nose_m), nose_m, per_m)
+    return GearDrag((*terms, nose))
 
 
 def sizing_gear_drag_m2(launch: str, gear: GearGeometry, pod: PodShape, mtow_kg: float, speed_ms: float, rho: float,
