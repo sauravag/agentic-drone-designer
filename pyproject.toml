@@ -42,6 +42,7 @@ dev = [
     "pytest>=8.0",
     "httpx>=0.27",  # fastapi.testclient.TestClient
     "pytest-cov>=5.0",
+    "pytest-xdist>=3.6",  # `pytest -n 6 --dist loadfile`: the suite on several cores (docs/testing.md)
     "lupa>=2.2",  # runs the RC-loss Lua script on Lua 5.3, ArduPilot's version (tests/test_rc_loss_script.py)
 ]
 ui = [
