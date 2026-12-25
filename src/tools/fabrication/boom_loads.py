@@ -65,7 +65,8 @@ class TailStrike:
     angle_deg: float
     what: str
     boom_angle_deg: float  # at which the end of the boom would
-    bent_deg: float  # `angle_deg` in a landing whose main legs give LEG_GIVE_M
+    bent_deg: float  # `angle_deg` in a landing whose main legs give `give_m`
+    give_m: float = LEG_GIVE_M  # the main legs' give in the landing (`GearGeometry.main_give_m`)
 
 
 def tail_servos(layout: AircraftLayout) -> list[tuple[float, float]]:
@@ -123,7 +124,8 @@ def gear_of(sizing: SizingOutput, layout: AircraftLayout, x_cg_m: float) -> Gear
     """The landing gear on the pod the kit is built on, as `nose_loads` has it."""
     prop = layout.propeller
     return landing_gear(GearInputs(sizing.launch_method, layout.pod, sizing.mean_chord_m, sizing.wingspan_m, x_cg_m,
-                                   PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m), layout.tail_point))
+                                   PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m), layout.tail_point,
+                                   sizing.mtow_kg))
 
 
 def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
@@ -166,5 +168,6 @@ def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[m
 
     def angles(give_m: float) -> list[tuple[float, str]]:
         return [(math.degrees(math.atan2(z - main.z_m - give_m, x - main.x_m)), what) for what, x, z in points]
-    standing = angles(0.0)
-    return TailStrike(*min(standing), standing[0][0], min(angles(LEG_GIVE_M))[0])
+    sag = 0.0 if gear.main_leaf is None else gear.main_leaf.sag_m
+    standing = angles(sag)
+    return TailStrike(*min(standing), standing[0][0], min(angles(gear.main_give_m))[0], gear.main_give_m)

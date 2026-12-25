@@ -493,21 +493,23 @@ def test_the_sheet_says_how_to_glue_it_set_it_square_and_wire_it(case: str) -> N
 
 @pytest.mark.parametrize("case", CASES)
 def test_the_sheet_says_plainly_how_to_land(case: str) -> None:
-    """The angles belong to the design: the wing stalls at about 10, and with the main legs bent 30 mm the tail end is
-    2.5 to 3 degrees nearer to the ground."""
+    """The angles belong to the design: the wing stalls at about 10, and with the main legs bent by their leaves' own
+    give (Task 13f; 30 mm before) the tail end is 2 to 3.5 degrees nearer to the ground for every 30 mm of it."""
     p = packed(case)
     (note,) = [n for n in p.kit.notes if n.startswith("The tail boom:")]
     strike = p.kit.boom.strike
+    bent = f"at {strike.bent_deg:.1f} when the legs of the main wheels bend up by {strike.give_m * 1e3:.0f} mm"
     for words in ("touch down 5 to 8 degrees nose-up, never above 10", "Do not hold the nose up after touchdown",
-                  "If it bounces, go around", f"at {strike.bent_deg:.1f} when the legs of the main wheels bend up by 30 mm"):
+                  "If it bounces, go around", bent):
         assert words in note, words
-    assert 2.0 < strike.angle_deg - strike.bent_deg < 3.5 and strike.bent_deg > 11.0
+    assert 2.0 < (strike.angle_deg - strike.bent_deg) * 0.030 / strike.give_m < 3.5 and strike.bent_deg > 11.0
     layout = components.with_bom_propeller(p.layout, p.bom)
     gear = boom_loads.gear_of(p.sizing, layout, p.result.mass.cg_m[0])
     main = next(c for c in gear.contacts if not c.steerable)
     prop, end = layout.propeller, layout.tail_boom.x_end_m
     x, z = (prop.x_m, prop.z_m - prop.diameter_m / 2) if case == "g1_vtail" else (end, -0.0125)
-    assert strike.bent_deg == pytest.approx(math.degrees(math.atan2(z - main.z_m - 0.030, x - main.x_m)), abs=0.3)
+    by_hand = math.degrees(math.atan2(z - main.z_m - strike.give_m, x - main.x_m))
+    assert strike.bent_deg == pytest.approx(by_hand, abs=0.3)
 
 
 def test_the_landing_angles_follow_the_wing_and_the_tail() -> None:

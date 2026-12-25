@@ -15,7 +15,6 @@ from src.tools.fabrication.boom_stiffness import as_free_boom_m
 from src.tools.fabrication.formers import inner_section
 from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR, LANDING_SINK_RATE_FLOOR_MS
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
-from src.tools.gear import LEG_GIVE_M
 from src.tools.structures.boom_flutter import FASTEST_MS
 from src.tools.structures.flutter import required_flutter_speed_ms
 from src.units import G0, MM_PER_M
@@ -104,7 +103,7 @@ def _strike_words(report: "BoomReport", sizing: SizingOutput) -> str:
     return (f" Landing: touch down {low} to {best} degrees nose-up, never above {never}. Do not hold the nose up after "
             f"touchdown. If it bounces, go around. The wing stalls at about {stall:.0f} degrees. Standing on its main "
             f"wheels, {strike.what} touches the ground at {strike.angle_deg:.1f} degrees nose-up, and at "
-            f"{strike.bent_deg:.1f} when the legs of the main wheels bend up by {LEG_GIVE_M * MM_PER_M:.0f} mm in a "
+            f"{strike.bent_deg:.1f} when the legs of the main wheels bend up by {strike.give_m * MM_PER_M:.0f} mm in a "
             f"firm landing{later}. The mounts hold a push of {report.end_push_n:.0f} N at the boom's end and no more, "
             f"about {report.end_push_n / G0:.1f} kg hung on it{short}: never lift, hold or push the aircraft by its "
             "tail, and pack it so that nothing leans on the boom. "

@@ -356,14 +356,14 @@ def _sizing_tail_point(geom: Geometry, spec: LayoutSpec,
 
 
 def sizing_gear(geom: Geometry, spec: LayoutSpec, launch: LaunchMethod,
-                propeller_diameter_m: Optional[float] = None) -> GearGeometry:
+                propeller_diameter_m: Optional[float] = None, mtow_kg: Optional[float] = None) -> GearGeometry:
     """Landing gear from sizing's own estimates: the wing at DEFAULT_WING_STATION, the CG at the layout's target
     static margin ahead of the wing AC, and the propeller disc `_sizing_propeller` gives (the matched diameter when
-    one is given)."""
+    one is given). `mtow_kg`: a runway aircraft's main legs become leaves (`gear.GearInputs`)."""
     propeller: PropellerDisc = _sizing_propeller(geom, spec, propeller_diameter_m)
     x_cg: float = sizing_cg_x_m(geom, spec)
     return landing_gear(GearInputs(launch, geom.pod, geom.mean_chord_m, geom.wingspan_m, x_cg, propeller,
-                                   _sizing_tail_point(geom, spec, propeller_diameter_m)))
+                                   _sizing_tail_point(geom, spec, propeller_diameter_m), mtow_kg))
 
 
 def as_built_gear(sizing: SizingOutput, x_cg_m: float, propeller: PropellerDisc,
@@ -372,7 +372,7 @@ def as_built_gear(sizing: SizingOutput, x_cg_m: float, propeller: PropellerDisc,
     tail boom (`AircraftLayout.tail_point`). The CAD packer (residual mass, propeller clearance) and the flight model
     (JSBSim contacts) both build it here."""
     return landing_gear(GearInputs(sizing.launch_method, sized_pod(sizing), sizing.mean_chord_m, sizing.wingspan_m,
-                                   x_cg_m, propeller, tail_point))
+                                   x_cg_m, propeller, tail_point, sizing.mtow_kg))
 
 
 @dataclass(frozen=True)

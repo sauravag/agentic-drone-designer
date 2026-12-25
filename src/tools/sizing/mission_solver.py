@@ -275,8 +275,8 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
         booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d, wing_profile_delta=root_delta,
         camera_open_m2=0.0 if design.pod_pass is None else design.pod_pass.camera_open_m2,
         gear_drag_m2=sizing_gear_drag_m2(resolved_launch_method(req), sizing_gear(
-            geom, spec, resolved_launch_method(req), _propeller_diameter_m(design)), pod, mtow, req.cruise_speed_ms,
-            rho_c, mu_c),
+            geom, spec, resolved_launch_method(req), _propeller_diameter_m(design), mtow), pod, mtow,
+            req.cruise_speed_ms, rho_c, mu_c),
     )
     cd0 += p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured drag-area gap (0 unless VSPAERO booked one)
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
@@ -357,7 +357,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     loads = PropulsionLoads(trace.max_forward_propulsive_w, vtol_thrust, gen_w, storage.fuel_mass_kg,
                             design.hardware)
     gear: GearGeometry = sizing_gear(
-        aero.geom, layout_spec(req.airframe_layout), resolved_launch_method(req), _propeller_diameter_m(design))
+        aero.geom, layout_spec(req.airframe_layout), resolved_launch_method(req), _propeller_diameter_m(design), mtow)
     wiring: WiringGeometry = _wiring_geometry(design, aero, booms)
     try:  # wiring gauged leniently here: only the settled set is checked strictly (T3-7, `_check_settled`)
         breakdown: dict[str, float] = empty_mass_breakdown(

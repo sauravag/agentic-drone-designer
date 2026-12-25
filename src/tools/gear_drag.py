@@ -23,6 +23,7 @@ from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
 from src.tools.fabrication.nose_leg_strength import (AXLE_END_M, COLLAR_M, END_TURNS, LEG_WIRES_M, MUSIC_WIRE_PA,
                                                      PIN_IN_COIL_M, PIN_M, PRELOAD_M, WHEEL_HALF_M, LegSpring,
                                                      leg_spring, wire_tensile_pa)
+from src.tools import main_leaf
 from src.tools.gear import (NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_SHARE, NOSE_SEATS_M, NOSE_WHEEL_DIAMETER_M,
                             GearGeometry)
 from src.tools.sizing.pod_shape import PodShape
@@ -55,14 +56,7 @@ OUTER_BOUND_BASIS: Final[str] = (
 JOINT_BASIS: Final[str] = (
     "NACA Report 485, summary: 'Fitting-plus-interference drag of ordinary type of landing gears average about 44 "
     "percent of the drag due to these gears'. Full-sized gears with fittings: taken at the high end only")
-WHEEL_REFERENCE: Final[tuple[float, float, float]] = (22.0, 0.102, 0.0292)  # kg, across, wide
-WHEEL_EXPONENT: Final[float] = 0.5
-WHEEL_BASIS: Final[str] = (
-    "stand-in rule, 2026-12-25: a main wheel's diameter grows with the square root of the take-off mass, through the "
-    "DU-BRO 400TL treaded wheel, 4.00 in (102 mm) across and 1.150 in (29.21 mm) wide, 'tested on aircraft weighing "
-    "up to 50 pounds (22 kg)' (dubro.com/products/treaded-lightweight-wheel-40-80, read 2026-12-25); it gives about "
-    "the kit's own 40 mm nose wheel at 3.5 kg. Its width is that wheel's share of its diameter. The nose wheel stays "
-    "as the kit has it")
+WHEEL_BASIS: Final[str] = main_leaf.WHEEL_BASIS
 LEG_LOAD: Final[float] = 2.25
 LEG_BASIS: Final[str] = (
     "stand-in, 2026-12-25: no load case for the main legs is in the code, so each is sized by the nose leg's rule "
@@ -152,9 +146,7 @@ def main_leg_wire_m(weight_n: float, lever_m: float) -> float:
 
 def main_wheel_m(mtow_kg: float) -> tuple[float, float]:
     """(across, wide) of a main wheel (WHEEL_BASIS)."""
-    mass, across, wide = WHEEL_REFERENCE
-    scale = (mtow_kg / mass) ** WHEEL_EXPONENT
-    return across * scale, wide * scale
+    return main_leaf.wheel_m(mtow_kg)
 
 
 def main_leg_m(gear: GearGeometry, pod: PodShape) -> float:
@@ -196,14 +188,24 @@ def _spring_terms(spring: LegSpring, reynolds_per_m: float) -> list[DragTerm]:
                      thick.high_m2 + pin.high_m2)]
 
 
+def _main_legs(gear: GearGeometry, pod: PodShape, weight_n: float, per_m: float) -> DragTerm:
+    """The two leaves (`main_leaf`: the edge's bound and both faces' friction, no lower figure read) or, on a gear
+    without them, the wire stand-in (LEG_BASIS)."""
+    leaf = gear.main_leaf
+    if leaf is None:
+        wire = main_leg_wire_m(weight_n, main_leg_lever_m(gear, pod))
+        return _wire_term("main legs", 2, wire, main_leg_m(gear, pod), per_m)
+    area = 2.0 * sum(main_leaf.leaf_drag_m2(leaf, per_m))
+    return DragTerm("main legs", area, area, area)
+
+
 def gear_drag(gear: GearGeometry, pod: PodShape, mtow_kg: float, speed_ms: float, rho: float,
               mu: float) -> GearDrag:
     """The gear's drag in the open at `speed_ms` in air of `rho` and `mu`; nothing for a gear of kind "none"."""
     if gear.kind == "none":
         return GearDrag(())
     per_m, weight = rho * speed_ms / mu, mtow_kg * G0
-    legs_m = main_leg_m(gear, pod)
-    terms = [_wire_term("main legs", 2, main_leg_wire_m(weight, main_leg_lever_m(gear, pod)), legs_m, per_m),
+    terms = [_main_legs(gear, pod, weight, per_m),
              _wheel_term("main wheels", 2, *main_wheel_m(mtow_kg)),
              _wheel_term("nose wheel", 1, NOSE_WHEEL_DIAMETER_M, NOSE_WHEEL_WIDTH_M)]
     if pod.has_blunt_nose and not pod.is_round:  # the kit's sprung leg (NOSE_WIRE_BASIS), its wire below the collar
@@ -227,10 +229,13 @@ def sizing_gear_drag_m2(launch: str, gear: GearGeometry, pod: PodShape, mtow_kg:
 def layout_gear_drag_m2(layout: "AircraftLayout", sizing: "SizingOutput", speed_ms: float, rho: float,
                         mu: float) -> float:
     """The same for a laid-out aircraft (the OpenVSP path): the gear of the sized airframe with the layout's own
-    propeller and tail, the centre of gravity taken at the wing's aerodynamic centre."""
+    propeller and tail, the centre of gravity where sizing puts it, the layout's target static margin ahead of the
+    wing's aerodynamic centre (`mass_model.sizing_cg_x_m`): the leaves' stock steps make the gear's drag sensitive to
+    it (Task 13f)."""
+    from src.tools.sizing.layouts import layout_spec
     from src.tools.gear import PropellerDisc
     from src.tools.sizing.mass_model import as_built_gear
-    prop = layout.propeller
-    gear = as_built_gear(sizing, layout.wing.x_ac_m, PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m),
-                         layout.tail_point)
+    prop, wing = layout.propeller, layout.wing
+    x_cg = wing.x_ac_m - layout_spec(sizing.airframe_layout).static_margin.target * wing.mac_m
+    gear = as_built_gear(sizing, x_cg, PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m), layout.tail_point)
     return sizing_gear_drag_m2(sizing.launch_method, gear, layout.pod, sizing.mtow_kg, speed_ms, rho, mu)

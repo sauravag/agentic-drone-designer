@@ -26,6 +26,8 @@ from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, NoseLeg, nose_leg
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit_mass import residual_gear_item
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
+from src.tools.fabrication.wheel_loads_basis import (LANDING_DRAG, LANDING_DRAG_BASIS, NOSE_WHEEL_AFT,  # noqa: F401
+                                                     NOSE_WHEEL_BASIS, NOSE_WHEEL_SIDE, NOSE_WHEEL_VERTICAL)
 from src.tools.fabrication.nose_leg_strength import LegSpring, LegWire, friction_rise, leg_spring, leg_wire
 from src.tools.fabrication.tubes import KitUnavailable
 from src.tools.fabrication.yaw_inertia import pitch_radius_m
@@ -39,25 +41,12 @@ NOSE_CRUSH_BASIS: Final[str] = (
     "stand-in, 2026-12-24: 30 mm. With a motor in the nose its hollow plastic spinner, which the build sheet asks for "
     "with at least 40 mm of length, crushed by three quarters; without one half of the 60 mm of soft foam. Neither was "
     "crushed in a test")
-NOSE_WHEEL_VERTICAL: Final[float] = 2.25
-NOSE_WHEEL_AFT: Final[float] = 0.8
-NOSE_WHEEL_SIDE: Final[float] = 0.7
-NOSE_WHEEL_BASIS: Final[str] = (
-    "14 CFR 23.499, 1-1-11 edition (historical), read 2026-12-24 at "
-    "https://www.govinfo.gov/content/pkg/CFR-2011-title14-vol1/pdf/CFR-2011-title14-vol1-sec23-499.pdf: at the axle "
-    "2.25 times the static load on the wheel, and with it 0.8 of that aft, 0.4 of it forward (the aft push is taken "
-    "either way) or 0.7 of it sideways")
 WIRES_SHARE: Final[float] = 0.075
 WIRES_BASIS: Final[str] = (
     "stand-in, 2026-12-24: the wires and small parts that the packing adds to a kit, its contents and its landing "
     "gear. The two aircraft with wheels have 8.5 and 9.4 %, which this share and RESERVE_KG cover with 124 and "
     "106 g to spare; a test asks for 95")
 RESERVE_KG: Final[float] = 0.100  # for what else comes
-LANDING_DRAG: Final[float] = 0.25
-LANDING_DRAG_BASIS: Final[str] = (
-    "14 CFR 23.479(b), 1-1-11 edition (historical), read 2026-12-24 (govinfo.gov, sec23-479): 'the drag loads may not "
-    "be less than 25 percent of the maximum vertical ground reactions'. The least it allows; appendix D's spin-up is "
-    "not worked out")
 YAW_RATE_RAD_S: Final[float] = 2.5
 YAW_RATE_BASIS: Final[str] = (
     "14 CFR 23.371(a)(2), 1-1-11 edition (historical), read 2026-12-24 (govinfo.gov, sec23-371)")
@@ -158,7 +147,7 @@ def nose_loads(sizing: SizingOutput, layout: AircraftLayout, components: Sequenc
     disc = PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m)
     # On the pod the kit is built on, which the pod search has not written into the sizing yet.
     inputs = GearInputs(sizing.launch_method, layout.pod, sizing.mean_chord_m, sizing.wingspan_m,
-                        _balance(sizing, layout, masses)[0], disc, layout.tail_point)
+                        _balance(sizing, layout, masses)[0], disc, layout.tail_point, sizing.mtow_kg)
     wheels = residual_gear_item(sizing, layout, landing_gear(inputs)) if masses else None
     held = [*masses, *([] if wheels is None else [wheels])]
     heavy = _heaviest_kg(sizing, held)
