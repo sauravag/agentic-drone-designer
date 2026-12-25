@@ -67,7 +67,8 @@ from src.tools.sizing.pod_pass import (MAX_POD_PASSES, PodPass, pack_for_pod, po
                                         round_pod_reason, same_pod)
 from src.tools.sizing.pod_record import built_pod_fields
 from src.tools.sizing.pod_shape import PodShape
-from src.tools.sizing.reserve import reserve_fraction  # noqa: F401  (re-exported: callers import it from here)
+from src.tools.sizing.reserve import reserve_fraction
+from src.tools.sizing.spar_failure import ceiling_excess_text, epp_spar_failure
 from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.tools.sizing.mission_profile import (
     GENERATOR_MARGIN,
@@ -119,7 +120,6 @@ RE_REFRESH_TOL: Final[float] = 0.10
 INITIAL_AIRFOIL: Final[tuple[str, float]] = ("sd7037", 2e5)
 SEED_FIXED_MASS_FACTOR: Final[float] = 4.0  # fixed mass is about a quarter of MTOW at the first guess
 SEED_OFFSET_KG: Final[float] = 1.0
-EXCESS_DECIMALS: Final[int] = 2  # a mass over a ceiling, in kg (K-74)
 EPP_STRUCTURE_KEYS: Final[tuple[str, ...]] = ("wing", "tail", "foam_blocks")  # `mass_model._epp_structure_mass`
 
 
@@ -303,26 +303,6 @@ def _model_epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[E
     return _epp_foam(design, mtow, aero)
 
 
-def ceiling_excess_text(mtow_kg: float, ceiling_kg: float) -> str:
-    """How far `mtow_kg` is over a mass ceiling, to EXCESS_DECIMALS kg; "at the ceiling" when that rounds to zero (K-74:
-    never "over by 0.00 kg")."""
-    excess: float = mtow_kg - ceiling_kg
-    return "at the ceiling" if round(excess, EXCESS_DECIMALS) == 0 else f"over by {excess:.{EXCESS_DECIMALS}f} kg"
-
-
-def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeError) -> SizingDivergenceError:
-    """No stock spar works at the MTOW the search reached. For a hand launch above its mass limit, say that the
-    design does not close within the limit (the search only went past it looking for a root)."""
-    limits: Optional[HandLaunchLimits] = hand_launch_limits(req) if resolved_launch_method(req) == "hand" else None
-    if limits is not None and mtow > limits.max_mtow_kg:
-        return SizingDivergenceError(
-            f"EPP foam wing does not close within the {limits.max_mtow_kg:g} kg hand-launch limit: the foam wing, "
-            f"tail and carbon spar grow faster with MTOW than the lift they add, and the mass search climbed to "
-            f"{mtow:.3f} kg (the hand-launch mass limit is {limits.max_mtow_kg:g} kg, "
-            f"{ceiling_excess_text(mtow, limits.max_mtow_kg)}), where no stock spar works either ({exc})")
-    return SizingDivergenceError(f"EPP foam wing does not close: at {mtow:.1f} kg no stock spar works ({exc})")
-
-
 def _wiring_geometry(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...]) -> WiringGeometry:
     """The wiring estimate's run lengths at this geometry (A2)."""
     rotors: int = VTOL_ROTOR_COUNT if design.airframe == "quadplane_vtol" else 0
@@ -379,7 +359,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
             kit=design.kit_structure)
         breakdown = _with_built(breakdown, design.built, design.match)
     except SparTubeError as exc:  # no stock tube gives a passing foam-wing spar: the design cannot be built
-        raise _epp_spar_failure(req, mtow, exc) from exc
+        raise epp_spar_failure(req, mtow, exc) from exc
     empty: float = sum(breakdown.values())
     return _Evaluation(
         mtow_in=mtow, mtow_out=empty + req.payload_mass_kg + storage.battery_mass_kg + storage.fuel_mass_kg,

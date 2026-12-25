@@ -45,7 +45,7 @@ from src.tools.as_built.agreement import as_built_agreement
 from src.tools.fabrication.spar_inserts import MAX_INSERTS_PER_MEMBER
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
-from src.tools.sizing.mission_solver import reserve_fraction
+from src.tools.sizing.reserve import reserve_fraction
 from src.tools.sizing.reserve import RESERVE_MIN, installed_reserve  # re-exported: the critic's gate 4
 from src.tools.sizing.topology import GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG
 from src.tools.structures.flutter import comparison_text
