@@ -170,7 +170,8 @@ class PodRefusal:
     None when no pod cures it), the size it needs when that is known, and the refusal's `cause`
     (e.g. `overwrap_gap`; None for a plain one). `of_whole_kit`: the kit built at the default wing station says so, and
     another station or another tail boom may cure it; else a check of the pod's own sizes does. `most_growth`: how many
-    times as large the side may get for it (None: as the search allows)."""
+    times as large the side may get for it (None: as the search allows). `cap_first`: ask the largest pod first, for a
+    whole kit is built for each pod asked (a wing box too weak at any height cost g1_vtail 190 s a pass)."""
 
     text: str
     grows: Optional[PodSide] = "width"
@@ -178,6 +179,7 @@ class PodRefusal:
     cause: Optional[str] = None
     of_whole_kit: bool = False
     most_growth: Optional[float] = None
+    cap_first: bool = False
 
 
 def refusal_of(exc: Exception) -> PodRefusal:
@@ -197,7 +199,9 @@ def not_ready(kit: Kit) -> Optional[PodRefusal]:
         return PodRefusal(report.fault, None)
     is_weak = report.worst is not None and not passes((report.worst,))
     text = report.fault or "the kit is not ready to build"
-    return PodRefusal(text, "height") if is_weak else PodRefusal(text, "width", most_growth=REACH_GROWTH)
+    if is_weak:
+        return PodRefusal(text, "height", cap_first=True)
+    return PodRefusal(text, "width", most_growth=REACH_GROWTH)
 
 
 @functools.lru_cache(maxsize=GATE_CACHE_SIZE)

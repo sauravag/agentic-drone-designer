@@ -616,11 +616,20 @@ def test_parts_out_of_reach_one_after_the_other_do_not_widen_the_pod_each(monkey
     assert result.refusal == next_one(start) and result.pod.width_m == start.width_m and len(asked) == 2
 
 
+def test_a_whole_kit_too_weak_at_any_height_is_asked_twice_not_stepped_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    """g1_vtail's wing bolt at 1.00 of its limit cured at no height; stepping through the heights, a whole kit each,
+    took 190 s of its first pass (Task 13a fix round 2). The cap is asked first."""
+    weak = dataclasses.replace(_refused("height", "the wing box is too weak"), cap_first=True)
+    _, result, asked = _search(monkeypatch, lambda _pod: weak)
+    assert result.refusal == weak and len(asked) == 2
+
+
 def test_what_is_out_of_reach_may_widen_a_pod_a_little_and_what_is_weak_as_it_needs() -> None:
     stuck = mock.Mock(side_plates=TabReport(None, "a key cannot turn"))
     assert kit_gate.not_ready(stuck).most_growth == kit_gate.REACH_GROWTH
     weak = mock.Mock(side_plates=TabReport(TabCheck("a tab", 1.2, "a case", 1.0), "too weak"))
     assert (kit_gate.not_ready(weak).grows, kit_gate.not_ready(weak).most_growth) == ("height", None)
+    assert kit_gate.not_ready(weak).cap_first and not kit_gate.not_ready(stuck).cap_first
 
 
 @pytest.mark.parametrize(("ratio", "grows"), [(1.2, "height"), (0.9, "width"), (None, "width")])

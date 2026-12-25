@@ -369,6 +369,8 @@ def _cured(design: _FlatDesign, pod: PodShape, asked: tuple[float, float], check
         cap_m = min(cap_m, now_m * refusal.most_growth)
         return None if is_refused_at(cap_m) else sizes(_bisect(lambda m: not is_refused_at(m), now_m, cap_m,
                                                                REACH_TOLERANCE_M))
+    if refusal.cap_first and is_refused_at(cap_m):  # a whole kit each: the cap first
+        return None
     needed_m = _cured_size_m(is_refused_at, now_m, cap_m) if refusal.needed_m is None else refusal.needed_m
     return None if needed_m is None or needed_m > cap_m else sizes(needed_m)
 
