@@ -129,3 +129,23 @@ def test_a_pinned_run_that_still_alternates_says_what_alternates_and_holds_the_p
     after = asked[next(i for i, (inputs, _) in enumerate(asked) if inputs.pack_pin is not None):]
     assert any(sized_on is None for _, sized_on in after)
     assert all(inputs.pack_pin == (CELL, 4, 8) for inputs, _ in after)
+
+
+def test_a_round_closure_keeps_task_13as_pin(g1_first: tuple[Any, Any, Path]) -> None:
+    """Round designs keep their results until the re-baseline: g1_epp_hand's passes took turns between two cells at
+    4S, a kit cycle Task 13a's pin never caught; the whole-pack pin left it at 7.1 kg with no spar."""
+    from src.tools.as_built.pack_pin import _pack_pin
+
+    s, bom, _ = g1_first
+    six, four = _packs(g1_first)
+    round_sizing = s.model_copy(update={"pod": None})
+    other = _pack(bom.battery, 6, 5, 1.35, 270.0).model_copy(update={"cell_name": "Li-ion 21700 balanced 4.5Ah"})
+
+    def state(pack: Any, kit: bool, sizing: Any = round_sizing) -> ClosureState:
+        built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11) if kit else None
+        return ClosureState(sizing.model_copy(update={"battery_pack_name": pack.name}),
+                            bom.model_copy(update={"battery": pack}), None, built, 0.11, None if kit else "no")
+    assert _pack_pin([state(six, True), state(other, False)]) is None  # a kit/no-kit cycle
+    assert _pack_pin([state(six, True), state(four, True)]) is None  # two series counts
+    assert _pack_pin([state(six, True), state(other, True)]) is not None  # Task 13a's own case
+    assert _pack_pin([state(six, True, s), state(four, False, s)]) is not None  # a flat closure: the whole pack
