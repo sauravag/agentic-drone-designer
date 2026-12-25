@@ -120,6 +120,28 @@ def class_cells(cell_name: str) -> tuple[Cell, ...]:
     raise ValueError(f"unknown cell '{cell_name}'")
 
 
+PackPin = tuple[str, int, int]  # (cell, series, parallel strings)
+
+
+def pinned_pack(pin: PackPin, series: int, energy_j: float, peak_power_w: float,
+                assumptions: DesignAssumptions) -> Optional[Battery]:
+    """The pinned pack (`as_built.closure`: the heavier of a closure's alternating packs) at `series`, when it holds
+    this energy and peak power; None when it does not, or is pinned at another series count."""
+    cell_name, pinned_series, parallel = pin
+    if pinned_series != series:
+        return None
+    cell = next(c for c in catalog_rows("cells") if c.name == cell_name)
+    try:
+        needed = build_pack(cell, series, energy_j, peak_power_w, assumptions)
+    except PackLimitError:
+        return None
+    if needed.parallel > parallel:
+        return None
+    capacity_j: float = series * parallel * cell.capacity_wh * WH_TO_J
+    held = build_pack(cell, series, capacity_j * (1.0 - 1e-12), peak_power_w, assumptions)
+    return held if held.parallel == parallel else None
+
+
 def lightest_pack(cells: Sequence[Cell], series: int, energy_j: float, peak_power_w: float,
                   assumptions: DesignAssumptions) -> tuple[Cell, Battery]:
     """The lightest rounded pack over `cells` at `series` for this energy and peak power (ties by cell name)."""

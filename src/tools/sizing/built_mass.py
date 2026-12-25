@@ -40,6 +40,8 @@ class BuiltMass:
     least_pod_height_m: float = 0.0
     # What the closure's kit was weighed without (`closure_kit.NO_BAY_NOTE`), for the run's notes. None: nothing.
     kit_note: Optional[str] = field(default=None, compare=False)
+    # The pack a closure pinned (cell, series, parallel): the heavier of two it took turns between. None: none pinned.
+    pack_pin: Optional[tuple[str, int, int]] = None
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.items) - set(BUILT_KEYS))

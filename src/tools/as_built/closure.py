@@ -563,20 +563,54 @@ def _past_group_1(inputs: _Inputs, state: ClosureState, number: int) -> Optional
                                         f"kg in pass {number}, past Group 1 ({reason})")
 
 
+def _pack_pin(cycle: Sequence[ClosureState]) -> Optional[tuple[ClosureState, tuple[str, int, int], str]]:
+    """A kit-only cycle whose states differ in their pack alone (same series, kits that build or not alike): the state
+    with the heavier pack, its pin and the note. The pack loop's rule inside one sizing (`pack_loop._cycle_choice`):
+    the heavier pack holds the energy at every mass of the cycle."""
+    packs = {s.bom.battery.name: s.bom.battery for s in cycle if s.bom.battery is not None}
+    is_pack_only = (len(packs) > 1 and all(s.next_built is not None for s in cycle)
+                    and len({p.series for p in packs.values()}) == 1 and len({s.refusal is None for s in cycle}) == 1)
+    if not is_pack_only:
+        return None
+    heavy = max(cycle, key=lambda s: (s.bom.battery.mass_kg, s.bom.battery.name))
+    pack = heavy.bom.battery
+    names = " / ".join(sorted(packs))
+    note = (f"battery packs took turns between closure passes ({names}); pinned the heavier pack {pack.name} "
+            f"({pack.mass_kg:.3f} kg), which holds the energy at every mass of the cycle, and sized on it")
+    return heavy, (pack.cell_name, pack.series, pack.parallel), note
+
+
 def _close(inputs: _Inputs) -> ClosedDesign:
+    """The closure loop (module docstring). A cycle of packs alone is re-sized on the heavier pack (`_pack_pin`), with a
+    budget of its own; when that does not settle, the cycle seen before the pin is resolved as any other."""
     states: list[ClosureState] = []
     sized_on: Optional[BuiltMass] = None
     anchor_m: Optional[float] = None
-    for _ in range(MAX_BUILT_PASSES):
+    pin: Optional[tuple[str, int, int]] = None
+    before_pin: Optional[tuple[Sequence[ClosureState], str]] = None
+    passes, budget = 0, MAX_BUILT_PASSES
+    while passes < budget:
         state = _pass(inputs, sized_on, anchor_m)
+        passes += 1
         turned = _past_group_1(inputs, state, len(states) + 1)
         if turned is not None:
             logger.warning("%s", turned)
             closed = _close(replace(inputs, round_only=True))
             return replace(closed, notes=(*closed.notes, turned))
         states.append(state)
+        cycle = _cycle(states)
+        pinned = None if cycle is None or pin is not None else _pack_pin(cycle)
+        if pinned is not None:
+            heavy, pin, note = pinned
+            logger.warning("%s", note)
+            before_pin, states, budget = (cycle, note), [], passes + MAX_BUILT_PASSES
+            sized_on, anchor_m = replace(heavy.next_built, pack_pin=pin), heavy.anchor_m
+            continue
+        if cycle is not None and before_pin is not None:  # the pinned pack cycles too: the first cycle stands
+            return _unpinned(inputs, before_pin, passes)
         outcome = _outcome(states)
         if outcome is not None:
+            outcome = replace(outcome, notes=(*outcome.notes, *(() if before_pin is None else (before_pin[1],))))
             outcome = _with_kit_model_note(_with_overwrap_growth(outcome, inputs), states[0])
             # An EPP design whose first pass was re-sized on the kit-structure model (a kit sizing that the kit then
             # refused) is left as it is: its sizing carries the kit model's structure, which a pod-only built mass
@@ -584,8 +618,21 @@ def _close(inputs: _Inputs) -> ClosedDesign:
             no_kit_on_model = outcome.built is None and states[0].kit_model_pod_m is None
             return _fly_needed_pod(inputs, outcome, state.refusal) if no_kit_on_model else outcome
         sized_on, anchor_m = state.next_built, state.anchor_m
+        if pin is not None and sized_on is not None:
+            sized_on = replace(sized_on, pack_pin=pin)
+    if before_pin is not None:
+        return _unpinned(inputs, before_pin, passes)
     raise SizingDivergenceError(f"the kit/mass closure did not settle in {MAX_BUILT_PASSES} passes (MTOW within "
                                 f"{BUILT_LOOP_TOL:g} and the same kit, pack and pod): {describe_states(states)}")
+
+
+def _unpinned(inputs: _Inputs, before_pin: tuple[Sequence[ClosureState], str], passes: int) -> ClosedDesign:
+    """The cycle seen before the pack was pinned, resolved as any other, with why the pin did not settle it."""
+    cycle, note = before_pin
+    resolved = resolve_cycle(cycle, passes)
+    said = f"{note}; that did not settle either, so the cycle before it stands"
+    return _with_kit_model_note(_with_overwrap_growth(replace(resolved, notes=(*resolved.notes, said)), inputs),
+                                cycle[0])
 
 
 @functools.lru_cache(maxsize=CLOSURE_CACHE_SIZE)
@@ -720,6 +767,12 @@ def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str,
     # the host's propulsion set, wing joint and tail boom's tube, which the CAD's kit was built with
     cad = replace(host.built, items=cad_ledger, pod=pod, wiring_set=routed_for)
     sizing = size_aircraft(req, dict(overrides or {}), assumptions, _without(cad, CAD_UNCOMPARED_KEYS))
+    if not sized_pod(sizing).is_round and round_pod_reason(req, sizing.mtow_kg) is not None:  # as `_past_group_1`
+        turned = (f"round pod: with a flat one the CAD re-run reached {sizing.mtow_kg:.3f} kg, past Group 1 "
+                  f"({round_pod_reason(req, sizing.mtow_kg)})")
+        logger.warning("%s", turned)
+        closed = _close(_Inputs(req, dict(overrides or {}), assumptions, settings, db_path, round_only=True))
+        return replace(closed, notes=(*closed.notes, turned))
     bom = select_bom(db_path, component_needs(sizing, req), assumptions)
     if not kit_eligible(sizing):
         return _cap_result(host, sizing, bom)

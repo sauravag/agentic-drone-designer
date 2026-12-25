@@ -6,7 +6,7 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Final, Optional
+from typing import Any, Final, Optional
 
 import pytest
 
@@ -226,8 +226,8 @@ def test_sizing_and_the_kit_agree_on_battery_pod_joint_and_tube(case: str, close
 
 
 @pytest.mark.xfail(strict=True, reason=(
-    "since the wire ruling the 6S pack's box is chosen to fill the joint's width, so the pod 'without the wrap' is "
-    "141 of 142 mm and the wrap's growth reads 1 mm (fix round 1, a concern in the report)"))
+    "a known fault, not an old shape: the pack's box is chosen to fill the joint's width, so the pod 'without the "
+    "wrap' is 141 of 142 mm and the wrap's growth reads 1 mm (fix round 1; a task of its own)"))
 def test_the_wraps_width_reaches_sizing_and_stays_the_wraps(closed: dict[str, ClosedDesign]) -> None:
     """A joint that asks for more width than the battery (neither settled design has one: 142 mm here): sizing's pod
     takes it in on the next pass, and the growth is still said to be the wrap's."""
@@ -458,3 +458,87 @@ def test_a_kit_built_without_its_avionics_bay_says_so(monkeypatch: pytest.Monkey
     built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11, kit_note=note)
     state = ClosureState(s, bom, None, built, 0.11)
     assert note in closure._result(state, built, 1).notes
+
+
+def test_a_closure_whose_packs_take_turns_pins_the_heavier_pack_and_settles(monkeypatch: pytest.MonkeyPatch,
+                                                                           db: Path) -> None:
+    """g1_vtail took turns between 6S4P at 3.936 kg and 6S5P at 4.033 kg on its own kits. As the pack loop does inside
+    one sizing, the closure keeps the heavier pack, which holds the energy at every mass of the cycle, and re-sizes on
+    it: a settled design, not a cycle-resolved one."""
+    s = size_aircraft(CASES["g1"], ROOT)
+    bom = select_bom(db, component_needs(s, CASES["g1"]), A)
+    light = bom.battery
+    heavy = light.model_copy(update={"name": f"{light.cell_name} {light.series}S{light.parallel + 1}P",
+                                     "parallel": light.parallel + 1, "mass_kg": light.mass_kg + 0.05})
+    seen: list[Optional[BuiltMass]] = []
+
+    def state(pack: Any, sized_on: Optional[BuiltMass]) -> ClosureState:  # a sizing keeps its own masses (validated)
+        sizing = s.model_copy(update={"battery_pack_name": pack.name})
+        return ClosureState(sizing, bom.model_copy(update={"battery": pack}), sized_on,
+                            BuiltMass({"fuselage": 0.6}, FLAT, 0.11), 0.11)
+
+    def scripted(_inputs: Any, sized_on: Optional[BuiltMass], _anchor: Optional[float]) -> ClosureState:
+        seen.append(sized_on)
+        if sized_on is not None and sized_on.pack_pin is not None:
+            return state(heavy, sized_on)
+        return state(light, sized_on) if len(seen) % 2 else state(heavy, sized_on)
+    monkeypatch.setattr(closure, "_pass", scripted)
+    monkeypatch.setattr(closure, "_with_overwrap_growth", lambda closed, _inputs: closed)  # a stand-in kit pod
+    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, db))
+    assert closed.sizing.structure_source == "kit" and closed.bom.battery.name == heavy.name
+    assert any(on is not None and on.pack_pin == (heavy.cell_name, heavy.series, heavy.parallel) for on in seen)
+    assert any("pinned" in note and heavy.name in note for note in closed.notes)
+
+
+@pytest.mark.parametrize("pinned_settles", [True, False])
+def test_a_pin_that_does_not_settle_leaves_the_first_cycle_to_stand(monkeypatch: pytest.MonkeyPatch, db: Path,
+                                                                     pinned_settles: bool) -> None:
+    """g1_vtail on its pinned 6S5P went on to a 4S8P state and a kit that was not ready: no settled state within the
+    budget. Then the cycle seen before the pin is resolved as before, and the run says the pin did not settle it."""
+    s = size_aircraft(CASES["g1"], ROOT)
+    bom = select_bom(db, component_needs(s, CASES["g1"]), A)
+    light = bom.battery
+    heavy = light.model_copy(update={"name": f"{light.cell_name} {light.series}S{light.parallel + 1}P",
+                                     "parallel": light.parallel + 1, "mass_kg": light.mass_kg + 0.05})
+    calls: list[int] = []
+
+    def scripted(_inputs: Any, sized_on: Optional[BuiltMass], _anchor: Optional[float]) -> ClosureState:
+        calls.append(1)
+        is_pinned = sized_on is not None and sized_on.pack_pin is not None
+        pack = heavy if (is_pinned and pinned_settles) or len(calls) % 2 == 0 else light
+        sizing = s.model_copy(update={"battery_pack_name": pack.name})
+        return ClosureState(sizing, bom.model_copy(update={"battery": pack}), sized_on,
+                            BuiltMass({"fuselage": 0.6}, FLAT, 0.11), 0.11)
+    monkeypatch.setattr(closure, "_pass", scripted)
+    monkeypatch.setattr(closure, "_with_overwrap_growth", lambda closed, _inputs: closed)
+    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, db))
+    source = "kit" if pinned_settles else closure.CYCLE_RESOLVED_KIT_SOURCE
+    assert closed.sizing.structure_source == source
+    assert any("did not settle either" in note for note in closed.notes) != pinned_settles
+
+
+def test_a_pinned_pack_is_booked_while_it_holds_the_energy() -> None:
+    from src.tools.database.packs import build_pack, class_cells, pinned_pack
+    cell = class_cells("Li-ion 18650 high-drain 2.5Ah")[0]
+    small = build_pack(cell, 6, 400.0 * 3600.0, 300.0, A)
+    pin = (small.cell_name, 6, small.parallel + 1)
+    held = pinned_pack(pin, 6, 400.0 * 3600.0, 300.0, A)
+    assert held is not None and held.parallel == small.parallel + 1 and held.mass_kg > small.mass_kg
+    assert pinned_pack(pin, 6, 2.0 * held.capacity_wh * 3600.0, 300.0, A) is None
+    assert pinned_pack(pin, 4, 400.0 * 3600.0, 300.0, A) is None
+
+
+
+def test_a_flat_cad_rerun_past_group_1_is_closed_round(monkeypatch: pytest.MonkeyPatch, closed: dict[str, ClosedDesign],
+                                                       db: Path) -> None:
+    """Review of fix round 2: the CAD re-run re-sizes too, and past 9.07 kg a flat pod's kit was never checked."""
+    host = closed["g1"]
+    heavy = host.sizing.model_copy(update={"mtow_kg": GROUP1_UPPER_KG + 0.5, "dod_group": 2})
+    asked: list[bool] = []
+    monkeypatch.setattr(closure, "size_as_built", lambda *_: host)
+    monkeypatch.setattr(closure, "size_aircraft", lambda *_a, **_k: heavy)
+    monkeypatch.setattr(closure, "select_bom", lambda *_a, **_k: host.bom)
+    monkeypatch.setattr(closure, "_close", lambda inputs: asked.append(inputs.round_only) or host)
+    rerun = closure.size_from_cad(CASES["g1"], ROOT, A, S, db, dict(host.built.items), host.built.pod)
+    assert asked == [True]
+    assert any("past Group 1" in note and "round pod" in note for note in rerun.notes)

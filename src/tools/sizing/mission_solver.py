@@ -40,7 +40,7 @@ from src.tools.sizing.aero_model import (
 from src.tools.electrical.avionics_set import avionics_for_pass, generator_share_w
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
-from src.tools.database.packs import PackLimitError, class_cells, lightest_pack, rounded_packs
+from src.tools.database.packs import PackLimitError, class_cells, lightest_pack, pinned_pack, rounded_packs
 from src.tools.gear import NOSE_LEG_SHARE, GearGeometry, cuts_nose_leg
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
                                               PropulsionMatchError)
@@ -592,16 +592,18 @@ def _size_on(req: OperationalRequirements, airframe: Airframe, propulsion: Propu
 def _pick_pack(ev: _Evaluation) -> Battery:
     """The lightest rounded pack at the energy and peak power this sizing needs, over the matched cell's voltage class
     at the matched series count (ruling K3: the bus voltage, and so the matched set, stays valid). For a flat pod the
-    lightest together with its pod (`pod_pass.pack_for_pod`)."""
+    lightest together with its pod (`pod_pass.pack_for_pod`); a closure's pinned pack while it holds
+    (`packs.pinned_pack`)."""
     match: Optional[PropulsionMatch] = ev.design.match
     if match is None:
         raise ValueError("internal: the pack is picked only in a matched pass")
     try:
         needs = (class_cells(match.cell_name), match.series, ev.storage.battery_energy_j, ev.storage.battery_peak_w,
                  ev.design.assumptions)
-        if ev.design.pod_pass is None:
-            return lightest_pack(*needs)[1]
-        return pack_for_pod(ev, rounded_packs(*needs))
+        picked = lightest_pack(*needs)[1] if ev.design.pod_pass is None else pack_for_pod(ev, rounded_packs(*needs))
+        pin = None if ev.design.built is None else ev.design.built.pack_pin
+        held = None if pin is None else pinned_pack(pin, *needs[1:])
+        return picked if held is None or held.mass_kg < picked.mass_kg else held
     except PackLimitError as exc:  # no pack of the class holds this energy within the part limit
         raise SizingDivergenceError(str(exc)) from exc
 
