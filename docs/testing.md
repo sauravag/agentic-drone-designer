@@ -26,13 +26,20 @@ its loggers' levels. It is neither read nor written while a test has patched any
 switch, which is in the key), nor after a test clears the closure cache in its own body. A run ends with
 `closure cache: N read, N stored, N closed live under a patch`.
 
+- **Editing src/ during a run is safe:** the digest is taken as conftest loads, before any app module, and taken again
+  before every read and write; once it differs, that session reads and stores nothing more.
+- **What the guard does not see:** a patch made when a test module is imported (the snapshot is taken at the end of
+  collection, so it becomes the baseline); a change two levels down (an item inside a dict's value), inside an app
+  module's own `*_CACHE` memo or an `lru_cache`, or in a module outside `src`, `os` and `tempfile`; an app object
+  that is not a module global or class attribute. A search of tests/ (2026-12-25) finds none of these; keep it so.
 - **Off:** `ISR_FORGE_TEST_BUILD_CACHE=0`.
 - **Cold:** `--cold-builds` closes everything afresh and stores the results. Make the last run of every task cold.
-- Any edit under `src/` or `data/` makes every stored closure miss. Clear the folder when it grows
-  (`rm -rf .cache/test-builds`).
+- Any edit under `src/` or `data/` makes every stored closure miss. A closure takes about 17 KB, a full suite's about
+  0.7 MB per version of the code; clear the folder when it grows (`rm -rf .cache/test-builds`). A crashed write's
+  `.tmp` files are removed after an hour.
 - Under `-n` it saves little yet: a worker that reads its first closure has not loaded the kit code a later fixture
   imports, and the guard then keeps the cache off for that worker (`closed live under a patch`). Serial runs gain
-  (580 s to 143 s on two closure files). Importing `src.tools` whole at collection would cure it (not yet verified).
+  (580 s to 143 s on two closure files). Importing `src.tools` whole at collection would cure it; left out, unverified.
 - Kits and sizings are not stored: within a run each file builds them once, and a kit holds CAD solids.
 
 ## In Docker
