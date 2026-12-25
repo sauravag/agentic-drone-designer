@@ -36,8 +36,8 @@ class BuiltMass:
     wing_joint: Optional[WingJoint] = None
     # The stock tube of the kit's tail boom, outside and inside (`fabrication.boom_choice`). None: no flat kit.
     tail_boom_tube_m: Optional[tuple[float, float]] = None
-    # The least width and height a flat kit asked for where the contents asked for less. 0: it never did.
-    least_pod_m: tuple[float, float] = (0.0, 0.0)
+    # The least height a flat kit's wing box and what passes under it asked for, over the contents'. 0: it never did.
+    least_pod_height_m: float = 0.0
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.items) - set(BUILT_KEYS))
@@ -51,4 +51,4 @@ class BuiltMass:
 
     def __hash__(self) -> int:
         return hash((tuple(sorted(self.items.items())), self.pod, self.pod_anchor_m, self.wiring_set,
-                     self.wing_joint, self.tail_boom_tube_m, self.least_pod_m))
+                     self.wing_joint, self.tail_boom_tube_m, self.least_pod_height_m))

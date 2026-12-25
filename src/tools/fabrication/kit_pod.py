@@ -366,12 +366,13 @@ def _cured(design: _FlatDesign, pod: PodShape, asked: tuple[float, float], check
     return None if needed_m is None or needed_m > cap_m else sizes(needed_m)
 
 
-def _smallest_flat_pod(design: _FlatDesign, anchor_m: Optional[float]) -> tuple[PodShape, Optional[PodRefusal]]:
+def _smallest_flat_pod(design: _FlatDesign, anchor_m: Optional[float],
+                       checks: Sequence[_Check] = _CHECKS) -> tuple[PodShape, Optional[PodRefusal]]:
     """The search of a flat pod (module docstring), and what still refuses the pod it ends on."""
     asked, pod = (0.0, 0.0), design.pod_at()
     contents_m = pod_for(components.pod_contents(design.sizing, design.bom), True).width_m
     caps = MAX_POD_GROWTH * max(contents_m, anchor_m or pod.width_m), MAX_POD_GROWTH * pod.height_m
-    found, cures = _first_refusal(design, pod, _CHECKS), 0
+    found, cures = _first_refusal(design, pod, checks), 0
     while found is not None:
         following = _cured(design, pod, asked, *found, caps) if cures < MAX_CURES else None
         if following is None:
@@ -379,14 +380,14 @@ def _smallest_flat_pod(design: _FlatDesign, anchor_m: Optional[float]) -> tuple[
                            *(MM_PER_M * side for side in (pod.width_m, pod.height_m, pod.length_m)), found[1].text)
             return pod, found[1]
         asked, pod, cures = following, design.pod_at(*following), cures + 1
-        found = _first_refusal(design, pod, _CHECKS)
+        found = _first_refusal(design, pod, checks)
     return pod, None
 
 
-def _flat_kit_pod(design: _FlatDesign, anchor_m: Optional[float]) -> KitPod:
+def _flat_kit_pod(design: _FlatDesign, anchor_m: Optional[float], checks: Sequence[_Check] = _CHECKS) -> KitPod:
     if not kit_eligible(design.sizing):
         return KitPod(design.pod_at())
-    pod, refusal = _smallest_flat_pod(design, anchor_m)
+    pod, refusal = _smallest_flat_pod(design, anchor_m, checks)
     try:
         return KitPod(pod, settled_on(design.sizing, design.bom, pod, design.settings), refusal)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
@@ -404,6 +405,13 @@ def kit_pod(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSetting
     if not sized_pod(sizing).is_round:
         return _flat_kit_pod(_FlatDesign(sizing, bom, settings, fit_overwrap), anchor_m)
     return KitPod(round_pod_for(sizing, bom, _round_diameter_m(sizing, bom, settings, anchor_m, fit_overwrap)))
+
+
+def pod_before_kit(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
+                   anchor_m: Optional[float]) -> KitPod:
+    """`kit_pod` of a flat pod without its last check, for a caller that builds the whole kit itself: when that kit is
+    ready, this is the pod `kit_pod` gives, for half the time."""
+    return _flat_kit_pod(_FlatDesign(sizing, bom, settings, True), anchor_m, _CHECKS[:-1])
 
 
 def overwrap_free_pod(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings, built: PodShape,

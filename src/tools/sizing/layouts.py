@@ -51,8 +51,9 @@ TAILED_BAND: Final[StaticMarginBand] = StaticMarginBand(0.08, 0.14, 0.11)
 TAIL_ARM_FRACTION: Final[float] = 0.6  # of fuselage length, centre boom
 TAIL_ARM_CHORDS: Final[float] = DEFAULT_TAIL_ARM_CHORDS
 TAIL_ARM_CHORDS_BASIS: Final[str] = (
-    "the approved design, 2026-12-22, a stand-in until the user picks from Task 12's comparison: our own trial found "
-    "3 to 5 chords about equal in weight on g1. docs/research/2026-12-23-reference-aircraft-proportions.md: real "
+    "controller's ruling, 2026-12-25, a stand-in until the user picks from Task 12's comparison, which recommends 4.0 for "
+    "g1 and g1_vtail (+20 and +24 % damping, 1 to 3 minutes of flight; 4.5 costs g1_vtail a longer pod). Our own trial "
+    "found 3 to 5 chords about equal in weight on g1. docs/research/2026-12-23-reference-aircraft-proportions.md: real "
     "single-boom aircraft have 2.7 to 4.7, gliders and solar aircraft 3.8 to 4.7, foam drones 2.5 to 2.7")
 HTAIL_ASPECT_RATIO: Final[float] = 4.0  # span^2 / area of the horizontal tail
 HTAIL_TAPER_RATIO: Final[float] = 0.6
@@ -86,8 +87,8 @@ BOOM_ROOT_BASIS: Final[str] = (
 TAIL_BOOM_DIAMETER_FRACTION: Final[float] = 0.25  # of fuselage diameter
 FLAT_POD_BOOM_FRACTION: Final[float] = 0.22
 FLAT_POD_BOOM_BASIS: Final[str] = (
-    "stand-in, 2026-12-24, until sizing asks `fabrication.boom_choice` for the lightest tube that passes (Task 13): "
-    "on g1 and g1_vtail it makes the stock tube 25 x 23 mm instead of 28 x 24, 0.12 kg a metre instead of 0.26. The "
+    "stand-in, 2026-12-24, for the closure's first pass, before `fabrication.boom_choice` has picked the lightest tube "
+    "that passes, and for a design without a kit: on g1 and g1_vtail it makes the stock tube 25 x 23 mm instead of 28 x 24, 0.12 kg a metre instead of 0.26. The "
     "boom now reaches 90 to 101 mm further into the pod, and all of it lies behind the balance point")
 MIN_BOOM_DIAMETER_M: Final[float] = 0.02
 ROTOR_CLEARANCE_FRACTION: Final[float] = 0.10  # gap to wing/fuselage, fraction of rotor diameter

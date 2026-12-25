@@ -3,8 +3,9 @@ holds, everything in it that has mass, and why there is none when it is not read
 
 The tube is chosen on a kit whose contents stay put (`boom_choice.tail_boom_choice`): the fixed parts, the stand-in
 battery and the avionics beside it, whose masses the boom's mounts feel in a landing. Balancing them anew for each tube
-is the CAD step's work and would take minutes here. `kit_pod`'s search builds on the tube the design has, on the first
-pass the pod's own rule. Where that tube is why the search was refused, it is asked again with the chosen one."""
+is the CAD step's work and would take minutes here. Most kits are ready on the pod that the search's cheap checks give.
+Where this one is not, the whole search follows (`kit_pod`). It builds on the tube the design has, on the first pass the
+pod's own rule; where that tube is why it was refused, it is asked again with the chosen one."""
 
 import dataclasses
 import logging
@@ -24,7 +25,7 @@ from src.tools.fabrication.build_kit import boom_tip_mass, build_kit
 from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.fabrication.kit_gate import (PodRefusal, default_station_kit, default_station_layout,
                                             default_station_parts, not_ready)
-from src.tools.fabrication.kit_pod import KitPod, kit_pod
+from src.tools.fabrication.kit_pod import KitPod, kit_pod, pod_before_kit
 from src.tools.fabrication.slider_fit import fits_kit, seat_low
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.pod_shape import PodShape
@@ -89,6 +90,21 @@ def _on_its_own_tube(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricati
 
 def flat_closure_kit(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
                      anchor_m: Optional[float]) -> ClosureKit:
+    """The kit on the pod that passes the search's cheap checks, when it is ready there; else the whole search."""
+    quick = pod_before_kit(sizing, bom, settings, anchor_m)
+    if quick.refusal is not None:
+        return _refused(quick, "")
+    try:
+        choice = _choice(sizing, bom, quick.pod, settings)
+        if not_ready(choice.kit) is None:
+            return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit)
+    except (KitUnavailable, PusherBoomClearanceError) as exc:
+        logger.info("the closure's kit is not ready on the contents' own pod: %s", exc)
+    return _searched(sizing, bom, settings, anchor_m)
+
+
+def _searched(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
+              anchor_m: Optional[float]) -> ClosureKit:
     found = kit_pod(sizing, bom, settings, anchor_m=anchor_m)
     if found.refusal is not None and not found.refusal.of_whole_kit:
         return _refused(found, "")

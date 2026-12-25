@@ -40,7 +40,7 @@ GUST_RATING_MAX_MS: Final[float] = 15.2
 # no tube holds the tail (the pod shape plan's Task 14), never the LLM or the user. Flat pods only:
 # a round pod's arm follows its length. The bounds are a validation range: a little shorter and a little longer than the real aircraft measured.
 TAIL_ARM_CHORDS_KEY: Final[str] = "tail_arm_chords"
-DEFAULT_TAIL_ARM_CHORDS: Final[float] = 4.5
+DEFAULT_TAIL_ARM_CHORDS: Final[float] = 4.0
 
 OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     "aspect_ratio": (4.0, 25.0),

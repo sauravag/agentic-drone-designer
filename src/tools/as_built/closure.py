@@ -12,7 +12,7 @@ the same MTOW. One pass, in a fixed order:
    never an exception. The pod growth the centreline overwrap drove in the closed design's pod search, with its cost,
    is measured once and booked on the closed sizing (`pod_growth.overwrap_pod_growth`, Task 6f2; reporting only).
 A flat-sided pod (`sizing.pod_pass`) goes through the same loop. Its kit (`closure_kit`) also gives the next pass the
-wing's joint, the tail boom's tube and any width or height it added; one that is cut but not ready to build is booked too,
+wing's joint, the tail boom's tube and any height it added; one that is cut but not ready to build is booked too,
 and a warning says why. The first pass is sized again at the width its joint needs (`_at_joint_width`).
 The loop stops when the state (kit yes/no, pack, pod) repeats and the MTOW moved less than BUILT_LOOP_TOL. A cycle (an
 earlier state repeated: kit/no-kit, or kit-only from a pack or pod alternation) resolves to the kit if any state's kit
@@ -241,16 +241,17 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
                     sized_on: Optional[BuiltMass]) -> tuple[Optional[BuiltMass], Optional[str]]:
     """`_kit_built` for a flat pod: with the wing's joint and the tail boom's tube, which the next sizing takes over. A
     kit that is cut but not ready to build is booked too, with the reason: its masses are nearer the truth than the
-    model's, and at the mass that it settles on it may be ready. A width or height that it needed over what the
-    contents asked for is kept from pass to pass (`sized_on`), or two passes would take turns with and without it."""
+    model's, and at the mass that it settles on it may be ready. The height that its wing box needed over the
+    contents' is kept from pass to pass (`sized_on`): it follows the joint and the avionics, not the battery, so sizing
+    can choose the battery's box by it. A width that the kit added is not handed on: a wider pod is heavier, asks the kit
+    for more, and the two would climb together."""
     found = flat_closure_kit(sizing, bom, settings, anchor_m)
     if found.kit is None or found.tube is None:
         return None, found.refusal or "no kit was built"
     ledger = kit_ledger(found.kit, sizing.empty_mass_breakdown["landing_gear"], sizing.estimated_wiring_kg, settings)
-    kept, sized = (0.0, 0.0) if sized_on is None else sized_on.least_pod_m, sized_pod(sizing)
-    least = tuple(got if got > had + POD_DIAMETER_TOLERANCE_M else before for got, had, before in (
-        (found.pod.width_m, sized.width_m, kept[0]), (found.pod.height_m, sized.height_m, kept[1])))
-    return BuiltMass(ledger, found.pod, anchor_m, wing_joint=found.joint, least_pod_m=(least[0], least[1]),
+    has_grown = found.pod.height_m > sized_pod(sizing).height_m + POD_DIAMETER_TOLERANCE_M
+    least_m = found.pod.height_m if has_grown else 0.0 if sized_on is None else sized_on.least_pod_height_m
+    return BuiltMass(ledger, found.pod, anchor_m, wing_joint=found.joint, least_pod_height_m=least_m,
                      tail_boom_tube_m=(found.tube.od_m, found.tube.id_m)), found.refusal
 
 

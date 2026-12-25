@@ -9,7 +9,7 @@ pod does not follow the trial weight (ruling H4). The solver works them out agai
 repeats (`same_pod`). Before a pack is picked the battery's box is the energy's own (`pack_envelope`); afterwards every
 box that the pack's cells can be built in is tried.
 
-**The kit's way back.** The joint, the tube and the least sizes come from the kit of the closure's previous pass
+**The kit's way back.** The joint, the tube and the least height come from the kit of the closure's previous pass
 (`BuiltMass`). The first pass has none: its pod is as wide and as high as its contents ask."""
 
 from dataclasses import dataclass
@@ -47,7 +47,6 @@ POD_PASS_TOL_BASIS: Final[str] = (
     "under half of the kit pod search's 0.5 mm, so a settled pod is the same pod to it. Only a pass without a pack, "
     "whose battery grows with the energy, comes near it: with a pack the pod repeats exactly")
 FLAT_LAUNCH: Final[str] = "runway"
-IS_SWITCHED_ON: Final[bool] = False
 
 
 @dataclass(frozen=True)
@@ -71,8 +70,6 @@ class PodPass:
 
 def round_pod_reason(req: OperationalRequirements, mtow_kg: float = 0.0) -> Optional[str]:
     """Why this aircraft keeps a round pod; None when it gets a flat one. `mtow_kg`: what it sized to with one."""
-    if not IS_SWITCHED_ON:
-        return "sizing does not design flat pods yet"
     launch = resolved_launch_method(req)
     if launch == "hand":
         return "it lands on its belly, and a flat pod that can do that, a foam one, is not designed yet"
@@ -151,8 +148,8 @@ def pod_for_pass(ev: "_Evaluation", pack: Optional[Battery]) -> PodPass:
     its volume."""
     design, params = ev.design, ev.design.params
     built = design.built
-    joint, tube, (wide_m, high_m) = ((None, None, (0.0, 0.0)) if built is None else
-                                     (built.wing_joint, built.tail_boom_tube_m, built.least_pod_m))
+    joint, tube, high_m = ((None, None, 0.0) if built is None else
+                           (built.wing_joint, built.tail_boom_tube_m, built.least_pod_height_m))
     options, usual = _options(ev, pack)
     chemistry = design.hardware.cell_chemistry if design.hardware else "li_ion"
     _, viscosity = air_properties(design.req.service_ceiling_m, design.req.isa_temperature_offset_c)
@@ -161,7 +158,7 @@ def pod_for_pass(ev: "_Evaluation", pack: Optional[Battery]) -> PodPass:
     drag_rate = drag_area_kg_per_m2(design.req, design.airframe, design.propulsion, reserve, design.assumptions,
                                     chemistry, ev.plan, design.efficiencies)
     least_m = params[MIN_POD_DIAMETER_KEY]
-    width_m = max(least_m, wide_m, 0.0 if joint is None else least_pod_width_m(joint))
+    width_m = max(least_m, 0.0 if joint is None else least_pod_width_m(joint))
     factor, is_kit = params["fuselage_length_factor"], ev.mtow_out < GROUP2_UPPER_KG
     shell_rate = pod_shell_areal_kg_m2(ev.mtow_out, kit_built=False)
     index, pod = best_pod([o.contents for o in options], [o.contents for o in usual], is_kit, factor, width_m,
