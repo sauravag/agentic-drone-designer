@@ -52,8 +52,7 @@ def _cowl(layout: AircraftLayout, components: Sequence[PlacedComponent], leg: Op
         area = max(pod.section_at(x).area_m2 - bore_m2, 0.0)
         volume, moment = volume + area * step, moment + area * step * x
     held = [c for c in components if c.name in (CRUISE_ESC_NAME, SERVO_NAME)]
-    gone = sum(math.prod(c.size_m) for c in held) + (0.0 if leg is None else BLOCK_WIDTH_M * 2.0 * (
-        leg.front_m - leg.x_m) * (leg.top_m - leg.foot_m))
+    gone = sum(math.prod(c.size_m) for c in held)  # the leg stands behind the firewall (Task 13f)
     left = max(volume - gone, 0.3 * volume)
     size = (long - front, pod.width_m, pod.height_m)
     return BoughtPart("nose cowl", COWL_KG_M3 * left, (moment / volume, 0.0, 0.0), size,
@@ -79,48 +78,48 @@ def nose_wheel_kg(wire: bd.Shape) -> float:
 
 
 def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPart]:
-    deep = 2.0 * (leg.front_m - leg.x_m)
-    high = nose_gear.LOWER_BLOCK_M + nose_gear.UPPER_BLOCK_M
+    deep = leg.block_x_m[1] - leg.block_x_m[0]
+    high = nose_gear.LOWER_BLOCK_M
     middle, solids = 0.5 * sum(leg.bearings_z_m), leg_solids(leg, spring, wire_m)
+    coil_z = leg.collar_m + NOSE_COLLAR_M + nose_gear.LOWER_SEAT_M + 0.5 * spring.free_m
     seat_words = f"of 5754 H22 aluminium sheet, {spring.seat_m * 1e3:.1f} mm across"
     ring, bore, ring_high = spring.ring_m
     turns = f"bent round an inside radius of {(bend_radius_m(wire_m) - 0.5 * wire_m) * 1e3:.1f} mm"
     return [
         _drawn("upper spring seat", solids["upper seat"], SEAT_KG_M3,
                f"1 disc {seat_words} and {nose_gear.UPPER_SEAT_M * 1e3:.0f} mm thick, with a hole of "
-               f"{(wire_m + 2.0 * CLEAR_M) * 1e3:.1f} mm for the wire and a slot for the steering "
-               "pin, and 2 M3 x 8 countersunk screws for it"),
+               f"{(wire_m + 2.0 * CLEAR_M) * 1e3:.1f} mm for the wire, and 2 M3 x 8 countersunk screws for it"),
         _drawn("lower spring seat", solids["lower seat"], SEAT_KG_M3,
                f"1 disc {seat_words} and {nose_gear.LOWER_SEAT_M * 1e3:.0f} mm thick, with a hole of "
                f"{(wire_m + 2.0 * FIT_M) * 1e3:.1f} mm for the wire"),
         BoughtPart("spring rings", 0.0,
-                   (leg.x_m, 0.0, leg.foot_m - nose_gear.UPPER_SEAT_M - 0.5 * spring.free_m),
-                   (ring, ring, spring.free_m),
+                   (leg.x_m, 0.0, coil_z), (ring, ring, spring.free_m),
                    f"2 rings {RING_PREFIX}1 and {RING_PREFIX}2 cut with the kit from its plywood, {ring * 1e3:.1f} mm "
                    f"across and {bore * 1e3:.1f} mm inside, for the 2 discs: epoxy and a sheet of emery cloth"),
         BoughtPart("nose leg bushings", BUSHING_KG_M3 * 2.0 * solids["upper bushing"].volume, (leg.x_m, 0.0, middle),
                    (BUSHINGS[wire_m].flange_m, BUSHINGS[wire_m].flange_m, leg.bearing_m),
                    f"2 flange bushings igus iglidur G {BUSHINGS[wire_m].name} for {wire_m * 1e3:.0f} mm wire"),
         _drawn("spring collar", solids["collar"], STEEL_KG_M3,
-               f"1 plain steel collar {2e3 * COLLAR_M:.0f} mm across and {NOSE_COLLAR_M * 1e3:.0f} mm high for "
-               f"{wire_m * 1e3:.0f} mm wire, without a screw, and tin solder with 3.5 % silver and flux for steel"),
+               f"1 steel collar {2e3 * COLLAR_M:.0f} mm across and {NOSE_COLLAR_M * 1e3:.0f} mm high for "
+               f"{wire_m * 1e3:.0f} mm wire, without a screw, with a nose drilled for the steering pin, and tin "
+               "solder with 3.5 % silver and flux for steel"),
         BoughtPart("nose leg spring", spring.mass_kg,
-                   (leg.x_m, 0.0, leg.foot_m - nose_gear.UPPER_SEAT_M - 0.5 * spring.free_m),
-                   (spring.coil_m, spring.coil_m, spring.free_m),
+                   (leg.x_m, 0.0, coil_z), (spring.coil_m, spring.coil_m, spring.free_m),
                    f"1 compression spring of music wire (ASTM A228) for the nose leg: wire {spring.wire_m * 1e3:.1f} "
                    f"mm, {spring.coil_m * 1e3:.1f} mm from wire middle to wire middle, {spring.turns:.1f} turns that "
                    f"give, ends closed and ground flat, {spring.free_m * 1e3:.0f} mm long, "
                    f"{spring.rate_n_m / 1e3:.1f} N/mm, "
                    f"{leg.travel_m * 1e3:.0f} mm of travel"),
-        BoughtPart("nose leg blocks", NYLON_KG_M3 * deep * BLOCK_WIDTH_M * high, (leg.x_m, 0.0, middle),
-                   (deep, BLOCK_WIDTH_M, leg.bearing_m),
-                   f"nylon for two blocks {BLOCK_WIDTH_M * 1e3:.0f} × {deep * 1e3:.0f} mm, "
-                   f"{nose_gear.LOWER_BLOCK_M * 1e3:.0f} and {nose_gear.UPPER_BLOCK_M * 1e3:.0f} mm high, bored for "
-                   "the bushings"),
-        BoughtPart("nose steering", STEERING_KG, (leg.x_m - 0.006, 0.020, leg.foot_m + 0.008), (0.012, 0.040, 0.010),
-                   "1 steering set for the nose leg: a 12 mm arm, a clamp with an M3 grub screw, "
-                   f"a pin of 2 mm music wire {PIN_LENGTH_M * 1e3:.0f} mm long, a 1.5 mm rod with two clevises, "
-                   "thread lock"),
+        BoughtPart("nose leg block", NYLON_KG_M3 * deep * BLOCK_WIDTH_M * high, (0.5 * sum(leg.block_x_m), 0.0,
+                                                                                   middle),
+                   (deep, BLOCK_WIDTH_M, high),
+                   f"nylon for a block {BLOCK_WIDTH_M * 1e3:.0f} × {deep * 1e3:.0f} × {high * 1e3:.0f} mm, bored for "
+                   "the two bushings"),
+        BoughtPart("nose steering", STEERING_KG, (leg.x_m - 0.006, 0.020, leg.foot_m + nose_gear.ARM_M[0]),
+                   (0.012, 0.040, 0.010),
+                   "1 steering set for the nose leg: a 12 mm arm, "
+                   f"a pin of 2 mm music wire {PIN_LENGTH_M * 1e3:.0f} mm long, a 1.5 mm rod with two clevises "
+                   "through a 4 mm hole in the firewall"),
         BoughtPart(SERVO_NAME.replace("_", " "), 0.0, (leg.x_m, 0.0350, 0.0), nose_gear.SERVO_SIZE_M,
                    "1 micro servo for the nose leg, 23 × 12.2 × 27 mm, 1.6 kg cm or more, 9 g"),
         BoughtPart("nose wheel", nose_wheel_kg(solids["wire"]), (leg.x_m, 0.0, leg.axle_z_m),

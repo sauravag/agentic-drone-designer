@@ -2,20 +2,19 @@
 turned to either side; and whether, as drawn, its spring stands on something and its pin stays in the arm. The kit is
 not ready where they do not. The shopping list (`nose_extras`) takes its sizes from the same solids.
 
-From above: the upper block, the clamp with the steering pin, the lower block with the arm in its slot, the upper seat
-(a disc screwed under that block, a ring on it), the coil, the lower seat (a loose disc, a ring on it), the collar
-soldered on the wire, the crank and the wheel. The coil is far wider than the blocks and the collar: without the two
-discs it has nothing to stand on. The rings keep it in the middle of them. It stands under the pod, so nothing of the
-pod has to be cut for it. The crank leads the wire past the tyre and back under its own line, so that a drag on the
-wheel does not turn it."""
+From above, inside the pod (Task 13f, Fix 1): the plate between the cheeks, the upper seat (a disc screwed under it, a
+ring under that), the coil, the lower seat (a loose disc, a ring on it), the collar soldered on the wire's top with the
+steering pin hanging from its nose, and the block on the belly with a bushing at its foot and one at its top and the
+arm in its slot between them. With the leg out the collar rests on the block. Pushed in, the collar rises inside the
+coil. Under the pod: the wire, the crank and the wheel. The crank leads the wire past the tyre and back under its own
+line, so that a drag on the wheel does not turn it."""
 
 import math
 from typing import Final, Mapping, Sequence
 
 import build123d as bd
 
-from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, DRIVER_M, LOWER_BLOCK_M, LOWER_SEAT_M, UPPER_BLOCK_M,
-                                          UPPER_SEAT_M, NoseLeg)
+from src.tools.aero_cad.nose_gear import ARM_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, UPPER_SEAT_M, NoseLeg
 from src.tools.fabrication.joint_scene import common_m3
 from src.tools.fabrication.nose_leg_strength import (AXLE_END_M, BUSHINGS, COLLAR_M, FLANGE_M, PIN_AT_M, PIN_END_M,
                                                      PIN_IN_CLAMP_M, PIN_M, PRELOAD_M, WHEEL_HALF_M, LegSpring,
@@ -25,7 +24,7 @@ from src.tools.gear import NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_
 Aside = tuple[float, float]
 WAYS: Final[tuple[Aside, ...]] = ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0))
 STEER_DEG: Final[float] = 20.0
-PIN_LENGTH_M: Final[float] = PIN_IN_CLAMP_M + NOSE_LEG_TRAVEL_M + LOWER_BLOCK_M - ARM_M[0] + PIN_END_M
+PIN_LENGTH_M: Final[float] = PIN_IN_CLAMP_M + NOSE_LEG_TRAVEL_M + LOWER_BLOCK_M - ARM_M[0] + PIN_END_M  # in the collar
 ROD_AT_M: Final[float] = 0.012  # the rod's hole in the arm, from the wire's middle
 ARM_TIP_M: Final[float] = 0.0155
 ARM_HALF_M: Final[float] = 0.004
@@ -91,61 +90,58 @@ def is_flange_cut(wire_m: float) -> bool:
 
 
 def _bushing(wire_m: float, end_m: float, way: float) -> bd.Shape:
-    """Pressed in from `end_m`, up (`way` 1) or down (-1), its flange flush with the block there. In the lower block a
-    flange that reaches into the notch for the pin is cut off flush with it (`is_flange_cut`)."""
+    """Pressed in from `end_m`, up (`way` 1) or down (-1), its flange flush with the block there. A flange that reaches
+    into the notch for the pin is cut off flush with it (`is_flange_cut`): the pin passes both (Task 13f)."""
     bushing = BUSHINGS[wire_m]
     body = _bar(0.5 * bushing.across_m, *sorted((end_m, end_m + way * bushing.long_m)))
     flange = _bar(0.5 * bushing.flange_m, *sorted((end_m, end_m + way * FLANGE_M)))
-    if way > 0.0 and is_flange_cut(wire_m):
+    if is_flange_cut(wire_m):
         flange -= _brick((-bushing.flange_m, -NOTCH_M[0]), (-NOTCH_M[1], NOTCH_M[1]), (end_m - 0.01, end_m + 0.01))
     return body + flange - _bar(0.5 * wire_m + 0.5 * FIT_M, end_m - 0.02, end_m + 0.02)
 
 
 def _fixed(leg: NoseLeg, spring: LegSpring, wire_m: float) -> dict[str, bd.Shape]:
+    """The block with its two bushings, and the upper seat and its ring under the plate; in the leg's own frame."""
     bore_m = 0.5 * wire_m + CLEAR_M  # the wire touches the bushings only
-    deep, wide, foot = leg.front_m - leg.x_m, 0.5 * BLOCK_WIDTH_M, leg.foot_m
-    top = foot + LOWER_BLOCK_M
-    lower = _brick((-deep, deep), (-wide, wide), (foot, top)) - _bar(bore_m, foot - 0.01, top + 0.01)
-    lower -= _brick((-deep - 0.01, -NOTCH_M[0]), (-NOTCH_M[1], NOTCH_M[1]), (foot - 0.01, top + 0.01))
-    lower -= _brick((-deep - 0.01, SLOT_M[0]), (-SLOT_M[1], SLOT_M[1]), (foot + ARM_M[0] - FIT_M, foot + ARM_M[1]
-                                                                         + FIT_M))
-    end = leg.upper_foot_m + UPPER_BLOCK_M
-    upper = _brick((-deep, deep), (-wide, wide), (leg.upper_foot_m, end)) - _bar(bore_m, leg.upper_foot_m - 0.01,
-                                                                               end + 0.01)
-    low, high = _bushing(wire_m, foot, 1.0), _bushing(wire_m, end, -1.0)
-    seat = _bar(0.5 * seat_m(spring), foot - UPPER_SEAT_M, foot) - _bar(bore_m, foot - 0.01, foot + 0.01)
-    seat -= _brick((-SEAT_SLOT_M[1], -SEAT_SLOT_M[0]), (-NOTCH_M[1], NOTCH_M[1]), (foot - 0.01, foot + 0.01))
-    return {"lower block": lower - low, "upper block": upper - high, "lower bushing": low, "upper bushing": high,
-            "upper seat": seat, "upper ring": _ring(spring, foot - UPPER_SEAT_M - spring.ring_m[2])}
+    back, aft = (x - leg.x_m for x in leg.block_x_m)
+    wide, foot, top = 0.5 * BLOCK_WIDTH_M, leg.foot_m, leg.collar_m
+    block = _brick((back, aft), (-wide, wide), (foot, top)) - _bar(bore_m, foot - 0.01, top + 0.01)
+    block -= _brick((back - 0.01, -NOTCH_M[0]), (-NOTCH_M[1], NOTCH_M[1]), (foot - 0.01, top + 0.01))
+    block -= _brick((-0.01, aft + 0.01), (-SLOT_M[1], SLOT_M[1]), (foot + ARM_M[0] - FIT_M, foot + ARM_M[1] + FIT_M))
+    low, high = _bushing(wire_m, foot, 1.0), _bushing(wire_m, top, -1.0)
+    plate = leg.plate_m(spring.free_m, PRELOAD_M)
+    seat = _bar(0.5 * seat_m(spring), plate - UPPER_SEAT_M, plate) - _bar(bore_m, plate - 0.01, plate + 0.01)
+    return {"block": block - low - high, "lower bushing": low, "upper bushing": high, "upper seat": seat,
+            "upper ring": _ring(spring, plate - UPPER_SEAT_M - spring.ring_m[2])}
 
 
 def leg_solids(leg: NoseLeg, spring: LegSpring, wire_m: float, up_m: float = 0.0,
                turn_deg: float = 0.0, coil_m: Aside = (0.0, 0.0), low_m: Aside = (0.0, 0.0)) -> dict[str, bd.Shape]:
     """The leg pushed in by `up_m` and steered by `turn_deg`, the coil (the ring it winds through) `coil_m` aside, the
-    lower seat with its ring and its collar `low_m` aside."""
-    bore, foot = 0.5 * wire_m + FIT_M, leg.foot_m
-    under = foot - UPPER_SEAT_M  # where the coil's upper end lies
-    low = under - spring.free_m + PRELOAD_M
+    lower seat with its ring and the collar `low_m` aside."""
+    bore = 0.5 * wire_m + FIT_M
+    collar_z = leg.collar_m
+    low = collar_z + NOSE_COLLAR_M + LOWER_SEAT_M  # where the coil's lower end lies, the leg out
+    under = leg.plate_m(spring.free_m, PRELOAD_M) - UPPER_SEAT_M  # where its upper end lies
     seat = _bar(0.5 * seat_m(spring), low - LOWER_SEAT_M, low) - _bar(bore, low - 0.01, low + 0.01)
-    held = low - LOWER_SEAT_M
     wire = _wire(leg, wire_m)
-    collar = _bar(COLLAR_M, held - NOSE_COLLAR_M, held) - _bar(0.5 * wire_m, held - 0.02, held + 0.01)
-    clamp_z = foot + LOWER_BLOCK_M
-    pin = _bar(0.5 * PIN_M, clamp_z + PIN_IN_CLAMP_M - PIN_LENGTH_M, clamp_z + PIN_IN_CLAMP_M, x_m=-PIN_AT_M)
-    clamp = _bar(CLAMP_M, clamp_z, clamp_z + DRIVER_M) + _brick((-LUG_M[0], 0.0), (-LUG_M[1], LUG_M[1]),
-                                                                (clamp_z, clamp_z + DRIVER_M))
-    clamp = clamp - _bar(0.5 * wire_m, clamp_z - 0.01, clamp_z + 0.02) - pin
+    collar = _bar(COLLAR_M, collar_z, collar_z + NOSE_COLLAR_M) + _brick(
+        (-LUG_M[0], 0.0), (-LUG_M[1], LUG_M[1]), (collar_z, collar_z + NOSE_COLLAR_M))
+    pin = _bar(0.5 * PIN_M, collar_z + PIN_IN_CLAMP_M - PIN_LENGTH_M, collar_z + PIN_IN_CLAMP_M, x_m=-PIN_AT_M)
+    collar = collar - _bar(0.5 * wire_m, collar_z - 0.01, collar_z + 0.02) - pin
     wheel = bd.Location((0.0, 0.0, leg.axle_z_m), (90.0, 0.0, 0.0)) * (
         bd.Cylinder(0.5 * NOSE_WHEEL_DIAMETER_M, 2.0 * WHEEL_HALF_M) - bd.Cylinder(bore, 1.0))
+    foot = leg.foot_m
     arm_z = (foot + ARM_M[0], foot + ARM_M[1])
     arm = _bar(SLOT_M[0] - 0.001, *arm_z) + _brick((-ARM_TIP_M, 0.0), (-ARM_HALF_M, ARM_HALF_M), arm_z)
     arm = arm - _bar(bore, arm_z[0] - 0.01, arm_z[1] + 0.01) - _bar(
         0.5 * PIN_M + 0.5 * FIT_M, arm_z[0] - 0.01, arm_z[1] + 0.01, x_m=-PIN_AT_M)
     arm -= _bar(0.0008, arm_z[0] - 0.01, arm_z[1] + 0.01, x_m=-ROD_AT_M)
     turn = bd.Rotation(0.0, 0.0, turn_deg)
-    moving = {"wire": wire, "clamp": clamp, "pin": pin, "wheel": wheel}
+    moving = {"wire": wire, "collar": collar, "pin": pin, "wheel": wheel}
     placed = {name: bd.Location((leg.x_m, 0.0, up_m)) * turn * solid for name, solid in moving.items()}
-    for name, solid in (("collar", collar), ("lower seat", seat), ("lower ring", _ring(spring, low))):
+    placed["collar"] = bd.Location((low_m[0], low_m[1], 0.0)) * placed["collar"]
+    for name, solid in (("lower seat", seat), ("lower ring", _ring(spring, low))):
         placed[name] = bd.Location((leg.x_m + low_m[0], low_m[1], up_m)) * solid
     placed["arm"] = bd.Location((leg.x_m, 0.0, 0.0)) * turn * arm
     coil_z = (low + up_m, under)
@@ -185,7 +181,8 @@ def _worst_faults(parts: Mapping[str, bd.Shape], spring: LegSpring, shift_m: flo
         said += _rest_faults(coil, spring)
         said += [f"the nose leg's spring touches its {name}" for name, solid in coil.items()
                  if name != "spring" and _touching(coil["spring"], solid)]
-        for own, far in (("spring", shift_m + slack), ("lower seat", shift_m), ("collar", shift_m)):
+        for own, far in (("spring", shift_m + slack), ("lower seat", shift_m), ("collar", shift_m),
+                         ("upper seat", 0.0)):
             aside = parts[own].moved(bd.Location((x * far, y * far, 0.0)))
             said += [f"the nose leg's {own} touches {name}" for name, solid in around if _touching(aside, solid)]
             said += [f"the nose leg's {own} comes within {CAMERA_CLEAR_M * 1e3:.0f} mm of the camera"
@@ -198,10 +195,10 @@ def leg_faults(leg: NoseLeg, spring: LegSpring, wire_m: float, drag_share: float
                around: Sequence[tuple[str, bd.Shape]]) -> list[str]:
     """What is wrong with the leg as drawn, over the whole travel, in words. `around`: what stands near it."""
     said = []
-    if leg.foot_m - UPPER_SEAT_M - spring.free_m + PRELOAD_M - LOWER_SEAT_M - NOSE_COLLAR_M - crank_m(wire_m) < (
-            leg.ground_z_m + NOSE_WHEEL_DIAMETER_M - 1e-9):
-        said += [f"the nose wheel's leg has no room for a crank in {wire_m * 1e3:.0f} mm wire "
-                 f"({NOSE_CRANK_M * 1e3:.0f} mm are there)"]
+    below = leg.foot_m - leg.travel_m - (leg.ground_z_m + NOSE_WHEEL_DIAMETER_M + crank_m(wire_m))
+    if below < -1e-9:
+        said += [f"the nose wheel's leg has no room under the pod for a crank in {wire_m * 1e3:.0f} mm wire and its "
+                 f"travel ({NOSE_CRANK_M * 1e3:.0f} mm of crank are there)"]
     for share in PLACES:
         for turn in (-STEER_DEG, 0.0, STEER_DEG):
             up_m = share * leg.travel_m
@@ -215,7 +212,7 @@ def leg_faults(leg: NoseLeg, spring: LegSpring, wire_m: float, drag_share: float
             others = [(name, solid) for name, solid in near if solid is not parts["pin"]]
             said += [f"the nose leg's steering pin touches {name}" for name, solid in others
                      if _touching(parts["pin"], solid)]
-            said += [f"the nose leg's {own} touches {name}" for own in ("upper seat", "clamp", "arm")
+            said += [f"the nose leg's {own} touches {name}" for own in ("upper seat", "collar", "arm", "block")
                      for name, solid in around if _touching(parts[own], solid)]
     return list(dict.fromkeys(said))
 

@@ -64,8 +64,10 @@ PIN_M: Final[float] = 0.002  # the steering pin
 PIN_AT_M: Final[float] = 0.008  # its middle from the wire's
 PIN_IN_CLAMP_M: Final[float] = 0.005
 PIN_END_M: Final[float] = 0.002  # it still stands out under the arm with the leg all the way in
-ARM_M: Final[tuple[float, float]] = (0.009, 0.013)  # the steering arm's slot, from the lower block's foot
-PIN_IN_COIL_M: Final[float] = NOSE_LEG_TRAVEL_M - ARM_M[0] + PIN_END_M - UPPER_SEAT_M  # under the upper seat, leg out
+ARM_M: Final[tuple[float, float]] = (0.019, 0.023)  # the steering arm's slot, from the lower block's foot (Task 13f)
+BELLY_HOLE_M: Final[float] = 0.022  # across the hole in the belly the wire and the swinging pin come out of
+PIN_OUT_M: Final[float] = (NOSE_LEG_TRAVEL_M + PIN_END_M - ARM_M[0]
+                           - DEFAULT_FABRICATION.fuselage_cover_thickness_m)  # the pin under the belly, the leg out
 PIN_WIRE_PA: Final[float] = 1950e6  # MUSIC_WIRE_BASIS, 2.0 mm
 SEAT_YIELD_PA: Final[float] = 130e6
 SEAT_KG_M3: Final[float] = 2670.0  # stand-in, a textbook figure
@@ -300,13 +302,15 @@ def ring_slack_m(spring: LegSpring) -> float:
 
 
 def seat_shift_m(leg: NoseLeg, spring: LegSpring, wire_m: float, up_m: float, drag_share: float) -> float:
-    """How far aside the lower seat goes with the leg pushed in by `up_m`: the wire bends as a beam through its two
-    bushings with the drag on its end, more so by the push along it, and it has play in both and in the seat."""
+    """How far aside the lower seat goes with the leg pushed in by `up_m` (Task 13f: it rides on the collar, above the
+    upper bushing). The wire is a beam on its two bushings with the drag on its lower end: the moment there falls to
+    nothing at the upper bushing, where the wire leaves at a slope M span / (6 E I) and runs straight up to the collar;
+    more so by the push along it. It has play in both bushings and the seat on it."""
     risen, _ = friction_rise(leg, drag_share)
     push, span = risen * spring.rate_n_m * (PRELOAD_M + up_m), leg.bearing_m
     end = leg.bearings_z_m[0] - leg.axle_z_m - up_m
-    at = leg.bearings_z_m[0] - (leg.foot_m - UPPER_SEAT_M - spring.free_m + PRELOAD_M + up_m)
+    over = leg.collar_m + NOSE_COLLAR_M - leg.bearings_z_m[1] + up_m
     stiff = STEEL_E_PA * _second_m4(wire_m)
-    bent = drag_share * push * (2.0 * end * span * at + 3.0 * end * at**2 - at**3) / (6.0 * stiff)
+    bent = drag_share * push * end * span * over / (6.0 * stiff)
     along = push * 4.0 * end**2 / (math.pi**2 * stiff)
-    return bent / (1.0 - along) + PLAY_M * (1.0 + 2.0 * at / span) + PLAY_M
+    return bent / (1.0 - along) + PLAY_M * (1.0 + 2.0 * over / span) + PLAY_M

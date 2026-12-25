@@ -8,27 +8,40 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Literal, Mapping, Optional
 
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.main_leaf import LINEAR_SHARE, MainLeaf, main_leaf, side_kg, wheel_m
 from src.tools.sizing.pod_shape import PodShape
 from src.units import G0
 
 GEAR_CLEARANCE_FRACTION: Final[float] = 0.25  # extra ground clearance, fraction of the larger radius
 NOSE_GEAR_STATION: Final[float] = 0.12  # fraction of fuselage length
-# A blunt nose (`PodShape.nose_length_m`): the leg slides and turns in blocks on the firewall's front face, a spring
-# round it below them (`aero_cad.nose_gear`).
-NOSE_LEG_AHEAD_M: Final[float] = 0.010  # its axis, ahead of that face
+# A blunt nose (`PodShape.nose_length_m`): the leg stands behind the firewall, inside the pod (Task 13f, Fix 1). It
+# slides and turns in two bushings of a block on the belly, screwed to the firewall's back face; the wire ends in a
+# collar on that block, the spring stands on the collar and pushes up on a plate between the cheeks; the leg's stroke
+# runs inside the coil. Under the pod stand only the wire and the wheel (`aero_cad.nose_gear`).
+NOSE_SEAT_HALF_M: Final[float] = 0.025  # half the widest seat a coil stands on (`LegSpring.seat_m`): the room kept
+NOSE_COIL_CLEAR_M: Final[float] = 0.005  # from the seats and coil to the firewall (past a pitot's hose end) and camera
+NOSE_LEG_BEHIND_M: Final[float] = NOSE_SEAT_HALF_M + NOSE_COIL_CLEAR_M  # its axis, behind the firewall's back face
 NOSE_WHEEL_DIAMETER_M: Final[float] = 0.040
 NOSE_WHEEL_GAP_M: Final[float] = 0.005  # from the wheel to the propeller, the camera and anything else
 NOSE_LEG_TRAVEL_M: Final[float] = 0.035  # how far the spring lets the leg slide up
 NOSE_SPRING_ROOM_M: Final[float] = 0.062  # the longest spring that fits between its two seats
 NOSE_SEATS_M: Final[tuple[float, float]] = (0.002, 0.003)  # the discs over and under the spring
 NOSE_UNDER_POD_M: Final[float] = 0.0005  # from the pod's belly down to the upper one
-NOSE_COLLAR_M: Final[float] = 0.006  # the collar under the lower seat, soldered on the wire
-NOSE_CRANK_M: Final[float] = 0.024  # below it, where the wire is led past the tyre (6 mm wire bent at 12 mm)
+NOSE_COLLAR_M: Final[float] = 0.006  # the collar at the wire's top, under the lower seat, soldered on; it holds the pin
+NOSE_CRANK_M: Final[float] = 0.024  # under the pod, where the wire is led past the tyre (6 mm wire bent at 12 mm)
+NOSE_LOWER_BLOCK_M: Final[float] = 0.030  # the block with both bushings, on the belly
+NOSE_TOP_PLATE_M: Final[float] = 2.0 * DEFAULT_FABRICATION.sheet_for("plate").thickness_m  # two sheets glued
+NOSE_INSIDE_M: Final[float] = (NOSE_LOWER_BLOCK_M + NOSE_COLLAR_M + sum(NOSE_SEATS_M) + NOSE_SPRING_ROOM_M
+                               + NOSE_TOP_PLATE_M)  # inside the pod, from the belly's cover to the top's
+NOSE_BELOW_M: Final[float] = NOSE_LEG_TRAVEL_M + NOSE_WHEEL_GAP_M + NOSE_CRANK_M + NOSE_WHEEL_DIAMETER_M  # under it
+NOSE_CAMERA_BEHIND_M: Final[float] = NOSE_LEG_BEHIND_M + NOSE_SEAT_HALF_M + NOSE_COIL_CLEAR_M  # from the firewall
+NOSE_LEG_BAY_M: Final[float] = NOSE_CAMERA_BEHIND_M - 0.014  # so much further back than with the spring under the pod
 NOSE_TIP_GROUND_M: Final[float] = 0.010  # from the propeller's tip to the ground with the nose leg all the way in
 NOSE_WHEEL_BASIS: Final[str] = (
-    "stand-ins, 2026-12-24: a bought 40 mm wheel, 5 mm clear of everything, on a leg whose axis stands 10 mm ahead of "
-    "the firewall; 35 mm of travel, 10 mm left under the propeller's tip at the end of it. No rule for the wheel of an "
+    "stand-ins, 2026-12-24: a bought 40 mm wheel, 5 mm clear of everything, on a leg whose axis stands 28 mm behind "
+    "the firewall (Task 13f: 5 mm between the widest seat and it); 35 mm of travel, 10 mm left under the propeller's "
+    "tip at the end of it. No rule for the wheel of an "
     "aircraft of 3 to 4 kg was found; a larger one needs a taller gear")
 MAIN_GEAR_AFT_OF_CG_CHORDS: Final[float] = 0.15
 TIP_BACK_ANGLE_DEG: Final[float] = 15.0  # main gear aft of the CG by at least h_cg * tan(15 deg)
@@ -118,18 +131,19 @@ class GearInputs:
 
 def nose_leg_x_m(pod: PodShape) -> float:
     """Where the nose wheel's leg stands."""
-    return pod.nose_length_m - NOSE_LEG_AHEAD_M if pod.has_blunt_nose else NOSE_GEAR_STATION * pod.length_m
+    if not pod.has_blunt_nose:
+        return NOSE_GEAR_STATION * pod.length_m
+    return pod.nose_length_m + 2.0 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + NOSE_LEG_BEHIND_M
 
 
 def _sprung_leg_height_m(inputs: GearInputs, x_main_m: float) -> float:
-    """The leg that a blunt nose needs: long enough for its spring, its crank and its wheel under the pod, and for the
-    tip of a propeller in the nose to stay NOSE_TIP_GROUND_M off the ground with the nose leg all the way in and the
+    """The leg that a blunt nose needs: long enough under the pod for its travel, its crank and its wheel (the spring is
+    inside: NOSE_BELOW_M), and for the tip of a propeller in the nose to stay NOSE_TIP_GROUND_M off the ground with the nose leg all the way in and the
     main wheels, at `x_main_m`, standing; 0 for any other design."""
     pod, prop = inputs.pod, inputs.propeller
     if not pod.has_blunt_nose:
         return 0.0
-    height: float = (0.5 * pod.height_m + NOSE_UNDER_POD_M + sum(NOSE_SEATS_M) + NOSE_SPRING_ROOM_M + NOSE_COLLAR_M
-                     + NOSE_CRANK_M + NOSE_WHEEL_DIAMETER_M)
+    height: float = 0.5 * pod.height_m + NOSE_BELOW_M
     if prop.x_m > pod.nose_length_m:
         return height
     lever: float = (x_main_m - prop.x_m) / (x_main_m - nose_leg_x_m(pod))

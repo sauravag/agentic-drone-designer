@@ -29,6 +29,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.tools.clearances import (COMPONENT_GAP_M, MIN_WEB_M, SHELL_FIT_FRACTION, TAB_ROOM_M,
                                   TANK_SECTION_FRACTION, TANK_ULLAGE_FACTOR, former_reach_m)
 from src.tools.electrical.avionics_boxes import battery_group_size, bay_boxes, bay_layouts
+from src.tools.gear import NOSE_INSIDE_M, NOSE_LEG_BAY_M
 from src.tools.sizing.aero_model import fuselage_drag_area_m2
 from src.tools.sizing.pod_shape import NOSE_LENGTH_M, POD_PROFILE, PodSection, PodShape
 
@@ -193,14 +194,17 @@ def pod_for(contents: PodContents, kit_built: bool, length_factor: float = 1.0, 
     `length_factor` lengthens it; one below 1 changes nothing, since the contents would no longer fit. A kit pod always
     takes the default fabrication settings' margins (KIT_MARGINS), not the run's own. A blunt nose makes the pod as
     much longer as it reaches past NOSE_WITHIN_M, so that what lies behind the firewall keeps its room, the tail
-    boom's root with it. Cached on its arguments: sizing asks for the same contents' pod thousands of times."""
+    boom's root with it, and longer again by the bay of the nose leg's spring ahead of the camera (`gear.NOSE_LEG_BAY_M`,
+    Task 13f); it is at least as high as that leg inside it (`gear.NOSE_INSIDE_M` and the two covers). Cached on its arguments: sizing asks for the same contents' pod thousands of times."""
     if not (math.isfinite(length_factor) and length_factor > 0.0):
         raise ValueError(f"the pod's length factor must be positive and finite, got {length_factor!r}")
     width, height = (_kit_section_m if kit_built else _shell_section_m)(contents, min_width_m)
-    height = max(height, min_height_m)
     has_nose: bool = contents.has_nose_camera_on_wheels
+    leg_m: float = NOSE_INSIDE_M + 2.0 * DEFAULT_FABRICATION.fuselage_cover_thickness_m if has_nose else 0.0
+    height = max(height, min_height_m, leg_m)
     return PodShape.flat(width, height, max(1.0, length_factor) * _length_m(contents, width, height, kit_built)
-                         + (NOSE_LENGTH_M - NOSE_WITHIN_M if has_nose else 0.0), NOSE_LENGTH_M if has_nose else 0.0)
+                         + (NOSE_LENGTH_M - NOSE_WITHIN_M + NOSE_LEG_BAY_M if has_nose else 0.0),
+                         NOSE_LENGTH_M if has_nose else 0.0)
 
 
 # ------------------------------------------------------------------------------------- arrangements ---

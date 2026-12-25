@@ -25,7 +25,7 @@ from src.tools.aero_cad.nose_gear import (NoseLeg, camera_ground_m, leg_clashes,
                                           nose_leg, pitot_tube, tip_ground_m)  # noqa: E402
 from src.tools.aero_cad.placed import PlacedComponent, chin_payload, hung_camera_top_m  # noqa: E402
 from src.tools.fabrication import nose_checks, nose_loads, nose_mount  # noqa: E402
-from src.tools.gear import NOSE_LEG_SHARE  # noqa: E402
+from src.tools.gear import NOSE_INSIDE_M, NOSE_LEG_BAY_M, NOSE_LEG_SHARE  # noqa: E402
 from src.tools.fabrication.fuselage_parts import wing_box_mount  # noqa: E402
 from src.tools.fabrication.joint_scene import CLASH_M3, common_m3  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, part_solid  # noqa: E402
@@ -43,9 +43,11 @@ from tests.pod_fixtures import S, contents_design, flat_design, flat_layout, on_
 SEED: Final[int] = 112
 RANDOM_CASES: Final[int] = 300
 CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+# Task 13f: the spring inside the pod asks for the leg's height and its bay ahead of the camera, as `pod_for` gives them
+_LEG_HIGH_M: Final[float] = NOSE_INSIDE_M + 2.0 * S.fuselage_cover_thickness_m
 PODS: Final[dict[str, PodShape]] = {
-    "g1": PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M),
-    "g1_vtail": PodShape.flat(0.1161, 0.10733, 0.838, NOSE_LENGTH_M)}
+    "g1": PodShape.flat(0.1122, max(0.10323, _LEG_HIGH_M), 0.725 + NOSE_LEG_BAY_M, NOSE_LENGTH_M),
+    "g1_vtail": PodShape.flat(0.1161, max(0.10733, _LEG_HIGH_M), 0.838 + NOSE_LEG_BAY_M, NOSE_LENGTH_M)}
 STATIONS: Final[dict[str, float]] = {"g1": 0.385, "g1_vtail": 0.44}
 # (the wing's and tail's neutral point behind the wing's quarter chord, in chords; the lift slope per radian): VSPAERO,
 # OpenVSP 3.56, 2026-12-24, with the upright tails (Task 11d; before them 0.206, 5.70 and 0.237, 5.86). They depend on

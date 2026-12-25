@@ -18,6 +18,7 @@ from src.tools.aero_cad.layout import (  # noqa: F401  (NOSE_BAY_START_FRACTION 
     NOSE_BAY_START_FRACTION,
     AircraftLayout,
 )
+from src.tools.gear import NOSE_CAMERA_BEHIND_M
 from src.tools.sizing.pod_shape import PodShape
 
 PAYLOAD_NAME: Final[str] = "payload"
@@ -26,7 +27,7 @@ PAYLOAD_SCAN_POINTS: Final[int] = 200  # candidate internal-payload stations acr
 # Float tolerance on the sliders' free run (Task 11c): required_fuselage_length_m sizes the section exactly, so the run
 # beside a payload at a section end equals the reserve and rounding left it 1e-16 short (g1 + SIGINT receiver).
 RUN_TOL_M: Final[float] = 1e-9
-CAMERA_BEHIND_FIREWALL_M: Final[float] = 0.014  # clear of the leg's spring and seats, `nose_leg_parts` checks it
+CAMERA_BEHIND_FIREWALL_M: Final[float] = NOSE_CAMERA_BEHIND_M  # behind the leg's coil and seats (`nose_leg_parts`)
 SCREW_HEAD_M: Final[float] = 0.003  # stand-in: room over a camera's plate for the heads of its screws
 
 Kind = Literal["box", "cylinder"]

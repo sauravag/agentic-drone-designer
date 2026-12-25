@@ -57,12 +57,12 @@ def test_no_wheels_no_drag() -> None:
         assert gd.sizing_gear_drag_m2(launch, gear, FLAT, 3.65, SPEED, RHO, MU) == 0.0
 
 
-def test_a_blunt_flat_nose_counts_its_spring_seats_and_collar() -> None:
+def test_a_blunt_flat_nose_counts_its_wire_and_wheel_only() -> None:
+    """Task 13f: the spring, its seats, rings and collar stand inside the pod."""
     gear = _gear(FLAT)
     found = gd.gear_drag(gear, FLAT, 3.65, SPEED, RHO, MU)
     names = [t.name for t in found.terms]
-    assert names == ["main legs", "main wheels", "nose wheel", "nose leg wire", "spring coil", "spring seats",
-                     "spring collar", "leg wire and pin in the coil"]
+    assert names == ["main legs", "main wheels", "nose wheel", "nose leg wire", "steering pin under the belly"]
     for term in found.terms:
         assert 0.0 <= term.low_m2 <= term.area_m2 <= term.high_m2, term.name
     assert found.area_m2 == pytest.approx(sum(t.area_m2 for t in found.terms))
@@ -90,23 +90,6 @@ def test_sizing_books_it_outside_the_misc_factor() -> None:
     assert more - base == pytest.approx(0.002 / 0.29)
 
 
-def _spring():
-    from src.tools.fabrication.nose_leg_strength import leg_spring
-    from src.schemas.fabrication import DEFAULT_FABRICATION
-    return leg_spring(0.40 * 3.65, 2.1336, 0.18 * 3.65 * G0, DEFAULT_FABRICATION)
-
-
-def test_the_coil_counts_its_turns_as_rings_in_cross_flow() -> None:
-    """Cross-flow on a ring of the wire: the push on each piece goes with the square of the stream's share across it,
-    sin^2; round the ring that is pi D / 2 of wire at full stream, pi / 4 of the 2 D a turn shows."""
-    from src.tools.fabrication.nose_leg_strength import END_TURNS
-    found = {t.name: t for t in gd.gear_drag(_gear(FLAT), FLAT, 3.65, SPEED, RHO, MU).terms}
-    s = _spring()
-    cd = gd.wire_cd(RHO * SPEED * s.wire_m / MU)
-    rings = 0.5 * math.pi * cd * s.coil_m * s.wire_m * (s.turns + END_TURNS)
-    assert found["spring coil"].area_m2 == pytest.approx(min(rings, 1.2 * (s.coil_m + s.wire_m) * s.free_m))
-
-
 def test_the_nose_leg_wire_is_the_one_the_kit_builds() -> None:
     """The kit takes 5 to 7 mm (`LEG_WIRES_M`); sizing counts the thinnest it builds, the thickest as the high end."""
     from src.tools.fabrication.nose_leg_strength import LEG_WIRES_M
@@ -117,32 +100,11 @@ def test_the_nose_leg_wire_is_the_one_the_kit_builds() -> None:
     assert term.high_m2 == pytest.approx((gd.wire_cd(RHO * SPEED * thick / MU) + 0.05) * thick * long)
 
 
-def test_the_wire_and_pin_inside_the_open_coil_are_counted() -> None:
-    """The coil is mostly open: the leg's wire between the seats and the steering pin under the block stand in the
-    stream. The low end shields them by the coil's closed share."""
-    from src.tools.fabrication.nose_leg_strength import LEG_WIRES_M, PIN_M, PRELOAD_M
-    s = _spring()
-    term = next(t for t in gd.gear_drag(_gear(FLAT), FLAT, 3.65, SPEED, RHO, MU).terms
-                if t.name == "leg wire and pin in the coil")
-    wire = LEG_WIRES_M[0]
-    inside = s.free_m - PRELOAD_M
-    area = (gd.wire_cd(RHO * SPEED * wire / MU) * wire * inside
-            + gd.wire_cd(RHO * SPEED * PIN_M / MU) * PIN_M * gd.PIN_IN_COIL_M)
-    assert term.area_m2 == pytest.approx(area)
-    closed = s.wire_m * (s.turns + 1.5) / s.free_m
-    assert term.low_m2 == pytest.approx((1.0 - closed) * area, rel=0.06)
-    assert 0.5 < 1.0 - closed < 0.8  # about 65 % open
-
-
 def test_the_constants_are_the_kits_own() -> None:
     from src.tools.fabrication import nose_leg_parts, nose_leg_strength
     assert gd.NOSE_AXLE_END_M is nose_leg_strength.AXLE_END_M
     assert nose_leg_parts.AXLE_END_M is nose_leg_strength.AXLE_END_M
-    assert gd.COLLAR_ACROSS_M == 2.0 * nose_leg_strength.COLLAR_M
-    from src.tools.aero_cad.nose_gear import ARM_M, LOWER_BLOCK_M, UPPER_SEAT_M
-    under_block = nose_leg_parts.PIN_LENGTH_M - nose_leg_parts.PIN_IN_CLAMP_M - LOWER_BLOCK_M
-    assert gd.PIN_IN_COIL_M == pytest.approx(under_block - UPPER_SEAT_M) and ARM_M
-    assert gd.PIN_IN_COIL_M is nose_leg_strength.PIN_IN_COIL_M  # derived from the leg's geometry, no literal
+    from src.tools.aero_cad.nose_gear import ARM_M
     assert ARM_M is nose_leg_strength.ARM_M and nose_leg_parts.PIN_END_M is nose_leg_strength.PIN_END_M
 
 
@@ -154,17 +116,6 @@ def test_the_outer_bound_is_labelled_and_nothing_sizes_on_it() -> None:
     assert "outer bound" in gd.OUTER_BOUND_BASIS and "nothing sizes" in gd.OUTER_BOUND_BASIS
 
 
-def test_the_wire_in_the_coil_takes_the_thickest_wire_at_its_high_end() -> None:
-    from src.tools.fabrication.nose_leg_strength import LEG_WIRES_M, PIN_M, PRELOAD_M
-    s = _spring()
-    term = next(t for t in gd.gear_drag(_gear(FLAT), FLAT, 3.65, SPEED, RHO, MU).terms
-                if t.name == "leg wire and pin in the coil")
-    thick, inside = LEG_WIRES_M[-1], s.free_m - PRELOAD_M
-    high = ((gd.wire_cd(RHO * SPEED * thick / MU) + 0.05) * thick * inside
-            + (gd.wire_cd(RHO * SPEED * PIN_M / MU) + 0.05) * PIN_M * gd.PIN_IN_COIL_M)
-    assert term.high_m2 == pytest.approx(high)
-
-
 def test_no_line_of_the_leg_modules_is_too_long() -> None:
     from pathlib import Path
     for name in ("src/tools/fabrication/nose_leg_parts.py", "src/tools/gear_drag.py"):
@@ -172,7 +123,7 @@ def test_no_line_of_the_leg_modules_is_too_long() -> None:
 
 
 def test_what_is_not_counted_is_said() -> None:
-    for words in ("slipstream", "interference", "boundary layer", "possibly low"):
+    for words in ("slipstream", "interference", "possibly low", "gear_drag_area_m2"):
         assert words in gd.NOT_COUNTED_BASIS, words
 
 
