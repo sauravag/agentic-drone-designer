@@ -70,9 +70,9 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
 
 def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
     cache = config.stash.get(BUILD_CACHE, None)
-    if cache is not None and (cache.hits or cache.writes or cache.bypassed):
-        terminalreporter.write_line(f"closure cache: {cache.hits} read, {cache.writes} stored, "
-                                    f"{cache.bypassed} closed live under a patch ({cache.directory})")
+    line = cache.summary() if cache is not None else None
+    if line is not None:
+        terminalreporter.write_line(line, yellow=cache.off_reason is not None or cache.code_moved_live > 0)
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:

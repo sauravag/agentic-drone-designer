@@ -46,6 +46,8 @@ COLD_OPTION: Final[str] = "--cold-builds"
 FORMAT: Final[int] = 1  # bump when the stored record's layout changes
 SOURCE_PARTS: Final[tuple[str, ...]] = ("src", "data", "pyproject.toml")
 SKIPPED_SUFFIXES: Final[tuple[str, ...]] = (".pyc", ".db")  # bytecode; the generated catalogue (hashed by content)
+SKIPPED_NAMES: Final[tuple[str, ...]] = (".DS_Store",)  # not code: the Finder's
+SKIPPED_ENDINGS: Final[tuple[str, ...]] = ("-journal", "-wal", "-shm")  # a catalogue's sqlite journal and WAL files
 APP_ENV_PREFIXES: Final[tuple[str, ...]] = ("ISR_FORGE_", "PROP_TABLE_", "OPENAI_", "OPENROUTER_", "ANTHROPIC_")
 GUARDED_MODULES: Final[tuple[str, ...]] = ("os", "tempfile")  # stdlib modules tests patch besides src
 CLOSURE_MODULE: Final[str] = "src.tools.as_built.closure"
@@ -62,12 +64,17 @@ log = logging.getLogger(__name__)
 
 
 # ------------------------------------------------------------------------------------------------- the key ---
+def _is_code(path: Path) -> bool:
+    return not ("__pycache__" in path.parts or path.suffix in SKIPPED_SUFFIXES or path.name in SKIPPED_NAMES
+                or path.name.endswith(SKIPPED_ENDINGS))
+
+
 def _source_files(root: Path) -> list[Path]:
     found: list[Path] = []
     for part in SOURCE_PARTS:
         path = root / part
         candidates = [path] if path.is_file() else sorted(p for p in path.rglob("*") if p.is_file())
-        found += [p for p in candidates if "__pycache__" not in p.parts and p.suffix not in SKIPPED_SUFFIXES]
+        found += [p for p in candidates if _is_code(p)]
     return found
 
 
@@ -292,7 +299,8 @@ class ClosureDiskCache:
         """`source`, `mtimes`: the code's digest and files' mtimes when the session started (`START_DIGEST`,
         `START_MTIMES`); taken now (mtimes first) if not given."""
         self.directory, self.reads, self.root = directory, reads, root
-        self.hits = self.writes = self.bypassed = 0
+        self.hits = self.writes = self.bypassed = self.code_moved_live = 0
+        self.off_reason: Optional[str] = None  # set when the cache is off for the whole session
         self._mtimes: dict[str, int] = dict(mtimes) if mtimes is not None else source_mtimes(root)
         self._source: str = source or source_digest(root)
         self._code_moved = False
@@ -305,7 +313,7 @@ class ClosureDiskCache:
     def install(self) -> bool:
         """Stand in for `closure._closed`, if the closure's module is loaded; snapshot the app's modules."""
         module = sys.modules.get(CLOSURE_MODULE)
-        if module is None or self._module is not None:
+        if module is None or self._module is not None or self.off_reason is not None:
             return False
         self._module, self._original = module, module._closed
         compute: Callable[..., Any] = self._original.__wrapped__
@@ -365,14 +373,31 @@ class ClosureDiskCache:
         except OSError:  # a file removed between the listing and the read
             return False
 
+    def summary(self) -> Optional[str]:
+        """The run's closing line: what the cache did, and, said apart, when it lost its speed-up (off for the
+        session, or off from the moment the code changed). None when it did and lost nothing."""
+        if self.off_reason is not None:
+            return f"closure cache: OFF for this run ({self.off_reason}); every closure was closed live"
+        if not (self.hits or self.writes or self.bypassed or self.code_moved_live or self._code_moved):
+            return None
+        line = (f"closure cache: {self.hits} read, {self.writes} stored, "
+                f"{self.bypassed} closed live under a patch ({self.directory})")
+        if self._code_moved:
+            line += (f"; OFF from the moment src/ or data/ changed: {self.code_moved_live} closed live "
+                     "because the code moved")
+        return line
+
     def key(self, inputs: Any, version: int, pods: str) -> str:
         text = json.dumps({"format": FORMAT, "source": self._source, "pods": pods, "env": _environment(),
                            "loggers": _logger_levels(), "inputs": inputs_digest(inputs.value, version)})
         return hashlib.sha256(text.encode()).hexdigest()
 
     def _through_disk(self, compute: Callable[..., Any], inputs: Any, version: int) -> Any:
+        if not self.code_unchanged():
+            self.code_moved_live += 1
+            return compute(inputs, version)
         pods = self._guard.state() if self._guard is not None else None
-        if pods is None or not self.code_unchanged():
+        if pods is None:
             self.bypassed += 1
             return compute(inputs, version)
         path = self.directory / f"closure-{self.key(inputs, version, pods)}.pickle"
@@ -412,6 +437,7 @@ class ClosureDiskCache:
         if caught or any(r.exc_info for r in recorder.records):
             return closed
         if not self.code_unchanged():  # edited while it closed: by which code, nobody knows
+            self.code_moved_live += 1
             return closed
         blob = encode_closed(closed, recorder.records)
         if decode_closed(blob)[0] != handed_out(closed):
@@ -430,12 +456,12 @@ def cache_from_env(cold: bool) -> Optional[ClosureDiskCache]:
     """The cache this session uses: None when ISR_FORGE_TEST_BUILD_CACHE=0; no reads with `--cold-builds`."""
     if os.environ.get(CACHE_ENV, "1") == "0":
         return None
-    if APP_LOADED_AT_START:  # the digest was taken after the app was imported: it may not be the code that runs
-        log.warning("build cache: off for this session; app code was imported before the digest was taken (%s ...)",
-                    APP_LOADED_AT_START[0])
-        return None
     directory = Path(os.environ.get(CACHE_DIR_ENV, str(REPO_ROOT / ".cache" / "test-builds")))
-    return ClosureDiskCache(directory, reads=not cold, source=START_DIGEST, mtimes=START_MTIMES)
+    cache = ClosureDiskCache(directory, reads=not cold, source=START_DIGEST, mtimes=START_MTIMES)
+    if APP_LOADED_AT_START:  # the digest was taken after the app was imported: it may not be the code that runs
+        cache.off_reason = f"app code was imported before the digest was taken: {APP_LOADED_AT_START[0]} ..."
+        log.warning("build cache: off for this session; %s", cache.off_reason)
+    return cache
 
 
 # Taken at import, before conftest imports the app (`APP_LOADED_AT_START`): the code this session runs.

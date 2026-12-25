@@ -308,7 +308,7 @@ def test_a_file_added_or_removed_stops_the_cache(tmp_path: Path, change: str) ->
     else:
         extra.unlink()
     session._through_disk(_named("live"), _keyed(), 1)
-    assert session.writes == 0 and session.bypassed == 1
+    assert session.writes == 0 and session.code_moved_live == 1
 
 
 _FRESH_PROCESS = """
@@ -349,8 +349,38 @@ def test_app_code_loaded_before_the_digest_turns_the_cache_off(monkeypatch: pyte
     monkeypatch.delenv(CACHE_ENV, raising=False)
     monkeypatch.setattr(build_cache, "APP_LOADED_AT_START", ("src", "src.tools"))
     with caplog.at_level(logging.WARNING, logger=build_cache.log.name):
-        assert cache_from_env(cold=False) is None
+        cache = cache_from_env(cold=False)
+    assert cache is not None and cache.off_reason is not None and cache.install() is False
     assert [r.getMessage() for r in caplog.records if "imported before" in r.getMessage()]
+    assert "OFF for this run" in (cache.summary() or "") and "imported before the digest" in cache.summary()
+
+
+def test_the_summary_says_apart_that_the_code_moved(tmp_path: Path) -> None:
+    root, store = _tree(tmp_path / "repo"), tmp_path / "store"
+    session = _cache(store, root)
+    session._through_disk(_named("stored"), _keyed(9.0), 1)
+    assert session.summary().startswith("closure cache: 0 read, 1 stored, 0 closed live under a patch")
+    assert "OFF" not in session.summary()
+    _touch_later(root / "src" / "pkg" / "solver.py", "SAFETY_FACTOR = 1.4\n")
+    session._through_disk(_named("live"), _keyed(), 1)
+    assert "0 closed live under a patch" in session.summary()
+    assert session.summary().endswith("OFF from the moment src/ or data/ changed: 1 closed live because the code moved")
+
+
+def test_a_cache_that_did_nothing_says_nothing(tmp_path: Path) -> None:
+    assert _cache(tmp_path / "store", _tree(tmp_path / "repo")).summary() is None
+
+
+@pytest.mark.parametrize("name", [".DS_Store", "cat.db-journal", "cat.db-wal", "cat.db-shm"])
+def test_files_that_are_not_code_are_not_watched(tmp_path: Path, name: str) -> None:
+    root, store = _tree(tmp_path / "repo"), tmp_path / "store"
+    session = _cache(store, root)
+    before = (source_digest(root), build_cache.source_mtimes(root))
+    (root / "data" / name).write_text("noise")
+    (root / "src" / "pkg" / name).write_text("noise")
+    assert (source_digest(root), build_cache.source_mtimes(root)) == before
+    session._through_disk(_named("closed"), _keyed(), 1)
+    assert session.writes == 1 and session.summary() is not None and "OFF" not in session.summary()
 
 
 # -------------------------------------------------------------------- what the guard sees in place (review 2) ---
