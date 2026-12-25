@@ -20,6 +20,7 @@ from src.tools.fabrication.epp_kit import is_epp
 from src.tools.fabrication.kit import BoughtPart, Kit
 from src.tools.fabrication.servo_fit import SERVO_M, least_pin_m
 from src.tools.fabrication.slider_mounts import MountReport
+from src.tools.fabrication.surface_holes import LEAD_HOLE_M
 from src.tools.fabrication.tail_measure import PanelHold, tail_holds
 from src.tools.fabrication.tail_parts import tail_panels
 from src.tools.fabrication.wing_parts import SERVO_PLATE_LABELS
@@ -116,12 +117,21 @@ def _yaw_words(layout: AircraftLayout, halves: Mapping[str, int]) -> str:
     return f"the fin's trailing edge goes right{wheel}"
 
 
+def _thin_ribs(kit: Kit) -> list[str]:
+    """The wing's ribs whose hole for the aileron servo's lead has no room for its plug (`wing_parts`)."""
+    return sorted(part.label for part in kit.parts if part.label.startswith(("WR-", "WL-")) and part.family == "rib"
+                  and any(abs(wire.bounding_box().size.X - LEAD_HOLE_M) < 1e-6 for wire in part.outline.inner_wires()))
+
+
 def _note(kit: Kit, layout: AircraftLayout, outputs: Mapping[str, int], has_plates: bool) -> str:
     halves = {half: outputs[name] for name in servo_stations(layout) if (half := half_of(name, layout)) is not None}
     tail = [half for half in halves if not half.startswith("W")]
     listed = ", ".join(f"{half} (output {output})" for half, output in halves.items())
     wings = sorted(p.label for p in kit.parts if p.label in SERVO_PLATE_LABELS)
     where = "" if not wings else f" Those of the ailerons go on {' and '.join(wings)}."
+    thin = _thin_ribs(kit)
+    where += ("" if not thin else f" Their leads go through a {LEAD_HOLE_M * MM_PER_M:.0f} mm hole in {', '.join(thin)}, "
+              "too thin there for a plug: take the pins out of its plug first, push the wires through and put them back.")
     where += ("" if not has_plates else (
         f" Those of the tail ({', '.join(tail)}) go on the outer face of each root plate, between the spar and the "
         "pin: the servo's end wrapped in tape and glued on with epoxy, its long side along the chord, its shaft "

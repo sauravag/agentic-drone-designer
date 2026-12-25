@@ -6,7 +6,7 @@ mid-plane. The line lies on the base section's camber line, which the blended ro
 """
 
 import math
-from typing import Optional, Sequence
+from typing import Final, Optional, Sequence
 
 import build123d as bd
 
@@ -15,6 +15,8 @@ from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import SurfacePlanform
 from src.tools.fabrication.rib_outline import Hole, camber_point, keeps_web, oblique_diameter_m
 from src.tools.fabrication.tubes import MIN_WEB_M, KitUnavailable
+
+LEAD_HOLE_M: Final[float] = 0.004  # in a rib, for the three thin wires of a servo (26 AWG) without their plug
 
 
 def line_lean(surface: SurfacePlanform, airfoil: AirfoilShape, fraction: float) -> float:

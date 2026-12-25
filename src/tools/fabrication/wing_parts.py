@@ -49,6 +49,7 @@ from src.tools.fabrication.rib_outline import (
     split_at,
 )
 from src.tools.fabrication.surface_holes import (
+    LEAD_HOLE_M,
     checked_hole,
     line_lean,
     oblique_hole,
@@ -291,6 +292,18 @@ def _wing_rib_profile(airfoil: AirfoilShape, chord: float, member: TubeStock, sp
                            inset_end_x_m=dbox_web_x_m(chord, member.od_m, settings))
 
 
+def _lead_hole(profile: bd.Face, section: AirfoilShape, chord: float, others: Sequence[Hole], label: str,
+               is_flat: bool) -> Hole:
+    """The hole for the aileron servo's lead with its plug on; in a flat pod's kit, where a thin rib has no room for that,
+    one for its bare wires (`control_servos` says so on the sheet) rather than a pod that is widened for a rib."""
+    try:
+        return placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M, others, label)
+    except KitUnavailable:
+        if not is_flat:
+            raise
+    return placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, LEAD_HOLE_M, others, label)
+
+
 def _wing_rib(
     index: int, y: float, servo_y: float, layout: AircraftLayout, airfoil: AirfoilShape,
     spar: SparPlan, settings: FabricationSettings,
@@ -307,8 +320,7 @@ def _wing_rib(
     holes = [checked_hole(profile, oblique_hole(wing, airfoil, SPAR_CHORD_STATION, y, mid, member.od_m, t, settings), [], label)]
     keep_out = _root_holes(profile, layout, airfoil, spar, settings, holes, label) if is_root else []
     if y < servo_y:  # aileron servo leads run inboard from the servo bay, clear of the nut plate
-        holes.append(placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M,
-                                  [*holes, *keep_out], label))
+        holes.append(_lead_hole(profile, section, chord, [*holes, *keep_out], label, is_flat=not layout.pod.is_round))
     hinge = AILERON_HINGE_FRACTION * chord if _in_span(y / wing.semi_span_m, AILERON_ETA) else None
     location = _rib_location(wing.x_le_root_m, y, wing.z_at(y), t, is_root)
     pieces = _rib_pieces(label, family, profile, chord, holes, hinge, section, location, keep_out)

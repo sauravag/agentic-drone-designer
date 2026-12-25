@@ -36,7 +36,7 @@ from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.fabrication.kit import KitPart, LinearStock, TubePart, Vec3
 from src.tools.fabrication.rib_outline import Hole, camber_point, common, drill, keeps_web, notched_profile, rect_face
 from src.tools.fabrication.servo_fit import least_pin_m
-from src.tools.fabrication.surface_holes import oblique_hole
+from src.tools.fabrication.surface_holes import LEAD_HOLE_M, oblique_hole
 from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, SPAR_PREFIX
 from src.tools.fabrication.tail_loads import OFF_LINE_M
 from src.tools.fabrication.tubes import KitUnavailable, tail_boom_tube
@@ -47,7 +47,6 @@ from src.tools.fabrication.wing_parts import FLAT_ROTATION_DEG
 
 APART_M: Final[float] = 0.001  # between two rods that cross in the boom, at their closest
 WALL_M: Final[float] = 0.004  # of the boom's wall between two holes that lie in one line along it
-LEAD_HOLE_M: Final[float] = 0.004  # in the root rib, for the three thin wires of a servo (26 AWG) without their plug
 PAST_M: Final[float] = 0.001  # a rod stands out this far
 PIN_CHORD: Final[float] = 0.5  # of the root's chord: ahead of the hinge, far behind the spar
 PIN_LAST_CHORD: Final[float] = 0.58  # no further back than this, for the hinge

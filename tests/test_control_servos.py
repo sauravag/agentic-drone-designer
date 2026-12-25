@@ -12,19 +12,22 @@ import pytest
 
 pytest.importorskip("build123d")
 
+from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
 from src.tools.aero_cad.layout import layout_from_sizing  # noqa: E402
 from src.tools.electrical import run_set, wiring  # noqa: E402
 from src.tools.electrical.servo_masses import SERVO_PREFIX  # noqa: E402
 from src.tools.fabrication import control_servos, flat_wing_box, servo_fit, tail_measure  # noqa: E402
+from src.tools.fabrication.build_kit import build_kit  # noqa: E402
 from src.tools.fabrication.kit_export import build_sheet_text  # noqa: E402
 from src.tools.fabrication.nesting import nest  # noqa: E402
 from src.tools.fabrication.tail_measure import tail_holds  # noqa: E402
 from src.tools.flight_control import param_generator as pg  # noqa: E402
 from src.tools.flight_control.control_channels import servo_outputs  # noqa: E402
 from src.tools.flight_control.flight_model import build_flight_model  # noqa: E402
-from tests.pod_fixtures import FLAT_CASES, S, closed_design, flat_kit  # noqa: E402
+from tests.pod_fixtures import (FLAT_CASES, S, closed_design, contents_design, flat_design, flat_kit,  # noqa: E402
+                                flat_layout)
 from tests.test_flight_control import load_design  # noqa: E402
-from tests.test_nose_mount import packed  # noqa: E402
+from tests.test_nose_mount import PODS, packed  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
 FOAM: Final[tuple[Any, ...]] = tuple(SimpleNamespace(label=f"FC-{half}") for half in ("WR1", "WR2", "WL1", "VR", "VL2"))
@@ -253,3 +256,19 @@ def test_every_part_a_sheet_names_is_in_its_kit(case: str, contents: bool) -> No
     labels = {p.label for p in (*kit.parts, *kit.tubes, *kit.linear, *kit.straps, *kit.foam, *kit.extras, *kit.hatches)}
     named = {n for n in NAME.findall(text) if n not in NOT_PARTS and not BUSHING.match(n)}
     assert len(named) > 40 and sorted(n for n in named if not _is_there(n, labels)) == []
+
+
+def test_a_rib_too_thin_for_a_servos_plug_gets_a_hole_for_its_bare_wires() -> None:
+    """g1 as sizing closes it with a flat pod has a wing 5 % larger than the fixtures'. Its servo stands past WR-04 then,
+    which has no room for the 8 mm that a plug needs. A pod 147 mm wide used to be the search's cure."""
+    base, bom = contents_design("g1")
+    larger = base.model_copy(update={"wing_area_m2": base.wing_area_m2 * 1.05**2, "wingspan_m": base.wingspan_m * 1.05,
+                                     "mean_chord_m": base.mean_chord_m * 1.05, "root_thickness_scale": 1.09})
+    sizing = flat_design(larger, bom, PODS["g1"], 0.36)
+    layout = flat_layout(sizing, bom, 0.36)
+    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), (), S)
+    ribs = {p.label: [round(1e3 * w.bounding_box().size.X, 3) for w in p.outline.inner_wires()] for p in kit.parts}
+    assert 4.0 in ribs["WR-04"] and 8.0 in ribs["WR-02"] and 4.0 not in ribs["WR-02"]
+    (note,) = [n for n in kit.notes if n.startswith("Servos:")]
+    assert "4 mm hole in WL-04" in note and "WR-04" in note and "take the pins out of its plug" in note
+    assert "4 mm hole in W" not in next(n for n in packed("g1").kit.notes if n.startswith("Servos:"))
