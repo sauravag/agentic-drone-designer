@@ -185,9 +185,9 @@ def _length_m(contents: PodContents, width_m: float, height_m: float, kit_built:
 def pod_for(contents: PodContents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0,
             min_height_m: float = 0.0) -> PodShape:
     """The smallest flat pod that holds the contents, at least `min_width_m` wide and `min_height_m` high.
-    `length_factor` lengthens it; one below 1 changes nothing, since the contents would no longer fit. A kit pod always takes the default fabrication
-    settings' margins (KIT_MARGINS), not the run's own. A blunt nose makes the pod as much longer as it reaches past
-    NOSE_WITHIN_M, so that what lies behind the firewall keeps its room, the tail boom's root with it."""
+    `length_factor` lengthens it; one below 1 changes nothing, since the contents would no longer fit. A kit pod always
+    takes the default fabrication settings' margins (KIT_MARGINS), not the run's own. A blunt nose makes the pod as
+    much longer as it reaches past NOSE_WITHIN_M, so that what lies behind the firewall keeps its room, the tail boom's root with it."""
     if not (math.isfinite(length_factor) and length_factor > 0.0):
         raise ValueError(f"the pod's length factor must be positive and finite, got {length_factor!r}")
     width, height = (_kit_section_m if kit_built else _shell_section_m)(contents, min_width_m)

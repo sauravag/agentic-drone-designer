@@ -69,6 +69,7 @@ NUMBER_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"  # the signed value
     r"[A-Za-z%]*(?![\w.])")  # with an attached unit ("47mm"), if any
 POD_DIAMETER_TOLERANCE_M: Final[float] = 0.5e-3  # bisection stops once the bracket is this narrow
+REACH_TOLERANCE_M: Final[float] = 2e-3  # the same for parts out of reach: every width asked about is a whole kit
 SIZING_STATIONS: Final[tuple[float, ...]] = (DEFAULT_WING_STATION, *WING_STATION_SCAN)  # every station balancing tries
 
 
@@ -167,9 +168,10 @@ def _slider_fit_diameter_m(sizing: SizingOutput, bom: SelectedBOM, base: float, 
     return _bisect(fits, *bracket)
 
 
-def _bisect(passes: Callable[[float], bool], lo: float, hi: float) -> float:
-    """The smallest passing diameter to POD_DIAMETER_TOLERANCE_M, `lo` failing and `hi` passing."""
-    while hi - lo > POD_DIAMETER_TOLERANCE_M:
+def _bisect(passes: Callable[[float], bool], lo: float, hi: float,
+            tolerance_m: float = POD_DIAMETER_TOLERANCE_M) -> float:
+    """The smallest passing diameter to `tolerance_m`, `lo` failing and `hi` passing."""
+    while hi - lo > tolerance_m:
         mid = 0.5 * (lo + hi)
         lo, hi = (lo, mid) if passes(mid) else (mid, hi)
     return hi
@@ -360,14 +362,19 @@ def _cured(design: _FlatDesign, pod: PodShape, asked: tuple[float, float], check
 
     def is_refused_at(size_m: float) -> bool:
         found = check(design, design.pod_at(*sizes(size_m)))
-        return found is not None and refusal_kind(found.text) == refusal_kind(refusal.text)
+        return found is not None and (refusal_kind(found.text) == refusal_kind(refusal.text)
+                                      or None not in (found.most_growth, refusal.most_growth))
 
+    if refusal.most_growth is not None:  # one part out of reach or another: all of them free within the limit, or none
+        cap_m = min(cap_m, now_m * refusal.most_growth)
+        return None if is_refused_at(cap_m) else sizes(_bisect(lambda m: not is_refused_at(m), now_m, cap_m,
+                                                               REACH_TOLERANCE_M))
     needed_m = _cured_size_m(is_refused_at, now_m, cap_m) if refusal.needed_m is None else refusal.needed_m
     return None if needed_m is None or needed_m > cap_m else sizes(needed_m)
 
 
 def _smallest_flat_pod(design: _FlatDesign, anchor_m: Optional[float],
-                       checks: Sequence[_Check] = _CHECKS) -> tuple[PodShape, Optional[PodRefusal]]:
+                       checks: Sequence[_Check]) -> tuple[PodShape, Optional[PodRefusal]]:
     """The search of a flat pod (module docstring), and what still refuses the pod it ends on."""
     asked, pod = (0.0, 0.0), design.pod_at()
     contents_m = pod_for(components.pod_contents(design.sizing, design.bom), True).width_m
@@ -384,7 +391,7 @@ def _smallest_flat_pod(design: _FlatDesign, anchor_m: Optional[float],
     return pod, None
 
 
-def _flat_kit_pod(design: _FlatDesign, anchor_m: Optional[float], checks: Sequence[_Check] = _CHECKS) -> KitPod:
+def _flat_kit_pod(design: _FlatDesign, anchor_m: Optional[float], checks: Sequence[_Check]) -> KitPod:
     if not kit_eligible(design.sizing):
         return KitPod(design.pod_at())
     pod, refusal = _smallest_flat_pod(design, anchor_m, checks)
@@ -403,7 +410,7 @@ def kit_pod(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSetting
     is a multiple of. `fit_overwrap` False leaves the fit of the wrap round the wing's joint unchecked
     (`overwrap_free_pod`)."""
     if not sized_pod(sizing).is_round:
-        return _flat_kit_pod(_FlatDesign(sizing, bom, settings, fit_overwrap), anchor_m)
+        return _flat_kit_pod(_FlatDesign(sizing, bom, settings, fit_overwrap), anchor_m, _CHECKS)
     return KitPod(round_pod_for(sizing, bom, _round_diameter_m(sizing, bom, settings, anchor_m, fit_overwrap)))
 
 

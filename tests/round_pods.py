@@ -17,6 +17,12 @@ ROUND_POD_FILES: Final[dict[str, str]] = {
     "test_avionics_placement": "mast, pitot and boxes on a round pod's top (flat: test_flat_packing)",
     "test_as_built_closure": "how a round pod's closure settles and cycles (flat: test_pod_switch)",
     "test_fabrication_tubes": "the spar and its insertion in a round pod (flat: test_wing_joint, test_flat_wing_box)",
+    "test_payload_pod_closure": "the pod a payload inside asks for, kit or no kit; its kit design is the round g1_vtail",
+    "test_root_choice": "the round kits' search and kit pick the same root",
+    "test_wiring": "routing in a packed round pod (flat: test_flat_packing, test_control_servos)",
+    "test_overwrap_pod_growth": "the wrap's growth of a round pod (flat: test_pod_switch, test_kit_pod_flat)",
+    "test_payload_invariant": "every catalogue payload in a round pod sized for it",
+    "test_pod_weight": "the weight rates, on the battery that the round g1 carries (3S8P)",
     "test_cad_rerun": "the CAD re-run of a round pod's closure (flat: test_pod_switch)",
 }
 

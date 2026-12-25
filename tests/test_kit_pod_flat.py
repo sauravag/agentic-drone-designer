@@ -18,7 +18,7 @@ from src.tools.aero_cad.layout import AILERON_ETA, DEFAULT_WING_STATION, layout_
 from src.tools.aero_cad.structure import RIB_PITCH_M  # noqa: E402
 from src.tools.as_built import closure, pod_growth  # noqa: E402
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
-from src.tools.fabrication import (boom_mounts, crutch, crutch_rails, fuselage_parts, hatch,  # noqa: E402
+from src.tools.fabrication import (boom_mounts, closure_kit, crutch, crutch_rails, fuselage_parts, hatch,  # noqa: E402
                                    kit_gate, kit_pod, wing_parts)
 from src.tools.fabrication.flat_box import WingBoxOffSection  # noqa: E402
 from src.tools.fabrication.flat_wing_box import choose_box  # noqa: E402
@@ -252,12 +252,14 @@ def test_the_gate_builds_on_the_pod_it_is_asked_about(monkeypatch: pytest.Monkey
 @pytest.mark.parametrize("grows", ["length", "width", "height", None])
 def test_the_search_and_the_closure_hand_on_why_no_kit_builds(monkeypatch: pytest.MonkeyPatch,
                                                               grows: Optional[str]) -> None:
-    """Whatever the kind: also a kit that builds but is never ready."""
+    """Whatever the kind, where no kit is cut at all. (One that is cut and not ready is booked: `test_pod_switch.py`.)"""
     refusal = _refused(grows, "the kit's own reason")
     _, result, asked = _search(monkeypatch, lambda _pod: refusal)
     assert result.refusal == refusal
     assert grows is not None or len(asked) == 1  # nothing grows for what no pod cures
-    monkeypatch.setattr(closure, "default_station_kit", lambda *_: pytest.fail("a refused kit is not built again"))
+    def none_is_cut(*_: object) -> None:
+        raise KitUnavailable("the wood is too thin")
+    monkeypatch.setattr(closure_kit, "tail_boom_choice", none_is_cut)
     sizing, bom = contents_design("g1")
     assert closure._kit_built(sizing, bom, 0.1113, S) == (None, "the kit's own reason")
 
@@ -265,7 +267,7 @@ def test_the_search_and_the_closure_hand_on_why_no_kit_builds(monkeypatch: pytes
 @pytest.mark.parametrize(("check", "said"), [(0, "no room for its rails"), (2, "the avionics have")])
 def test_sliders_that_never_fit_reach_the_closure(monkeypatch: pytest.MonkeyPatch, check: int, said: str) -> None:
     sizing, bom = contents_design("g1")
-    monkeypatch.setattr(kit_pod, "_CHECKS", (kit_pod._CHECKS[check],))
+    monkeypatch.setattr(kit_pod, "_CHECKS", (kit_pod._CHECKS[check], kit_pod._CHECKS[-1]))
     if check == 0:
         monkeypatch.setattr(kit_pod, "side_too_small", lambda *_: "width")
     else:
@@ -585,6 +587,40 @@ def test_a_battery_without_a_place_beside_the_tubes_asks_for_length() -> None:
     long = bom.model_copy(update={"battery": bom.battery.model_copy(update={"length_m": 0.30})})
     refusal = kit_gate.pod_refusal(sizing, long, sized_pod(sizing), S)
     assert refusal is not None and refusal.grows == "length" and "beside the wing's tubes" in refusal.text
+
+
+@pytest.mark.parametrize(("wanted", "is_cured"), [(1.05, True), (1.30, False)])
+def test_a_part_out_of_reach_widens_the_pod_a_little_or_not_at_all(monkeypatch: pytest.MonkeyPatch, wanted: float,
+                                                                   is_cured: bool) -> None:
+    """On a g1 a little heavier than the reference no width lets a key turn on the wing bolts. Trying them all, a whole
+    kit each, took 100 s in every pass."""
+    start = sized_pod(contents_design("g1")[0])
+    stuck = dataclasses.replace(_refused("width", "a key cannot turn"), most_growth=kit_gate.REACH_GROWTH)
+    _, result, asked = _search(monkeypatch, lambda pod: stuck if pod.width_m < wanted * start.width_m else None)
+    if is_cured:
+        assert result.refusal is None and len(asked) <= 7
+        assert 0.0 <= result.pod.width_m - wanted * start.width_m <= kit_pod.REACH_TOLERANCE_M
+    else:
+        assert result.refusal == stuck and result.pod.width_m == start.width_m and len(asked) == 2
+    assert "stand-in" in kit_gate.REACH_GROWTH_BASIS and 1.0 < kit_gate.REACH_GROWTH <= 1.1
+
+
+def test_parts_out_of_reach_one_after_the_other_do_not_widen_the_pod_each(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A heavy g1 grew from 175 to 192 mm so, and its closure took more than an hour."""
+    start = sized_pod(contents_design("g1")[0])
+
+    def next_one(pod: PodShape) -> Any:
+        letter = "abcdefghijklmnopqrstuvwxyz"[int(20.0 * (pod.width_m / start.width_m - 1.0) + 1e-6)]
+        return dataclasses.replace(_refused("width", f"part {letter} is stuck"), most_growth=kit_gate.REACH_GROWTH)
+    _, result, asked = _search(monkeypatch, next_one)
+    assert result.refusal == next_one(start) and result.pod.width_m == start.width_m and len(asked) == 2
+
+
+def test_what_is_out_of_reach_may_widen_a_pod_a_little_and_what_is_weak_as_it_needs() -> None:
+    stuck = mock.Mock(side_plates=TabReport(None, "a key cannot turn"))
+    assert kit_gate.not_ready(stuck).most_growth == kit_gate.REACH_GROWTH
+    weak = mock.Mock(side_plates=TabReport(TabCheck("a tab", 1.2, "a case", 1.0), "too weak"))
+    assert (kit_gate.not_ready(weak).grows, kit_gate.not_ready(weak).most_growth) == ("height", None)
 
 
 @pytest.mark.parametrize(("ratio", "grows"), [(1.2, "height"), (0.9, "width"), (None, "width")])

@@ -230,11 +230,11 @@ def test_the_wraps_width_reaches_sizing_and_stays_the_wraps(closed: dict[str, Cl
     design = closed["g1"]
     built = dataclasses.replace(design.built, wing_joint=JOINT)
     s = size_aircraft(CASES["g1"], ROOT, A, closure._sizing_input(built))
-    assert s.contents_pod_width_m < 0.115 < least_pod_width_m(JOINT) == pytest.approx(s.pod.width_m)
+    assert s.contents_pod_width_m < least_pod_width_m(JOINT) - 0.005 and s.pod.width_m == least_pod_width_m(JOINT)
     assert wing_joint_of(s) == JOINT
     growth = pod_growth.overwrap_pod_growth(s, design.bom, CASES["g1"], S,
                                             dataclasses.replace(built, pod=sized_pod(s)))
-    assert growth.pod_m == s.pod.width_m and growth.pod_without_m < 0.115
+    assert growth.pod_m == s.pod.width_m and growth.pod_without_m < s.pod.width_m - 0.005
     assert growth.mass_kg > 0.0 < growth.cd0_delta
 
 

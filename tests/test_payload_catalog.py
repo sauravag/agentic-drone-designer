@@ -27,6 +27,7 @@ from src.tools.database.matcher import load_catalog, match_payload, payload_part
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from tests.reference_designs import G1_CUSTOM_PAYLOAD
+from tests.round_pods import round_pods
 
 MM = 0.001
 EDIT_NOTE = ("booked at datasheet 0.854 kg / 9 W; edited values ignored "
@@ -213,7 +214,8 @@ def test_named_model_reaches_cad_payload_box(catalog: Path) -> None:
     from tests.test_aero_cad import _fitted_layout
 
     req = _named()
-    sizing = size_aircraft(req)
+    with round_pods():
+        sizing = size_aircraft(req)
     bom = select_bom(catalog, component_needs(sizing, req))
     assert bom.payload.name == ZT30
     assert cad_components.payload(bom, _fitted_layout(sizing, bom)).mass_kg == 0.854

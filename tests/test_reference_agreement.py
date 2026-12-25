@@ -22,8 +22,7 @@ from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY  # noqa: E402
 from src.tools.as_built.closure import (BUILT_LOOP_TOL, KIT_SOURCE, MODEL_KEYS, ClosedDesign,  # noqa: E402
                                         size_as_built)
 from src.tools.as_built.ledger import kit_ledger  # noqa: E402
-from src.tools.fabrication.kit_gate import default_station_kit  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
+from src.tools.fabrication.closure_kit import flat_closure_kit  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
 # The references whose kit built at the Step 2 re-baseline (notes, "Step 2", the seven references).
@@ -37,7 +36,9 @@ from tests.reference_designs import CASES  # noqa: E402
 # Master merge: g1 on the NextVision Raptor (payload placement Task 11c) closes cycle-resolved at its x1.06 lever end
 # (no kit at the default knobs), so it is not a settled reference either (its closure is pinned by
 # test_as_built_closure.test_g1_settles_on_its_kit; merge-logs/probe-refs.log).
-SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1_vtail",)
+# Pod and boom plan, Task 13a: on its flat pod g1 settles on its own kit at last. g1_vtail takes turns between two packs of
+# two cells in series and closes cycle-resolved (the plan's notes), so it is no settled reference until that is cured.
+SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1",)
 # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs and g1_vtail resolves
 # a kit/no-kit cycle; each settles on its own kit at root x1.06, g1's lever end (task6-logs/lever-walk-g1.log).
 SETTLED_KNOBS: Final[dict[str, dict[str, float]]] = {
@@ -58,8 +59,7 @@ def _closed(case: str, db: Path) -> ClosedDesign:
 def _rebuilt_ledger(closed: ClosedDesign) -> dict[str, float]:
     """`kit_ledger` of the default-station kit built from the closed state, on the closure's frozen pod anchor."""
     sizing = closed.sizing
-    pod = kit_pod(sizing, closed.bom, DEFAULT_FABRICATION, anchor_m=sizing.kit_pod_anchor_m).pod
-    kit = default_station_kit(sizing, closed.bom, pod, DEFAULT_FABRICATION)
+    kit = flat_closure_kit(sizing, closed.bom, DEFAULT_FABRICATION, sizing.kit_pod_anchor_m).kit
     ledger = kit_ledger(kit, sizing.empty_mass_breakdown["landing_gear"], sizing.estimated_wiring_kg,
                         DEFAULT_FABRICATION)
     return {key: mass for key, mass in ledger.items() if key not in MODEL_KEYS}

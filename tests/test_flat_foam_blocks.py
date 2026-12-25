@@ -26,6 +26,7 @@ from src.tools.as_built.ledger import kit_ledger  # noqa: E402
 from src.tools.fabrication import epp_kit, foam_checks, foam_parts, kit_gate  # noqa: E402
 from src.tools.fabrication.belly_window import belly_windows, view_columns  # noqa: E402
 from src.tools.fabrication.build_kit import build_kit  # noqa: E402
+from src.tools.fabrication.closure_kit import ClosureKit  # noqa: E402
 from src.tools.fabrication.foam_export import foam_sections  # noqa: E402
 from src.tools.fabrication.kit import FoamPart, Kit, KitUnavailable, part_solid  # noqa: E402
 from src.tools.fabrication.kit_mass import part_item  # noqa: E402
@@ -272,8 +273,8 @@ def test_the_closure_weighs_the_kits_own_blocks_and_backing(monkeypatch: pytest.
     """Its next built mass is the kit's ledger, not what sizing booked."""
     design, bom = contents_design(CASE)
     kit = _foam_kit(0.30).kit
-    monkeypatch.setattr(closure, "kit_pod", mock.Mock(return_value=mock.Mock(refusal=None, pod=_found().pod, joint=None)))
-    monkeypatch.setattr(closure, "default_station_kit", lambda *_, **__: kit)
+    tube = next(t.tube for t in kit.tubes if t.role == "tail_boom")
+    monkeypatch.setattr(closure, "flat_closure_kit", lambda *_: ClosureKit(_found().pod, None, tube, kit))
     built, refusal = closure._kit_built(design, bom, 0.1107, S)
     assert refusal is None and built is not None
     ledger = kit_ledger(kit, 0.0, 0.0, S)

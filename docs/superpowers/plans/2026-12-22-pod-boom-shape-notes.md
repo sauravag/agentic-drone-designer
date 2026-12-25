@@ -70,3 +70,22 @@ The critic's root lever at 1.06, where both kits build. "Before" is today's app;
 
 The flat kit has never been built with lift booms, and none of these gets one. The two g2 would gain 3 to 6 % of weight:
 worth a switch of their own, after a kit with lift booms.
+
+## Expected moves (for Task 17's one re-baseline)
+
+Red on purpose since Task 13a: each stores a figure of the round g1.
+
+| Test | Was | Is |
+|---|---|---|
+| `test_layout_golden.py::test_reference_outputs_unchanged[g1-sizing]` | 3.181 kg, 116 x 809 mm round, arm 485 mm | 3.511 kg, 92 x 95 x 947 mm, arm 613 mm (the first sizing, before any kit) |
+| `test_layout_golden.py::test_reference_outputs_unchanged[g1-layout]` | the layout of it | the layout of it |
+| `test_fpv_isolation.py::test_fixed_wing_run_outputs_match_the_goldens` | files of a quick G1 run | the same files, flat pod. No FPV figure moved |
+| `test_avionics.py::test_reference_designs_unchanged_without_jetson[G1 electric fixed-wing]` | 3.181 kg | 3.511 kg |
+| `test_cost_references.py::test_g1_worked_example_matches_the_estimate` | the worked example in the cost document | another battery, propeller and wire |
+| `test_drag_correction_agent.py::test_the_warning_states_sizings_build_up_and_the_measured_correction` | zero-lift drag of the plain g1 0.0209 (`BASE_CD0`) | 0.0208 |
+
+Tests that describe the round pod and stay on it: one list with reasons in `tests/round_pods.py`. The shared fixtures
+`designs` and `matched_g1` are round too. Mended, for they stated the old rule: `test_boom_choice.py` (4.5 chords, now 4.0),
+`test_layouts.py` (one rule for the boom's diameter), `test_kit_pod_flat.py` and `test_flat_foam_blocks.py` (the closure
+goes through `closure_kit`), `test_reference_agreement.py` (the settled reference is g1 now, not g1_vtail),
+`test_cad_rerun.py` (a pod is handed on as its shape, not as two numbers), `test_pod_contents.py` (a least height).

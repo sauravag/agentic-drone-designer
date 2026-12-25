@@ -38,7 +38,8 @@ GUST_RATING_KEY: Final[str] = "gust_rating_ms"
 GUST_RATING_MAX_MS: Final[float] = 15.2
 # The tail's arm in mean wing chords (`sizing.layouts.TAIL_ARM_CHORDS_BASIS`). Rule-only: the closure shortens it when
 # no tube holds the tail (the pod shape plan's Task 14), never the LLM or the user. Flat pods only:
-# a round pod's arm follows its length. The bounds are a validation range: a little shorter and a little longer than the real aircraft measured.
+# a round pod's arm follows its length. The bounds are a validation range: a little shorter and
+# a little longer than the real aircraft measured.
 TAIL_ARM_CHORDS_KEY: Final[str] = "tail_arm_chords"
 DEFAULT_TAIL_ARM_CHORDS: Final[float] = 4.0
 

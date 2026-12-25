@@ -88,8 +88,8 @@ TAIL_BOOM_DIAMETER_FRACTION: Final[float] = 0.25  # of fuselage diameter
 FLAT_POD_BOOM_FRACTION: Final[float] = 0.22
 FLAT_POD_BOOM_BASIS: Final[str] = (
     "stand-in, 2026-12-24, for the closure's first pass, before `fabrication.boom_choice` has picked the lightest tube "
-    "that passes, and for a design without a kit: on g1 and g1_vtail it makes the stock tube 25 x 23 mm instead of 28 x 24, 0.12 kg a metre instead of 0.26. The "
-    "boom now reaches 90 to 101 mm further into the pod, and all of it lies behind the balance point")
+    "that passes, and for a design without a kit: on g1 and g1_vtail it makes the stock tube 25 x 23 mm instead of "
+    "28 x 24, 0.12 kg a metre instead of 0.26. The boom now reaches 90 to 101 mm further into the pod, and all of it lies behind the balance point")
 MIN_BOOM_DIAMETER_M: Final[float] = 0.02
 ROTOR_CLEARANCE_FRACTION: Final[float] = 0.10  # gap to wing/fuselage, fraction of rotor diameter
 VTOL_BOOM_DIAMETER_FRACTION: Final[float] = 0.08  # of rotor diameter

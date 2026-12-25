@@ -74,7 +74,7 @@ def test_the_pod_does_not_depend_on_the_aircrafts_weight() -> None:
     for function in (pod_for, best_pod):
         names = set(inspect.signature(function).parameters)
         assert names <= {"contents", "options", "default", "kit_built", "length_factor", "min_width_m",
-                         "reynolds_per_m", "shell_kg_per_m2", "drag_kg_per_m2"}
+                         "min_height_m", "reynolds_per_m", "shell_kg_per_m2", "drag_kg_per_m2"}
     assert not [f.name for f in dataclasses.fields(PodContents) if "mass" in f.name or f.name.endswith("_kg")]
     with pytest.raises(dataclasses.FrozenInstanceError):
         G1.fuel_m3 = 1.0  # type: ignore[misc]

@@ -49,6 +49,11 @@ from src.units import MM_PER_M
 
 GATE_CACHE_SIZE: Final[int] = 512
 GPS_NAMES: Final[tuple[str, str]] = ("gps_mast", "gps")
+REACH_GROWTH: Final[float] = 1.10
+REACH_GROWTH_BASIS: Final[str] = (
+    "stand-in, 2026-12-25: how much wider a flat pod may get so that a key turns or a part comes out. In the closures of "
+    "g1 and g1_vtail 2 to 9 % cured such a fault, or no width up to the search's own cap did, and trying them all took "
+    "100 s a pass. The kit then reads not ready, with the reason")
 POD_KEY_DECIMALS: Final[int] = 7  # 0.1 micrometre: well inside the pod bisection tolerance
 
 
@@ -164,13 +169,15 @@ class PodRefusal:
     """Why no kit builds on a pod: the kit's own text, the side of the pod that has to grow (`KitUnavailable.grows`;
     None when no pod cures it), the size it needs when that is known, and the refusal's `cause`
     (e.g. `overwrap_gap`; None for a plain one). `of_whole_kit`: the kit built at the default wing station says so, and
-    another station or another tail boom may cure it; else a check of the pod's own sizes does."""
+    another station or another tail boom may cure it; else a check of the pod's own sizes does. `most_growth`: how many
+    times as large the side may get for it (None: as the search allows)."""
 
     text: str
     grows: Optional[PodSide] = "width"
     needed_m: Optional[float] = None
     cause: Optional[str] = None
     of_whole_kit: bool = False
+    most_growth: Optional[float] = None
 
 
 def refusal_of(exc: Exception) -> PodRefusal:
@@ -180,15 +187,17 @@ def refusal_of(exc: Exception) -> PodRefusal:
 
 
 def not_ready(kit: Kit) -> Optional[PodRefusal]:
-    """A flat pod's kit that is not ready to build. A deeper wing box carries more; what is stuck needs room beside
-    it; no pod gives a motor in the nose or a tail boom the mount it lacks (`TabReport.mount_fault`)."""
+    """A flat pod's kit that is not ready to build. A deeper wing box carries more; what is stuck needs a little room
+    beside it (REACH_GROWTH); no pod gives a motor in the nose or a tail boom the mount it lacks
+    (`TabReport.mount_fault`)."""
     report = kit.side_plates
     if report is None or report.is_ready:
         return None
     if report.fault is not None and report.fault == report.mount_fault:
         return PodRefusal(report.fault, None)
     is_weak = report.worst is not None and not passes((report.worst,))
-    return PodRefusal(report.fault or "the kit is not ready to build", "height" if is_weak else "width")
+    text = report.fault or "the kit is not ready to build"
+    return PodRefusal(text, "height") if is_weak else PodRefusal(text, "width", most_growth=REACH_GROWTH)
 
 
 @functools.lru_cache(maxsize=GATE_CACHE_SIZE)

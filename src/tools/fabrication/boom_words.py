@@ -36,8 +36,8 @@ FIRST_SPEED: Final[float] = 1.3  # times the stall's
 TAP_BASIS: Final[str] = (
     "stand-in, 2026-12-25: the slowest swing of the flutter estimate (`structures.boom_flutter`) with the masses the "
     "kit knows. A sound tail may swing a quarter slower: about a tenth is what heavier contents make (g1 with a tail "
-    "arm of 4 chords: 58 a second packed for 64 here), the rest is room for the estimate. A boom and root half as stiff swing "
-    "at 0.71 of it and are still found")
+    "arm of 4 chords: 58 a second packed for 64 here), the rest is room for the estimate. A boom and root half as "
+    "stiff swing at 0.71 of it and are still found")
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "whether the tail and the boom can flutter: the kit estimates the panels of the wing and the tail, not a tail that "
     "swings and twists on its boom",
