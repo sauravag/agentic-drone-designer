@@ -1427,6 +1427,39 @@ Allegro-Lite check, and the offers listed in the ledger.
 
 ---
 
+### Task 13d: Weight back (lane podboom-light, from fb6377c1)
+
+**Why:** the flat g1 came out 230 g over the settled round one; an independent review found the nose leg's spring and
+parts (135 g, spring 72.5 g) and the plates without lightening holes. The gear's double charge was fixed in 7ea74b3a.
+
+**Files:**
+- Modify: `src/tools/fabrication/nose_leg_strength.py` (the coil chosen with the wire, `RING_TUBES`, `fitted_kg`),
+  `nose_leg_parts.py`, `nose_extras.py`, `nose_leg_words.py`, `nose_checks.py` (the weighing only grows),
+  `slider_mounts.py` (`_lightest`), `src/tools/aero_cad/nose_gear.py` (a comment)
+- Create: `src/tools/fabrication/tray_holes.py`
+- Test: `tests/test_nose_spring_light.py`, `tests/test_tray_holes.py`
+
+**Rules:** every check that passes today still passes; no safety factor or limit changes; the spring is the lightest of
+every listed wire on every listed ring tube that holds and fits; a tray keeps holes only where every check of what holds
+the contents passes as cut, its rails counted, else it stays whole. Out of bounds: `mission_solver.py`, `closure.py`,
+`pod_pass.py`, the CAD balance.
+
+- [ ] **Step 1:** tests first, seen failing; **Step 2:** the spring; **Step 3:** the trays; **Step 4:** the kit's ten
+  heaviest parts per aircraft, what else is cheap, what is left and why; **Step 5: Run** the new tests, the nose and
+  tray files, `GOLDENS`, `SAMPLE` (seed 134); both wheeled closures before and after.
+
+### Task 13c: Landing gear drag (lane podboom-light, after 13d)
+
+**Why:** the user, 2026-12-25: "Landing gear drag should be counted." No design counts it, round or flat.
+
+**Rules:** one owner of the gear's drag area in sizing's drag model; the OpenVSP path adds the same figure. Each
+coefficient has a dated primary source read, or is a labelled stand-in with its basis. Every design with wheels moves,
+round ones too (decided); goldens that describe the old figures become xfail(strict) naming "Task 17"; designs without
+wheels do not move by a hair (shown by exact dumps). Cheap cures are built where they pay, and each says what it saves.
+
+- [ ] **Step 1:** sources; **Step 2:** tests first; **Step 3:** the drag area; **Step 4:** cures; **Step 5: Run** the new
+  tests, `GOLDENS`, `SAMPLE`, Docker OpenVSP on both wheeled references.
+
 ## Self-review of the revision (2026-12-23)
 
 1. **Spec coverage.** Pod from contents: 5, 9, 13a. Section: 1-4. Wing tubes through the sides: 7b, 8a, 8b. Hatches and

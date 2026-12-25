@@ -166,3 +166,20 @@ Round, by file or test, because the round pod's code is what they test:
 - test_overwrap_pod_growth's undriven pod: the round search (`round_pod_for`).
 
 `ROUND_POD_FILES` keeps nine files (`tests/round_pods.py`, each with its reason).
+
+## Task 13d: weight back (lane podboom-light)
+
+Pins that Task 13d moved on purpose, updated in their tests (not left red): the static margins of the two wheeled
+designs in `test_nose_mount.py::test_it_balances_by_the_codes_own_neutral_point` (g1 0.129 -> 0.117, g1_vtail
+0.120 -> 0.110: the nose is lighter by the spring, seats and rings, and the trays' holes); the spring's coil (45 mm
+before, now the spring's own `coil_m`), its seats' size (50 mm before, `LegSpring.seat_m`) and the rings' tube (40 mm
+before, `LegSpring.ring`) in `test_nose_leg.py` and `test_nose_mount.py`. No golden moved: no stored golden holds a flat
+kit's nose or trays.
+
+Red at fb6377c1 already, not by Task 13d (run on an export of fb6377c1, 2026-12-25): six tests of `test_pod_switch.py`
+(the two agreement tests, the kit cut but not ready, the wrap's width, the battery that sets the width, the height the
+kit added) and both cases of `test_flat_balance.py::test_the_battery_is_placed_by_the_finished_kits_weights` (g1 0.129,
+g1_vtail 0.120 against a target of 0.110, since the nose leg was booked at the nose). With Task 13d g1_vtail is back on
+its target and g1 stands at 0.119: its battery has no room further forward.
+`test_slider_mounts.py::test_the_battery_is_stopped_on_every_side_and_strapped` now picks the strap's slots out of the
+tray's holes by their straight edges.
