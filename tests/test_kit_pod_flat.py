@@ -61,7 +61,9 @@ def _blunt(pod: PodShape) -> PodShape:
 
 @pytest.fixture(scope="module")
 def found() -> dict[str, Found]:
-    """Each reference searched once, its whole kits counted."""
+    """Each reference searched once, its whole kits counted. The gate's cache of refusals outlives a test file, so it
+    starts empty: a search an earlier file ran on this worker would otherwise be counted as no build at all."""
+    kit_gate._refusal.cache_clear()
     results = {}
     for case in CASES:
         sizing, bom = contents_design(case)
