@@ -65,7 +65,7 @@ def match_propulsion(context: MatchContext) -> PropulsionMatch:
     lift: Optional[_RoleResult] = _role(context, True, buses) if context.lift_rotor_count else None
     ranked: list[tuple[Option, Optional[Option]]] = _ranked_sets(context, buses, cruise, lift, classes)
     if not ranked:
-        raise _failure(context, cruise, lift)
+        raise PropulsionMatchError(f"{_failure(context, cruise, lift)}{_offered_text(context)}")
     pack_limits: list[str] = []
     for cruise_option, lift_option in ranked:  # best first; a bus whose pack breaks the part limit is rejected
         cells = classes[cruise_option.bus.key[:3]]
@@ -140,13 +140,28 @@ def _buses(context: MatchContext, classes: dict[VoltageClass, tuple[Cell, ...]])
     buses: list[Bus] = []
     for (chem, nominal, top), cells in classes.items():
         storage: float = _storage_kg_per_j(context, chem)
-        for series in range(1, _max_series(top) + 1):
+        for series in _series_counts(context, top):
             cap: float = _generator_cap_w(cells[0], series, generators) if context.is_hybrid else math.inf
             if cap > 0.0:
                 buses.append(Bus(chem, nominal, top, series, storage, cap, _buffer_kg_per_j(context, chem)))
     if not buses:
-        raise PropulsionMatchError(_no_bus_message(classes, generators))
+        raise PropulsionMatchError(f"{_no_bus_message(classes, generators)}{_offered_text(context)}")
     return tuple(buses)
+
+
+def _series_counts(context: MatchContext, max_cell_v: float) -> tuple[int, ...]:
+    """The series counts tried on a voltage class: every one the motors' ratings allow, or of them the offered ones."""
+    counts = range(1, _max_series(max_cell_v) + 1)
+    return tuple(s for s in counts if context.offered_series is None or s in context.offered_series)
+
+
+def _offered_text(context: MatchContext) -> str:
+    """What a refusal adds when only some series counts were offered (the user's battery rule)."""
+    if context.offered_series is None:
+        return ""
+    counts = ", ".join(f"{count}S" for count in context.offered_series)
+    return (f" (series counts offered: {counts}; the others are off by default and switched on by the rule-level "
+            "setting all_series_counts)")
 
 
 def _no_bus_message(classes: dict[VoltageClass, tuple[Cell, ...]], generators: tuple[IceGenerator, ...]) -> str:

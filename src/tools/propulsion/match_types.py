@@ -86,6 +86,9 @@ class MatchContext:
     # Rank on the pack that will be bought (`match_result.pack_estimate`: whole strings of the class's cells) instead
     # of storage without rounding (K-8). Flat pods only, until the re-baseline; never a hybrid's buffer.
     storage_as_bought: bool = False
+    # The series counts offered (`series_offer`: the user's battery rule, flat pods only until the re-baseline). None:
+    # every count from 1 up.
+    offered_series: Optional[tuple[int, ...]] = None
 
     def __post_init__(self) -> None:
         names: list[str] = [p.name for p in self.points]

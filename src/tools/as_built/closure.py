@@ -45,11 +45,15 @@ from pydantic import BaseModel
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
-from src.schemas.knobs import MIN_POD_DIAMETER_KEY
+from src.schemas.knobs import ALL_SERIES_COUNTS_KEY, BATTERY_CLASS_KG_KEY, MIN_POD_DIAMETER_KEY
 from src.schemas.requirements import EPP_WING, OperationalRequirements
-from src.schemas.state import AS_BUILT_LEDGER_SOURCE, CADArtifacts, SizingOutput
+from src.schemas.state import AS_BUILT_LEDGER_SOURCE, SizingOutput
 from src.tools.aero_cad import components
 from src.tools.aero_cad.payload_fit import exceeds, flown_pod_needed_m, needed_pod_m, pod_size_text
+from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL, CAD_UNCOMPARED_KEYS,  # noqa: F401
+                                             CYCLE_RESOLVED_KIT_SOURCE, GEAR_KEY, REPORT_NOTE_COUNT, ClosedDesign,
+                                             _cad_result, _cap_result, cad_moved, cap_reason, needs_rerun,
+                                             rerun_skipped)
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
@@ -65,10 +69,11 @@ from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.kit_structure import KitStructure
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.mass_model import pod_shell_kg
-from src.tools.sizing.mission_solver import WIRING_KEY, component_needs, size_aircraft
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pack_loop import SIZING_BUDGET
-from src.tools.sizing.pod_record import built_pod_fields, cad_pod, joint_record_of, sized_pod
+from src.tools.sizing.pod_record import built_pod_fields, joint_record_of, sized_pod
 from src.tools.gear import NOSE_LEG_SHARE, cuts_nose_leg
+from src.tools.propulsion.series_offer import class_text, offered_series
 from src.tools.sizing.pod_pass import round_pod_reason
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.topology import GROUP2_UPPER_KG
@@ -98,25 +103,12 @@ MODEL_ESTIMATE: Final[str] = "model estimate"
 NO_FLAT_KIT: Final[str] = "No kit: this design is sized on estimated masses, for its laser-cut kit can't be built"
 FLAT_KIT_NOT_READY: Final[str] = "Kit not ready, seen with the wing at its default station"
 KIT_SOURCE: Final[str] = "kit"
-# K-57: a kit/no-kit cycle resolved to the kit reports the resolving state's own sizing, whose breakdown is the model's
-# (g1: the kit is built at the model's sized MTOW); consumers must not read its items as the kit's.
-CYCLE_RESOLVED_KIT_SOURCE: Final[str] = "kit (cycle-resolved; model breakdown)"
-# Controller's call (ruling K-61): CAD re-runs the closure when the total of its fed-back ledger (the gear excluded,
-# CAD_UNCOMPARED_KEYS) differs from the host's by more than this fraction of MTOW; below it the MTOW change is within
-# sizing's own resolution. Not per key: the routed wiring always differs from the estimate key by key.
-CAD_RERUN_TOL: Final[float] = 0.005
-# Controller's call (plan Task 15): ... or when the packed pod's diameter or length differs from the host's built pod by
-# more than this. Basis: the kit pod search's own resolution (`kit_pod.POD_DIAMETER_TOLERANCE_M`, 0.5 mm); a smaller
-# difference is the same pod to that search.
-CAD_POD_RERUN_TOL_M: Final[float] = POD_DIAMETER_TOLERANCE_M
 # Controller's call (plan Task 15): sizing -> BOM -> CAD re-runs at most once per CAD stage. Basis: one correction pass
 # on the balanced station's kit (each re-run is another OpenVSP balance search), recorded at the re-baseline.
 MAX_CAD_RERUNS: Final[int] = 1
 # Later-queue A (ruling L-13): an EPP (foam) kit design's first pass sizes twice, plain and then on the kit-structure
 # model (`_on_kit_model`); the closure budget counts this extra sizing for EPP designs (Tasks 12-13 review I1).
 KIT_MODEL_RESIZES: Final[int] = 1
-GEAR_KEY: Final[str] = "landing_gear"
-CAD_UNCOMPARED_KEYS: Final[tuple[str, ...]] = (GEAR_KEY,)  # K7: sizing's own gear model, in the host and on re-run
 # K-60: the flag a CAD carries when the re-run would have lost the kit the first CAD built (the reason follows it)
 CAD_KEPT_FLAG: Final[str] = "re-run lost the kit — first CAD kept"
 # K-63: ... or when the re-run failed (a design error, or a file error saving or restoring the first CAD's files)
@@ -125,9 +117,6 @@ CAD_FAILED_FLAG: Final[str] = "re-run failed — first CAD kept"
 # re-sized design is reported in its own group with no kit; the flag says what is delivered (the reason follows it)
 CAD_CAP_FLAG: Final[str] = ("re-sized on the CAD ledger past the Group 2 kit cap — the re-sized design is reported "
                             f"without a kit (structure: {AS_BUILT_LEDGER_SOURCE})")
-# The notes every closed design opens with (structure and pod, margins to the lines): the as-built report section
-# states them (Task 16); the notes after them (cycle resolution, CAD re-run) are run warnings (review M3).
-REPORT_NOTE_COUNT: Final[int] = 2
 CYCLE_SKIP_FLAG: Final[str] = ("CAD re-run skipped: the kit is cycle-resolved (no kit state matches its own as-built "
                                "mass, so a re-size would re-enter the cycle); its sized vs built gap is left to the "
                                "agreement gate")
@@ -135,24 +124,6 @@ CYCLE_SKIP_FLAG: Final[str] = ("CAD re-run skipped: the kit is cycle-resolved (n
 StateKey = tuple[bool, Optional[str], Optional[tuple[float, ...]]]
 T = TypeVar("T")
 ModelT = TypeVar("ModelT", bound=BaseModel)
-
-
-@dataclass(frozen=True)
-class ClosedDesign:
-    """The closed design: the sizing (on `built`, or the model estimate when `built` is None), its BOM, the passes it
-    took and its notes (structure source and pod, margins to the lines, any cycle resolution)."""
-
-    sizing: SizingOutput
-    bom: SelectedBOM
-    built: Optional[BuiltMass]
-    passes: int
-    notes: tuple[str, ...]
-    pod_cap_m: Optional[float] = None  # the effective pod cap, max(COTS-fit base, anchor) x MAX_POD_GROWTH
-
-    @property
-    def warning_notes(self) -> tuple[str, ...]:
-        """The notes after the structure and margin notes (REPORT_NOTE_COUNT): cycle resolution and CAD re-run."""
-        return self.notes[REPORT_NOTE_COUNT:]
 
 
 @dataclass(frozen=True)
@@ -564,6 +535,24 @@ def _past_group_1(inputs: _Inputs, state: ClosureState, number: int) -> Optional
                                         f"kg in pass {number}, past Group 1 ({reason})")
 
 
+def _held_class(inputs: _Inputs, first_kg: float, state: ClosureState, number: int) -> Optional[tuple[_Inputs, str]]:
+    """The battery rule's weight class is the closure's own weight (`series_offer`): once a flat pass weighs into
+    another class than the closure's first pass, the closure starts again with that class held (`BATTERY_CLASS_KG_KEY`),
+    as a design past Group 1 stays round. None while it has not, or for a round pod, a class already held or every
+    count switched on."""
+    over = inputs.overrides
+    if (sized_pod(state.sizing).is_round or over.get(ALL_SERIES_COUNTS_KEY, 0.0) > 0.0
+            or over.get(BATTERY_CLASS_KG_KEY, 0.0) > 0.0):
+        return None
+    was, now = offered_series(first_kg), offered_series(state.sizing.mtow_kg)
+    if now == was:
+        return None
+    note = (f"battery: the closure reached {state.sizing.mtow_kg:.3f} kg in pass {number}, out of the {class_text(was)} "
+            f"class of its first pass; the {class_text(now)} class is held from there on (series counts by take-off "
+            "weight, the user's rule of 2026-12-25)")
+    return replace(inputs, overrides={**over, BATTERY_CLASS_KG_KEY: state.sizing.mtow_kg}), note
+
+
 def _pack_pin(cycle: Sequence[ClosureState]) -> Optional[tuple[ClosureState, tuple[str, int, int], str]]:
     """A kit-only cycle whose states differ in their pack alone (same series, kits that build or not alike): the state
     with the pack that holds the most energy (then the heavier), its pin and the note. As the pack loop inside one
@@ -591,6 +580,7 @@ def _close(inputs: _Inputs) -> ClosedDesign:
     pin: Optional[tuple[str, int, int]] = None
     before_pin: Optional[tuple[Sequence[ClosureState], str]] = None
     passes, budget = 0, MAX_BUILT_PASSES
+    first_kg: Optional[float] = None
     while passes < budget:
         state = _pass(inputs, sized_on, anchor_m)
         passes += 1
@@ -599,6 +589,13 @@ def _close(inputs: _Inputs) -> ClosedDesign:
             logger.warning("%s", turned)
             closed = _close(replace(inputs, round_only=True))
             return replace(closed, notes=(*closed.notes, turned))
+        first_kg = state.sizing.mtow_kg if first_kg is None else first_kg
+        held = _held_class(inputs, first_kg, state, passes)
+        if held is not None:
+            logger.warning("%s", held[1])
+            closed = _close(held[0])
+            added = {BATTERY_CLASS_KG_KEY: held[0].overrides[BATTERY_CLASS_KG_KEY], **closed.rule_overrides}
+            return replace(closed, notes=(*closed.notes, held[1]), rule_overrides=added)
         states.append(state)
         cycle = _cycle(states)
         pinned = None if cycle is None or pin is not None else _pack_pin(cycle)
@@ -692,74 +689,6 @@ size_as_built: Final[_SizeAsBuilt] = _SizeAsBuilt()
 
 
 # ------------------------------------------------------------------------------------ CAD re-run ---
-def needs_rerun(host: BuiltMass, ledger: Mapping[str, float], pod: PodShape, mtow_kg: float) -> bool:
-    """The CAD ledger or pod moved (K-61): the ledger's total (the gear not compared, CAD_UNCOMPARED_KEYS) differs from
-    the host's by more than CAD_RERUN_TOL x `mtow_kg`, or a side of the pod (a round one's diameter or length) by more
-    than CAD_POD_RERUN_TOL_M."""
-    def total(items: Mapping[str, float]) -> float:
-        return math.fsum(mass for key, mass in items.items() if key not in CAD_UNCOMPARED_KEYS)
-
-    mass_moved = abs(total(ledger) - total(host.items)) > CAD_RERUN_TOL * mtow_kg
-    sides = ((p.width_m, p.height_m, p.length_m) for p in (pod, host.pod))
-    return mass_moved or any(abs(cad - built) > CAD_POD_RERUN_TOL_M for cad, built in zip(*sides))
-
-
-def cad_moved(closed: ClosedDesign, cad: Optional[CADArtifacts]) -> bool:
-    """`needs_rerun` for a closed design and its CAD: never for a host without a kit or a CAD without one (nothing to
-    seed the re-sizing with), nor without a CAD."""
-    pod = None if cad is None else cad_pod(cad)
-    if closed.built is None or cad is None or cad.as_built_ledger is None or cad.built_pod_m is None or pod is None:
-        return False
-    return needs_rerun(closed.built, cad.as_built_ledger, pod, closed.sizing.mtow_kg)
-
-
-def rerun_skipped(closed: ClosedDesign) -> bool:
-    """K-60 (a): a cycle-resolved kit skips the CAD re-run (it has no kit fixed point; re-sizing re-enters its cycle)."""
-    return closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
-
-
-def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad: BuiltMass) -> ClosedDesign:
-    """The re-sized design: the CAD ledger with sizing's own gear (K7), the host's structure source (a cycle-resolved
-    kit keeps its label, M2), its pod cap, and one more pass."""
-    # the wiring sizing booked: the routed wiring, or the re-sized set's own estimate when the set changed
-    booked = {GEAR_KEY: sizing.empty_mass_breakdown[GEAR_KEY], WIRING_KEY: sizing.estimated_wiring_kg}
-    # the booked wiring stands for the set sizing matched (the routed set when it held), so it carries that set
-    match = sizing.propulsion_match
-    wiring_set = cad.wiring_set if match is None else match.set_key
-    reported = replace(cad, items={**cad.items, **booked}, wiring_set=wiring_set)
-    passes = host.passes + 1
-    update = {"structure_source": host.sizing.structure_source, "built_mass_passes": passes,
-              **built_pod_fields(cad.pod), "kit_pod_anchor_m": cad.pod_anchor_m}
-    if host.sizing.overwrap_pod_growth is not None:  # the host's kit pod search drove it (Task 6f2)
-        update["overwrap_pod_growth"] = host.sizing.overwrap_pod_growth
-    if cad.wiring_set is None or match is None or match.set_key == cad.wiring_set:
-        wiring = "routed wiring"
-    else:  # the routed wiring is the first set's (`BuiltMass.wiring_set`)
-        wiring = (f"wiring estimate for its {match.series}S set (the routed wiring was gauged for the first CAD's "
-                  f"{cad.wiring_set[0]}S set)")
-    note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station (its kit, {wiring} and pod "
-            f"{pod_size_text(cad.pod, ' x ', 1)}): MTOW "
-            f"{host.sizing.mtow_kg:.3f} -> {sizing.mtow_kg:.3f} kg")
-    return ClosedDesign(sizing.model_copy(update=update), bom, reported, passes, (*host.notes, note), host.pod_cap_m)
-
-
-def cap_reason(sizing: SizingOutput) -> str:
-    """Why a re-sized design gets no kit: its group, past the Group 2 line the kit covers."""
-    return (f"the re-sized design is DoD Group {sizing.dod_group} (MTOW {sizing.mtow_kg:.3f} kg; Group 2 ends at "
-            f"{GROUP2_UPPER_KG:g} kg): {KIT_GROUPS_REFUSAL}, so no kit")
-
-
-def _cap_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM) -> ClosedDesign:
-    """K-71: the re-sized design past the Group 2 line, reported in its own group with no kit (structure:
-    AS_BUILT_LEDGER_SOURCE, N1; no built pod), one pass more than the host."""
-    passes = host.passes + 1
-    update = {"structure_source": AS_BUILT_LEDGER_SOURCE, "built_mass_passes": passes, **built_pod_fields(None),
-              "kit_pod_anchor_m": None}
-    note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station: MTOW {host.sizing.mtow_kg:.3f} -> "
-            f"{sizing.mtow_kg:.3f} kg; {cap_reason(sizing)}: its masses are the kit ledger's, and no kit is delivered")
-    return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, (*host.notes, note))
-
-
 def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str, float]],
                   assumptions: DesignAssumptions, settings: FabricationSettings, db_path: Path,
                   cad_ledger: Mapping[str, float], pod: PodShape) -> ClosedDesign:
@@ -772,7 +701,9 @@ def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str,
     routed_for = host.sizing.propulsion_match.set_key if host.sizing.propulsion_match is not None else None
     # the host's propulsion set, wing joint and tail boom's tube, which the CAD's kit was built with
     cad = replace(host.built, items=cad_ledger, pod=pod, wiring_set=routed_for)
-    sizing = size_aircraft(req, dict(overrides or {}), assumptions, _without(cad, CAD_UNCOMPARED_KEYS))
+    # the rule's own settings that the host closed on (a held battery class, a stepped root)
+    sizing = size_aircraft(req, {**dict(overrides or {}), **host.rule_overrides}, assumptions,
+                           _without(cad, CAD_UNCOMPARED_KEYS))
     if not sized_pod(sizing).is_round and round_pod_reason(req, sizing.mtow_kg) is not None:  # as `_past_group_1`
         turned = (f"round pod: with a flat one the CAD re-run reached {sizing.mtow_kg:.3f} kg, past Group 1 "
                   f"({round_pod_reason(req, sizing.mtow_kg)})")

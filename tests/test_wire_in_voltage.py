@@ -24,8 +24,10 @@ from tests.test_propulsion_matching import _context
 
 
 def _by_series(context: MatchContext, series: int) -> PropulsionMatch:
-    """The best set on `series` cells: every other count made far heavier."""
-    return match_propulsion(replace(context, wiring_kg=lambda m: 0.0 if m.series == series else 100.0))
+    """The best set on `series` cells: every other count made far heavier (every count offered, the battery rule's
+    too: this weighs the wire of each)."""
+    return match_propulsion(replace(context, offered_series=None,
+                                    wiring_kg=lambda m: 0.0 if m.series == series else 100.0))
 
 
 def test_a_heavy_wire_at_one_voltage_moves_the_choice_to_another() -> None:

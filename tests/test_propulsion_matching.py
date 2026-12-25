@@ -481,10 +481,12 @@ def test_g1_class_hybrid_fallback_matches_a_powertrain() -> None:
     one whose output sits in a 6S window is the ESTIMATED 4 kW row (7.0 kg). MTOW 7.939 -> 13.971 kg.
     Ruling L-19 moved it back: the bus choice now weighs the genset each bus carries, so the match leaves 6S for a 7S
     bus that carries the sourced LaunchPoint HPS015 28V (3.26 kg). Pod and boom plan, Task 13a: on its flat pod the
-    voltage is chosen with its wire, and the match takes 8S, whose window holds the same genset."""
+    voltage is chosen with its wire, and the match takes 8S, whose window holds the same genset. Task 13e, the user's
+    battery rule (2026-12-25): at about 9 kg a flat design is offered 6S and 12S; it takes 12S, 8.938 kg (8.313 kg on
+    8S with every count switched on)."""
     sizing = size_aircraft(G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"}))
     assert sizing.propulsion_type == "series_hybrid"
-    assert sizing.propulsion_match.series == 8
+    assert sizing.propulsion_match.series == 12
     assert sizing.empty_mass_breakdown["generator"] == 3.26
 
 

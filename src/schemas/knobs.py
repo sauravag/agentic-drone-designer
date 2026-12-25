@@ -42,6 +42,13 @@ GUST_RATING_MAX_MS: Final[float] = 15.2
 # a little longer than the real aircraft measured.
 TAIL_ARM_CHORDS_KEY: Final[str] = "tail_arm_chords"
 DEFAULT_TAIL_ARM_CHORDS: Final[float] = 4.0
+# The battery's series counts on a flat pod (`propulsion.series_offer`, the user's rule of 2026-12-25). Rule-only, like
+# the tail arm's key: never the LLM's. ALL_SERIES_COUNTS_KEY at 1.0 is the one place that switches every count on (0.0:
+# the counts offered by take-off weight). BATTERY_CLASS_KG_KEY is the take-off weight whose class the closure holds once
+# its weight crossed into another class (0.0: the design's own weight). The bounds are validation ranges.
+ALL_SERIES_COUNTS_KEY: Final[str] = "all_series_counts"
+BATTERY_CLASS_KG_KEY: Final[str] = "battery_class_kg"
+BATTERY_CLASS_MAX_KG: Final[float] = 1000.0
 
 OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     "aspect_ratio": (4.0, 25.0),
@@ -55,6 +62,8 @@ OVERRIDE_BOUNDS: Final[dict[str, tuple[float, float]]] = {
     MIN_POD_DIAMETER_KEY: (0.0, MIN_POD_DIAMETER_MAX_M),
     GUST_RATING_KEY: (0.0, GUST_RATING_MAX_MS),
     TAIL_ARM_CHORDS_KEY: (2.0, 6.0),
+    ALL_SERIES_COUNTS_KEY: (0.0, 1.0),
+    BATTERY_CLASS_KG_KEY: (0.0, BATTERY_CLASS_MAX_KG),
 }
 OVERRIDE_DEFAULTS: Final[dict[str, float]] = {
     "aspect_ratio": DEFAULT_ASPECT_RATIO,
@@ -66,6 +75,8 @@ OVERRIDE_DEFAULTS: Final[dict[str, float]] = {
     MIN_POD_DIAMETER_KEY: 0.0,
     GUST_RATING_KEY: 0.0,
     TAIL_ARM_CHORDS_KEY: DEFAULT_TAIL_ARM_CHORDS,
+    ALL_SERIES_COUNTS_KEY: 0.0,
+    BATTERY_CLASS_KG_KEY: 0.0,
 }
 
 

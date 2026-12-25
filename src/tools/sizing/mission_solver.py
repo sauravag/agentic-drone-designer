@@ -9,7 +9,7 @@ Every number is deterministic physics; no LLM estimates (SRS rule 2).
 import logging
 import math
 from dataclasses import dataclass, replace
-from typing import Final, Literal, Optional
+from typing import Final, Optional
 
 from scipy.optimize import brentq
 
@@ -44,10 +44,11 @@ from src.tools.database.packs import PackLimitError, class_cells, lightest_pack,
 from src.tools.gear import NOSE_LEG_SHARE, GearGeometry, cuts_nose_leg
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
                                               PropulsionMatchError)
+from src.tools.sizing.battery_rule import offered_for
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.kit_structure import KitStructure, kit_pod
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
-from src.tools.sizing.errors import BeyondGroup3Error, MassSpiralError, NeitherPowertrainError
+from src.tools.sizing.errors import MassSpiralError, NeitherPowertrainError
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, WING_TAPER_RATIO, BoomSet, layout_spec
 from src.tools.sizing.matcher_needs import component_needs  # noqa: F401 (re-exported: callers import it here)
@@ -65,10 +66,11 @@ from src.tools.sizing.mass_model import (
 from src.tools.sizing.pack_loop import PackSizing, pack_output_fields, size_with_pack
 from src.tools.sizing.pod_pass import (MAX_POD_PASSES, PodPass, pack_for_pod, pod_for_pass, record_fields,
                                         round_pod_reason, same_pod)
-from src.tools.sizing.pod_record import built_pod_fields
+from src.tools.sizing.output_fields import built_fields as _built_fields, dod_group as _group  # noqa: F401
+from src.tools.sizing.output_fields import material_and_launch_fields as _material_and_launch_fields
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.reserve import reserve_fraction
-from src.tools.sizing.spar_failure import ceiling_excess_text, epp_spar_failure
+from src.tools.sizing.spar_failure import epp_spar_failure
 from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.tools.sizing.mission_profile import (
     GENERATOR_MARGIN,
@@ -94,10 +96,8 @@ from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match
     size_with_matching
 from src.tools.sizing import topology
 from src.tools.sizing.topology import VTOL_ROTOR_COUNT  # re-exported: cad_packer and wiring_runs import it here
-from src.tools.sizing.topology import (Airframe, HandLaunchLimits,
-                                       GroupClassificationError, LaunchMethod, Propulsion, classify_group,
-                                       effective_max_stall_speed_ms,
-                                       hand_launch_limits, resolved_launch_method, select_airframe, select_propulsion,
+from src.tools.sizing.topology import (Airframe, LaunchMethod, Propulsion, effective_max_stall_speed_ms,
+                                       resolved_launch_method, select_airframe, select_propulsion,
                                        surface_laminar_fraction, tripped_electric_limit)
 from src.units import G0, KWH_TO_J
 
@@ -516,7 +516,8 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
 
 def _match_context(ev: _Evaluation) -> MatchContext:
     """What the propulsion matching needs from one converged pass (flight points, limits, hotel load; on a flat pod
-    the wire each set needs and the pack it buys, `MatchContext.wiring_kg` and `storage_as_bought`)."""
+    the wire each set needs, the pack it buys and the series counts the user's rule offers, `MatchContext.wiring_kg`,
+    `storage_as_bought` and `offered_series`)."""
     design, req = ev.design, ev.design.req
     is_quad: bool = design.airframe == "quadplane_vtol"
     rotors: int = VTOL_ROTOR_COUNT if is_quad else 0
@@ -533,7 +534,7 @@ def _match_context(ev: _Evaluation) -> MatchContext:
     )
     return context if design.pod_pass is None else replace(
         context, wiring_kg=lambda match: _wiring_kg(replace(design, match=match), ev.wiring, strict=False),
-        storage_as_bought=True)
+        storage_as_bought=True, offered_series=offered_for(design.params, None, ev.mtow_out))
 
 
 def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
@@ -667,45 +668,6 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         **record_fields(design.pod_pass),
         **_built_fields(design.built),
     )
-
-
-def _built_fields(built: Optional[BuiltMass]) -> dict[str, object]:
-    """The as-built pod and the structure source of a design sized on a built mass (none without one; the closure
-    sets the passes and "model estimate")."""
-    if built is None:
-        return {}
-    return {**built_pod_fields(built.pod), "kit_pod_anchor_m": built.pod_anchor_m, "structure_source": "kit"}
-
-
-def _group(mtow_kg: float) -> Literal[1, 2, 3]:
-    try:
-        return classify_group(mtow_kg)
-    except GroupClassificationError as exc:
-        raise BeyondGroup3Error(str(exc)) from exc
-    except ValueError as exc:  # a non-physical mass
-        raise SizingDivergenceError(str(exc)) from exc
-
-
-def _material_and_launch_fields(req: OperationalRequirements, assumptions: DesignAssumptions, launch: LaunchMethod,
-                                mtow_kg: float) -> dict[str, object]:
-    """The wing material with the foam densities it was sized with (EPP only), and the hand-launch throw speed
-    (hand launch only; a design over the hand-launch mass limit diverges)."""
-    hand_limits: Optional[HandLaunchLimits] = hand_launch_limits(req) if launch == "hand" else None
-    if hand_limits is not None and mtow_kg > hand_limits.max_mtow_kg:
-        raise SizingDivergenceError(f"hand launch needs MTOW <= {hand_limits.max_mtow_kg:g} kg (the hand-launch "
-                                    f"mass limit, at most the Group 1 ceiling); this design sizes to {mtow_kg:.3f} kg, "
-                                    f"{ceiling_excess_text(mtow_kg, hand_limits.max_mtow_kg)}")
-    return {"wing_material": req.wing_material,
-            "hand_launch_throw_speed_ms": None if hand_limits is None else hand_limits.throw_speed_ms,
-            **_foam_densities(req, assumptions)}
-
-
-def _foam_densities(req: OperationalRequirements, assumptions: DesignAssumptions) -> dict[str, Optional[float]]:
-    """The foam densities sizing used, carried on the output so the kit builds with the same ones (EPP only)."""
-    if req.wing_material != EPP_WING:
-        return {"epp_panel_density_kg_m3": None, "epp_block_density_kg_m3": None}
-    return {"epp_panel_density_kg_m3": assumptions.epp_panel_density_kg_m3,
-            "epp_block_density_kg_m3": assumptions.epp_block_density_kg_m3}
 
 
 def size_aircraft(

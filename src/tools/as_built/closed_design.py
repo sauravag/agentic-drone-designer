@@ -1,0 +1,128 @@
+"""The closed design (`closure.ClosedDesign`) and the CAD re-run's pure parts: whether the CAD's ledger or pod moved
+(K-61), whether a re-run is skipped (K-60), and the re-sized design's record (K-71). Moved out of `as_built.closure`
+(pod and boom plan Task 13e) to keep that module under its line limit; `closure` re-exports every name."""
+
+import math
+from dataclasses import dataclass, field, replace
+from typing import Final, Mapping, Optional
+
+from src.schemas.components import SelectedBOM
+from src.schemas.state import AS_BUILT_LEDGER_SOURCE, CADArtifacts, SizingOutput
+from src.tools.aero_cad.payload_fit import pod_size_text
+from src.tools.database.packs import PackPin
+from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
+from src.tools.fabrication.kit_pod import POD_DIAMETER_TOLERANCE_M
+from src.tools.sizing.built_mass import BuiltMass
+from src.tools.sizing.mission_solver import WIRING_KEY
+from src.tools.sizing.pod_record import built_pod_fields, cad_pod
+from src.tools.sizing.pod_shape import PodShape
+from src.tools.sizing.topology import GROUP2_UPPER_KG
+
+# K-57: a kit/no-kit cycle resolved to the kit reports the resolving state's own sizing, whose breakdown is the model's
+# (g1: the kit is built at the model's sized MTOW); consumers must not read its items as the kit's.
+CYCLE_RESOLVED_KIT_SOURCE: Final[str] = "kit (cycle-resolved; model breakdown)"
+# Controller's call (ruling K-61): CAD re-runs the closure when the total of its fed-back ledger (the gear excluded,
+# CAD_UNCOMPARED_KEYS) differs from the host's by more than this fraction of MTOW; below it the MTOW change is within
+# sizing's own resolution. Not per key: the routed wiring always differs from the estimate key by key.
+CAD_RERUN_TOL: Final[float] = 0.005
+# Controller's call (plan Task 15): ... or when the packed pod's diameter or length differs from the host's built pod by
+# more than this. Basis: the kit pod search's own resolution (`kit_pod.POD_DIAMETER_TOLERANCE_M`, 0.5 mm); a smaller
+# difference is the same pod to that search.
+CAD_POD_RERUN_TOL_M: Final[float] = POD_DIAMETER_TOLERANCE_M
+GEAR_KEY: Final[str] = "landing_gear"
+CAD_UNCOMPARED_KEYS: Final[tuple[str, ...]] = (GEAR_KEY,)  # K7: sizing's own gear model, in the host and on re-run
+# The notes every closed design opens with (structure and pod, margins to the lines): the as-built report section
+# states them (Task 16); the notes after them (cycle resolution, CAD re-run) are run warnings (review M3).
+REPORT_NOTE_COUNT: Final[int] = 2
+@dataclass(frozen=True)
+class ClosedDesign:
+    """The closed design: the sizing (on `built`, or the model estimate when `built` is None), its BOM, the passes it
+    took and its notes (structure source and pod, margins to the lines, any cycle resolution)."""
+
+    sizing: SizingOutput
+    bom: SelectedBOM
+    built: Optional[BuiltMass]
+    passes: int
+    notes: tuple[str, ...]
+    pod_cap_m: Optional[float] = None  # the effective pod cap, max(COTS-fit base, anchor) x MAX_POD_GROWTH
+    # What the closure decided by rule and sized on (a held battery class, a stepped root: `knobs` keys), and the pack it
+    # pinned; the CAD re-run sizes on them too (`closure.size_from_cad`).
+    rule_overrides: Mapping[str, float] = field(default_factory=dict)
+    pack_pin: Optional[PackPin] = None
+
+    @property
+    def warning_notes(self) -> tuple[str, ...]:
+        """The notes after the structure and margin notes (REPORT_NOTE_COUNT): cycle resolution and CAD re-run."""
+        return self.notes[REPORT_NOTE_COUNT:]
+
+
+def needs_rerun(host: BuiltMass, ledger: Mapping[str, float], pod: PodShape, mtow_kg: float) -> bool:
+    """The CAD ledger or pod moved (K-61): the ledger's total (the gear not compared, CAD_UNCOMPARED_KEYS) differs from
+    the host's by more than CAD_RERUN_TOL x `mtow_kg`, or a side of the pod (a round one's diameter or length) by more
+    than CAD_POD_RERUN_TOL_M."""
+    def total(items: Mapping[str, float]) -> float:
+        return math.fsum(mass for key, mass in items.items() if key not in CAD_UNCOMPARED_KEYS)
+
+    mass_moved = abs(total(ledger) - total(host.items)) > CAD_RERUN_TOL * mtow_kg
+    sides = ((p.width_m, p.height_m, p.length_m) for p in (pod, host.pod))
+    return mass_moved or any(abs(cad - built) > CAD_POD_RERUN_TOL_M for cad, built in zip(*sides))
+
+
+def cad_moved(closed: ClosedDesign, cad: Optional[CADArtifacts]) -> bool:
+    """`needs_rerun` for a closed design and its CAD: never for a host without a kit or a CAD without one (nothing to
+    seed the re-sizing with), nor without a CAD."""
+    pod = None if cad is None else cad_pod(cad)
+    if closed.built is None or cad is None or cad.as_built_ledger is None or cad.built_pod_m is None or pod is None:
+        return False
+    return needs_rerun(closed.built, cad.as_built_ledger, pod, closed.sizing.mtow_kg)
+
+
+def rerun_skipped(closed: ClosedDesign) -> bool:
+    """K-60 (a): a cycle-resolved kit skips the CAD re-run (it has no kit fixed point; re-sizing re-enters its cycle)."""
+    return closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
+
+
+def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad: BuiltMass) -> ClosedDesign:
+    """The re-sized design: the CAD ledger with sizing's own gear (K7), the host's structure source (a cycle-resolved
+    kit keeps its label, M2), its pod cap, and one more pass."""
+    # the wiring sizing booked: the routed wiring, or the re-sized set's own estimate when the set changed
+    booked = {GEAR_KEY: sizing.empty_mass_breakdown[GEAR_KEY], WIRING_KEY: sizing.estimated_wiring_kg}
+    # the booked wiring stands for the set sizing matched (the routed set when it held), so it carries that set
+    match = sizing.propulsion_match
+    wiring_set = cad.wiring_set if match is None else match.set_key
+    reported = replace(cad, items={**cad.items, **booked}, wiring_set=wiring_set)
+    passes = host.passes + 1
+    update = {"structure_source": host.sizing.structure_source, "built_mass_passes": passes,
+              **built_pod_fields(cad.pod), "kit_pod_anchor_m": cad.pod_anchor_m}
+    if host.sizing.overwrap_pod_growth is not None:  # the host's kit pod search drove it (Task 6f2)
+        update["overwrap_pod_growth"] = host.sizing.overwrap_pod_growth
+    if cad.wiring_set is None or match is None or match.set_key == cad.wiring_set:
+        wiring = "routed wiring"
+    else:  # the routed wiring is the first set's (`BuiltMass.wiring_set`)
+        wiring = (f"wiring estimate for its {match.series}S set (the routed wiring was gauged for the first CAD's "
+                  f"{cad.wiring_set[0]}S set)")
+    note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station (its kit, {wiring} and pod "
+            f"{pod_size_text(cad.pod, ' x ', 1)}): MTOW "
+            f"{host.sizing.mtow_kg:.3f} -> {sizing.mtow_kg:.3f} kg")
+    return ClosedDesign(sizing.model_copy(update=update), bom, reported, passes, (*host.notes, note), host.pod_cap_m,
+                        host.rule_overrides, host.pack_pin)
+
+
+def cap_reason(sizing: SizingOutput) -> str:
+    """Why a re-sized design gets no kit: its group, past the Group 2 line the kit covers."""
+    return (f"the re-sized design is DoD Group {sizing.dod_group} (MTOW {sizing.mtow_kg:.3f} kg; Group 2 ends at "
+            f"{GROUP2_UPPER_KG:g} kg): {KIT_GROUPS_REFUSAL}, so no kit")
+
+
+def _cap_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM) -> ClosedDesign:
+    """K-71: the re-sized design past the Group 2 line, reported in its own group with no kit (structure:
+    AS_BUILT_LEDGER_SOURCE, N1; no built pod), one pass more than the host."""
+    passes = host.passes + 1
+    update = {"structure_source": AS_BUILT_LEDGER_SOURCE, "built_mass_passes": passes, **built_pod_fields(None),
+              "kit_pod_anchor_m": None}
+    note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station: MTOW {host.sizing.mtow_kg:.3f} -> "
+            f"{sizing.mtow_kg:.3f} kg; {cap_reason(sizing)}: its masses are the kit ledger's, and no kit is delivered")
+    return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, (*host.notes, note), None,
+                        host.rule_overrides, host.pack_pin)
+
+
