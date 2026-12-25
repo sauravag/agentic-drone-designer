@@ -56,10 +56,10 @@ def test_pin_ladder_reaches_new_rods_plain_first():
     assert plan.rod_m == 0.006 and not (plan.plate_boss or plan.root_boss)
 
 
-def test_g1_pin_passes_at_its_chosen_station(lever_end_designs):
+def test_g1_pin_passes_at_its_chosen_station(round_lever_end_designs):
     """Task 7 (K-40 rewrites "g1's pin unchanged"): g1's pin passes edge distance, net section and bearing at its
     chosen station."""
-    kit = build_matched_kit(lever_end_designs, "g1")
+    kit = build_matched_kit(round_lever_end_designs, "g1")
     assert (kit.spar.bolt, kit.spar.pin) == (G1_BOLT, G1_PIN)
     _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1): measured on the built parts
 

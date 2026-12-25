@@ -17,11 +17,11 @@ from tests.test_payload_pod_growth import _hyperspectral  # noqa: E402
 OVERWRAP_GROWTH_M = 0.020  # a constructed overwrap growth on top of the payload's pod (test input only)
 
 
-def _kit_with_both(designs: dict) -> tuple:
+def _kit_with_both(round_designs: dict) -> tuple:
     """g1 with the hyperspectral Custom payload, as a kit closure would book it: its built pod is the payload's pod
     plus OVERWRAP_GROWTH_M that the overwrap drove (constructed, as test_flown_pod_quotes_the_built_pod builds its
     kit pod)."""
-    req, (sizing, bom) = _hyperspectral(designs)
+    req, (sizing, bom) = _hyperspectral(round_designs)
     free = payload_pod_growth(sizing, bom, req)
     assert free is not None
     without = free.with_payload_m.width_m
@@ -34,8 +34,8 @@ def _kit_with_both(designs: dict) -> tuple:
     return req, kit, bom, without, built
 
 
-def test_the_payload_share_ends_where_the_overwrap_share_starts(designs: dict) -> None:
-    req, kit, bom, without, built = _kit_with_both(designs)
+def test_the_payload_share_ends_where_the_overwrap_share_starts(round_designs: dict) -> None:
+    req, kit, bom, without, built = _kit_with_both(round_designs)
     growth = payload_pod_growth(kit, bom, req)
     assert growth is not None
     # not the built pod: the overwrap's growth is its own
@@ -49,8 +49,8 @@ def test_the_payload_share_ends_where_the_overwrap_share_starts(designs: dict) -
     assert "the centreline overwrap then widens" in pod_growth_row_text(growth)  # the results row says the same
 
 
-def test_without_an_overwrap_growth_the_payload_line_owns_the_built_pod(designs: dict) -> None:
-    req, kit, bom, without, built = _kit_with_both(designs)
+def test_without_an_overwrap_growth_the_payload_line_owns_the_built_pod(round_designs: dict) -> None:
+    req, kit, bom, without, built = _kit_with_both(round_designs)
     plain = kit.model_copy(update={"overwrap_pod_growth": None})
     growth = payload_pod_growth(plain, bom, req)
     assert growth is not None and growth.overwrap_pod_m is None

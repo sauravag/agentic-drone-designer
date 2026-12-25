@@ -415,18 +415,19 @@ def test_the_belly_line_is_a_flat_pods_underside(g1_layout: AircraftLayout) -> N
     assert tip[0] - tip[1] == pytest.approx(0.010 * math.cos(math.radians(clearance.BELLY_LANDING_PITCH_DEG)))
 
 
-def test_a_flat_pods_residual_gear_is_spread_over_a_box(designs: dict) -> None:
-    sizing, _ = designs["g1"]
+def test_a_flat_pods_residual_gear_is_spread_over_a_box(round_designs: dict) -> None:
+    sizing, _ = round_designs["g1"]
     gear, lay = sizing_output_gear(sizing), layout_from_sizing(sizing)
     round_item, item = (residual_gear_item(sizing, layout, gear) for layout in (lay, _on_pod(lay, FLAT_POD)))
     assert item.mass_kg == round_item.mass_kg and item.cg_m == (0.34, 0.0, 0.0)
     assert item == mass_properties.box_item(item.name, item.mass_kg, item.cg_m, (0.680, 0.116, 0.097))
 
 
-def test_pod_is_widened_to_house_the_cots_parts(lever_end_designs: dict) -> None:
+def test_pod_is_widened_to_house_the_cots_parts(round_lever_end_designs: dict) -> None:
+    """A round pod widened past its fineness ratio (a flat one is sized on its contents: `test_pod_contents`)."""
     # master merge: g1 at its levers' end, where its kit builds under the V_C gust (at the default knobs the Raptor g1's
     # kit search is refused from its start on, so it widens nothing)
-    sizing, bom = lever_end_designs["g1"]  # catalog battery is wider than the fineness-ratio fuselage
+    sizing, bom = round_lever_end_designs["g1"]  # catalog battery is wider than the fineness-ratio fuselage
     required: float = components.required_fuselage_diameter_m(sizing, bom)
     assert required > sizing.fuselage_diameter_m
     built_m: float = kit_pod(sizing, bom).pod.width_m  # R23: then widened so the battery passes under the wing box
@@ -501,8 +502,10 @@ def test_airframe_lighter_than_ribs_and_spars_raises(designs: dict, tmp_path: Pa
         cad_packer.pack_layout(starved, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
 
 
-def test_pack_aircraft_exports_assembly(designs: dict, tmp_path: Path, no_kit: None) -> None:
-    sizing, bom = designs["g1"]
+def test_pack_aircraft_exports_assembly(round_designs: dict, tmp_path: Path, no_kit: None) -> None:
+    """On the round g1, whose packed propeller is the layout's (a blunt nose's stands 7 mm ahead of its layout's: the
+    plan's notes, Task 13b)."""
+    sizing, bom = round_designs["g1"]
     lay = _fitted_layout(sizing, bom)
     oml = _synthetic_oml(lay, tmp_path / "oml.step")
     art = cad_packer.pack_aircraft(sizing, bom, _synthetic_aero(lay), lay, tmp_path / "oml.vsp3", oml, tmp_path)

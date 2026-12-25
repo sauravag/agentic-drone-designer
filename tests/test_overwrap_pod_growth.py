@@ -34,6 +34,7 @@ from src.tools.sizing.aero_model import (MISC_DRAG_FACTOR, air_properties,  # no
 from src.tools.sizing.pod_shape import POD_WETTED_FACTOR, PodShape  # noqa: E402
 from src.ui.electrical_presenters import pod_rows  # noqa: E402
 from tests.reference_designs import CASES, LEVER_END_KNOBS, saved_kit_design  # noqa: E402
+from tests.round_pods import round_pods  # noqa: E402
 
 S = DEFAULT_FABRICATION
 OVER = S.model_copy(update={"n_limit": 6.3})
@@ -101,7 +102,8 @@ def undriven(tmp_path_factory: pytest.TempPathFactory) -> tuple:
     from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: PLC0415
 
     db = seed_database(tmp_path_factory.mktemp("undriven") / "catalog.db")
-    sizing = size_aircraft(CASES["g1"], {ROOT_THICKNESS_SCALE_KEY: UNDRIVEN_G1_ROOT_SCALE})
+    with round_pods():  # the round pod's search (`round_pod_for`); a flat pod's wrap: test_pod_switch
+        sizing = size_aircraft(CASES["g1"], {ROOT_THICKNESS_SCALE_KEY: UNDRIVEN_G1_ROOT_SCALE})
     return sizing, select_bom(db, component_needs(sizing, CASES["g1"]))
 
 

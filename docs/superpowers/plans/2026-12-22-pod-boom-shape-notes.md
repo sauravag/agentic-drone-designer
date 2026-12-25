@@ -107,3 +107,62 @@ six by four cells, 88 g more than four by four: the matcher prices storage witho
 
 Round designs keep their results. Had they counted it (whole closures, same knobs): g1_epp_hand 3.796 -> 3.492 kg,
 g1_hand 4.417 the same, g2 26.07 -> 25.19, g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05.
+
+## The honest "before" (Task 13a review)
+
+The "before" of 3.181 kg is the round g1's sizing on the model's masses, at a closure that cycles: it flies its drag on a
+116 mm pod while its kit's pod is 162 mm. On its own kit the round g1 weighs 3.352 kg, and that needs the rib's 4 mm
+lead hole, which `wing_parts` gives to flat pods only (round designs keep their results until the re-baseline). The
+changes are stated against 3.352: battery +20 g, drag area +3 % (the pod's alone -13 %), loiter power +4.6 %.
+
+The reviewer's mass table by group (g1, root 1.06, kg; before the wire in the voltage and the gear counted once):
+
+| group | round, model's masses (3.181) | round, its own kit, rib cured (3.352) | flat (3.582) |
+|---|---|---|---|
+| wing | 0.465 | 0.234 | 0.209 |
+| tail | 0.082 | 0.031 | 0.047 |
+| fuselage | 0.222 | 0.450 | 0.622 |
+| tail boom | 0.028 | 0.068 | 0.053 |
+| glue and hardware | 0 | 0.064 | 0.064 |
+| landing gear | 0.127 | 0.134 | 0.176 |
+| systems | 0.095 | 0.101 | 0.107 |
+| wiring | 0.160 | 0.163 | 0.164 |
+| cruise propulsion | 0.088 | 0.088 | 0.099 |
+| avionics | 0.193 | 0.193 | 0.193 |
+| battery | 1.081 | 1.189 | 1.209 |
+| payload | 0.640 | 0.640 | 0.640 |
+| CD0 x wing area, m2 | 0.00535 | 0.00631 | 0.00649 |
+
+## Which shape the shared fixtures give (Task 13a review, item 4)
+
+`designs`, `lever_end_designs` and `matched_g1` are the references as a user gets them: g1 and g1_vtail on flat pods,
+the rest round (their sizings are the round fixtures' own). `round_designs`, `round_lever_end_designs` and
+`matched_round_g1` are every reference on the round pod. `kit_designs` stays round: it mixes saved round records with
+`round_designs`; flat kits are built by `pod_fixtures` (`test_kit_pod_flat`, `test_flat_*`, `test_pod_switch`).
+
+Flat, whole files: the CAD, cost, report and ledger-gate files that use the shared fixtures (test_aero_cad,
+test_aero_cad_kit, test_aero_cad_pusher, test_agent_propulsion, test_as_built_gate, test_as_built_limits,
+test_avionics_report, test_cost_estimate, test_cost_ui, test_cost_references, test_final_review_minors,
+test_flat_oml_docker, test_kit_fix_rereview_minors, test_layouts, test_not_converged_wording, test_oml_failure_reported,
+test_openvsp_booms_docker, test_report_pdf, test_supply_rails, test_run_facts, test_kit_spar_inserts), and now also
+test_overwrap_pod_growth, taken off `ROUND_POD_FILES`. test_as_built_closure and test_cad_rerun went on the flat pod
+and came back: 7 and 16 of their tests need a closure that settles on a ready kit, and none of the flat references
+does so after the wire ruling (g1: no kit at root 1.00, not ready at 1.06; g1_vtail: a kit/no-kit cycle, which skips
+the CAD re-run). They move when one does.
+
+Round, by file or test, because the round pod's code is what they test:
+- test_payload_placement, test_payload_pod_growth, test_pod_growth_shares: payloads inside keep the round pod.
+- test_as_built_ledger, test_fabrication_fittings, test_pin_holes' g1, test_fabrication_kit's `test_g1_builds_its_kit_again`:
+  kits built by the round placement helpers (`cad_helpers.build_matched_kit`), which on the flat g1 put the battery
+  across F-02.
+- test_aero_cad: the round pod widened past its fineness ratio, a round and a flat pod's gear item, the assembly whose
+  propeller is the layout's (a blunt nose's packed propeller stands 7 mm ahead of its layout's: Task 13b).
+- test_aero_cad_kit: a hand-launched g1 (a hand launch is round; a flat pod's nose steers a wheel).
+- test_aero_cad_pusher: a pointed nose's motor, the belly line of a hand launch, the legacy record's thrust station.
+- test_cost_final_review's bulk spools and test_cost_wiring's whole units need a 12 AWG run, which the flat g1_vtail on
+  six cells has not.
+- test_packs: the cell the refactor was checked on. test_pod_contents: a round record has no flat choices.
+  test_pod_contents_fit: the boxes pinned on round pods. test_wing_seat: a round layout's wing height.
+- test_overwrap_pod_growth's undriven pod: the round search (`round_pod_for`).
+
+`ROUND_POD_FILES` keeps nine files (`tests/round_pods.py`, each with its reason).

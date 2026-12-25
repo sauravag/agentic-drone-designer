@@ -127,9 +127,9 @@ def test_run_design_threads_custom_assumptions(tmp_path: Path, db: Path, monkeyp
     # Task 12 added size_aircraft's kit-structure argument (closure passes built AND kit); the spy forwards whatever
     # follows the assumptions, so it tracks the real signature instead of a stale copy of it.
     def size_spy(req: Any, overrides: Any = None, assumptions: DesignAssumptions = DesignAssumptions(),
-                 *rest: Any) -> Any:
+                 *rest: Any, **named: Any) -> Any:
         seen["sizing"] = assumptions
-        return real_size(req, overrides, assumptions, *rest)
+        return real_size(req, overrides, assumptions, *rest, **named)
 
     def bom_spy(db_path: Path, needs: Any, assumptions: DesignAssumptions = DesignAssumptions()) -> Any:
         seen["select_bom"] = assumptions

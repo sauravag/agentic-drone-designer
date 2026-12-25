@@ -182,8 +182,9 @@ PLACED_M: Final[dict[str, tuple[Box, Box]]] = {
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_placement_boxes_are_unchanged(designs: dict[str, Design], case: str) -> None:
-    group, bay = (item.size_m for item in components.sliders(*designs[case]))
+def test_placement_boxes_are_unchanged(round_designs: dict[str, Design], case: str) -> None:
+    """On the round pods the boxes were pinned on (a flat pod's: `test_flat_packing`)."""
+    group, bay = (item.size_m for item in components.sliders(*round_designs[case]))
     assert group == pytest.approx(PLACED_M[case][0], abs=1e-12)
     assert bay == pytest.approx(PLACED_M[case][1], abs=1e-12)
 

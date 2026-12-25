@@ -7,10 +7,11 @@ fabrication tests; plain helpers live in `tests/cad_helpers.py`. The LLM-env sna
 (tests/test_agent_e2e.py with ISR_FORGE_LIVE_LLM=1) can restore it explicitly.
 """
 
+import contextlib
 import os
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Iterator
+from typing import TYPE_CHECKING, Any, Final, Iterator, Optional
 
 import pytest
 
@@ -22,6 +23,7 @@ from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.pod_pass import round_pod_reason
 from tests.reference_designs import (CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, LEVER_END_KNOBS, saved_g1_at_its_lever_end,
                                      saved_kit_design)
 from tests.round_pods import round_pods, round_pods_for
@@ -69,37 +71,62 @@ def kit_closure_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return seed_database(tmp_path_factory.mktemp("kit_closure_db") / "catalog.db")
 
 
-@pytest.fixture(scope="module")
-def designs(catalog: Path) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
-    """The references, all on round pods (`round_pods`): they feed the tests of the round pod's code."""
-    out: dict[str, tuple[SizingOutput, SelectedBOM]] = {}
+Designs = dict[str, tuple[SizingOutput, SelectedBOM]]
+
+
+def _sized_designs(catalog: Path, knobs: dict[str, dict[str, float]], on_round: bool,
+                   kept: Optional[Designs] = None) -> Designs:
+    """The references sized with `knobs`; `on_round`: every one on the round pod. `kept`: designs already sized the
+    same way, taken over where the pod rule gives the round pod anyway (the same sizing to the last digit)."""
+    out: Designs = {}
     for key, req in CASES.items():
-        with round_pods():
-            sizing: SizingOutput = size_aircraft(req, DESIGN_KNOBS.get(key))
+        if kept is not None and round_pod_reason(req) is not None:
+            out[key] = kept[key]
+            continue
+        with round_pods() if on_round else contextlib.nullcontext():
+            sizing: SizingOutput = size_aircraft(req, knobs.get(key))
         out[key] = (sizing, select_bom(catalog, component_needs(sizing, req)))
     return out
 
 
 @pytest.fixture(scope="module")
-def lever_end_designs(catalog: Path, designs: dict[str, tuple[SizingOutput, SelectedBOM]]
-                      ) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
-    """`designs` with g1 and g1_hand sized at their capacity levers' ends (`LEVER_END_KNOBS`), where their kits build
-    under the V_C gust (Task 17 group (d)); for the tests that need those kits."""
-    out = dict(designs)
-    for key, knobs in LEVER_END_KNOBS.items():
-        with round_pods():
-            sizing = size_aircraft(CASES[key], knobs)
-        out[key] = (sizing, select_bom(catalog, component_needs(sizing, CASES[key])))
-    return out
+def round_designs(catalog: Path) -> Designs:
+    """The references, all on round pods (`round_pods`): for the tests of the round pod's code."""
+    return _sized_designs(catalog, DESIGN_KNOBS, True)
 
 
 @pytest.fixture(scope="module")
-def kit_designs(designs: dict[str, tuple[SizingOutput, SelectedBOM]]) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
-    """The designs the kit / CAD-packing / fabrication tests build: the reference designs, with the ones whose kit the
+def designs(catalog: Path, round_designs: Designs) -> Designs:
+    """The references as a user gets them: g1 and g1_vtail on flat pods (Task 13a), the rest on round ones."""
+    return _sized_designs(catalog, DESIGN_KNOBS, False, round_designs)
+
+
+def _at_lever_ends(catalog: Path, base: Designs, on_round: bool) -> Designs:
+    lever = _sized_designs(catalog, LEVER_END_KNOBS, on_round)
+    return {**base, **{key: lever[key] for key in LEVER_END_KNOBS}}
+
+
+@pytest.fixture(scope="module")
+def lever_end_designs(catalog: Path, designs: Designs) -> Designs:
+    """`designs` with g1 and g1_hand sized at their capacity levers' ends (`LEVER_END_KNOBS`), where their kits build
+    under the V_C gust (Task 17 group (d)); for the tests that need those kits."""
+    return _at_lever_ends(catalog, designs, False)
+
+
+@pytest.fixture(scope="module")
+def round_lever_end_designs(catalog: Path, round_designs: Designs) -> Designs:
+    """`lever_end_designs` all on round pods."""
+    return _at_lever_ends(catalog, round_designs, True)
+
+
+@pytest.fixture(scope="module")
+def kit_designs(round_designs: Designs) -> Designs:
+    """The designs the kit / CAD-packing / fabrication tests of the round pod's kit build (flat kits: `pod_fixtures`):
+    the reference designs on round pods, with the ones whose kit the
     matched propulsion refuses (g1, g2, g2_vtail, g1_hand) replaced by their saved pre-matching records, which still
     build one (tests/data/kit_designs/README.txt). The refusals themselves are pinned in test_fabrication_kit."""
     saved = {case: saved_kit_design(case)[1:] for case in KIT_DESIGN_CASES}
-    return {**designs, **saved, "g1": saved_g1_at_its_lever_end()[1:]}  # master merge: see saved_g1_at_its_lever_end
+    return {**round_designs, **saved, "g1": saved_g1_at_its_lever_end()[1:]}  # master merge: saved_g1_at_its_lever_end
 
 
 @pytest.fixture()
@@ -173,9 +200,9 @@ def dbox_3mm_stand_in_kit_inputs(dbox_stand_in_designs: dict) -> KitInputs:
 
 
 @pytest.fixture(scope="module")
-def g1_lever_end_kit_inputs(lever_end_designs: dict) -> KitInputs:
-    """g1 at its capacity levers' end (`LEVER_END_KNOBS`, Task 17 group (d))."""
-    return _kit_inputs(lever_end_designs, "g1")
+def g1_lever_end_kit_inputs(round_lever_end_designs: dict) -> KitInputs:
+    """g1 at its capacity levers' end (`LEVER_END_KNOBS`, Task 17 group (d)), on the round pod, as `kit_designs`."""
+    return _kit_inputs(round_lever_end_designs, "g1")
 
 
 @pytest.fixture(scope="module")

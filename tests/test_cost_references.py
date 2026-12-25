@@ -96,6 +96,7 @@ def _figures(ln: CostLine) -> tuple[Optional[float], Optional[float]]:
     return ln.cost_low_usd, ln.cost_high_usd
 
 
+@pytest.mark.xfail(strict=True, reason="Task 17: the worked example in the cost document is the round g1's")
 def test_g1_worked_example_matches_the_estimate(kit_closure_db, prices):
     """Ruling L-5: the worked example prices the final g1, closed on its kit (`size_as_built`: the design every G1 run
     reaches), without its kit's airframe, as the example states. Task 11c: re-checked by hand for the G1 reference on

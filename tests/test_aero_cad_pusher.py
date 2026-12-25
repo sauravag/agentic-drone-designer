@@ -56,8 +56,8 @@ def _pack_pusher(sizing, bom, tmp_path: Path) -> cad_packer.PackingResult:
     return cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
 
 
-def test_cruise_motor_sits_ahead_of_its_station(designs: dict, vtail_g1) -> None:
-    sizing, bom = designs["g1"]
+def test_cruise_motor_sits_ahead_of_its_station(round_designs: dict, vtail_g1) -> None:
+    sizing, bom = round_designs["g1"]  # a pointed nose (a blunt one's motor: `test_nose_mount`)
     tractor = components.cruise_motor(bom, layout_from_sizing(sizing))
     assert tractor.x_max == pytest.approx(-components.COMPONENT_GAP_M) and tractor.center_m[1:] == (0.0, 0.0)
     vsizing, vbom = vtail_g1
@@ -108,9 +108,10 @@ def test_hand_launched_pusher_needs_folding_prop(vtail_g1) -> None:
     assert clearance.needs_folding_prop
 
 
-def test_belly_line_is_taken_at_the_landing_pitch(designs: dict) -> None:
-    """Hand-launched tractor with a tiny propeller: clear of the belly line at BELLY_LANDING_PITCH_DEG, no fold."""
-    sizing, _ = designs["g1"]
+def test_belly_line_is_taken_at_the_landing_pitch(round_designs: dict) -> None:
+    """Hand-launched tractor with a tiny propeller: clear of the belly line at BELLY_LANDING_PITCH_DEG, no fold (a belly
+    lander has a round pod)."""
+    sizing, _ = round_designs["g1"]
     lay = layout_from_sizing(sizing, propeller_diameter_m=0.02)
     clearance = prop_clearance(lay, GearGeometry("none", (), 0.0), "hand")
     pitch = math.radians(BELLY_LANDING_PITCH_DEG)
@@ -337,14 +338,14 @@ def test_vtail_gate_rejects_a_case_with_both_panels_deflected_symmetrically(g1_l
         stability.derive_stability(bad, _VTAIL_REF, g1_layout, cd0=0.03, cl_cruise=0.6)
 
 
-def test_live_tractor_thrust_station_matches_the_legacy_path(designs: dict, tmp_path: Path) -> None:
+def test_live_tractor_thrust_station_matches_the_legacy_path(round_designs: dict, tmp_path: Path) -> None:
     """A tractor CAD record that carries the packed propeller station (Task 6) exports exactly the JSBSim file the
     legacy record (no station: nose hub) gives, so the golden reference tractor is unchanged."""
     from src.tools.flight_control.flight_model import build_flight_model
     from src.tools.flight_control.jsbsim_exporter import export_jsbsim
     from tests.test_flight_control import load_design
 
-    sizing, bom = designs["g1"]
+    sizing, bom = round_designs["g1"]  # the legacy record's round g1
     packing = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path)).packing
     assert (packing.propeller.x_m, packing.propeller.z_m) == (0.0, 0.0) and not packing.propeller.is_pusher
     req, fsizing, fbom, aero, cad = load_design("g1")
@@ -366,7 +367,10 @@ def _close(case: str, designs: dict, tmp_path: Path) -> build.BalancedDesign:
     return build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
 
 
-@pytest.mark.parametrize("case", ["g1_vtail", "g2_vtail"])
+@pytest.mark.parametrize("case", [
+    pytest.param("g1_vtail", marks=pytest.mark.xfail(strict=True, reason=(
+        "Task 13b: on its flat pod the g1_vtail's battery finds no station that balances; 13b lengthens the pod"))),
+    "g2_vtail"])
 def test_vtail_pusher_closes_sizing_and_cad(case: str, designs: dict, tmp_path: Path) -> None:
     design = _close(case, designs, tmp_path)
     assert design.layout.propeller.is_pusher

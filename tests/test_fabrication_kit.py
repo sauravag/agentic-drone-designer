@@ -483,12 +483,12 @@ def test_matched_reference_designs_build_no_kit_and_say_why(case, designs):
         build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
 
 
-def test_g1_builds_its_kit_again(lever_end_designs):
+def test_g1_builds_its_kit_again(round_lever_end_designs):
     """Task 17 group (d): at the default knobs the V_C gust refuses the live g1's kit (no socket sleeves its insert
     roots); at its capacity levers' end, root x1.06 (`LEVER_END_KNOBS`), it builds again."""
-    sizing, bom = lever_end_designs["g1"]
+    sizing, bom = round_lever_end_designs["g1"]
     layout = _fitted_layout(sizing, bom)
-    placed = (*real_components(lever_end_designs, "g1", layout), *components.vtol_motors(bom, layout))
+    placed = (*real_components(round_lever_end_designs, "g1", layout), *components.vtol_motors(bom, layout))
     assert build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS).parts
 
 

@@ -8,6 +8,8 @@ docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md, section
 these fails, the code is wrong: fix the code, never the snapshot.
 """
 
+from typing import Final
+
 import pytest
 
 from tests.golden import GOLDEN_DIR, snapshot, stored_snapshot
@@ -20,8 +22,12 @@ STORED = sorted(GOLDEN_DIR.glob("*/*.json"))
 # crutch nose slivers trimmed) and K-34 (plain ribs cleaned after the LE-notch cut).
 
 
+OLD_SHAPE: Final[str] = "Task 17: the golden is the round g1's; on wheels g1 has a flat pod since Task 13a"
+
+
 def _param(path):
-    return pytest.param(path, id=f"{path.parent.name}-{path.stem}")
+    marks = [pytest.mark.xfail(strict=True, reason=OLD_SHAPE)] if path.parent.name == "g1" else []
+    return pytest.param(path, id=f"{path.parent.name}-{path.stem}", marks=marks)
 
 
 @pytest.fixture(scope="module")

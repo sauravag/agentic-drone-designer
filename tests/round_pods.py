@@ -15,15 +15,17 @@ from src.tools.sizing import mission_solver
 
 ROUND_POD_FILES: Final[dict[str, str]] = {
     "test_avionics_placement": "mast, pitot and boxes on a round pod's top (flat: test_flat_packing)",
-    "test_as_built_closure": "how a round pod's closure settles and cycles (flat: test_pod_switch)",
     "test_fabrication_tubes": "the spar and its insertion in a round pod (flat: test_wing_joint, test_flat_wing_box)",
     "test_payload_pod_closure": "the pod a payload inside asks for, kit or no kit; its kit design is the round g1_vtail",
     "test_root_choice": "the round kits' search and kit pick the same root",
     "test_wiring": "routing in a packed round pod (flat: test_flat_packing, test_control_servos)",
-    "test_overwrap_pod_growth": "the wrap's growth of a round pod (flat: test_pod_switch, test_kit_pod_flat)",
+    "test_as_built_closure": ("a closure that settles on a ready kit, its fixed point and its cycles: no flat reference does "
+                              "so yet (g1 at root 1.00 has no kit, at 1.06 a kit that is not ready; g1_vtail cycles). The "
+                              "flat closure: test_pod_switch"),
+    "test_cad_rerun": ("the CAD re-run's mechanics on a design that closes on a ready kit, which no flat reference does "
+                       "yet: a cycle-resolved one skips the re-run. The flat re-run's rule: test_pod_switch"),
     "test_payload_invariant": "every catalogue payload in a round pod sized for it",
     "test_pod_weight": "the weight rates, on the battery that the round g1 carries (3S8P)",
-    "test_cad_rerun": "the CAD re-run of a round pod's closure (flat: test_pod_switch)",
 }
 
 

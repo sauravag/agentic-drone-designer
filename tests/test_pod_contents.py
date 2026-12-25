@@ -412,8 +412,9 @@ def test_non_physical_weight_rates_are_refused(rates: tuple[float, float]) -> No
 
 
 # ------------------------------------------------------------------------------- the stored choices ---
-def test_the_choices_stay_out_of_records_that_lack_them(designs: dict) -> None:
-    sizing, _ = designs["g1"]
+def test_the_choices_stay_out_of_records_that_lack_them(round_designs: dict) -> None:
+    """A round pod's record has no flat pod's choices."""
+    sizing, _ = round_designs["g1"]
     record = json.loads(sizing.model_dump_json())
     assert "battery_box_m" not in record and "avionics_lanes" not in record
     chosen = sizing.model_copy(update={"battery_box_m": (0.26, 0.075, 0.045), "avionics_lanes": 2})

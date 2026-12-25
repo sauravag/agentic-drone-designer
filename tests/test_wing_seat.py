@@ -72,8 +72,8 @@ def test_a_round_pods_height_and_joint_are_exactly_todays_on_random_pods() -> No
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
-def test_a_round_layouts_wing_height_is_exactly_todays(designs: dict, case: str) -> None:
-    layout = layout_from_sizing(designs[case][0], 0.30)
+def test_a_round_layouts_wing_height_is_exactly_todays(round_designs: dict, case: str) -> None:
+    layout = layout_from_sizing(round_designs[case][0], 0.30)
     assert layout.pod.is_round and layout.wing.z_root_m == 0.25 * layout.pod.width_m
 
 

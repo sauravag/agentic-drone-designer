@@ -55,9 +55,13 @@ def _synthetic_aero(layout: AircraftLayout, np_offset_mac: float = 0.25) -> Aero
 
 def _fitted_layout(sizing: SizingOutput, bom: SelectedBOM, station: float = 0.30,
                    with_propeller: bool = False) -> AircraftLayout:
-    """The pod as build.py sizes it; `with_propeller` places the BOM's propeller (a boom-end pusher needs it)."""
-    diameter: float = max(sizing.fuselage_diameter_m, kit_pod(sizing, bom).pod.width_m)  # as build.py sizes it
+    """The pod as build.py sizes it; `with_propeller` places the BOM's propeller (a boom-end pusher needs it). A flat
+    pod is the kit pod search's own."""
+    found: PodShape = kit_pod(sizing, bom).pod
     propeller: float = bom.cruise_propeller.diameter_m if with_propeller else 0.0
+    if not found.is_round:
+        return layout_from_sizing(sizing, station, found, propeller_diameter_m=propeller)
+    diameter: float = max(sizing.fuselage_diameter_m, found.width_m)  # as build.py sizes it
     return layout_from_sizing(sizing, station,
                               PodShape.round_pod(diameter,
                                                  components.required_fuselage_length_m(sizing, bom, diameter)),

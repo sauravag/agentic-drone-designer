@@ -174,6 +174,6 @@ def test_class_cells_stay_in_the_voltage_class() -> None:
 
 
 def test_match_cell_choice_unchanged_by_refactor() -> None:
-    from tests.matched_design import matched_g1
+    from tests.matched_design import matched_round_g1  # the round g1 the refactor was checked on
 
-    assert matched_g1()[0].propulsion_match.cell_name == G1_MATCHED_CELL
+    assert matched_round_g1()[0].propulsion_match.cell_name == G1_MATCHED_CELL

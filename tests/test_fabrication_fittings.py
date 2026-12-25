@@ -158,9 +158,9 @@ def _no_whole_piece_search(*_args: object, **_kwargs: object) -> None:
 G1_CRUTCH_LENGTH_M = 0.5863
 
 
-def test_g1_crutch_fits_the_bed_whole(lever_end_designs, g1_lever_end_kit_inputs):
+def test_g1_crutch_fits_the_bed_whole(round_lever_end_designs, g1_lever_end_kit_inputs):
     layout, _, spar, settings = g1_lever_end_kit_inputs
-    parts = fuselage_parts(layout, spar, real_components(lever_end_designs, "g1", layout), settings,
+    parts = fuselage_parts(layout, spar, real_components(round_lever_end_designs, "g1", layout), settings,
                            loads=NO_PLATE_LOADS)
     crutch = ribs_by_label(parts)["C-1"]
     assert not _fits_bed(crutch.outline)

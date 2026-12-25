@@ -402,8 +402,8 @@ def test_jump_bisection_is_capped() -> None:
     assert min(b - a for a, b in zip(stations, stations[1:])) >= build.JUMP_MIN_WIDTH / 2 - 1e-12
 
 
-def test_hand_launched_design_has_no_residual_gear_item(designs: dict, tmp_path: Path) -> None:
-    sizing, bom = designs["g1"]
+def test_hand_launched_design_has_no_residual_gear_item(round_designs: dict, tmp_path: Path) -> None:
+    sizing, bom = round_designs["g1"]  # a hand launch has a round pod: a flat one's nose steers a wheel it lacks
     hand = sizing.model_copy(update={"launch_method": "hand", "gear_kind": "none"})
     lay = _fitted_layout(hand, bom)
     assert residual_gear_item(hand, lay, sizing_output_gear(hand)) is None

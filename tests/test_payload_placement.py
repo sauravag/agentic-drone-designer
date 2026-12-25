@@ -69,8 +69,8 @@ def _a_run_fits(run_m: float, obstacles: tuple[PlacedComponent, ...], x0: float,
                for s in starts if s + probe.size_m[0] + COMPONENT_GAP_M <= x1)
 
 
-def test_internal_payload_sits_on_the_axis_in_the_constant_section(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
+def test_internal_payload_sits_on_the_axis_in_the_constant_section(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], INTERNAL_WINDOW_MODEL)
     layout = _fitted(sizing, bom)
     item = components.payload(bom, layout)
     x0, x1 = _section(layout)
@@ -81,14 +81,14 @@ def test_internal_payload_sits_on_the_axis_in_the_constant_section(designs: dict
     assert components.fits_section(item, layout)
 
 
-def test_rf_payload_has_no_window(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "Mini SAR")
+def test_rf_payload_has_no_window(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], "Mini SAR")
     item = components.payload(bom, _fitted(sizing, bom))
     assert item.is_internal and not item.has_window
 
 
-def test_external_payload_keeps_the_chin_turret_until_phase_b(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "SIYI ZT30")
+def test_external_payload_keeps_the_chin_turret_until_phase_b(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], "SIYI ZT30")
     layout = _fitted(sizing, bom)
     item = components.payload(bom, layout)
     p = bom.built_payload
@@ -98,16 +98,16 @@ def test_external_payload_keeps_the_chin_turret_until_phase_b(designs: dict) -> 
     assert item == chin_payload(bom, layout)
 
 
-def test_external_payload_does_not_size_the_pod(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "SIYI ZT30")
+def test_external_payload_does_not_size_the_pod(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], "SIYI ZT30")
     diameter: float = components.required_fuselage_diameter_m(sizing, bom)
     assert diameter == components.required_fuselage_diameter_m(sizing, bom, include_payload=False)
     assert components.required_fuselage_length_m(sizing, bom, diameter) == components.required_fuselage_length_m(
         sizing, bom, diameter, include_payload=False)
 
 
-def test_internal_payload_sets_the_pod_when_it_is_the_widest_part(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "Hyperspectral imager")  # 0.25 x 0.15 x 0.15 m
+def test_internal_payload_sets_the_pod_when_it_is_the_widest_part(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], "Hyperspectral imager")  # 0.25 x 0.15 x 0.15 m
     diameter: float = components.required_fuselage_diameter_m(sizing, bom)
     assert diameter == pytest.approx(2 * math.hypot(0.15, 0.15) / 2 / RADIAL_FIT_MARGIN)
     grown: float = components.required_fuselage_length_m(sizing, bom, diameter)
@@ -115,8 +115,8 @@ def test_internal_payload_sets_the_pod_when_it_is_the_widest_part(designs: dict)
     assert grown - bare == pytest.approx((0.25 + 2 * COMPONENT_GAP_M) / CONSTANT_SECTION_FRACTION)  # a gap each side
 
 
-def test_untyped_heavy_custom_goes_inside_and_sets_the_pod(designs: dict) -> None:
-    sizing, bom = designs["g3"]  # Custom 20 kg, matched to a 0.38 x 0.38 x 0.52 m turret envelope
+def test_untyped_heavy_custom_goes_inside_and_sets_the_pod(round_designs: dict) -> None:
+    sizing, bom = round_designs["g3"]  # Custom 20 kg, matched to a 0.38 x 0.38 x 0.52 m turret envelope
     assert mount_of(bom.built_payload) == "internal_window"
     required: float = components.required_fuselage_diameter_m(sizing, bom)
     assert required == pytest.approx(2 * math.hypot(0.38, 0.52) / 2 / RADIAL_FIT_MARGIN)  # its 0.38 x 0.52 section
@@ -124,8 +124,8 @@ def test_untyped_heavy_custom_goes_inside_and_sets_the_pod(designs: dict) -> Non
     assert required > sizing.fuselage_diameter_m  # about x1.37 (plan Review Focus 1)
 
 
-def test_slider_run_is_the_battery_and_bay_end_to_end(designs: dict) -> None:
-    sizing, bom = designs["g1"]
+def test_slider_run_is_the_battery_and_bay_end_to_end(round_designs: dict) -> None:
+    sizing, bom = round_designs["g1"]
     battery, bay = components.sliders(sizing, bom)
     assert slider_run_m(sizing, bom) == pytest.approx(battery.size_m[0] + bay.size_m[0] + 3 * COMPONENT_GAP_M)
 
@@ -133,8 +133,8 @@ def test_slider_run_is_the_battery_and_bay_end_to_end(designs: dict) -> None:
 CROWDED_POD_STRETCH: float = 1.5  # a third of the fitted pod's section is shorter than the payload and its gaps
 
 
-def test_crowded_section_moves_the_payload_off_centre(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
+def test_crowded_section_moves_the_payload_off_centre(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], INTERNAL_WINDOW_MODEL)
     fitted = _fitted(sizing, bom)
     stretched: float = CROWDED_POD_STRETCH * fitted.fuselage_length_m
     layout = layout_from_sizing(sizing, 0.30, PodShape.round_pod(fitted.fuselage_diameter_m, stretched))
@@ -148,8 +148,8 @@ def test_crowded_section_moves_the_payload_off_centre(designs: dict) -> None:
     assert item.center_m[0] != pytest.approx((x0 + x1) / 2)
 
 
-def test_no_clear_station_is_left_to_the_collision_count(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
+def test_no_clear_station_is_left_to_the_collision_count(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], INTERNAL_WINDOW_MODEL)
     layout = _fitted(sizing, bom)
     x0, x1 = _section(layout)
     blocker = _blocker(x0, x1)
@@ -158,8 +158,8 @@ def test_no_clear_station_is_left_to_the_collision_count(designs: dict) -> None:
     assert components.count_collisions((item, blocker)) == 1
 
 
-def test_clear_station_without_room_falls_back_to_the_clear_one_nearest_the_centre(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
+def test_clear_station_without_room_falls_back_to_the_clear_one_nearest_the_centre(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], INTERNAL_WINDOW_MODEL)
     fitted = _fitted(sizing, bom)
     stretched: float = CROWDED_POD_STRETCH * fitted.fuselage_length_m
     layout = layout_from_sizing(sizing, 0.30, PodShape.round_pod(fitted.fuselage_diameter_m, stretched))
@@ -174,8 +174,8 @@ def test_clear_station_without_room_falls_back_to_the_clear_one_nearest_the_cent
     assert _x_clear(item, blocker)
 
 
-def test_candidate_stations_run_from_the_centre_outwards(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], INTERNAL_WINDOW_MODEL)
+def test_candidate_stations_run_from_the_centre_outwards(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], INTERNAL_WINDOW_MODEL)
     layout = _fitted(sizing, bom)
     x0, x1 = _section(layout)
     length: float = bom.built_payload.length_m
@@ -189,8 +189,8 @@ def test_candidate_stations_run_from_the_centre_outwards(designs: dict) -> None:
     assert placed.center_m == (stations[5], 0.0, 0.0) and placed.is_internal
 
 
-def test_external_payload_ignores_a_station(designs: dict) -> None:
-    sizing, bom = _with_payload(designs["g1"], "SIYI ZT30")
+def test_external_payload_ignores_a_station(round_designs: dict) -> None:
+    sizing, bom = _with_payload(round_designs["g1"], "SIYI ZT30")
     layout = _fitted(sizing, bom)
     assert components.payload(bom, layout, x_m=0.5) == chin_payload(bom, layout)
 
@@ -231,8 +231,8 @@ def test_packer_refuses_when_no_payload_station_leaves_the_sliders_a_slot(kit_de
         cad_packer.pack_layout(sizing, bom, _synthetic_aero(short), short, _synthetic_oml(short, tmp_path / "s.step"))
 
 
-def test_kit_gate_places_the_payload_clear_of_the_hybrid_stack(designs: dict) -> None:
-    sizing, bom = designs["g3"]
+def test_kit_gate_places_the_payload_clear_of_the_hybrid_stack(round_designs: dict) -> None:
+    sizing, bom = round_designs["g3"]
     layout = kit_gate.default_station_layout(sizing, bom, round_pod_for(sizing, bom, sizing.fuselage_diameter_m))
     by_name = {c.name: c for c in kit_gate._fixed_parts(sizing, bom, layout)}
     item = by_name["payload"]
@@ -240,11 +240,11 @@ def test_kit_gate_places_the_payload_clear_of_the_hybrid_stack(designs: dict) ->
     assert _x_clear(item, by_name["fuel_tank"]) and _x_clear(item, by_name["generator"])
 
 
-def test_a_pod_sized_exactly_for_the_payload_leaves_the_sliders_their_run(designs: dict) -> None:
+def test_a_pod_sized_exactly_for_the_payload_leaves_the_sliders_their_run(round_designs: dict) -> None:
     """Task 11c: `required_fuselage_length_m` sizes the section to the payload, the sliders' run and their gaps with no
     slack, so the station at a section end leaves exactly `slider_run_m`. Float rounding (1e-16 short on g1 + the SIGINT
     receiver) made it fail the run check, and the payload fell back to the centre, splitting the run in two halves."""
-    sizing, bom = _with_payload(designs["g1"], "SIGINT receiver")
+    sizing, bom = _with_payload(round_designs["g1"], "SIGINT receiver")
     layout = _fitted(sizing, bom)
     x0, x1 = _section(layout)
     reserve: float = slider_run_m(sizing, bom)
