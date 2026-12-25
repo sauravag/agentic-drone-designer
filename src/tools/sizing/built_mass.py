@@ -38,6 +38,8 @@ class BuiltMass:
     tail_boom_tube_m: Optional[tuple[float, float]] = None
     # The least height a flat kit's wing box and what passes under it asked for, over the contents'. 0: it never did.
     least_pod_height_m: float = 0.0
+    # What the closure's kit was weighed without (`closure_kit.NO_BAY_NOTE`), for the run's notes. None: nothing.
+    kit_note: Optional[str] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.items) - set(BUILT_KEYS))

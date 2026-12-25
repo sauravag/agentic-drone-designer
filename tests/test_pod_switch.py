@@ -425,3 +425,21 @@ def test_a_flat_design_past_group_1_in_its_closure_closes_round_and_stays_round(
 
 def test_a_closure_on_the_round_pod_sizes_round() -> None:
     assert sized_pod(size_aircraft(CASES["g1"], DESIGN_KNOBS.get("g1"), A, round_pod=True)).is_round
+
+
+def test_a_kit_built_without_its_avionics_bay_says_so(monkeypatch: pytest.MonkeyPatch, db: Path,
+                                                      caplog: pytest.LogCaptureFixture) -> None:
+    """The bay found no place beside the battery: the closure's kit is weighed without it. A warning, and a line in
+    the kit's note, for the parts list then lacks a place the packer must find."""
+    s = size_aircraft(CASES["g1"], ROOT)
+    bom = select_bom(db, component_needs(s, CASES["g1"]), A)
+    layout = closure_kit.default_station_layout(s, bom, sized_pod(s), S)
+    parts = closure_kit.default_station_parts(s, bom, layout, S)
+    monkeypatch.setattr(closure_kit, "fits_kit", lambda *_: False)
+    with caplog.at_level("WARNING", logger=closure_kit.logger.name):
+        kept, note = closure_kit.with_avionics(s, bom, layout, parts, S)
+    assert len(kept) == len(parts) and note == closure_kit.NO_BAY_NOTE
+    assert any(closure_kit.NO_BAY_NOTE in r.getMessage() for r in caplog.records)
+    built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11, kit_note=note)
+    state = ClosureState(s, bom, None, built, 0.11)
+    assert note in closure._result(state, built, 1).notes

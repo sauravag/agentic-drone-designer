@@ -34,6 +34,8 @@ from src.tools.sizing.wing_seat import WingJoint
 
 logger = logging.getLogger(__name__)
 CLEAR_M: Final[float] = COMPONENT_GAP_M - 1e-9
+NO_BAY_NOTE: Final[str] = ("The kit was weighed without its avionics bay: there is no place for it beside the battery "
+                           "with the wing at its default station. The CAD step must find one")
 
 
 @dataclass(frozen=True)
@@ -46,12 +48,14 @@ class ClosureKit:
     tube: Optional[TubeStock] = None
     kit: Optional[Kit] = None
     refusal: Optional[str] = None
+    note: Optional[str] = None  # what the kit was weighed without (NO_BAY_NOTE)
 
 
 def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, parts: Sequence[PlacedComponent],
-                  settings: FabricationSettings) -> tuple[PlacedComponent, ...]:
+                  settings: FabricationSettings) -> tuple[tuple[PlacedComponent, ...], Optional[str]]:
     """`parts` and the avionics bay, a gap behind the battery or ahead of it, or right behind the camera. Without the
-    bay where a wing this far from its balance leaves no such place: the packer finds one, or says that there is none."""
+    bay where a wing this far from its balance leaves no such place, with NO_BAY_NOTE: the packer finds one, or says
+    that there is none."""
     battery_group, bay = components.sliders(sizing, bom)
     battery = next(part for part in parts if part.name == battery_group.name)
     ahead = [part for part in parts if part is not battery and part.x_max < battery.x_min]
@@ -60,18 +64,20 @@ def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout
     for placed in map(seated.at_x, stations):
         is_clear = all(part.x_max + CLEAR_M <= placed.x_min or placed.x_max + CLEAR_M <= part.x_min for part in parts)
         if is_clear and fits_kit(placed, layout, settings):
-            return (*parts, placed)
-    logger.info("the closure's kit is built without its avionics: no place for them beside the battery")
-    return tuple(parts)
+            return (*parts, placed), None
+    logger.warning("%s", NO_BAY_NOTE)
+    return tuple(parts), NO_BAY_NOTE
 
 
-def _choice(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: FabricationSettings) -> BoomChoice:
+def _choice(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
+            settings: FabricationSettings) -> tuple[BoomChoice, Optional[str]]:
     layout = default_station_layout(sizing, bom, pod, settings)
-    parts = with_avionics(sizing, bom, layout, default_station_parts(sizing, bom, layout, settings), settings)
+    parts, note = with_avionics(sizing, bom, layout, default_station_parts(sizing, bom, layout, settings), settings)
 
     def build(at: AircraftLayout) -> Kit:
         return build_kit(sizing, at, load_airfoil(at.airfoil), parts, settings)
-    return tail_boom_choice(sizing, layout, settings, boom_tip_mass(parts, layout.propeller.is_pusher), build)
+    tip = boom_tip_mass(parts, layout.propeller.is_pusher)
+    return tail_boom_choice(sizing, layout, settings, tip, build), note
 
 
 def _refused(found: KitPod, text: str) -> ClosureKit:
@@ -95,9 +101,9 @@ def flat_closure_kit(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricati
     if quick.refusal is not None:
         return _refused(quick, "")
     try:
-        choice = _choice(sizing, bom, quick.pod, settings)
+        choice, note = _choice(sizing, bom, quick.pod, settings)
         if not_ready(choice.kit) is None:
-            return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit)
+            return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit, note=note)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         logger.info("the closure's kit is not ready on the contents' own pod: %s", exc)
     return _searched(sizing, bom, settings, anchor_m)
@@ -109,17 +115,17 @@ def _searched(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSetti
     if found.refusal is not None and not found.refusal.of_whole_kit:
         return _refused(found, "")
     try:
-        choice = _choice(sizing, bom, found.pod, settings)
+        choice, note = _choice(sizing, bom, found.pod, settings)
         if found.refusal is not None and _tube_m(choice.tube) != sizing.tail_boom_tube_m:
             sizing = with_tube(sizing, choice.tube)
             found = kit_pod(sizing, bom, settings, anchor_m=anchor_m)
-            choice = _choice(sizing, bom, found.pod, settings) if found.refusal is None else choice
+            choice, note = _choice(sizing, bom, found.pod, settings) if found.refusal is None else (choice, note)
     except TailBoomRefusal as exc:  # every tube is too weak: the kit is cut with the one it has, and is not ready
         return _on_its_own_tube(sizing, bom, settings, found, str(exc))
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         return _refused(found, str(exc))
     fault: Optional[PodRefusal] = found.refusal or not_ready(choice.kit)
-    built = ClosureKit(found.pod, found.joint, choice.tube, choice.kit)
+    built = ClosureKit(found.pod, found.joint, choice.tube, choice.kit, note=note)
     return built if fault is None else dataclasses.replace(built, refusal=fault.text)
 
 
