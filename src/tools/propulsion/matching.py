@@ -29,6 +29,7 @@ from src.tools.database.catalog_variants import VOLTAGE_EPS_V
 from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference, pick_genset
 from src.tools.database.packs import LOADED_MIN_V_CELL, PackLimitError, bus_window_v, cell_current_a
 from src.tools.database.seed_data import catalog_rows
+from src.tools.electrical.ampacity import WiringError
 from src.tools.propulsion.match_result import assemble_match, peak_power_w
 from src.tools.propulsion.match_search import (
     MOTOR_OVERSIZE_FACTOR, PROP_OVERSIZE_FACTOR, RULE_MODEL, RULE_OVERSIZE, Bus, Drive, Motor, Option, Rejection,
@@ -290,6 +291,19 @@ def _set_objective_kg(context: MatchContext, c: Option, lo: Optional[Option], bu
     return sum(o.hardware_kg for o in options) + storage_kg
 
 
+def _wiring_kg(context: MatchContext, c: Option, lo: Optional[Option], cells: tuple[Cell, ...]) -> float:
+    """The wire this set needs (`MatchContext.wiring_kg`), 0 when it is not counted. A set whose pack breaks the part
+    limit counts none: the search refuses it when it is picked, as before; one that no gauge carries is never picked."""
+    if context.wiring_kg is None:
+        return 0.0
+    try:
+        return context.wiring_kg(assemble_match(context, c, lo, cells, _hotel_kg(context, c.bus)))
+    except PackLimitError:
+        return 0.0
+    except WiringError:
+        return math.inf
+
+
 def _set_generator_w(context: MatchContext, c: Option) -> float:
     """The generator power the BOM picks this set's genset at. A pass that gives it (`context.generator_w`, the power
     sizing books, which `component_needs` hands the BOM and sizing's `matched_genset` uses) is taken as is, so the bus
@@ -323,7 +337,7 @@ def _ranked_sets(context: MatchContext, buses: tuple[Bus, ...], cruise: _RoleRes
         if c is None or (lift is not None and lo is None):
             continue
         cells: tuple[Cell, ...] = classes[bus.key[:3]]
-        total: float = _set_objective_kg(context, c, lo, bus, cells)
+        total: float = _set_objective_kg(context, c, lo, bus, cells) + _wiring_kg(context, c, lo, cells)
         is_estimate: bool = False
         if context.is_hybrid:
             genset: Optional[IceGenerator] = _bus_genset(context, c, bus, cells, generators)

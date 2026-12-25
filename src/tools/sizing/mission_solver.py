@@ -532,13 +532,14 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
 
 
 def _match_context(ev: _Evaluation) -> MatchContext:
-    """What the propulsion matching needs from one converged pass (flight points, limits, hotel load)."""
+    """What the propulsion matching needs from one converged pass (flight points, limits, hotel load; on a flat pod
+    the wire each set needs, `MatchContext.wiring_kg`)."""
     design, req = ev.design, ev.design.req
     is_quad: bool = design.airframe == "quadplane_vtol"
     rotors: int = VTOL_ROTOR_COUNT if is_quad else 0
     points = flight_points(ev.plan, ev.trace.phases, design.efficiencies, ev.mtow_out, rotors,
                            req.isa_temperature_offset_c)
-    return match_context(
+    context = match_context(
         points, is_hybrid=design.propulsion == "series_hybrid", lift_rotor_count=rotors,
         rotor_diameter_m=_disk_loading_rotor_diameter_m(ev.mtow_out) if is_quad else 0.0,
         prop_reference_m=propeller_reference_m(ev.aero.geom),
@@ -547,6 +548,8 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
         energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),
     )
+    return context if design.pod_pass is None else replace(
+        context, wiring_kg=lambda match: _wiring_kg(replace(design, match=match), ev.wiring, strict=False))
 
 
 def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,

@@ -1,10 +1,11 @@
 """Inputs, limits and the error of the propulsion matching search (spec 6.3-6.4)."""
 
 import math
-from dataclasses import dataclass
-from typing import Final, Optional
+from dataclasses import dataclass, field
+from typing import Callable, Final, Optional
 
 from src.schemas.assumptions import DesignAssumptions
+from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import ESC_CURRENT_MARGIN  # noqa: F401  (re-exported: one value)
 from src.tools.sizing.errors import NeitherPowertrainError, SizingDivergenceError
 
@@ -79,6 +80,9 @@ class MatchContext:
     # Electric: the state-of-charge reserve sizing keeps (ruling K-7: the pack estimate holds the mission energy with
     # it, as the booked pack does). None: the assumptions' battery reserve.
     energy_reserve: Optional[float] = None
+    # The wire a matched set needs on this airframe (sizing's estimate, `electrical.wiring_estimate`): the ranking adds
+    # it, so that a lower voltage pays for its heavier wire. None: not counted (round pods, until the re-baseline).
+    wiring_kg: Optional[Callable[[PropulsionMatch], float]] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         names: list[str] = [p.name for p in self.points]

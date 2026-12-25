@@ -92,3 +92,18 @@ Tests that describe the round pod and stay on it: one list with reasons in `test
 `test_layouts.py` (one rule for the boom's diameter), `test_kit_pod_flat.py` and `test_flat_foam_blocks.py` (the closure
 goes through `closure_kit`), `test_reference_agreement.py` (the settled reference is g1 now, not g1_vtail),
 `test_cad_rerun.py` (a pod is handed on as its shape, not as two numbers), `test_pod_contents.py` (a least height).
+
+## The wire in the voltage (Task 13a, the controller's ruling of 2026-12-25)
+
+On a flat pod the matcher adds to each set the wire that its currents need on this airframe (`MatchContext.wiring_kg`,
+sizing's own estimate by the routed wiring's rule). On g1_vtail two cells in series cost 0.345 kg of wire, four 0.234,
+six 0.175: it now takes six. On g1 the three are within 13 g of each other and six wins by 5 g, but the pack rounds to
+six by four cells, 88 g more than four by four: the matcher prices storage without rounding to whole strings (K-8).
+
+| at root 1.06 | before | with the wire |
+|---|---|---|
+| g1 | 4S4P 1.209 kg, 3.582 kg, settled in 5, kit ready | 6S4P 1.297 kg, 3.689 kg, settled in 6, kit not ready: the nose leg's clamp touches MB-F |
+| g1_vtail | 2S16P / 2S11P, 4.365 kg on a cycle, kit ready | 6S4P, 3.807 kg on a kit/no-kit cycle: the motor reaches into its mount plate, or the wing box's bolt is too weak |
+
+Round designs keep their results. Had they counted it (whole closures, same knobs): g1_epp_hand 3.796 -> 3.492 kg,
+g1_hand 4.417 the same, g2 26.07 -> 25.19, g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05.
