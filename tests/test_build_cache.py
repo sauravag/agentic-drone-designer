@@ -1,0 +1,224 @@
+"""The closures' disk cache (tests/build_cache.py): what it keys on, when it reads, and when it must not."""
+
+import dataclasses
+import sqlite3
+import sys
+import types
+import warnings
+from pathlib import Path
+from typing import Optional
+
+import pytest
+from pydantic import BaseModel, ConfigDict
+
+from src.tools.sizing import mission_solver
+from tests import build_cache
+from tests.build_cache import CACHE_ENV, ClosureDiskCache, PatchGuard, cache_from_env, source_digest
+from tests.round_pods import round_pods
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    mass_kg: float
+    name: str
+
+
+@dataclasses.dataclass(frozen=True)
+class _Closed:
+    """The shape of `closure.ClosedDesign`: two models and the rest."""
+    sizing: _Model
+    bom: _Model
+    built: Optional[types.MappingProxyType]
+    passes: int
+
+
+@dataclasses.dataclass(frozen=True)
+class _Inputs:
+    req: _Model
+    overrides: dict
+    db_path: Path
+
+
+def _tree(root: Path) -> Path:
+    (root / "src" / "pkg").mkdir(parents=True)
+    (root / "src" / "pkg" / "solver.py").write_text("SAFETY_FACTOR = 1.5\n")
+    (root / "data").mkdir()
+    (root / "data" / "airfoil.dat").write_text("0.0 0.0\n")
+    (root / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    return root
+
+
+class _Closure:
+    """A stand-in closure that counts the times it really closes."""
+
+    def __init__(self) -> None:
+        self.runs = 0
+
+    def __call__(self, inputs: types.SimpleNamespace, version: int) -> _Closed:
+        self.runs += 1
+        req = inputs.value.req
+        return _Closed(_Model(mass_kg=req.mass_kg * 2, name=req.name), _Model(mass_kg=0.1, name="bom"),
+                       types.MappingProxyType({"fuselage": 0.6}), 3)
+
+
+def _cache(store: Path, root: Path, reads: bool = True) -> ClosureDiskCache:
+    cache = ClosureDiskCache(store, reads=reads, root=root)
+    cache._guard = PatchGuard()  # what `install` takes after collection
+    cache._memo = types.SimpleNamespace(cache_clear=lambda: None)
+    return cache
+
+
+def _keyed(mass_kg: float = 3.0, db_path: Path = Path("/nowhere.db")) -> types.SimpleNamespace:
+    return types.SimpleNamespace(value=_Inputs(_Model(mass_kg=mass_kg, name="g1"), {"aspect_ratio": 12.0}, db_path))
+
+
+def test_the_source_digest_follows_every_file_s_content(tmp_path: Path) -> None:
+    root = _tree(tmp_path)
+    first = source_digest(root)
+    assert source_digest(root) == first
+    (root / "src" / "pkg" / "__pycache__").mkdir()
+    (root / "src" / "pkg" / "__pycache__" / "solver.cpython-311.pyc").write_bytes(b"bytecode")
+    assert source_digest(root) == first  # bytecode is not source
+    (root / "data" / "airfoil.dat").write_text("0.0 0.1\n")
+    after_data = source_digest(root)
+    assert after_data != first
+    (root / "src" / "pkg" / "new.py").write_text("")
+    assert source_digest(root) != after_data
+
+
+def test_a_closure_is_read_back_until_a_source_file_changes(tmp_path: Path) -> None:
+    root, store, closure = _tree(tmp_path / "repo"), tmp_path / "store", _Closure()
+    first = _cache(store, root)._through_disk(closure, _keyed(), 1)
+    again = _cache(store, root)._through_disk(closure, _keyed(), 1)  # another session, same code
+    assert closure.runs == 1 and again == first and again is not first
+    (root / "src" / "pkg" / "solver.py").write_text("SAFETY_FACTOR = 1.4\n")  # the code changed
+    _cache(store, root)._through_disk(closure, _keyed(), 1)
+    assert closure.runs == 2
+
+
+def test_other_inputs_or_another_catalogue_close_afresh(tmp_path: Path) -> None:
+    root, store, closure = _tree(tmp_path / "repo"), tmp_path / "store", _Closure()
+    cache = _cache(store, root)
+    cache._through_disk(closure, _keyed(3.0), 1)
+    cache._through_disk(closure, _keyed(3.5), 1)
+    cache._through_disk(closure, _keyed(3.0), 2)  # the code's catalogue version
+    db = tmp_path / "catalog.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE motors (name TEXT)")
+    cache._through_disk(closure, _keyed(3.0, db), 1)
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO motors VALUES ('another')")
+    cache._through_disk(closure, _keyed(3.0, db), 1)
+    assert closure.runs == 5
+
+
+def test_a_cold_run_closes_afresh_and_stores(tmp_path: Path) -> None:
+    root, store, closure = _tree(tmp_path / "repo"), tmp_path / "store", _Closure()
+    _cache(store, root)._through_disk(closure, _keyed(), 1)
+    cold = _cache(store, root, reads=False)
+    cold._through_disk(closure, _keyed(), 1)
+    assert closure.runs == 2 and cold.writes == 1 and cold.hits == 0
+
+
+def test_a_test_that_clears_the_closure_cache_gets_a_fresh_closure(tmp_path: Path) -> None:
+    root, store, closure = _tree(tmp_path / "repo"), tmp_path / "store", _Closure()
+    _cache(store, root)._through_disk(closure, _keyed(), 1)
+    cache = _cache(store, root)
+    cache.call_started()
+    cache.cache_clear()
+    cache._through_disk(closure, _keyed(), 1)
+    assert closure.runs == 2
+    cache.call_ended()
+    cache._through_disk(closure, _keyed(), 1)
+    assert closure.runs == 2
+
+
+def test_a_fixture_s_own_clear_does_not_stop_reads(tmp_path: Path) -> None:
+    """`round_pods_for` clears the closure cache in a module fixture's setup: that is housekeeping, not a test."""
+    root, store, closure = _tree(tmp_path / "repo"), tmp_path / "store", _Closure()
+    _cache(store, root)._through_disk(closure, _keyed(), 1)
+    cache = _cache(store, root)
+    cache.cache_clear()
+    cache._through_disk(closure, _keyed(), 1)
+    assert closure.runs == 1
+
+
+def test_nothing_is_read_or_stored_while_the_app_is_patched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, store, closure = _tree(tmp_path / "repo"), tmp_path / "store", _Closure()
+    cache = _cache(store, root)
+    monkeypatch.setattr(mission_solver, "size_aircraft", lambda *_: None)
+    cache._through_disk(closure, _keyed(), 1)
+    cache._through_disk(closure, _keyed(), 1)
+    assert closure.runs == 2 and cache.bypassed == 2 and not store.exists()
+
+
+def test_the_round_pod_switch_is_part_of_the_key() -> None:
+    guard = PatchGuard()
+    assert guard.state() == "plain"
+    with round_pods():
+        assert guard.state() == "round"
+    assert guard.state() == "plain"
+
+
+def test_a_module_loaded_after_the_snapshot_stops_the_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    guard = PatchGuard()
+    monkeypatch.setitem(sys.modules, "src.not_seen_at_collection", types.ModuleType("src.not_seen_at_collection"))
+    assert guard.state() is None
+
+
+def test_the_switch_turns_it_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(CACHE_ENV, "0")
+    assert cache_from_env(cold=False) is None
+    monkeypatch.setenv(CACHE_ENV, "1")
+    assert cache_from_env(cold=True).reads is False
+
+
+def test_a_closure_s_log_is_replayed_on_a_hit(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    root, store = _tree(tmp_path / "repo"), tmp_path / "store"
+
+    def noisy(inputs: types.SimpleNamespace, version: int) -> _Closed:
+        build_cache.log.warning("the pod search ends at %s mm", 719)
+        return _Closure()(inputs, version)
+    _cache(store, root)._through_disk(noisy, _keyed(), 1)
+    caplog.clear()
+    _cache(store, root)._through_disk(lambda *_: pytest.fail("read, not closed"), _keyed(), 1)
+    assert [r.getMessage() for r in caplog.records] == ["the pod search ends at 719 mm"]
+
+
+def test_a_closure_that_warns_is_not_stored(tmp_path: Path) -> None:
+    root, store = _tree(tmp_path / "repo"), tmp_path / "store"
+
+    def warns(inputs: types.SimpleNamespace, version: int) -> _Closed:
+        warnings.warn("a kit weighed without its bay", UserWarning)
+        return _Closure()(inputs, version)
+    with pytest.warns(UserWarning, match="without its bay"):
+        _cache(store, root)._through_disk(warns, _keyed(), 1)
+    assert not store.exists()
+
+
+def _importing(name: str, closure: _Closure):
+    """A closure that loads an app module on the way, as the real one loads parts of the kit's code."""
+    def run(inputs: types.SimpleNamespace, version: int) -> _Closed:
+        sys.modules[name] = types.ModuleType(name)
+        return closure(inputs, version)
+    return run
+
+
+def test_a_module_the_closure_loads_itself_keeps_the_cache_on(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root, store, closure = _tree(tmp_path / "repo"), tmp_path / "store", _Closure()
+    monkeypatch.delitem(sys.modules, "src.loaded_by_the_closure", raising=False)
+    cache = _cache(store, root)
+    cache._through_disk(_importing("src.loaded_by_the_closure", closure), _keyed(3.0), 1)
+    assert cache._guard.state() == "plain"
+    monkeypatch.delitem(sys.modules, "src.loaded_by_the_closure")
+
+
+def test_a_module_loaded_under_the_round_pod_switch_keeps_the_cache_off(tmp_path: Path,
+                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
+    root, store, closure = _tree(tmp_path / "repo"), tmp_path / "store", _Closure()
+    monkeypatch.delitem(sys.modules, "src.loaded_under_round_pods", raising=False)
+    cache = _cache(store, root)
+    with round_pods():
+        cache._through_disk(_importing("src.loaded_under_round_pods", closure), _keyed(3.0), 1)
+    assert cache._guard.state() is None
+    monkeypatch.delitem(sys.modules, "src.loaded_under_round_pods")

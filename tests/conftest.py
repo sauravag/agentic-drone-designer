@@ -24,6 +24,7 @@ from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pod_pass import round_pod_reason
+from tests.build_cache import COLD_OPTION, ClosureDiskCache, cache_from_env
 from tests.reference_designs import (CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, LEVER_END_KNOBS, saved_g1_at_its_lever_end,
                                      saved_kit_design)
 from tests.round_pods import round_pods, round_pods_for
@@ -31,7 +32,51 @@ from tests.round_pods import round_pods, round_pods_for
 if TYPE_CHECKING:  # the kit fixtures need build123d; sizing-only tests must collect without it (M5)
     from src.tools.fabrication.tubes import SparPlan
 
-LLM_ENV_VARS: Final[tuple[str, ...]] = ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "ISR_FORGE_LLM_PROVIDER",
+BUILD_CACHE: Final = pytest.StashKey[Optional[ClosureDiskCache]]()
+
+
+# ---------------------------------------------------------------------------- the closures' disk cache ---
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(COLD_OPTION, action="store_true",
+                     help="close every design afresh (no stored closure is read; the new ones are stored)")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.stash[BUILD_CACHE] = cache_from_env(cold=config.getoption(COLD_OPTION))
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    cache = session.config.stash.get(BUILD_CACHE, None)
+    if cache is not None:
+        cache.install()
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
+    cache = item.config.stash.get(BUILD_CACHE, None)
+    if cache is not None:
+        cache.call_started()
+    try:
+        yield
+    finally:
+        if cache is not None:
+            cache.call_ended()
+
+
+def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
+    cache = config.stash.get(BUILD_CACHE, None)
+    if cache is not None and (cache.hits or cache.writes or cache.bypassed):
+        terminalreporter.write_line(f"closure cache: {cache.hits} read, {cache.writes} stored, "
+                                    f"{cache.bypassed} closed live under a patch ({cache.directory})")
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    cache = config.stash.get(BUILD_CACHE, None)
+    if cache is not None:
+        cache.uninstall()
+
+
+LLM_ENV_VARS: Final[tuple[str, ...]] =("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "ISR_FORGE_LLM_PROVIDER",
                                         "ISR_FORGE_MODEL", "ISR_FORGE_LLM_BASE_URL", "ISR_FORGE_LLM_API_KEY")
 LIVE_LLM_ENV: Final[dict[str, str]] = {k: os.environ[k] for k in LLM_ENV_VARS if os.environ.get(k)}
 
