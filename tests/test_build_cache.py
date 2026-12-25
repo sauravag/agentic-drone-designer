@@ -1,9 +1,11 @@
 """The closures' disk cache (tests/build_cache.py): what it keys on, when it reads, and when it must not."""
 
 import dataclasses
+import json
 import logging
 import os
 import sqlite3
+import subprocess
 import sys
 import types
 import warnings
@@ -65,7 +67,7 @@ class _Closure:
 
 def _cache(store: Path, root: Path, reads: bool = True) -> ClosureDiskCache:
     cache = ClosureDiskCache(store, reads=reads, root=root)
-    cache._guard = PatchGuard()  # what `install` takes after collection
+    cache._guard = PatchGuard(ignored=build_cache.GUARD_IGNORES)  # what `install` takes after collection
     cache._memo = types.SimpleNamespace(cache_clear=lambda: None)
     return cache
 
@@ -307,6 +309,35 @@ def test_a_file_added_or_removed_stops_the_cache(tmp_path: Path, change: str) ->
         extra.unlink()
     session._through_disk(_named("live"), _keyed(), 1)
     assert session.writes == 0 and session.bypassed == 1
+
+
+_FRESH_PROCESS = """
+import json, sys
+from pathlib import Path
+from tests.test_build_cache import _cache, _keyed, _named, _tree
+tmp = Path(sys.argv[1])
+root, store = _tree(tmp / "repo"), tmp / "store"
+first = _cache(store, root)
+states = [first._guard.state()]
+first.key(_keyed(), 1, "plain")
+states.append(first._guard.state())
+for mass in (3.0, 4.0):
+    first._through_disk(_named("m%s" % mass), _keyed(mass), 1)
+second = _cache(store, root)
+for mass in (3.0, 4.0):
+    second._through_disk(_named("live"), _keyed(mass), 1)
+print(json.dumps({"states": states, "writes": first.writes, "bypassed": first.bypassed,
+                  "hits": second.hits, "second_bypassed": second.bypassed}))
+"""
+
+
+def test_the_cache_does_not_trip_its_own_guard_in_a_fresh_process(tmp_path: Path) -> None:
+    """Reading the loggers' levels must not create loggers (it re-parents the app's): every closure, not only the
+    first of a process, reaches the disk and is read back."""
+    done = subprocess.run([sys.executable, "-c", _FRESH_PROCESS, str(tmp_path)], cwd=build_cache.REPO_ROOT,
+                          capture_output=True, text=True, check=True)
+    result = json.loads(done.stdout.strip().splitlines()[-1])
+    assert result == {"states": ["plain", "plain"], "writes": 2, "bypassed": 0, "hits": 2, "second_bypassed": 0}
 
 
 def test_the_digest_is_taken_before_the_app_is_imported() -> None:

@@ -54,6 +54,9 @@ ROUND_POD_ATTR: Final[str] = "round_pod_reason"
 ROUND_POD_PATCH_MODULE: Final[str] = "tests.round_pods"
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
 STALE_TEMPORARY_S: Final[float] = 3600.0  # a .tmp this old is a crashed write, not one in flight on another worker
+# What the cache itself changes in a guarded module: the closure's stand-in, and the names `tempfile` makes for a write
+# (created on the first one of a process).
+GUARD_IGNORES: Final[tuple[tuple[str, str], ...]] = ((CLOSURE_MODULE, "_closed"), ("tempfile", "_name_sequence"))
 MEMO_SUFFIX: Final[str] = "_CACHE"  # an app module's own memo (pin_station._STATION_CACHE ...): filled by design
 log = logging.getLogger(__name__)
 
@@ -121,8 +124,11 @@ def _environment() -> list[tuple[str, str]]:
 
 
 def _logger_levels() -> list[tuple[str, int]]:
-    names = [n for n in logging.root.manager.loggerDict if n == "src" or n.startswith("src.")]
-    return [("", logging.root.level)] + sorted((n, logging.getLogger(n).getEffectiveLevel()) for n in names)
+    # Only loggers that exist: `getLogger` on a parent name still a placeholder creates it and re-parents the app's
+    # loggers, which the patch guard reads as a change.
+    found = [(n, v) for n, v in list(logging.root.manager.loggerDict.items())
+             if (n == "src" or n.startswith("src.")) and isinstance(v, logging.Logger)]
+    return [("", logging.root.level)] + sorted((n, v.getEffectiveLevel()) for n, v in found)
 
 
 # ---------------------------------------------------------------------------------------- the patch guard ---
@@ -306,7 +312,7 @@ class ClosureDiskCache:
         self._memo = functools.lru_cache(maxsize=self._original.cache_info().maxsize)(
             lambda inputs, version: self._through_disk(compute, inputs, version))
         module._closed = self
-        self._guard = PatchGuard(ignored=((CLOSURE_MODULE, "_closed"),))
+        self._guard = PatchGuard(ignored=GUARD_IGNORES)
         return True
 
     def uninstall(self) -> None:
