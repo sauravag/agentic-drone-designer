@@ -39,9 +39,20 @@ imported before the digest ...)`). `.DS_Store` and sqlite `-journal`/`-wal`/`-sh
 - Any edit under `src/` or `data/` makes every stored closure miss. A closure takes about 17 KB, a full suite's about
   0.7 MB per version of the code; clear the folder when it grows (`rm -rf .cache/test-builds`). A crashed write's
   `.tmp` files are removed after an hour.
-- Under `-n` it saves little yet: a worker that reads its first closure has not loaded the kit code a later fixture
-  imports, and the guard then keeps the cache off for that worker (`closed live under a patch`). Serial runs gain
-  (580 s to 143 s on two closure files). Importing `src.tools` whole at collection would cure it; left out, unverified.
+- **Measured (2026-12-25, serial, a fresh store, `--cold-builds` then a warm run, then warm under
+  `-n 3 --dist loadfile`):** `tests/test_payload_mount.py` + `tests/test_drag_correction_agent.py`: cold 1,183 s (0 read,
+  1 stored, 4 closed live under a patch), warm 1,279 s (1 read, 1 stored, 3 live), warm `-n 3` 552 s (2 read, 0 stored,
+  3 live). `tests/test_wing_gust_cases.py` + `tests/test_tail_gust_cases.py`: cold 1,247 s, warm 1,169 s (1 read, 1 stored,
+  5 live), `-n 3` 570 s. **The warm run does not beat the cold one on these files:** nearly every closure in them runs
+  inside a test that patches the agent graph (`critic.evaluate_gates`, `nodes.build_aero_cad`, `nodes.size_as_built`;
+  `test_drag_correction_agent.py`: 2 closures in `test_a_parasite_gap_is_booked...`, 1 in
+  `test_a_correction_that_makes_sizing_diverge...`), and a closure under a patch is closed live by design. `tests/test_flat_balance.py`
+  + `tests/test_wing_joint.py` never reach `size_as_built`: the cache does nothing there (no summary line), 67-72 s every way.
+  What was `-n` time was parallelism (about 2x on 3 workers), not the cache.
+- Before 2026-12-25 the cache barely ran at all: it tripped its own patch guard (`_logger_levels` called `getLogger` on
+  parent names, re-parenting the app's loggers; the first write of a process created `tempfile._name_sequence`), so only
+  the first closure of a process reached the disk. Fixed; the earlier "580 s to 143 s" figure and "saves little under
+  `-n`" explanation are withdrawn. Under `-n` the controller prints one line summed over the workers.
 - Kits and sizings are not stored: within a run each file builds them once, and a kit holds CAD solids.
 
 ## In Docker
