@@ -322,14 +322,15 @@ def _matched_motor_length_m(sizing: SizingOutput) -> float:
 
 
 def _propeller_station(spec: LayoutSpec, tail_booms: tuple[Boom, ...], diameter_m: float,
-                       motor_length_m: float = 0.0) -> PropellerStation:
+                       motor_length_m: float = 0.0, plate_m: Optional[float] = None) -> PropellerStation:
     """Nose hub for a tractor; for a boom-end pusher, on the boom axis the motor-mount length behind the boom end (at
-    least the motor and the default mount plate, `layouts.pusher_mount_length_m`)."""
+    least the motor and the mount plate, the run's or else the default sheet, `layouts.pusher_mount_length_m`)."""
     if spec.propeller == "tractor_nose":
         return PropellerStation(x_m=0.0, y_m=0.0, z_m=0.0, is_pusher=False, diameter_m=diameter_m)
     if spec.propeller == "pusher_boom_end":
         boom = tail_booms[0]  # `_tail_booms` always builds a boom-end pusher's boom
-        mount_m = pusher_mount_length_m(diameter_m, motor_length_m, DEFAULT_FABRICATION.sheet_for("plate").thickness_m)
+        plate = DEFAULT_FABRICATION.sheet_for("plate").thickness_m if plate_m is None else plate_m
+        mount_m = pusher_mount_length_m(diameter_m, motor_length_m, plate)
         return PropellerStation(x_m=boom.x_end_m + mount_m, y_m=boom.y_m, z_m=boom.z_m,
                                 is_pusher=True, diameter_m=diameter_m)
     raise ValueError(f"propeller placement {spec.propeller!r} is not built yet")
@@ -355,7 +356,8 @@ def _vtol_arrangement(sizing: SizingOutput, wing: SurfacePlanform,
 
 
 def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_STATION,
-                       min_pod: Optional[PodShape] = None, propeller_diameter_m: float = 0.0) -> AircraftLayout:
+                       min_pod: Optional[PodShape] = None, propeller_diameter_m: float = 0.0,
+                       plate_m: Optional[float] = None) -> AircraftLayout:
     """General arrangement for `sizing`. `wing_station` slides the wing+tail group along the
     fuselage; `min_pod` grows the pod in each dimension it exceeds, so the internal COTS parts fit (SRS 4.3: the
     pod is sized to house payload, tank and avionics). Tail arm stays the sized absolute value.
@@ -373,7 +375,7 @@ def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_
     booms, rotors = _vtol_arrangement(sizing, wing, pod.width_m) if is_quad else ((), ())
     return AircraftLayout(
         pod=pod, wing=wing, tail_surfaces=tail, tail_booms=tail_booms,
-        propeller=_propeller_station(spec, tail_booms, propeller_diameter_m, _matched_motor_length_m(sizing)),
+        propeller=_propeller_station(spec, tail_booms, propeller_diameter_m, _matched_motor_length_m(sizing), plate_m),
         vtol_booms=booms, rotor_positions=rotors, rotor_diameter_m=sizing.rotor_diameter_m if is_quad else 0.0,
         airfoil=sizing.airfoil, wing_station=wing_station, root_thickness_scale=sizing.root_thickness_scale,
     )

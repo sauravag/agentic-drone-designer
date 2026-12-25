@@ -27,33 +27,26 @@ A wheeled Group 1 aircraft that closes only with a round pod keeps it, and its r
 - Two passes count as the same when pack and tube are the same and every side of the pod and the joint is within 0.5 mm.
 - A closed design with a round pod is unchanged to the byte: nine closures of the seven references, 2026-12-25.
 
-## Task 13a: before and after
+## Task 13a: before and after (final figures, fix round 3)
 
-The critic's root lever at 1.06, where both kits build. "Before" is today's app; its g1 needs a second look, below.
+The critic's root lever at 1.06, where both kits build. "Before" is the round g1 on its own kit with the rib cured
+(3.352 kg; the app's 3.181 kg was a cycle on the model's masses). After: the flat pods with the wire and the pack as
+bought in the voltage choice, each gear leg counted once, the kit making its own room, the pinned pack.
 
-| | g1 before | g1 after | g1_vtail before | g1_vtail after |
-|---|---|---|---|---|
-| Take-off mass, kg | 3.181 (its own kit makes it 3.35) | 3.582 | 3.751 | 4.365 or 4.240, takes turns |
-| Pod W x H x L, mm | 162 x 162 x 809 | 111 x 114 x 715 | 164 x 164 x 854 | 110 x 103 x 839 or 118 x 109 x 752 |
-| Tail arm, chords (mm) | 3.33 (485) | 4.0 (619) | 3.24 (513) | 4.0 (683) |
-| Boom's tube, mm | by the pod's size | 25 x 23 | by the pod's size | 25 x 23 or 24 x 20 |
-| Battery, kg | 3S8P, 1.081 | 4S4P, 1.209 | 4S6P, 1.297 | 2S16P, 1.441 or 2S11P, 1.387 |
-| Loiter the pack holds, min (120 asked) | 123 | 123 | 122 | 121 |
-| Fuselage by the kit, kg | 0.465 | 0.622 | 0.483 | 0.654 |
-| Kit at the default station | built | ready | built | ready |
-| Closure passes, seconds alone | 4, 109 | 5, 101 to 120 | 5, 87 | 6, 283 to 327 |
-| OpenVSP: station, margin | not run | 0.40, 0.119, ready | not run | **balances nowhere on this pod** |
+| | g1 before (round) | g1 after | g1_vtail after |
+|---|---|---|---|
+| Take-off mass, kg | 3.352 | 3.561, settled in 6 | 4.033, a cycle (3.936 / 4.033) the pinned pack did not settle |
+| Pod W x H x L, mm | 162 x 162 x 809 | 110.8 x 114.1 x 715 | 116.9 x 99.3 x 801 |
+| Battery | 4680 3S1P, 1.189 | 21700 power 4S4P, 1.209 | 18650 high-drain 6S5P, 1.351 |
+| Drag area CD0 x S, m2 | 0.00631 | 0.00647 (+2.5 %) | 0.00716 |
+| Kit at the default station | built (rib cured) | ready | ready |
+| OpenVSP: station, margin | not run | 0.388, 0.110, kit ready | 0.550, 0.122, no kit (BM-C1) |
 
-- **The round g1 was never at rest.** The app's 3.181 kg is the first pass of a cycle: with its own kit's masses it weighs
-  3.243, then 3.367, then the kit is refused for the hole in a thin rib. With the cure of commit `02d8f6cf` the round g1
-  settles at 3.352 kg. Against that the flat one is 0.23 kg heavier, not 0.40.
-- **Where g1's 0.23 kg is:** the fuselage +0.172 (nose mount, hangers, trays, boom mounts, side doublers, hatches), the
-  landing gear +0.042, battery, tail, motor and small parts +0.05, wing and boom -0.04.
-- **g1_vtail's 0.6 kg:** fuselage +0.17, wiring +0.15, battery +0.14, landing gear +0.08, the wing and the rest follow.
-  The wiring is a matter of voltage: past some 270 Wh the matching takes two cells in series instead of four, for a
-  battery 54 g lighter, and does not see that the wires get 0.13 to 0.15 kg heavier. With two cells left out, g1_vtail
-  settles in 4 passes at **4.162 kg**, its kit ready.
-- **g1_vtail for Task 13b:** its battery is 236 mm long, and on 839 mm of pod it finds no place from station 0.40 to 0.55.
+- **g1 against the round one, +0.209 kg:** fuselage +0.206 (the nose leg's parts, the avionics bay's tray, the boom
+  mounts), battery +0.020, tail +0.016, cruise motor +0.011, systems +0.006, wing -0.020, landing gear -0.018, boom -0.015.
+- **The comparison is not even, three ways:** the round g1 needs the 4 mm rib hole that `wing_parts` gives flat pods
+  only; it ranks its voltages by K-8, not by the pack bought and its wire; and its camera's drag sits inside the
+  misc factor, where the flat pod counts the camera in the open on its own.
 - **For Task 13b, the tube:** the closure picks it with the wing at 0.30. At 0.40, where g1 balances, the same tube holds a
   push of 36 N at the boom's end, not 40. The sheet says both figures. Pick it again at the balanced station.
 - Sizing's own first guess is 1.7 % light on g1 and 1 to 4 % on g1_vtail. The kit's masses replace it on the next pass.
@@ -114,23 +107,23 @@ The "before" of 3.181 kg is the round g1's sizing on the model's masses, at a cl
 lead hole, which `wing_parts` gives to flat pods only (round designs keep their results until the re-baseline). The
 changes are stated against 3.352: battery +20 g, drag area +3 % (the pod's alone -13 %), loiter power +4.6 %.
 
-The reviewer's mass table by group (g1, root 1.06, kg; before the wire in the voltage and the gear counted once):
+The reviewer's mass table by group (g1, root 1.06, kg), with the final figures:
 
-| group | round, model's masses (3.181) | round, its own kit, rib cured (3.352) | flat (3.582) |
+| group | round, model's masses (3.181) | round, its own kit, rib cured (3.352) | flat, final (3.561) |
 |---|---|---|---|
-| wing | 0.465 | 0.234 | 0.209 |
+| wing | 0.465 | 0.234 | 0.214 |
 | tail | 0.082 | 0.031 | 0.047 |
-| fuselage | 0.222 | 0.450 | 0.622 |
+| fuselage | 0.222 | 0.450 | 0.656 |
 | tail boom | 0.028 | 0.068 | 0.053 |
 | glue and hardware | 0 | 0.064 | 0.064 |
-| landing gear | 0.127 | 0.134 | 0.176 |
+| landing gear | 0.127 | 0.134 | 0.116 |
 | systems | 0.095 | 0.101 | 0.107 |
 | wiring | 0.160 | 0.163 | 0.164 |
 | cruise propulsion | 0.088 | 0.088 | 0.099 |
 | avionics | 0.193 | 0.193 | 0.193 |
 | battery | 1.081 | 1.189 | 1.209 |
 | payload | 0.640 | 0.640 | 0.640 |
-| CD0 x wing area, m2 | 0.00535 | 0.00631 | 0.00649 |
+| CD0 x wing area, m2 | 0.00535 | 0.00631 | 0.00647 |
 
 ## Which shape the shared fixtures give (Task 13a review, item 4)
 

@@ -116,10 +116,10 @@ def kit_margins(settings: FabricationSettings) -> PodMargins:
 
 
 KIT_MARGINS: Final[PodMargins] = kit_margins(DEFAULT_FABRICATION)  # the only margins `pod_for` uses
+POD_CACHE_SIZE: Final[int] = 4096  # pods of contents kept (`pod_for`, the two sections)
 
 
 # ----------------------------------------------------------------------------------------- the pod ---
-POD_CACHE_SIZE: Final[int] = 4096
 def _corner_drop_m(room: PodSection, half_width_m: float) -> float:
     """How far the room's rounded corner comes in from its flat floor (or roof) at `half_width_m` from the middle."""
     return room.half_height_m - room.half_height_at(min(half_width_m, room.half_width_m))

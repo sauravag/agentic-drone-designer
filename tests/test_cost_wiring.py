@@ -160,8 +160,8 @@ def test_parse_awg_inverts_awg_text():
 # Raptor flies an 18650 3S8P pack (the 1.0 kg Custom G1 before it flew 18650 2S16P: gauges {8, 10, 18, 26}, AS150,
 # XT90); closed on its kit (the golden, the README) the Raptor G1 flies a 21700 3S5P instead. Its gauges are
 # {12, 18, 26}; XT60 x2, XT30 x4, JST-GH x5, servo plugs x5.
-@pytest.mark.xfail(strict=True, reason="Task 17: the gauges and connectors of the round g1; the flat one on six "
-                                       "cells has no 12 AWG run")
+@pytest.mark.xfail(strict=True, reason="Task 17: the gauges and connectors of the round g1; the flat g1 of `designs` "
+                                       "(the default root) flies 6S3P and has no 12 AWG run")
 def test_g1_wire_metres_and_connectors(designs):
     rows = _rows(designs, "g1")
     lines = _by_item(wiring_lines(rows, default_price_list(), routed=True))

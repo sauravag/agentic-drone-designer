@@ -160,7 +160,8 @@ class _Search:
         """The layout at `station` with the BOM's propeller where the packing puts it (`components.with_bom_propeller`:
         a blunt nose's on the front of its motor), so that every reader of the layout sees one station."""
         layout = layout_from_sizing(self.sizing, station, self.min_pod,
-                                    propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
+                                    propeller_diameter_m=self.bom.cruise_propeller.diameter_m,
+                                    plate_m=self.settings.sheet_for("plate").thickness_m)
         return with_bom_propeller(layout, self.bom)
 
     def _clear_station_near(self, station: float) -> Optional[float]:

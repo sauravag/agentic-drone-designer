@@ -371,7 +371,8 @@ def _close(case: str, designs: dict, tmp_path: Path) -> build.BalancedDesign:
 
 @pytest.mark.parametrize("case", [
     pytest.param("g1_vtail", marks=pytest.mark.xfail(strict=True, reason=(
-        "Task 13b: on its flat pod the g1_vtail's battery finds no station that balances; 13b lengthens the pod"))),
+        "Task 13b: on the synthetic analyser no station balances; OpenVSP balances it at 0.55, where no kit builds "
+        "(the hatch's column crosses BM-C1)"))),
     "g2_vtail"])
 def test_vtail_pusher_closes_sizing_and_cad(case: str, designs: dict, tmp_path: Path) -> None:
     design = _close(case, designs, tmp_path)

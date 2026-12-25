@@ -51,9 +51,9 @@ GATE_CACHE_SIZE: Final[int] = 512
 GPS_NAMES: Final[tuple[str, str]] = ("gps_mast", "gps")
 REACH_GROWTH: Final[float] = 1.10
 REACH_GROWTH_BASIS: Final[str] = (
-    "stand-in, 2026-12-25: how much wider a flat pod may get so that a key turns or a part comes out. In the closures of "
-    "g1 and g1_vtail 2 to 9 % cured such a fault, or no width up to the search's own cap did, and trying them all took "
-    "100 s a pass. The kit then reads not ready, with the reason")
+    "stand-in, 2026-12-25: how much wider a flat pod may get so that a key turns or a part comes out. In the "
+    "closures of g1 and g1_vtail 2 to 9 % cured such a fault, or no width up to the search's own cap did, and "
+    "trying them all took 100 s a pass. The kit then reads not ready, with the reason")
 POD_KEY_DECIMALS: Final[int] = 7  # 0.1 micrometre: well inside the pod bisection tolerance
 
 
@@ -102,21 +102,23 @@ def _json(model: BaseModel) -> str:
     return model.model_dump_json(exclude=set(type(model).model_computed_fields))
 
 
-def _unseated_layout(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape) -> AircraftLayout:
-    diameter_m = bom.cruise_propeller.diameter_m
-    return components.with_bom_propeller(layout_from_sizing(sizing, DEFAULT_WING_STATION, pod, diameter_m), bom)
+def _unseated_layout(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
+                     settings: FabricationSettings) -> AircraftLayout:
+    diameter_m, plate_m = bom.cruise_propeller.diameter_m, settings.sheet_for("plate").thickness_m
+    return components.with_bom_propeller(layout_from_sizing(sizing, DEFAULT_WING_STATION, pod, diameter_m, plate_m),
+                                         bom)
 
 
 def settled_on(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: FabricationSettings) -> WingJoint:
     """The wing's joint as the kit settles it on a flat `pod` (`wing_joint.settled_joint`; its refusals too)."""
-    return settled_joint(sizing, _unseated_layout(sizing, bom, pod), settings)
+    return settled_joint(sizing, _unseated_layout(sizing, bom, pod, settings), settings)
 
 
 def default_station_layout(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
                            settings: FabricationSettings = DEFAULT_FABRICATION) -> AircraftLayout:
     """The layout the kit gate builds on: `pod` (never below sizing's own, `layout_from_sizing`) with the wing at
     DEFAULT_WING_STATION, in a flat pod at the height of the joint settled there (`settled_on`)."""
-    layout = _unseated_layout(sizing, bom, pod)
+    layout = _unseated_layout(sizing, bom, pod, settings)
     if layout.pod.is_round:
         return layout
     return components.with_bom_propeller(seated_layout(sizing, layout, settled_joint(sizing, layout, settings)), bom)
