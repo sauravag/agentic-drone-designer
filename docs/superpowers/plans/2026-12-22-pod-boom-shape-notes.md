@@ -83,6 +83,9 @@ Red on purpose since Task 13a: each stores a figure of the round g1.
 | `test_avionics.py::test_reference_designs_unchanged_without_jetson[G1 electric fixed-wing]` | 3.181 kg | 3.511 kg |
 | `test_cost_references.py::test_g1_worked_example_matches_the_estimate` | the worked example in the cost document | another battery, propeller and wire |
 | `test_drag_correction_agent.py::test_the_warning_states_sizings_build_up_and_the_measured_correction` | zero-lift drag of the plain g1 0.0209 (`BASE_CD0`) | 0.0208 |
+| `test_wing_gust_cases.py::test_reference_wings_build_under_the_gust_cases[g1]` | spar tubes 12x10 with a 10x8 insert, 10x8 with 8x6, 8x6, 6x4, 4 | 14x12, 12x10, 10x8, 8x6, 6x4, 4 without inserts |
+| `test_wing_gust_cases.py::test_reference_wings_build_under_the_gust_cases[g1_vtail]` | 14x12, 12x10 with a 10x8 insert, then plain | the same tubes, 14x12 with a 12x10 insert as well |
+| `test_ui_requirements.py::test_vtail_example_from_the_picker_sizes_to_its_reference_mtow` | 3.7713 kg at the default root | 4.1664 kg |
 
 Tests that describe the round pod and stay on it: one list with reasons in `tests/round_pods.py`. The shared fixtures
 `designs` and `matched_g1` are round too. Mended, for they stated the old rule: `test_boom_choice.py` (4.5 chords, now 4.0),
