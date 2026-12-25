@@ -234,8 +234,8 @@ def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass],
                 match: Optional[PropulsionMatch]) -> dict[str, float]:
     """The model breakdown with the built items in place of those keys ("glue_hardware" is added by them). A routed
     wiring item stands only for the set it was routed for (`BuiltMass.wiring_set`); a design matched to another set
-    keeps its own wiring estimate (gust-flutter diagnosis 2026-12-21). A kit that cuts its nose leg leaves the gear the main
-    legs (`gear.NOSE_LEG_SHARE`)."""
+    keeps its own wiring estimate (gust-flutter diagnosis 2026-12-21). A kit that cuts its nose leg leaves the gear
+    the main legs (`gear.NOSE_LEG_SHARE`)."""
     if built is None:
         return breakdown
     other_set = built.wiring_set is not None and match is not None and match.set_key != built.wiring_set

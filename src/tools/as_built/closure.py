@@ -426,7 +426,8 @@ def resolve_cycle(states: Sequence[ClosureState], passes: Optional[int] = None) 
     """A closure cycle (spec 8, ruling K-57): the kit if any state's kit builds at its own sized MTOW (`kit_eligible`:
     the cap compares the sized MTOW; the as-built mass is not checked against it), else no kit (the state sized
     without one). Of several building states, a ready kit before one that is cut but not ready (a flat pod's, booked
-    with its `refusal`), then the one whose sized MTOW is closest to its as-built mass, then the heavier; its sizing is reported as is (CYCLE_RESOLVED_KIT_SOURCE). In the loop every kit state is eligible, so
+    with its `refusal`), then the one whose sized MTOW is closest to its as-built mass, then the heavier; its sizing
+    is reported as is (CYCLE_RESOLVED_KIT_SOURCE). In the loop every kit state is eligible, so
     the no-kit branch is reached only by a period with no kit at all (callers' synthetic states). A note records
     which, with the states."""
     count = len(states) if passes is None else passes

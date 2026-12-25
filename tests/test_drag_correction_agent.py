@@ -97,7 +97,6 @@ def test_the_final_overrides_are_the_ones_that_produced_the_final_sizing(tmp_pat
         pytest.approx(sizing.cd0)
 
 
-@pytest.mark.xfail(strict=True, reason="Task 17: BASE_CD0 is the round g1's zero-lift drag")
 def test_the_warning_states_sizings_build_up_and_the_measured_correction(tmp_path: Path, db: Path,
                                                                          vspaero: None) -> None:
     state = _run(tmp_path, db)
