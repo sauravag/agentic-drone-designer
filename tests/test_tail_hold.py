@@ -16,7 +16,8 @@ from src.tools.aero_cad import tail_trim  # noqa: E402
 from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, layout_from_sizing  # noqa: E402
 from src.tools.as_built.ledger import _part, _tube  # noqa: E402
-from src.tools.fabrication import boom_mounts, flat_wing_box, kit_gate, tail_hold, tail_joint, tail_loads, tail_measure  # noqa: E402
+from src.tools.fabrication import boom_mounts, flat_wing_box, kit_gate, tail_hold  # noqa: E402
+from src.tools.fabrication import tail_joint, tail_loads, tail_measure  # noqa: E402
 from src.tools.fabrication import tail_words  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, TubePart, part_solid, tube_solid  # noqa: E402
 from src.tools.fabrication.tail_boom import tail_panel_load_n  # noqa: E402
