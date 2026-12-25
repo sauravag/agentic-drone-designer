@@ -10,13 +10,14 @@ the wire also carries the peak along its length: 1 / (1 - P / P_cr) of it, P_cr 
 thinnest wire on the list that holds is taken, and the lightest spring that holds and fits. Where none does, the best of
 them stands in the kit with its ratio over 1, and the kit is not ready.
 
-**The coil (Task 13d).** For a given wire the coil's stress grows with its diameter, so on one fixed coil the wire list's
-steps leave most springs well under their stress: g1's was at 0.80 on 3.8 mm wire, because 3.5 mm on a 45 mm coil was
-just over. A spring stores about tau^2 / (4 G K^2) per volume of its wire, so one used to its stress is the lightest. So
-the coil is chosen with the wire, from the least that keeps its ring off the steering pin (`least_coil_m`) to the
-45 mm that the gear has room for, COIL_STEP_M apart; the lightest spring with its seats and rings that holds and fits
-is taken (`fitted_kg`). The coil goes over a centring ring with RING_SLACK_M to either side; the rings are cut by the
-laser from the kit's 3 mm plywood to fit any coil (`RING_PREFIX`), and are checked (`ring_ratios`)."""
+**The coil (Task 13d).** For a given wire the coil's stress grows with its diameter, so on one fixed coil the wire
+list's steps leave most springs well under their stress: g1's was at 0.80 on 3.8 mm wire, because 3.5 mm on a 45 mm
+coil was just over. A spring stores about tau^2 / (4 G K^2) per volume of its wire, so one used to its stress is the
+lightest. So the coil is chosen with the wire, from the least that keeps its ring off the steering pin
+(`least_coil_m`) to the 45 mm that the gear has room for, COIL_STEP_M apart; the lightest spring with its seats and
+rings that holds and fits is taken (`fitted_kg`). The coil goes over a centring ring with RING_SLACK_M to either side;
+the rings are cut by the laser from the kit's plate sheet to fit any coil (`RING_PREFIX`), and are checked
+(`ring_ratios`)."""
 
 from __future__ import annotations
 
@@ -24,7 +25,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Sequence
 
-from src.schemas.fabrication import FabricationSettings
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.tools.fabrication.load_case_basis import PLY_ROLLING_SHEAR_ALLOW_PA
 from src.tools.gear import NOSE_COLLAR_M, NOSE_LEG_TRAVEL_M, NOSE_SEATS_M, NOSE_SPRING_ROOM_M
 
@@ -43,7 +44,6 @@ LEG_WIRES_M: Final[tuple[float, ...]] = (0.005, 0.006, 0.007)  # those with a bu
 SPRING_WIRES_M: Final[tuple[float, ...]] = (0.003, 0.0035, 0.0038, 0.004, 0.0045)
 SPRING_COIL_M: Final[float] = 0.045  # the widest coil, from wire middle to wire middle: what the gear makes room for
 RING_SLACK_M: Final[float] = 0.0006  # the coil over its ring, and a seat past the coil's outside, to either side
-RING_HIGH_M: Final[float] = 0.003
 SPRING_SHEAR: Final[float] = 0.45
 SPRING_SHEAR_BASIS: Final[str] = (
     "stand-in: the usual share of a music wire's tensile strength that the coils of a pressed spring may take in "
@@ -56,6 +56,7 @@ STEEL_G_PA: Final[float] = 79e9
 STEEL_KG_M3: Final[float] = 7850.0
 STEEL_BASIS: Final[str] = "stand-ins: usual textbook figures of carbon spring steel, not read at a source"
 WHEEL_HALF_M: Final[float] = 0.0075  # stand-in: half the width of the wheel
+AXLE_END_M: Final[float] = WHEEL_HALF_M + 0.006  # past the wheel's middle, room for a 5 mm collar
 AXLE_GAP_M: Final[float] = 0.001  # from the wheel to the bend of its axle
 BEND_WIRES: Final[float] = 2.0  # stand-in: the wire is bent round a radius of so many times its thickness
 COLLAR_M: Final[float] = 0.007  # the radius of the collar that carries the lower seat
@@ -132,6 +133,7 @@ class LegSpring:
     free_m: float
     ratio: float  # its worst stress over what it may take, the safety factor in it; more than its room counts too
     coil_m: float = SPRING_COIL_M  # from wire middle to wire middle
+    ring_high_m: float = DEFAULT_FABRICATION.sheet_for("plate").thickness_m  # the plate sheet its rings are cut from
 
     @property
     def mass_kg(self) -> float:
@@ -147,7 +149,7 @@ class LegSpring:
     def ring_m(self) -> tuple[float, float, float]:
         """Its rings, cut from the kit's plywood: across, bore, high."""
         across = self.coil_m - self.wire_m - 2.0 * RING_SLACK_M
-        return across, across - 2.0 * RING_WALL_M, RING_HIGH_M
+        return across, across - 2.0 * RING_WALL_M, self.ring_high_m
 
 
 @dataclass(frozen=True)
@@ -177,7 +179,8 @@ def _spring(wire_m: float, coil_m: float, moving_kg: float, speed_ms: float, wei
     shear = curved * 8.0 * peak * coil_m / (math.pi * wire_m**3)
     free = (turns + END_TURNS) * wire_m + travel + PRELOAD_M + RESERVE_M
     ratio = settings.safety_factor * shear / (SPRING_SHEAR * wire_tensile_pa(wire_m))
-    return LegSpring(wire_m, turns, rate, peak, free, max(ratio, (free - PRELOAD_M) / NOSE_SPRING_ROOM_M), coil_m)
+    return LegSpring(wire_m, turns, rate, peak, free, max(ratio, (free - PRELOAD_M) / NOSE_SPRING_ROOM_M), coil_m,
+                     settings.sheet_for("plate").thickness_m)
 
 
 def least_coil_m(wire_m: float) -> float:
@@ -200,15 +203,18 @@ def fitted_kg(spring: LegSpring, settings: FabricationSettings) -> float:
     return spring.mass_kg + SEAT_KG_M3 * seats + settings.sheet_for("plate").density_kg_m3 * rings
 
 
-def ring_ratios(spring: LegSpring, settings: FabricationSettings) -> tuple[float, float, float]:
-    """(fit, lip, glue) of its rings, over their limits. Fit: the play that the leg's clearance check takes,
-    RING_SLACK_M, over what is cut; 1 as the ring is drawn, and it says so if a constant moves one and not the other. Lip: the coil's end wire bears on the ring below its own middle, so the ring holds
+def ring_ratios(spring: LegSpring, settings: FabricationSettings) -> tuple[float, float, float, float]:
+    """(fit, lip, glue, bearing) of its rings, over their limits. Fit: the ring as cut, as much as the laser's kerf
+    larger, over the coil's inside, which it must go into. Bearing: the coil's wire pushed sideways on the ring's edge,
+    the same push as the glue's. Lip: the coil's end wire bears on the ring below its own middle, so the ring holds
     it. Glue: RING_GLUE_BASIS, with the factor."""
     across, bore, high = spring.ring_m
     face = 0.25 * math.pi * (across**2 - bore**2)
     glue = min(settings.epoxy_lap_shear_pa, PLY_ROLLING_SHEAR_ALLOW_PA)
     pushed = settings.safety_factor * RING_GLUE_SHARE * spring.peak_n
-    return round(RING_SLACK_M / ring_slack_m(spring), 9), 0.5 * spring.wire_m / high, pushed / face / glue
+    fit = (across + settings.kerf_m) / (spring.coil_m - spring.wire_m)
+    bearing = pushed / (high * spring.wire_m) / settings.ply_bearing_allow_pa
+    return fit, 0.5 * spring.wire_m / high, pushed / face / glue, bearing
 
 
 def leg_spring(moving_kg: float, speed_ms: float, weight_n: float, settings: FabricationSettings,

@@ -381,7 +381,7 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
     pin = strength.pin_ratio(SERVO_TORQUE_NM, loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1], settings)
     peak = loads.spring.peak_n
     bushings = strength.bushing_ratio(loads.leg, loads.wire.wire_m, LANDING_DRAG * loads.wheel[-1].up_n, settings)
-    fit, lip, glue = strength.ring_ratios(loads.spring, settings)
+    fit, lip, glue, bearing = strength.ring_ratios(loads.spring, settings)
     return [TabCheck("the bushings of the nose leg pressed", bushings, SLAP, peak),
             TabCheck("the upper seat of the nose leg's spring bent", upper, SLAP, peak),
             TabCheck("the lower seat of the nose leg's spring bent", lower, SLAP, peak),
@@ -392,6 +392,7 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
             TabCheck("the nose spring's rings fit inside the coil", fit, SLAP, peak),
             TabCheck("the nose spring's rings hold the coil's end", lip, SLAP, peak),
             TabCheck("the glue of the nose spring's rings to their seats", glue, SLAP, peak),
+            TabCheck("the nose spring's rings pressed by the coil", bearing, SLAP, peak),
             TabCheck("the nose leg's wire bent", loads.wire.bent, SLAP, loads.spring.peak_n),
             TabCheck("the nose leg's wire buckled", loads.wire.buckled, SLAP, loads.spring.peak_n),
             TabCheck("the steering servo", settings.safety_factor * wheel_nm / SERVO_TORQUE_NM,

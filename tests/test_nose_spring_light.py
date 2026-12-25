@@ -93,12 +93,24 @@ def test_the_rings_by_hand(moving_kg: float, static_n: float) -> None:
     factor, on the ring's face, at the weaker of the epoxy and the plywood's face."""
     from src.tools.fabrication import side_plate_tabs as tabs
     s = strength.leg_spring(moving_kg, SINK_MS, static_n, S)
-    fit, lip, glue = strength.ring_ratios(s, S)
-    assert fit == pytest.approx(RIM_M / strength.ring_slack_m(s)) == pytest.approx(1.0) and fit <= 1.0
+    fit, lip, glue, bearing = strength.ring_ratios(s, S)
+    assert fit == pytest.approx((s.ring_m[0] + S.kerf_m) / (s.coil_m - s.wire_m)) and 0.9 < fit < 1.0
     assert lip == pytest.approx(0.5 * s.wire_m / s.ring_m[2]) and lip <= 1.0
     across, bore, _ = s.ring_m
     face = 0.25 * math.pi * (across**2 - bore**2)
     assert glue == pytest.approx(1.5 * 0.25 * s.peak_n / face / tabs.ply_glue_pa(S)) and glue <= 1.0
+    assert bearing == pytest.approx(1.5 * 0.25 * s.peak_n / (s.ring_m[2] * s.wire_m) / S.ply_bearing_allow_pa)
+    assert 0.0 < bearing <= 1.0
+
+
+def test_the_rings_are_as_high_as_the_plate_sheet() -> None:
+    """Cut from the kit's plate sheet: as high as that sheet is thick, whatever it is."""
+    sheets = tuple(sheet.model_copy(update={"thickness_m": 0.004}) if "plate" in sheet.families else sheet
+                   for sheet in S.sheets)
+    thick = S.model_copy(update={"sheets": sheets})
+    assert thick.sheet_for("plate").thickness_m == 0.004
+    assert strength.leg_spring(1.28, SINK_MS, 5.5, thick).ring_m[2] == pytest.approx(0.004)
+    assert strength.leg_spring(1.28, SINK_MS, 5.5, S).ring_m[2] == pytest.approx(S.sheet_for("plate").thickness_m)
 
 
 def test_the_spring_by_hand_stress_and_seats() -> None:
@@ -132,6 +144,6 @@ def test_the_rings_are_cut_from_the_kits_plywood_and_checked(case: str) -> None:
     assert bought["spring rings"].mass_kg == 0.0 and "NR-1" in bought["spring rings"].words
     checks = {c.name: c.ratio for c in kit.nose.checks}
     for name in ("the nose spring's rings fit inside the coil", "the nose spring's rings hold the coil's end",
-                 "the glue of the nose spring's rings to their seats"):
+                 "the glue of the nose spring's rings to their seats", "the nose spring's rings pressed by the coil"):
         assert 0.0 < checks[name] <= 1.0, name
     assert kit.nose.fault is None

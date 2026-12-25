@@ -17,7 +17,7 @@ import build123d as bd
 from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, DRIVER_M, LOWER_BLOCK_M, LOWER_SEAT_M, UPPER_BLOCK_M,
                                           UPPER_SEAT_M, NoseLeg)
 from src.tools.fabrication.joint_scene import common_m3
-from src.tools.fabrication.nose_leg_strength import (BUSHINGS, COLLAR_M, FLANGE_M, PIN_AT_M, PIN_M, PRELOAD_M,
+from src.tools.fabrication.nose_leg_strength import (AXLE_END_M, BUSHINGS, COLLAR_M, FLANGE_M, PIN_AT_M, PIN_M, PRELOAD_M,
                                                      WHEEL_HALF_M, ring_slack_m, seat_shift_m, LegSpring,
                                                      bend_radius_m, wheel_beside_m)
 from src.tools.gear import NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_WHEEL_DIAMETER_M
@@ -39,7 +39,6 @@ CLEAR_M: Final[float] = 0.0005  # of the wire in the blocks and the upper seat, 
 CAMERA_CLEAR_M: Final[float] = 0.003  # from spring and seats to the camera, at their worst
 CLAMP_M: Final[float] = 0.0065  # its radius
 LUG_M: Final[tuple[float, float]] = (0.0096, 0.003)  # the clamp's nose with the pin: how far out, half its width
-AXLE_END_M: Final[float] = WHEEL_HALF_M + 0.006  # past the wheel's middle, room for a 5 mm collar
 STEP_M: Final[float] = 1e-5  # the coil is pressed so far into a seat to measure what it rests on
 LEAST_REST: Final[float] = 0.95  # of the coil's end
 CLASH_M3: Final[float] = 1e-12
