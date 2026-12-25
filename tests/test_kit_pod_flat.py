@@ -412,8 +412,10 @@ def test_the_closure_books_a_flat_kit_with_its_joint(found: dict[str, Found]) ->
     built, refusal = closure._kit_built(f.sizing, f.bom, f.start.width_m, S)
     assert refusal is None and built is not None
     assert (built.pod, built.wing_joint) == (f.kit_pod.pod, f.kit_pod.joint)
-    ledger = kit_ledger(f.kit, 0.0, 0.0, S)
+    booked = closure_kit.flat_closure_kit(f.sizing, f.bom, S, f.start.width_m).kit  # with its avionics bay's tray
+    ledger, bare = kit_ledger(booked, 0.0, 0.0, S), kit_ledger(f.kit, 0.0, 0.0, S)
     assert built.items["fuselage"] == pytest.approx(ledger["fuselage"], abs=1e-9)
+    assert ledger["fuselage"] > bare["fuselage"]
 
 
 # ------------------------------------------------------------------------------------------- an internal payload ---

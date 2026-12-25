@@ -46,7 +46,7 @@ NEW_FIELDS: Final[tuple[str, ...]] = ("pod", "built_pod", "battery_box_m", "avio
                                       "tail_arm_chords", "tail_boom_od_m", "tail_boom_id_m", "contents_pod_width_m")
 ROOT: Final[dict[str, float]] = LEVER_END_KNOBS["g1"]
 CYCLING_VTAIL: Final[list] = ["g1", pytest.param("g1_vtail", marks=pytest.mark.xfail(strict=True, reason=(
-    "a kit/no-kit cycle since the wire ruling: it reports pass 1's sizing on the model's masses (fix round 1)")))]
+    "its packs take turns, 6S4P at 3.94 kg and 6S5P at 4.03 kg: it reports one state's sizing (fix round 2)")))]
 JOINT: Final[WingJoint] = WingJoint(0.024, 0.112, 0.003, 0.010)
 FLAT: Final[PodShape] = PodShape.flat(0.112, 0.103, 0.725, NOSE_LENGTH_M)
 
@@ -249,12 +249,14 @@ def test_a_design_whose_battery_sets_the_width_has_no_growth(case: str, closed: 
     assert s.overwrap_pod_growth is None and s.contents_pod_width_m == pytest.approx(built_pod(s).width_m)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "since the wire ruling both take six cells in series, and neither kit is ready: g1's nose leg clamp touches MB-F, "
-    "g1_vtail's wing bolt is at 1.00 of its limit (Task 13a fix round 1, choice B in the report)"))
 @pytest.mark.parametrize("case", WHEELED)
 def test_both_wheeled_kits_are_ready_at_the_levers_end(case: str, closed: dict[str, ClosedDesign]) -> None:
-    assert not any("not ready" in note for note in closed[case].warning_notes)
+    assert not any("not ready" in note or note.startswith("No kit") for note in closed[case].warning_notes)
+
+
+@pytest.mark.parametrize("case", CYCLING_VTAIL)
+def test_both_wheeled_closures_settle_on_their_kits(case: str, closed: dict[str, ClosedDesign]) -> None:
+    assert closed[case].sizing.structure_source == "kit", closed[case].notes[0]
 
 
 def test_g1_is_slimmer_and_shorter_than_before(closed: dict[str, ClosedDesign]) -> None:
@@ -348,16 +350,18 @@ def test_a_design_whose_pod_holds_no_kit_says_so_to_the_user(db: Path, monkeypat
     assert any(note.startswith("No kit:") and fault in note for note in design.warning_notes)
 
 
-def test_a_kit_that_is_cut_but_not_ready_is_booked_and_says_so(closed: dict[str, ClosedDesign]) -> None:
-    """Its masses are nearer the truth than an estimate; the reason reaches the run's warnings. g1's own kit is one
-    since the wire ruling (its nose leg's clamp touches MB-F)."""
-    design = closed["g1"]
-    built, fault = closure._kit_built(design.sizing, design.bom, 0.112, S)
-    assert built is not None and built.items["fuselage"] > 0.4 and fault.startswith("Do not build or fly this kit")
-    state = ClosureState(design.sizing, design.bom, built, built, 0.112, fault, 0.17)
+def test_a_kit_that_is_cut_but_not_ready_is_booked_and_says_so(closed: dict[str, ClosedDesign],
+                                                               monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its masses are nearer the truth than an estimate; the reason reaches the run's warnings."""
+    design, fault = closed["g1"], "Do not build or fly this kit: its nose is too weak"
+    monkeypatch.setattr(closure_kit, "not_ready", lambda _: PodRefusal(fault, None))
+    built, refusal = closure._kit_built(design.sizing, design.bom, 0.112, S)
+    assert built is not None and built.items["fuselage"] > 0.4 and refusal == fault
+    state = ClosureState(design.sizing, design.bom, built, built, 0.112, refusal, 0.17)
     told = closure._result(state, built, 3)
     assert told.sizing.structure_source == "kit"
     assert any(note.startswith("Kit not ready") and fault in note for note in told.warning_notes)
+    assert not any("not ready" in note for note in design.warning_notes)  # g1's own kit is ready
 
 
 def test_a_boom_that_no_tube_holds_leaves_the_kit_with_its_own_tube(closed: dict[str, ClosedDesign],

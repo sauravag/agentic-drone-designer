@@ -170,3 +170,15 @@ Since fix round 1 the old shapes are xfail(strict) with "Task 17" in their reaso
 again on six cells (its CD0 is back over 0.0209), so it is not marked. Marked: layout golden g1-layout and g1-sizing,
 test_fpv_isolation's G1 run, the avionics G1 baseline, the cost worked example, the cost wiring's g1 gauges, the two
 wing gust kits, the V-tail picker's 3.7713 kg.
+
+## The pack as bought (Task 13a fix round 2, the controller's ruling)
+
+On a flat pod the matcher ranks each voltage on hardware, the pack that will be bought (whole strings of the class's
+cells, `match_result.pack_estimate`) and its wire; this amends K-8 for flat designs. On g1's own kit six cells won by
+5 g of storage while the pack bought was 103 g heavier than three cells' (1.586 against 1.482 kg with hardware and
+wire): g1 now flies 4S4P and settles on a ready kit, 3.561 kg. g1_vtail keeps six cells (its wire decides it) and its
+closure takes turns between 6S4P (3.936 kg) and 6S5P (4.033 kg).
+
+Round designs keep their results. Had they ranked on the pack bought and its wire (whole closures, same knobs):
+g1_epp_hand 3.796 -> 3.920 kg, g1_hand 4.417 -> 4.235 kg (no kit: no stock tube fits its wing), g2 26.07 -> 25.19,
+g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before; the wire moves it).

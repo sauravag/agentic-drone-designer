@@ -19,11 +19,11 @@ ROUND_POD_FILES: Final[dict[str, str]] = {
     "test_payload_pod_closure": "the pod a payload inside asks for, kit or no kit; its kit design is the round g1_vtail",
     "test_root_choice": "the round kits' search and kit pick the same root",
     "test_wiring": "routing in a packed round pod (flat: test_flat_packing, test_control_servos)",
-    "test_as_built_closure": ("a closure that settles on a ready kit, its fixed point and its cycles: no flat "
-                              "reference does so yet (g1 at root 1.00 has no kit, at 1.06 a kit that is not ready; "
-                              "g1_vtail cycles). The flat closure: test_pod_switch"),
-    "test_cad_rerun": ("the CAD re-run's mechanics on a design that closes on a ready kit, which no flat reference "
-                       "does yet: a cycle-resolved one skips the re-run. The flat re-run's rule: test_pod_switch"),
+    "test_as_built_closure": ("closures of G1_ELECTRIC_FW at its default knobs, where the flat g1 has no kit (no stock "
+                              "tube fits its wing): 7 of its tests need one. The flat g1 settles on a ready kit at "
+                              "root 1.06 (test_pod_switch)"),
+    "test_cad_rerun": ("the CAD re-run's mechanics on G1_ELECTRIC_FW at its default knobs, where the flat g1 has no "
+                       "kit; 16 of its tests need a closure on a ready kit. The flat re-run's rule: test_pod_switch"),
     "test_payload_invariant": "every catalogue payload in a round pod sized for it",
     "test_pod_weight": "the weight rates, on the battery that the round g1 carries (3S8P)",
 }

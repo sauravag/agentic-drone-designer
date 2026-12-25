@@ -247,13 +247,15 @@ def test_packing_carries_the_real_gear_and_clearance(kit_designs: dict, packed) 
     assert gear_item.mass_kg == pytest.approx(gear_mass_kg(r.gear, sizing.airframe_topology, sizing.mtow_kg))
 
 
-def test_motor_longer_than_its_mount_is_a_readable_packing_error(vtail_g1, tmp_path: Path,
-                                                               monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sizing_layouts, "PUSHER_MOTOR_MOUNT_FRACTION", 0.05)  # 13 mm mount for the 26 mm motor
+def test_a_mount_shorter_than_its_motor_is_made_as_long_as_the_motor(vtail_g1, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 13a fix round 2: the hub stands at least the matched motor and its plate behind the boom's end, so the old
+    packing error (a 13 mm mount for a 26 mm motor) cannot arise from a layout any more (`_check_motor_mount` stays for
+    one built by hand)."""
+    monkeypatch.setattr(sizing_layouts, "PUSHER_MOTOR_MOUNT_FRACTION", 0.05)
     sizing, bom = vtail_g1
-    motor_m = rf"{bom.cruise_motor.length_m:.3f}".replace(".", r"\.")
-    with pytest.raises(cad_packer.CADPackingError, match=rf"cruise motor .*{motor_m} m.* mount .*0\.01\d m"):
-        _pack_pusher(sizing, bom, tmp_path)
+    lay = _pusher_layout(sizing, bom)
+    cad_packer._check_motor_mount(lay, bom)
+    assert lay.propeller.x_m - lay.tail_boom.x_end_m >= bom.cruise_motor.length_m
 
 
 def test_strike_is_warned_once_for_the_final_design(vtail_g1, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
