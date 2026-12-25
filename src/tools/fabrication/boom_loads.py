@@ -34,13 +34,16 @@ TAIL: Final[str] = "the tail's greatest load"
 SLAP: Final[str] = "the nose slapping down"
 MAIN_WHEELS: Final[str] = "a landing on the main wheels"
 STRIKE: Final[str] = "nose-up on the main wheels"
+HANDLING_PUSH_N: Final[float] = 40.0
+HANDLING_BASIS: Final[str] = (
+    "stand-in, 2026-12-25: what a knock or a grip at the boom's end may come to on the ground and in transport, "
+    "about 4 kg, as much as the whole aircraft weighs. No rule was found")
 WIRES_KG_M: Final[float] = 0.09
 SERVO_LEAD_KG_M: Final[float] = 0.02
 UNBOOKED_BASIS: Final[str] = (
     "stand-in, 2026-12-24: what runs along the boom and the kit's own list leaves out. A servo at the tail for each of "
     "its control surfaces, 9 g as the one of the nose wheel (`nose_gear.SERVO_KG`), its lead at 19 g/m, and for a "
-    "motor "
-    "behind the tail the pair of 12 AWG wires that the wiring table gives g1_vtail, 86 g/m; both rounded up")
+    "motor behind the tail the pair of 12 AWG wires that the wiring table gives g1_vtail, 86 g/m; both rounded up")
 
 
 @dataclass(frozen=True)

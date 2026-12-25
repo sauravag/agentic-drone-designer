@@ -119,15 +119,3 @@ def as_free_boom_m(stiffness: RootStiffness, tube: TubeStock, settings: Fabricat
     ei = settings.carbon_modulus_pa * tube.second_moment_m4
     gj = settings.carbon_shear_modulus_pa * 2.0 * tube.second_moment_m4
     return ei / stiffness.bending_nm_rad, gj / stiffness.twist_nm_rad
-
-
-
-
-def tap_hz(root: RootStiffness, tube: TubeStock, behind: Sequence[tuple[float, float]],
-           settings: FabricationSettings) -> float:
-    """How often the boom swings in a second when its end is tapped, `behind` = (kg, x) of what it carries: each mass
-    alone on the boom and its root, their squared periods added (Dunkerley's rule, which comes out a little low)."""
-    bend = settings.carbon_modulus_pa * tube.second_moment_m4
-    squares = sum(kg * ((x - root.at_m) ** 3 / (3.0 * bend) + (x - root.at_m) ** 2 / root.bending_nm_rad)
-                  for kg, x in behind if x > root.at_m)
-    return 1.0 / (math.tau * math.sqrt(squares)) if squares > 0.0 else math.inf

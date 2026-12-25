@@ -463,5 +463,7 @@ def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> N
     more_g = 1e3 * (sum(i.mass_kg for i in thick.values()) - sum(i.mass_kg for i in thin.values()))
     long_m = float(re.search(r"(\d+) mm with its crank", thick["nose wheel"].words)[1]) / 1e3
     wire = math.pi / 4.0 * (0.007**2 - 0.006**2) * 7850.0 * long_m * 1e3
+    assert "hub that takes a 7 mm axle" in thick["nose wheel"].words and "drill" in thick["nose wheel"].words
+    assert "bush" in thick["nose wheel"].words
     assert thin["nose wheel"].mass_kg == 0.0 and 1e3 * thick["nose wheel"].mass_kg == pytest.approx(wire, rel=0.02)
     assert "GFM-0709-06" in thick["nose leg bushings"].words and 20.0 < wire < 40.0 and more_g > wire - 1.0

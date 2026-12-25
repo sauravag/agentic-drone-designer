@@ -122,7 +122,9 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
                    (0.040, 0.015, 0.040),
                    f"1 nose wheel 40 mm and {wire_m * 1e3:.0f} mm music wire (ASTM A228) for its leg, "
                    f"{_wire_length_m(solids['wire'], wire_m) * 1e3:.0f} mm with its crank and its axle, {turns}; 1 "
-                   "collar and a 1 mm washer to keep the wheel on it"),
+                   "collar and a 1 mm washer to keep the wheel on it. The wheel needs a "
+                   f"hub that takes a {wire_m * 1e3:.0f} mm axle, which one this small may not have: drill out a solid hub "
+                   "that is bored for less, or glue a bush into one that is bored for more"),
     ]
 
 

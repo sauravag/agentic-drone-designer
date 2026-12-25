@@ -533,18 +533,33 @@ def test_the_boom_is_held_until_the_cover_is_on(case: str) -> None:
 
 @pytest.mark.parametrize("case", CASES)
 def test_flutter_is_said_to_be_unchecked_and_felt_for(case: str) -> None:
-    p, at = packed(case), _hold(case)
+    p = packed(case)
     (note,) = [n for n in p.kit.notes if n.startswith("The tail boom:")]
     for words in ("Flutter of the tail on its boom has not been checked", "Raise the speed in steps", "start at 17 m/s",
                   "2 m/s at a time", "Never fly above 25 m/s", "whether the tail and the boom can flutter"):
         assert words in note, words
-    assert f"about {p.kit.boom.tap_hz:.0f} times a second" in note
-    root = boom_stiffness.RootStiffness(1000.0, 200.0, 0.5)
-    bend = 70e9 * math.pi / 64 * (0.025**4 - 0.023**4)
-    give = 0.3**3 / (3 * bend) + 0.3**2 / 1000.0
-    assert boom_stiffness.tap_hz(root, at.tube, [(0.1, 0.8), (5.0, 0.4)], S) == pytest.approx(
-        1 / (2 * math.pi * math.sqrt(0.1 * give)))
-    assert 20.0 < p.kit.boom.tap_hz < 200.0
+    slowest = p.kit.boom.flutter.still_hz[0]
+    assert f"about {slowest:.0f} times a second" in note and f"Below {0.75 * slowest:.0f} something" in note
+    assert 20.0 < slowest < 200.0
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_a_sound_tail_passes_its_tap_test_and_a_boom_half_as_stiff_does_not(case: str) -> None:
+    """Heavier contents than the kit's own list make a sound tail swing slower: as the flutter model has it for g1 at
+    4.0 chords, 58 a second packed for 64 on the sheet (review of Task 12). A boom and root half as stiff swing at 0.71."""
+    slowest = packed(case).kit.boom.flutter.still_hz[0]
+    assert boom_words.slowest_sound_hz(slowest) < 58.0 / 64.0 * slowest
+    assert math.sqrt(0.5) * slowest < boom_words.slowest_sound_hz(slowest)
+    assert "tenth" in boom_words.TAP_BASIS and "comes out low" not in boom_words.TAP_BASIS
+
+
+def test_a_boom_that_holds_less_than_a_knock_says_both_figures() -> None:
+    p, at = packed("g1"), _hold("g1")
+    def note(push_n: float) -> str:
+        return boom_words.boom_note(dataclasses.replace(p.kit.boom, end_push_n=push_n), at, p.sizing, p.layout, S)
+    assert "a push of 38 N at the boom's end and no more" in note(38.0)
+    assert "less than the 40 N asked for knocks in the hand and in transport" in note(38.0)
+    assert "asked for knocks" not in note(40.0)
 
 
 def test_the_square_check_s_lengths_by_hand() -> None:

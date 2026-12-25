@@ -46,9 +46,8 @@ WIRE_ROOM_M: Final[float] = 0.015
 WIRE_HOLE_M: Final[float] = 0.006  # the widest hole for wires in the boom: the leads of two servos
 SIZES_BASIS: Final[str] = (
     "design choices, 2026-12-24, held by the checks of `boom_end`: the 12 mm collar and the 8 mm strips are those of "
-    "the "
-    "study of the pod's ends (section 3), the rings 6 mm wide where a wider one would only weigh more; 15 mm ahead of "
-    "the boom for its wires")
+    "the study of the pod's ends (section 3), the rings 6 mm wide where a wider one would only weigh more; 15 mm ahead "
+    "of the boom for its wires")
 Span = tuple[float, float]
 
 

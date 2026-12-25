@@ -32,6 +32,7 @@ from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, AircraftLayout
 from src.tools.clearances import MIN_WEB_M
+from src.tools.fabrication.boom_loads import HANDLING_BASIS, HANDLING_PUSH_N  # noqa: F401  (re-exported)
 from src.tools.fabrication.boom_mounts import RING_WIDTH_M, boom_places, cone_rim_m
 from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.fabrication.kit import Kit
@@ -41,17 +42,11 @@ from src.tools.fabrication.tubes import FIT_EPS_M, RATIO_EPS, KitUnavailable, li
 from src.units import G0, MM_PER_M
 
 TAIL_RULE: Final[str] = "the free boom bent and twisted by its tail"
-HANDLING_PUSH_N: Final[float] = 40.0
-HANDLING_BASIS: Final[str] = (
-    "stand-in, 2026-12-25: what a knock or a grip at the boom's end may come to on the ground and in transport, "
-    "about 4 kg, "
-    "as much as the whole aircraft weighs. No rule was found")
 SURE: Final[Mapping[str, float]] = MappingProxyType({"slope": 1.05, "stress": 1.05, "wall": 1.2, "part": 1.3})
 SURE_BASIS: Final[str] = (
     "measured on g1 and g1_vtail, 2026-12-25: for the tubes beside the built one no figure comes out more than so much "
     "above the built kit's (tests/test_boom_choice.py), so none is ruled out that would pass. For softer tubes slope "
-    "and "
-    "stress come out up to a fifth too low, which only costs a kit")
+    "and stress come out up to a fifth too low, which only costs a kit")
 Failed = tuple[TubeStock, str]
 BuildKit = Callable[[AircraftLayout], Kit]
 

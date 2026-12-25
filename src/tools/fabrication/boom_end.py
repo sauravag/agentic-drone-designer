@@ -28,7 +28,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication import boom_stiffness as stiff
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.boom_loads import (BoomCase, TailStrike, boom_cases, carried_behind, tail_servos,
+from src.tools.fabrication.boom_loads import (BoomCase, TailStrike, boom_cases, tail_servos,
                                                 tail_strike)
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, STRIP_PREFIX, WIRE_HOLE_M, labelled
 from src.tools.fabrication.boom_stiffness import RootStiffness
@@ -65,8 +65,8 @@ HOLE_BASIS: Final[str] = (
 FIT_STIFFNESS: Final[float] = 2.0
 FIT_STIFFNESS_BASIS: Final[str] = (
     "stand-in, on the high side: `BM-2` round the collar taken as strips that run out to the cover and are hinged "
-    "there, "
-    "and doubled for what one strip gives the next. The stiffer it is, the harder the boom's slope there bends it")
+    "there, and doubled for what one strip gives the next. The stiffer it is, the harder the boom's slope there bends "
+    "it")
 
 
 @dataclass(frozen=True)
@@ -102,7 +102,6 @@ class BoomReport:
     strike: Optional[TailStrike] = None
     end_push_n: float = 0.0
     end_checks: tuple[TabCheck, ...] = ()  # of a push of 1 N there, which `end_push_n` comes from
-    tap_hz: float = 0.0  # how often the tail swings when it is tapped
     flutter: Optional[BoomFlutter] = None  # a rough estimate, no check
     has_motor_plate: bool = False  # on the boom's end
 
@@ -399,6 +398,6 @@ def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
                            VNE_TO_CRUISE * (sizing.v_cruise_ms or sizing.v_loiter_ms))
     report = BoomReport(found, (said,) if said is not None else (), root, strike,
                         1.0 / max(check.ratio for check in pushed), pushed,
-                        stiff.tap_hz(root, at.tube, carried_behind(masses, layout, at.cone_m), settings), flutter,
+                        flutter,
                         any(part.label == "MP-B" for part in kit.parts))
     return dataclasses.replace(kit, boom=report, notes=(boom_note(report, at, sizing, layout, settings), *kit.notes))

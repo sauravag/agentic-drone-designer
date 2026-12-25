@@ -59,9 +59,8 @@ STEP_M: Final[float] = 0.001
 SERVO_ROOM_M: Final[float] = 0.001  # beyond what a servo needs (`servo_fit`): a servo a little longer still fits
 SIZES_BASIS: Final[str] = (
     "chosen, 2026-12-24, and checked by `tail_hold` on every kit: the gaps, the pin's place and size, the ribs' "
-    "distance. "
-    "The wall between two holes is as wide as the wider hole of g1's horizontal tail, so that hand-drilled holes "
-    "half a "
+    "distance. The wall between two holes is as wide as the wider hole of g1's horizontal tail, so that hand-drilled "
+    "holes half a "
     "millimetre out still leave 3 mm")
 
 

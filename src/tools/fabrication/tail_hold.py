@@ -46,11 +46,9 @@ CARBON_CROSSWISE_BASIS: Final[str] = (
 BENT_HOLE_FACTOR: Final[float] = 3.0  # `boom_end.HOLE_BASIS`: three times a pull, four times a pure shear
 ONE_PLACE_BASIS: Final[str] = (
     "on the safe side: the boom counts as if every spar's two holes lay at one station of it. They stand one behind "
-    "the "
-    "other, on g1_vtail 7.2 mm apart along the boom and a quarter turn round it. Counting one spar's holes at a time "
-    "gives about 0.8 there where this gives 0.98. Kept because the holes are drilled by hand and the full load "
-    "twists the "
-    "boom right through all of them; a tube chosen by this check has that room")
+    "the other, on g1_vtail 7.2 mm apart along the boom and a quarter turn round it. Counting one spar's holes at a "
+    "time gives about 0.8 there where this gives 0.98. Kept because the holes are drilled by hand and the full load "
+    "twists the boom right through all of them; a tube chosen by this check has that room")
 EDGE_SHARE: Final[float] = 0.75
 EDGE_PEAK: Final[float] = 4.0 / math.pi
 EDGE_BASIS: Final[str] = (

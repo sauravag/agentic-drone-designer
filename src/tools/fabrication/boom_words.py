@@ -9,7 +9,7 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.tail_trim import wing_stall_deg
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.boom_loads import TailStrike
+from src.tools.fabrication.boom_loads import HANDLING_PUSH_N, TailStrike
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, RINGS, STRIP_PREFIX, WIRE_HOLE_M
 from src.tools.fabrication.boom_stiffness import as_free_boom_m
 from src.tools.fabrication.formers import inner_section
@@ -30,12 +30,14 @@ TOUCH_SPARE_DEG: Final[float] = 1.0
 AIM_BELOW_DEG: Final[int] = 2
 AIM_SPAN_DEG: Final[int] = 3
 LANDING_BASIS: Final[str] = "a pilot's room, by the round's review of 2026-12-24: 5 to 8 degrees, never above 10"
-SLOW_SHARE: Final[float] = 0.75
+SOUND_SHARE: Final[float] = 0.75
 SPEED_STEP_MS: Final[float] = 2.0
 FIRST_SPEED: Final[float] = 1.3  # times the stall's
 TAP_BASIS: Final[str] = (
-    "stand-in, 2026-12-24: three quarters of the swings a second is about half the stiffness. The estimate itself "
-    "comes out low, so a sound tail swings a little faster")
+    "stand-in, 2026-12-25: the slowest swing of the flutter estimate (`structures.boom_flutter`) with the masses the "
+    "kit knows. A sound tail may swing a quarter slower: about a tenth is what heavier contents make (g1 with a tail "
+    "arm of 4 chords: 58 a second packed for 64 here), the rest is room for the estimate. A boom and root half as stiff swing "
+    "at 0.71 of it and are still found")
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "whether the tail and the boom can flutter: the kit estimates the panels of the wing and the tail, not a tail that "
     "swings and twists on its boom",
@@ -91,6 +93,9 @@ def _strike_words(report: "BoomReport", sizing: SizingOutput) -> str:
     strike = report.strike
     if strike is None:
         return ""
+    short = ("" if report.end_push_n >= HANDLING_PUSH_N else
+             f". That is less than the {HANDLING_PUSH_N:.0f} N asked for knocks in the hand and in transport, so take "
+             "more care than usual")
     later = ("" if strike.angle_deg == strike.boom_angle_deg else
              f". It is the first to touch and breaks first; the boom itself would touch only at "
              f"{strike.boom_angle_deg:.0f}")
@@ -101,10 +106,14 @@ def _strike_words(report: "BoomReport", sizing: SizingOutput) -> str:
             f"wheels, {strike.what} touches the ground at {strike.angle_deg:.1f} degrees nose-up, and at "
             f"{strike.bent_deg:.1f} when the legs of the main wheels bend up by {LEG_GIVE_M * MM_PER_M:.0f} mm in a "
             f"firm landing{later}. The mounts hold a push of {report.end_push_n:.0f} N at the boom's end and no more, "
-            f"about {report.end_push_n / G0:.1f} kg hung on it: never lift, hold or push the aircraft by its tail, "
-            "and pack "
-            "it so that nothing leans on the boom. "
+            f"about {report.end_push_n / G0:.1f} kg hung on it{short}: never lift, hold or push the aircraft by its "
+            "tail, and pack it so that nothing leans on the boom. "
             "After a tail strike look at both mounts and at the cone's cover from inside before the next flight.")
+
+
+def slowest_sound_hz(estimated_hz: float) -> float:
+    """Below so many swings a second a tapped boom is taken for loose or cracked (TAP_BASIS)."""
+    return SOUND_SHARE * estimated_hz
 
 
 def _flutter_words(report: "BoomReport", sizing: SizingOutput) -> str:
@@ -113,18 +122,18 @@ def _flutter_words(report: "BoomReport", sizing: SizingOutput) -> str:
     first = FIRST_SPEED * sizing.v_stall_ms
     top = VNE_TO_CRUISE * (sizing.v_cruise_ms or sizing.v_loiter_ms)
     guess, asked = report.flutter, required_flutter_speed_ms(sizing.v_cruise_ms or sizing.v_loiter_ms, 0.0)
-    said = "" if guess is None else (
+    if guess is None:
+        return " Flutter of the tail on its boom has not been checked, not even roughly: do not fly this kit."
+    taps_hz = guess.still_hz[0]
+    said = (
         f" A rough estimate finds {'no flutter up to' if guess.speed_ms is None else 'flutter at'} "
         f"{guess.speed_ms or FASTEST_MS:.0f} m/s where {asked:.0f} m/s are asked for. It is an order of magnitude, "
-        "not a "
-        "margin, and it cannot see the commonest flutter of a small tail, a control surface that flaps because its "
-        "hinge "
-        "or its linkage is loose or its balance point lies behind the hinge.")
+        "not a margin, and it cannot see the commonest flutter of a small tail, a control surface that flaps because "
+        "its hinge or its linkage is loose or its balance point lies behind the hinge.")
     return (f" Flutter of the tail on its boom has not been checked.{said} Before the first flight hold the pod down, "
-            "tap the "
-            f"boom's end up and down and from the side, and read the pitch with a sound meter on a phone held beside "
-            f"it: it should swing about {report.tap_hz:.0f} times a second and die away. Below "
-            f"{SLOW_SHARE * report.tap_hz:.0f} something is loose or cracked: do not fly. Tap it again after every "
+            "tap the boom's end up and down and from the side, and read the pitch with a sound meter on a phone held "
+            f"beside it: it should swing about {taps_hz:.0f} times a second and die away. Below "
+            f"{slowest_sound_hz(taps_hz):.0f} something is loose or cracked: do not fly. Tap it again after every "
             f"hard landing. Raise the speed in steps: start at {first:.0f} m/s, go up by {SPEED_STEP_MS:g} m/s at a "
             f"time in calm air, tap the elevator and the rudder at each step and watch the tail in a camera on the "
             f"wing. If it goes on shaking, slow down and land. Never fly above {top:.0f} m/s.")

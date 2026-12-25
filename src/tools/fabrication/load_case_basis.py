@@ -200,8 +200,7 @@ GUST_METHOD_BASIS: Final[str] = (
     "as uniform strips across their spans, booms as uniform rods, the propulsion at the propeller and everything "
     "else along the fuselage), because the CAD inertia exists only after the kit is planned; with no booked mass "
     "breakdown, and for the EPP tail spars that sizing books before its breakdown exists, K_gt takes its upper bound "
-    "0.88 (conservative). "
-    "The tail boom and the tail spars, built-up and EPP, carry that panel load. "
+    "0.88 (conservative). The tail boom and the tail spars, built-up and EPP, carry that panel load. "
     "CS-VLA 425 adds the increment to the balancing tail load; no trim balancing load is available when the kit is "
     "planned, so the balancing load is not included and the gust increment stands alone. "
     "A gust-rated design uses its rated gust for the wing and the tails alike. "
@@ -219,8 +218,7 @@ UNSYMMETRICAL_WING_LOAD_FRACTION_BASIS: Final[str] = (
     "Applied to the side plates that carry the wing in the pod: 25 percent of the wing's centre moment rolls them, "
     "the gust's moment included. The rule does not ask for that. It is deliberately conservative (coordinator's "
     "ruling, 2026-12-23), as no load test has proven this joint. US rule text; the CS-VLA 349 text could not be "
-    "retrieved. "
-    "Not applied: 23.349(b), the aileron case at two thirds of the manoeuvring load factor."
+    "retrieved. Not applied: 23.349(b), the aileron case at two thirds of the manoeuvring load factor."
 )
 
 # --------------------------------------------------------------------------------------- pin and plate holes ---

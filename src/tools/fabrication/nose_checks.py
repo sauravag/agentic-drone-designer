@@ -484,10 +484,8 @@ def _motor_words(loads: NoseLoads) -> str:
             "mm all round the spinner and 5 mm round the motor behind it: the cooling air goes in there, past the "
             "motor and its speed controller, which stands on the firewall left of the box, and out through the two "
             "holes in the firewall, 22 mm across, and round the camera. The motor's wires go out through the open "
-            "bottom "
-            "of the box. Screw the motor on before the leg goes in: its screws sit right ahead of the leg's upper "
-            "block. "
-            "To change the motor take the leg out first")
+            "bottom of the box. Screw the motor on before the leg goes in: its screws sit right ahead of the leg's "
+            "upper block. To change the motor take the leg out first")
 
 
 def _pitot_words(tube: Optional[Box]) -> str:
@@ -523,8 +521,7 @@ def note(found: Sequence[TabCheck], layout: AircraftLayout, loads: NoseLoads, ca
             "nose slapping down and running in nose first, both at 2.1 m/s: "
             f"{result}, the worst at {worst.ratio:.2f} of its limit ({worst.name}, "
             f"{worst.case}).{_crush_words(found, loads)} "
-            "Not checked: "
-            f"{'; '.join(NOT_CHECKED)}")
+            f"Not checked: {'; '.join(NOT_CHECKED)}")
 
 
 def _plate_width_m(kit: Kit) -> Optional[float]:
