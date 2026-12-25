@@ -12,7 +12,8 @@ when the tests were collected, but for the round-pod switch of `tests.round_pods
 wants a fresh closure); nor when the closure warned or logged an exception. Every write is read back and compared
 with the closure it stores; a stored closure's log records are replayed on a hit.
 
-ISR_FORGE_TEST_BUILD_CACHE=0 turns it off; `pytest --cold-builds` closes everything afresh and stores the results."""
+It is OFF unless ISR_FORGE_TEST_BUILD_CACHE=1 (it showed no gain on the files measured); with it on,
+`pytest --cold-builds` closes everything afresh and stores the results."""
 
 import functools
 import hashlib
@@ -40,7 +41,7 @@ from pydantic import BaseModel
 # session runs, so it is taken before any of it is imported.
 APP_LOADED_AT_START: Final[tuple[str, ...]] = tuple(n for n in sys.modules if n == "src" or n.startswith("src."))
 
-CACHE_ENV: Final[str] = "ISR_FORGE_TEST_BUILD_CACHE"  # "0": off
+CACHE_ENV: Final[str] = "ISR_FORGE_TEST_BUILD_CACHE"  # "1": on; anything else (the default): off
 CACHE_DIR_ENV: Final[str] = "ISR_FORGE_TEST_BUILD_CACHE_DIR"  # default <repo>/.cache/test-builds
 COLD_OPTION: Final[str] = "--cold-builds"
 FORMAT: Final[int] = 1  # bump when the stored record's layout changes
@@ -470,9 +471,13 @@ def summarise(counters: list[dict[str, Any]]) -> Optional[str]:
     return line
 
 
+def _opted_in() -> bool:
+    return os.environ.get(CACHE_ENV) == "1"
+
+
 def cache_from_env(cold: bool) -> Optional[ClosureDiskCache]:
-    """The cache this session uses: None when ISR_FORGE_TEST_BUILD_CACHE=0; no reads with `--cold-builds`."""
-    if os.environ.get(CACHE_ENV, "1") == "0":
+    """The cache this session uses: None unless ISR_FORGE_TEST_BUILD_CACHE=1; no reads with `--cold-builds`."""
+    if not _opted_in():
         return None
     directory = Path(os.environ.get(CACHE_DIR_ENV, str(REPO_ROOT / ".cache" / "test-builds")))
     cache = ClosureDiskCache(directory, reads=not cold, source=START_DIGEST, mtimes=START_MTIMES)
@@ -484,6 +489,5 @@ def cache_from_env(cold: bool) -> Optional[ClosureDiskCache]:
 
 # Taken at import, before conftest imports the app (`APP_LOADED_AT_START`): the code this session runs.
 # The mtimes first: a file written between the two reads then differs from them, and so stops the cache.
-START_MTIMES: Final[Optional[dict[str, int]]] = (source_mtimes(REPO_ROOT) if os.environ.get(CACHE_ENV, "1") != "0"
-                                                  else None)
-START_DIGEST: Final[Optional[str]] = source_digest(REPO_ROOT) if os.environ.get(CACHE_ENV, "1") != "0" else None
+START_MTIMES: Final[Optional[dict[str, int]]] = source_mtimes(REPO_ROOT) if _opted_in() else None
+START_DIGEST: Final[Optional[str]] = source_digest(REPO_ROOT) if _opted_in() else None

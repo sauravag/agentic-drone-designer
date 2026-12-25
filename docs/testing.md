@@ -6,7 +6,6 @@
 export PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables
 PY=/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python
 $PY -m pytest -q -p no:cacheprovider -n 4 --dist loadfile <files>                 # day to day
-$PY -m pytest -q -p no:cacheprovider -n 4 --dist loadfile --cold-builds <files>   # the final run of a task
 ```
 
 - **`-n 4`**: four worker processes (pytest-xdist, in the `dev` extra of pyproject.toml). The Mac has 16 cores and
@@ -16,7 +15,19 @@ $PY -m pytest -q -p no:cacheprovider -n 4 --dist loadfile --cold-builds <files> 
 - Test ids with spaces or brackets go in a file, one per line, passed as `@ids.txt`.
 - The slowest file bounds a run: `tests/test_pod_switch.py` closes g1 and g1_vtail on their kits (about 30 min cold).
 
-## The closure cache
+## The closure cache (off by default)
+
+The cache is **off unless `ISR_FORGE_TEST_BUILD_CACHE=1`**: it showed no gain on the files measured (table below), because
+nearly every closure in them runs under a test's patch and is closed live. The real speed-up is
+`-n 3 --dist loadfile`, about 2x on the two heavy pairs (1,183 s to 552 s; 1,247 s to 570 s). With the opt-in
+the notes below apply, and `--cold-builds` (close everything afresh, store the results) means something; without it
+no digest is taken, no guard is installed and no summary line is printed.
+
+| files (serial unless said) | cold | warm | warm `-n 3` |
+|---|---|---|---|
+| test_payload_mount + test_drag_correction_agent | 1,183 s | 1,279 s | 552 s |
+| test_wing_gust_cases + test_tail_gust_cases | 1,247 s | 1,169 s | 570 s |
+| test_flat_balance + test_wing_joint (never reach the closure) | 71 s | 72 s | 68 s |
 
 `tests/build_cache.py` stores each as-built closure (`closure.size_as_built`, 100-1,200 s each) in
 `.cache/test-builds/` (git-ignored; `ISR_FORGE_TEST_BUILD_CACHE_DIR` moves it) and reads it back while the code and
@@ -34,8 +45,8 @@ imported before the digest ...)`). `.DS_Store` and sqlite `-journal`/`-wal`/`-sh
   collection, so it becomes the baseline); a change two levels down (an item inside a dict's value), inside an app
   module's own `*_CACHE` memo or an `lru_cache`, or in a module outside `src`, `os` and `tempfile`; an app object
   that is not a module global or class attribute. A search of tests/ (2026-12-25) finds none of these; keep it so.
-- **Off:** `ISR_FORGE_TEST_BUILD_CACHE=0`.
-- **Cold:** `--cold-builds` closes everything afresh and stores the results. Make the last run of every task cold.
+- **On:** `ISR_FORGE_TEST_BUILD_CACHE=1` (any other value, or none: off).
+- **Cold:** `--cold-builds` (with the cache on) closes everything afresh and stores the results.
 - Any edit under `src/` or `data/` makes every stored closure miss. A closure takes about 17 KB, a full suite's about
   0.7 MB per version of the code; clear the folder when it grows (`rm -rf .cache/test-builds`). A crashed write's
   `.tmp` files are removed after an hour.

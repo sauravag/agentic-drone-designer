@@ -170,11 +170,21 @@ def test_a_module_loaded_after_the_snapshot_stops_the_cache(monkeypatch: pytest.
     assert guard.state() is None
 
 
-def test_the_switch_turns_it_off(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_cache_is_off_unless_opted_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(CACHE_ENV, raising=False)
+    assert cache_from_env(cold=False) is None
     monkeypatch.setenv(CACHE_ENV, "0")
     assert cache_from_env(cold=False) is None
     monkeypatch.setenv(CACHE_ENV, "1")
+    assert cache_from_env(cold=False).reads is True
     assert cache_from_env(cold=True).reads is False
+
+
+def test_a_default_session_takes_no_digest() -> None:
+    env = {k: v for k, v in os.environ.items() if k != CACHE_ENV}
+    done = subprocess.run([sys.executable, "-c", "from tests import build_cache as b; print(b.START_DIGEST, b.START_MTIMES)"],
+                          cwd=build_cache.REPO_ROOT, env=env, capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "None None"
 
 
 def test_a_closure_s_log_is_replayed_on_a_hit(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -346,7 +356,7 @@ def test_the_digest_is_taken_before_the_app_is_imported() -> None:
 
 def test_app_code_loaded_before_the_digest_turns_the_cache_off(monkeypatch: pytest.MonkeyPatch,
                                                               caplog: pytest.LogCaptureFixture) -> None:
-    monkeypatch.delenv(CACHE_ENV, raising=False)
+    monkeypatch.setenv(CACHE_ENV, "1")
     monkeypatch.setattr(build_cache, "APP_LOADED_AT_START", ("src", "src.tools"))
     with caplog.at_level(logging.WARNING, logger=build_cache.log.name):
         cache = cache_from_env(cold=False)
