@@ -26,7 +26,8 @@ OLD_SHAPE: Final[str] = "Task 17: the golden is the round g1's; on wheels g1 has
 
 
 def _param(path):
-    marks = [pytest.mark.xfail(strict=True, reason=OLD_SHAPE)] if path.parent.name == "g1" else []
+    is_old = path.parent.name == "g1" and path.stem in ("layout", "sizing")  # its kit, params and JSBSim file stand
+    marks = [pytest.mark.xfail(strict=True, reason=OLD_SHAPE)] if is_old else []
     return pytest.param(path, id=f"{path.parent.name}-{path.stem}", marks=marks)
 
 

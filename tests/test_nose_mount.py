@@ -25,6 +25,7 @@ from src.tools.aero_cad.nose_gear import (NoseLeg, camera_ground_m, leg_clashes,
                                           nose_leg, pitot_tube, tip_ground_m)  # noqa: E402
 from src.tools.aero_cad.placed import PlacedComponent, chin_payload, hung_camera_top_m  # noqa: E402
 from src.tools.fabrication import nose_checks, nose_loads, nose_mount  # noqa: E402
+from src.tools.gear import NOSE_LEG_SHARE  # noqa: E402
 from src.tools.fabrication.fuselage_parts import wing_box_mount  # noqa: E402
 from src.tools.fabrication.joint_scene import CLASH_M3, common_m3  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, part_solid  # noqa: E402
@@ -126,7 +127,8 @@ def test_nothing_in_the_nose_keeps_the_kit_from_being_ready(case: str) -> None:
     assert p.kit.side_plates.is_ready, p.kit.side_plates.fault
 
 
-@pytest.mark.parametrize("case, margin", [("g1", 0.110), ("g1_vtail", 0.111)])
+# Task 13a review: 0.110 and 0.111 before the nose leg's wire and wheel were booked at the nose (each leg once)
+@pytest.mark.parametrize("case, margin", [("g1", 0.129), ("g1_vtail", 0.120)])
 def test_it_balances_by_the_codes_own_neutral_point(case: str, margin: float) -> None:
     result = packed(case).result
     assert result.is_balanced and result.static_margin == pytest.approx(margin, abs=0.006)
@@ -383,7 +385,9 @@ def test_the_springs_peak_is_that_of_a_plain_spring_in_the_legs_travel(case: str
     assert spring.peak_n == pytest.approx(spring.rate_n_m * (travel + 0.001))
     heavy = loads.run_in_n * 0.030 / 2.1336**2
     assert 0.25 < moving / heavy < 0.6
-    assert packed(case).result.mass.mass_kg + 0.095 < heavy < packed(case).result.mass.mass_kg + 0.180
+    # the gear's share over what is packed: the two main legs since the Task 13a review (0.095 to 0.180 kg for three)
+    mains = 1.0 - NOSE_LEG_SHARE
+    assert packed(case).result.mass.mass_kg + 0.095 * mains < heavy < packed(case).result.mass.mass_kg + 0.180 * mains
     assert loads.stop_ms2 >= 2.1336**2 / 0.030
     # As wound: k = G d^4 / (8 D^3 n), and it fits between the block and the collar.
     assert spring.rate_n_m == pytest.approx(79e9 * spring.wire_m**4 / (8.0 * 0.045**3 * spring.turns))
