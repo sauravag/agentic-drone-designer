@@ -1,0 +1,131 @@
+"""A cycle-breaker that holds (pod and boom plan Task 13e, part 2).
+
+Task 13a's pin was dropped when the matcher changed the series under it: g1_vtail pinned 6S5P, then the matcher chose
+4S8P and the pin no longer applied. When a closure alternates between packs, the whole pack is pinned now: its cell,
+its series and its strings. Under the pin the matcher is offered that series count and that cell's voltage class
+alone, and the pack may only gain a string when it no longer holds the energy or the peak power. A pinned run settles,
+or says plainly what still alternates."""
+
+import re
+from pathlib import Path
+from typing import Any, Optional
+
+import pytest
+
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS as A
+from src.schemas.fabrication import DEFAULT_FABRICATION as S
+from src.tools.as_built import closure
+from src.tools.as_built.closure import ClosureState
+from src.tools.database.matcher import select_bom
+from src.tools.database.packs import build_pack, class_cells, held_pack
+from src.tools.database.seed_data import seed_database
+from src.tools.sizing import mission_solver
+from src.tools.sizing.built_mass import BuiltMass
+from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from tests.reference_designs import CASES
+from tests.test_pod_switch import FLAT, ROOT
+
+CELL = "Li-ion 18650 high-drain 2.5Ah"
+
+
+def _cell() -> Any:
+    return next(c for c in class_cells(CELL) if c.name == CELL)
+
+
+def test_a_pinned_pack_keeps_its_strings_while_it_holds() -> None:
+    small = build_pack(_cell(), 6, 400.0 * 3600.0, 300.0, A)
+    pin = (CELL, 6, small.parallel + 2)
+    held = held_pack(pin, 6, 400.0 * 3600.0, 300.0, A)
+    assert (held.cell_name, held.series, held.parallel) == pin and held.mass_kg > small.mass_kg
+
+
+@pytest.mark.parametrize("more", ["energy", "power"])
+def test_a_pinned_pack_gains_strings_only_when_it_no_longer_holds(more: str) -> None:
+    pin = (CELL, 6, 3)
+    energy_j, peak_w = (1600.0 * 3600.0, 300.0) if more == "energy" else (400.0 * 3600.0, 6000.0)
+    needed = build_pack(_cell(), 6, energy_j, peak_w, A)
+    held = held_pack(pin, 6, energy_j, peak_w, A)
+    assert needed.parallel > 3 and held.parallel == needed.parallel and held.cell_name == CELL
+
+
+def test_a_pin_at_another_series_is_said_plainly() -> None:
+    with pytest.raises(ValueError, match="pinned at 4S"):
+        held_pack((CELL, 4, 8), 6, 400.0 * 3600.0, 300.0, A)
+
+
+def test_sizing_on_a_pin_keeps_its_series_and_its_cell(monkeypatch: pytest.MonkeyPatch) -> None:
+    """g1_vtail's matcher took 4S8P under a 6S5P pin; held, it is offered six cells of the pinned cell's class."""
+    seen: list[Any] = []
+    real = mission_solver._match_context
+    monkeypatch.setattr(mission_solver, "_match_context", lambda ev: seen.append(real(ev)) or seen[-1])
+    sizing = size_aircraft(CASES["g1_vtail"], ROOT, pack_pin=(CELL, 6, 5))
+    assert seen and all(c.offered_series == (6,) and c.pinned_cell == CELL for c in seen)
+    assert sizing.battery_cell_name == CELL and sizing.battery_series == 6 and sizing.battery_parallel >= 5
+
+
+@pytest.fixture(scope="module")
+def g1_first(tmp_path_factory: pytest.TempPathFactory) -> tuple[Any, Any, Path]:
+    db = tmp_path_factory.mktemp("pack_pin") / "c.db"
+    seed_database(db)
+    sizing = size_aircraft(CASES["g1"], ROOT)
+    return sizing, select_bom(db, component_needs(sizing, CASES["g1"]), A), db
+
+
+def _pack(base: Any, series: int, parallel: int, mass_kg: float, wh: float) -> Any:
+    return base.model_copy(update={"name": f"{CELL} {series}S{parallel}P", "cell_name": CELL, "series": series,
+                                   "parallel": parallel, "mass_kg": mass_kg, "capacity_wh": wh})
+
+
+def _script(monkeypatch: pytest.MonkeyPatch, g1_first: tuple[Any, Any, Path], turns: list[Any], pinned: Any,
+            kit_turns: bool = False) -> list[Any]:
+    """`closure._pass` scripted: packs take turns until a pin reaches the pass, then `pinned`; with `kit_turns` the
+    pinned passes take turns between a kit and none. Returns what each pass was asked with (inputs, sized_on)."""
+    s, bom, _ = g1_first
+    asked: list[Any] = []
+
+    def scripted(inputs: Any, sized_on: Optional[BuiltMass], _anchor: Optional[float]) -> ClosureState:
+        asked.append((inputs, sized_on))
+        pin = inputs.pack_pin
+        pack = turns[(len(asked) - 1) % len(turns)] if pin is None else pinned
+        no_kit = pin is not None and kit_turns and len(asked) % 2 == 1
+        built = None if no_kit else BuiltMass({"fuselage": 0.6}, FLAT, 0.11)
+        sizing = s.model_copy(update={"battery_pack_name": pack.name})
+        return ClosureState(sizing, bom.model_copy(update={"battery": pack}), sized_on, built, 0.11,
+                            "a refusal" if no_kit else None)
+    monkeypatch.setattr(closure, "_pass", scripted)
+    monkeypatch.setattr(closure, "_with_overwrap_growth", lambda closed, _inputs: closed)
+    return asked
+
+
+def _packs(g1_first: tuple[Any, Any, Path]) -> tuple[Any, Any]:
+    base = g1_first[1].battery
+    return _pack(base, 6, 4, 1.30, 216.0), _pack(base, 4, 8, 1.40, 288.0)
+
+
+def test_packs_of_two_series_taking_turns_pin_the_whole_pack_and_settle(monkeypatch: pytest.MonkeyPatch,
+                                                                       g1_first: tuple[Any, Any, Path]) -> None:
+    """The made-up case: 6S4P and 4S8P take turns (the series changes under the old pin); the pin holds the pack that
+    holds the most energy, with its series, and the run settles on it."""
+    six, four = _packs(g1_first)
+    asked = _script(monkeypatch, g1_first, [six, four], four)
+    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
+    assert closed.sizing.structure_source == "kit" and closed.bom.battery.name == four.name
+    assert closed.pack_pin == (CELL, 4, 8)
+    pinned = [inputs for inputs, _ in asked if inputs.pack_pin is not None]
+    assert pinned and all(inputs.pack_pin == (CELL, 4, 8) for inputs in pinned)
+    assert any("pinned" in note and four.name in note for note in closed.notes)
+    assert closed.passes == len(asked)
+
+
+def test_a_pinned_run_that_still_alternates_says_what_alternates_and_holds_the_pin(
+        monkeypatch: pytest.MonkeyPatch, g1_first: tuple[Any, Any, Path]) -> None:
+    """Under the pin a pass without a kit keeps the pin (nothing is sized on a kit there); a run whose kit still comes
+    and goes is resolved as any cycle (K-57) and says plainly what still alternates under the pin."""
+    six, four = _packs(g1_first)
+    asked = _script(monkeypatch, g1_first, [six, four], four, kit_turns=True)
+    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
+    assert closed.sizing.structure_source == closure.CYCLE_RESOLVED_KIT_SOURCE
+    assert any(re.search(r"pinned .*4S8P.* did not settle.*kit yes/no", note) for note in closed.notes)
+    after = asked[next(i for i, (inputs, _) in enumerate(asked) if inputs.pack_pin is not None):]
+    assert any(sized_on is None for _, sized_on in after)
+    assert all(inputs.pack_pin == (CELL, 4, 8) for inputs, _ in after)

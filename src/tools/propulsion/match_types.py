@@ -89,6 +89,8 @@ class MatchContext:
     # The series counts offered (`series_offer`: the user's battery rule, flat pods only until the re-baseline). None:
     # every count from 1 up.
     offered_series: Optional[tuple[int, ...]] = None
+    # The cell of a pack the closure pinned (`packs.held_pack`): only its voltage class is matched. None: every class.
+    pinned_cell: Optional[str] = None
 
     def __post_init__(self) -> None:
         names: list[str] = [p.name for p in self.points]

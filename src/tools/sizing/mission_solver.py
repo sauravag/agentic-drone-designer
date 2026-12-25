@@ -40,7 +40,7 @@ from src.tools.sizing.aero_model import (
 from src.tools.electrical.avionics_set import avionics_for_pass, generator_share_w
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
-from src.tools.database.packs import PackLimitError, class_cells, lightest_pack, pinned_pack, rounded_packs
+from src.tools.database.packs import PackLimitError, PackPin, class_cells, held_pack, lightest_pack, rounded_packs
 from src.tools.gear import NOSE_LEG_SHARE, GearGeometry, cuts_nose_leg
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
                                               PropulsionMatchError)
@@ -141,6 +141,7 @@ class _Design:
     built: Optional[BuiltMass] = None  # the fixed as-built mass and pod (kit-fix 5.2; None: the model estimate)
     kit_structure: Optional[KitStructure] = None  # the kit-structure model (later-queue A; None: the generic model)
     pod_pass: Optional[PodPass] = None  # the flat pod held through the mass iteration (None: round, by the weight)
+    pack_pin: Optional[PackPin] = None  # the pack a closure pinned (`packs.held_pack`; None: the lightest is picked)
 
 
 @dataclass(frozen=True)
@@ -476,7 +477,7 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
                   params: dict[str, float], assumptions: DesignAssumptions, efficiencies: PropulsionEfficiencies,
                   match: Optional[PropulsionMatch], pack: Optional[Battery] = None,
                   built: Optional[BuiltMass] = None, kit_structure: Optional[KitStructure] = None,
-                  is_flat: bool = False) -> _Evaluation:
+                  is_flat: bool = False, pack_pin: Optional[PackPin] = None) -> _Evaluation:
     """One sizing pass with the propulsion frozen: re-pick the Reynolds-matched airfoil and re-evaluate its
     cruise/stall polars until airfoil and Re are self-consistent. If it never settles (e.g. flip-flopping across the
     Re = 3e5 boundary), fall back to the visited design with the lowest stall CLmax - the conservative wing.
@@ -491,7 +492,7 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     # ^ the link's draw priced as sizing books it
     avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid", price)
     design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
-                     hardware, pack, built, kit_structure)
+                     hardware, pack, built, kit_structure, pack_pin=pack_pin)
     if is_flat:
         design = replace(design, pod_pass=pod_for_pass(_checked_eval(_seed_mtow_kg(design), design), pack))
     visited: list[_Design] = []
@@ -532,21 +533,23 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
         energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),
     )
-    return context if design.pod_pass is None else replace(
-        context, wiring_kg=lambda match: _wiring_kg(replace(design, match=match), ev.wiring, strict=False),
-        storage_as_bought=True, offered_series=offered_for(design.params, None, ev.mtow_out))
+    pin = design.pack_pin
+    if design.pod_pass is not None:
+        context = replace(context, storage_as_bought=True, offered_series=offered_for(design.params, pin, ev.mtow_out),
+                          wiring_kg=lambda match: _wiring_kg(replace(design, match=match), ev.wiring, strict=False))
+    return context if pin is None else replace(context, offered_series=(pin[1],), pinned_cell=pin[0])
 
 
 def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
                      params: dict[str, float], assumptions: DesignAssumptions,
                      built: Optional[BuiltMass] = None, kit_structure: Optional[KitStructure] = None,
-                     round_pod: bool = False) -> _Evaluation:
+                     round_pod: bool = False, pack_pin: Optional[PackPin] = None) -> _Evaluation:
     """`_size_on` the pod this aircraft gets (`pod_pass.round_pod_reason`): the built mass's kind when there is one, so
     that one closure never mixes the two; else flat, and round again when the flat design sizes past Group 1. A wheeled
     aircraft that closes on the round pod alone keeps it, and its record says why. `round_pod`: round whatever the
     rule says (a closure whose flat design grew past Group 1)."""
     def on(is_flat: bool) -> _Evaluation:
-        return _size_on(req, airframe, propulsion, params, assumptions, built, kit_structure, is_flat)
+        return _size_on(req, airframe, propulsion, params, assumptions, built, kit_structure, is_flat, pack_pin)
 
     if built is not None:
         return on(not built.pod.is_round)
@@ -566,17 +569,17 @@ def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsio
 
 def _size_on(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
              params: dict[str, float], assumptions: DesignAssumptions, built: Optional[BuiltMass],
-             kit_structure: Optional[KitStructure], is_flat: bool) -> _Evaluation:
+             kit_structure: Optional[KitStructure], is_flat: bool, pack_pin: Optional[PackPin] = None) -> _Evaluation:
     """Size with the propulsion matched (spec 6.5): `size_with_matching` re-sizes with each matched record frozen
     until the re-match repeats it within OPERATING_POINT_REL_TOL (rulings K-38/K-39: matched at its own MTOW); the
     evaluation's design carries the record it was sized with."""
     def size_pass(efficiencies: PropulsionEfficiencies, match: Optional[PropulsionMatch]) -> _Evaluation:
         if match is None:  # pass 0 has no matched cell to round (ruling K2)
             return _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, None, built=built,
-                                 kit_structure=kit_structure, is_flat=is_flat)
+                                 kit_structure=kit_structure, is_flat=is_flat, pack_pin=pack_pin)
         result: PackSizing[_Evaluation] = size_with_pack(
             lambda pack: _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, match, pack,
-                                       built, kit_structure, is_flat),
+                                       built, kit_structure, is_flat, pack_pin),
             _pick_pack, lambda ev: ev.mtow_out)
         return replace(result.evaluation, pack_passes=result.passes, pack_notes=result.notes)
 
@@ -593,18 +596,17 @@ def _size_on(req: OperationalRequirements, airframe: Airframe, propulsion: Propu
 def _pick_pack(ev: _Evaluation) -> Battery:
     """The lightest rounded pack at the energy and peak power this sizing needs, over the matched cell's voltage class
     at the matched series count (ruling K3: the bus voltage, and so the matched set, stays valid). For a flat pod the
-    lightest together with its pod (`pod_pass.pack_for_pod`); a closure's pinned pack while it holds
-    (`packs.pinned_pack`)."""
+    lightest together with its pod (`pod_pass.pack_for_pod`); a closure's pinned pack, with a string more only where it
+    no longer holds (`packs.held_pack`)."""
     match: Optional[PropulsionMatch] = ev.design.match
     if match is None:
         raise ValueError("internal: the pack is picked only in a matched pass")
     try:
         needs = (class_cells(match.cell_name), match.series, ev.storage.battery_energy_j, ev.storage.battery_peak_w,
                  ev.design.assumptions)
-        picked = lightest_pack(*needs)[1] if ev.design.pod_pass is None else pack_for_pod(ev, rounded_packs(*needs))
-        pin = None if ev.design.built is None else ev.design.built.pack_pin
-        held = None if pin is None else pinned_pack(pin, *needs[1:])
-        return picked if held is None or held.mass_kg < picked.mass_kg else held
+        if ev.design.pack_pin is not None:
+            return held_pack(ev.design.pack_pin, *needs[1:])
+        return lightest_pack(*needs)[1] if ev.design.pod_pass is None else pack_for_pod(ev, rounded_packs(*needs))
     except PackLimitError as exc:  # no pack of the class holds this energy within the part limit
         raise SizingDivergenceError(str(exc)) from exc
 
@@ -678,15 +680,17 @@ def size_aircraft(
     kit_structure: Optional[KitStructure] = None,
     *,
     round_pod: bool = False,
+    pack_pin: Optional[PackPin] = None,
 ) -> SizingOutput:
     """Converge a design for `req`, with its payload booked once: a named model at its datasheet mass and power,
     Custom at the stated mass and power. `built` (kit-fix 5.2) fixes the as-built structure items and the pod the
     fuselage drag sees; the design is still matched at its own MTOW (K-38). `kit_structure` (later-queue A) books the
     kit-structure model's pod, tail boom and glue (`kit_structure`) instead of the generic estimate. `round_pod`: on
-    the round pod whatever the rule says (`_size_powertrain`)."""
+    the round pod whatever the rule says (`_size_powertrain`). `pack_pin`: the pack a closure pinned, whose series count
+    and voltage class alone are matched (`packs.held_pack`)."""
     payload: Optional[Payload] = booked_payload(req)
     sizing: SizingOutput = _size_booked(sizing_requirements(req, payload), overrides, assumptions, built,
-                                        kit_structure, round_pod)
+                                        kit_structure, round_pod, pack_pin)
     return sizing if payload is None else sizing.model_copy(update={"payload_name": payload.name})
 
 
@@ -697,6 +701,7 @@ def _size_booked(
     built: Optional[BuiltMass] = None,
     kit_structure: Optional[KitStructure] = None,
     round_pod: bool = False,
+    pack_pin: Optional[PackPin] = None,
 ) -> SizingOutput:
     """Size `req` as given. With propulsion "auto", size battery-electric first and fall back
     to series-hybrid when electric diverges or breaks the SRS electric envelope (MTOW/endurance)."""
@@ -704,14 +709,14 @@ def _size_booked(
     airframe: Airframe = select_airframe(req)
     if req.propulsion_type != "auto":
         return _to_output(_size_powertrain(req, airframe, req.propulsion_type, params, assumptions, built,
-                                           kit_structure, round_pod))
+                                           kit_structure, round_pod, pack_pin))
     electric_failure: Optional[SizingDivergenceError] = None
     reason: ChoiceReason = "electric_did_not_close"
     electric_mtow_kg: Optional[float] = None
     tripped: Optional[TrippedLimit] = None
     try:
         electric = _to_output(_size_powertrain(req, airframe, "electric", params, assumptions, built, kit_structure,
-                                               round_pod))
+                                               round_pod, pack_pin))
         electric_mtow_kg = electric.mtow_kg
         if select_propulsion(req, electric.mtow_kg) == "electric":
             return _with_choice(electric, _choice("electric", None, electric_mtow_kg, None))
@@ -724,7 +729,7 @@ def _size_booked(
         logger.info("electric sizing failed (%s); falling back to series-hybrid", exc)
     try:
         hybrid = _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built, kit_structure,
-                                             round_pod))
+                                             round_pod, pack_pin))
     except SizingDivergenceError as exc:
         raise _neither_closes(electric_failure, exc) from (electric_failure or exc)
     return _with_choice(hybrid, _choice("series_hybrid", reason, electric_mtow_kg, tripped))

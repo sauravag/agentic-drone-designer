@@ -78,9 +78,9 @@ def _script(monkeypatch: pytest.MonkeyPatch, g1_first: tuple[Any, Any, Path], li
     s, bom, _ = g1_first
     calls: list[int] = []
 
-    def scripted(_inputs: Any, sized_on: Optional[BuiltMass], _anchor: Optional[float]) -> ClosureState:
+    def scripted(inputs: Any, sized_on: Optional[BuiltMass], _anchor: Optional[float]) -> ClosureState:
         calls.append(1)
-        pinned = sized_on is not None and sized_on.pack_pin is not None
+        pinned = inputs.pack_pin is not None
         pack = settle_on if pinned else (light if len(calls) % 2 else heavy)
         sizing = s.model_copy(update={"battery_pack_name": pack.name})
         return ClosureState(sizing, bom.model_copy(update={"battery": pack}), sized_on,

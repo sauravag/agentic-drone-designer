@@ -123,23 +123,24 @@ def class_cells(cell_name: str) -> tuple[Cell, ...]:
 PackPin = tuple[str, int, int]  # (cell, series, parallel strings)
 
 
-def pinned_pack(pin: PackPin, series: int, energy_j: float, peak_power_w: float,
-                assumptions: DesignAssumptions) -> Optional[Battery]:
-    """The pinned pack (`as_built.closure`: the heavier of a closure's alternating packs) at `series`, when it holds
-    this energy and peak power; None when it does not, or is pinned at another series count."""
+def held_pack(pin: PackPin, series: int, energy_j: float, peak_power_w: float,
+              assumptions: DesignAssumptions) -> Battery:
+    """The pack a closure pinned (`as_built.closure`: the pack that holds the most energy of those its passes took
+    turns between): its cell, its series and its strings, and a string more only where it no longer holds this energy
+    or peak power. ValueError for a match at another series count (the matcher is offered the pin's alone)."""
     cell_name, pinned_series, parallel = pin
     if pinned_series != series:
-        return None
+        raise ValueError(f"the battery is pinned at {pinned_series}S ({cell_name}, {parallel} strings), and the set was "
+                         f"matched at {series}S")
     cell = next(c for c in catalog_rows("cells") if c.name == cell_name)
-    try:
-        needed = build_pack(cell, series, energy_j, peak_power_w, assumptions)
-    except PackLimitError:
-        return None
-    if needed.parallel > parallel:
-        return None
+    needed = build_pack(cell, series, energy_j, peak_power_w, assumptions)
+    if needed.parallel >= parallel:
+        return needed
     capacity_j: float = series * parallel * cell.capacity_wh * WH_TO_J
     held = build_pack(cell, series, capacity_j * (1.0 - 1e-12), peak_power_w, assumptions)
-    return held if held.parallel == parallel else None
+    if held.parallel != parallel:  # the capacity of `parallel` strings is `parallel` strings
+        raise ValueError(f"internal: the pinned {cell_name} {series}S{parallel}P rebuilt as {held.name}")
+    return held
 
 
 def lightest_pack(cells: Sequence[Cell], series: int, energy_j: float, peak_power_w: float,

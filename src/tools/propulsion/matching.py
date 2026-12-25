@@ -107,13 +107,22 @@ def _voltage_classes(context: MatchContext) -> dict[VoltageClass, tuple[Cell, ..
     """Cells grouped by (chemistry, nominal, max voltage): a class fixes every bus voltage of a series count."""
     groups: dict[VoltageClass, tuple[Cell, ...]] = {}
     for cell in catalog_rows("cells"):
-        if context.chemistry is None or cell.chemistry == context.chemistry:
+        if (context.chemistry is None or cell.chemistry == context.chemistry) and _in_pinned_class(context, cell):
             key: VoltageClass = (cell.chemistry, cell.nominal_voltage_v, cell.max_voltage_v)
             groups = {**groups, key: groups.get(key, ()) + (cell,)}
     if not groups:
         wanted: str = f"{context.chemistry} " if context.chemistry is not None else ""
         raise PropulsionMatchError(f"no {wanted}cells in the catalogue to build the pack from")
     return groups
+
+
+def _in_pinned_class(context: MatchContext, cell: Cell) -> bool:
+    """A cell of the pinned cell's voltage class (`MatchContext.pinned_cell`), or any cell without a pin."""
+    if context.pinned_cell is None:
+        return True
+    pinned = next(c for c in catalog_rows("cells") if c.name == context.pinned_cell)
+    return (cell.chemistry, cell.nominal_voltage_v, cell.max_voltage_v) == (
+        pinned.chemistry, pinned.nominal_voltage_v, pinned.max_voltage_v)
 
 
 def _max_series(max_cell_v: float) -> int:
