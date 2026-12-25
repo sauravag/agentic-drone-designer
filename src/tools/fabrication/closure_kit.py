@@ -53,20 +53,46 @@ class ClosureKit:
 
 def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, parts: Sequence[PlacedComponent],
                   settings: FabricationSettings) -> tuple[tuple[PlacedComponent, ...], Optional[str]]:
-    """`parts` and the avionics bay, a gap behind the battery or ahead of it, or right behind the camera. Without the
-    bay where a wing this far from its balance leaves no such place, with NO_BAY_NOTE: the packer finds one, or says
-    that there is none."""
+    """`parts` and the avionics bay, a gap behind the battery or ahead of it, or right behind the camera; else the bay
+    right behind what stands ahead of the battery and the battery moved back behind it, where both still fit the kit
+    (the CAD step balances them anyway). Without the bay where there is no such place, with NO_BAY_NOTE: the packer
+    finds one, or says that there is none."""
     battery_group, bay = components.sliders(sizing, bom)
     battery = next(part for part in parts if part.name == battery_group.name)
     ahead = [part for part in parts if part is not battery and part.x_max < battery.x_min]
     seated, half_m = seat_low(bay, layout.pod, settings), 0.5 * bay.size_m[0] + COMPONENT_GAP_M
     stations = [battery.x_max + half_m, battery.x_min - half_m, *(part.x_max + half_m for part in ahead)]
     for placed in map(seated.at_x, stations):
-        is_clear = all(part.x_max + CLEAR_M <= placed.x_min or placed.x_max + CLEAR_M <= part.x_min for part in parts)
-        if is_clear and fits_kit(placed, layout, settings):
+        if all(_is_clear(placed, part) for part in parts) and fits_kit(placed, layout, settings):
             return (*parts, placed), None
+    moved = _bay_ahead_of_battery(parts, battery, seated, layout, settings)
+    if moved is not None:
+        return moved, None
     logger.warning("%s", NO_BAY_NOTE)
     return tuple(parts), NO_BAY_NOTE
+
+
+def _bay_ahead_of_battery(parts: Sequence[PlacedComponent], battery: PlacedComponent, bay: PlacedComponent,
+                          layout: AircraftLayout,
+                          settings: FabricationSettings) -> Optional[tuple[PlacedComponent, ...]]:
+    """The bay a gap behind a part ahead of the battery, and the battery a gap behind the bay, never further forward;
+    the first such pair that is clear of everything else and fits the kit."""
+    others = [part for part in parts if part is not battery]
+    for start_m in sorted({part.x_max + COMPONENT_GAP_M for part in others if part.x_max < battery.x_max}):
+        placed = bay.at_x(start_m + 0.5 * bay.size_m[0])
+        moved = battery.at_x(placed.x_max + COMPONENT_GAP_M + 0.5 * battery.size_m[0])
+        pair_fits = all(fits_kit(item, layout, settings) for item in (placed, moved))
+        if moved.x_min >= battery.x_min and pair_fits and all(_is_clear(item, part) for item in (placed, moved)
+                                                              for part in others):
+            return (*(moved if part is battery else part for part in parts), placed)
+    return None
+
+
+def _is_clear(a: PlacedComponent, b: PlacedComponent) -> bool:
+    """A gap between the two boxes along some axis: a chin camera under the pod or a pitot tube along its top shares
+    the bay's length without being in its way."""
+    return any(abs(ca - cb) - 0.5 * (sa + sb) >= CLEAR_M
+               for ca, cb, sa, sb in zip(a.center_m, b.center_m, a.size_m, b.size_m))
 
 
 def _choice(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,

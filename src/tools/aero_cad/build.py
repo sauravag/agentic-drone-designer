@@ -25,7 +25,7 @@ from src.tools.aero_cad.cad_packer import (
     pack_layout,
 )
 from src.tools.aero_cad.camera_fit import camera_open_m2
-from src.tools.aero_cad.components import HAND_LAUNCH, payload, required_fuselage_length_m
+from src.tools.aero_cad.components import HAND_LAUNCH, payload, required_fuselage_length_m, with_bom_propeller
 from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, WING_STATION_BOUNDS, WING_STATION_SCAN,
                                        AircraftLayout, layout_from_sizing)
 from src.tools.electrical.ampacity import WiringError
@@ -157,8 +157,11 @@ class _Search:
         self.reasons[type(exc).__name__] = str(exc)
 
     def _layout(self, station: float) -> AircraftLayout:
-        return layout_from_sizing(self.sizing, station, self.min_pod,
-                                  propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
+        """The layout at `station` with the BOM's propeller where the packing puts it (`components.with_bom_propeller`:
+        a blunt nose's on the front of its motor), so that every reader of the layout sees one station."""
+        layout = layout_from_sizing(self.sizing, station, self.min_pod,
+                                    propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
+        return with_bom_propeller(layout, self.bom)
 
     def _clear_station_near(self, station: float) -> Optional[float]:
         """The station nearest `station` (aft first on a tie, within WING_STATION_BOUNDS) whose wing root clears

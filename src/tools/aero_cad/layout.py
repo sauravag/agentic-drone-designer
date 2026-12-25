@@ -10,9 +10,11 @@ import math
 from dataclasses import dataclass
 from typing import Final, Optional
 
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.state import SizingOutput, TailSurface
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, camber_at, load_airfoil
 from src.tools.aero_cad.root_blend import section_at
+from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
     DEFAULT_WING_STATION,
     HTAIL_ASPECT_RATIO,
@@ -311,13 +313,24 @@ def _tail_booms(spec: LayoutSpec, pod: PodShape, tail: tuple[PlacedTailSurface, 
     return (Boom(x_start_m=start, length_m=end - start, diameter_m=diameter, y_m=0.0, z_m=0.0, bore_m=bore),)
 
 
-def _propeller_station(spec: LayoutSpec, tail_booms: tuple[Boom, ...], diameter_m: float) -> PropellerStation:
-    """Nose hub for a tractor; for a boom-end pusher, on the boom axis the motor-mount length behind the boom end."""
+def _matched_motor_length_m(sizing: SizingOutput) -> float:
+    """The matched cruise motor's length; 0 for a record without a match (the mount length's fraction holds then)."""
+    match = sizing.propulsion_match
+    if match is None:
+        return 0.0
+    return next((m.length_m for m in catalog_rows("cruise_motors") if m.name == match.cruise_motor), 0.0)
+
+
+def _propeller_station(spec: LayoutSpec, tail_booms: tuple[Boom, ...], diameter_m: float,
+                       motor_length_m: float = 0.0) -> PropellerStation:
+    """Nose hub for a tractor; for a boom-end pusher, on the boom axis the motor-mount length behind the boom end (at
+    least the motor and the default mount plate, `layouts.pusher_mount_length_m`)."""
     if spec.propeller == "tractor_nose":
         return PropellerStation(x_m=0.0, y_m=0.0, z_m=0.0, is_pusher=False, diameter_m=diameter_m)
     if spec.propeller == "pusher_boom_end":
         boom = tail_booms[0]  # `_tail_booms` always builds a boom-end pusher's boom
-        return PropellerStation(x_m=boom.x_end_m + pusher_mount_length_m(diameter_m), y_m=boom.y_m, z_m=boom.z_m,
+        mount_m = pusher_mount_length_m(diameter_m, motor_length_m, DEFAULT_FABRICATION.sheet_for("plate").thickness_m)
+        return PropellerStation(x_m=boom.x_end_m + mount_m, y_m=boom.y_m, z_m=boom.z_m,
                                 is_pusher=True, diameter_m=diameter_m)
     raise ValueError(f"propeller placement {spec.propeller!r} is not built yet")
 
@@ -360,7 +373,7 @@ def layout_from_sizing(sizing: SizingOutput, wing_station: float = DEFAULT_WING_
     booms, rotors = _vtol_arrangement(sizing, wing, pod.width_m) if is_quad else ((), ())
     return AircraftLayout(
         pod=pod, wing=wing, tail_surfaces=tail, tail_booms=tail_booms,
-        propeller=_propeller_station(spec, tail_booms, propeller_diameter_m),
+        propeller=_propeller_station(spec, tail_booms, propeller_diameter_m, _matched_motor_length_m(sizing)),
         vtol_booms=booms, rotor_positions=rotors, rotor_diameter_m=sizing.rotor_diameter_m if is_quad else 0.0,
         airfoil=sizing.airfoil, wing_station=wing_station, root_thickness_scale=sizing.root_thickness_scale,
     )

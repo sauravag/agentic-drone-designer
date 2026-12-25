@@ -61,7 +61,8 @@ VTAIL_ASPECT_RATIO: Final[float] = 1.5  # height^2 / area of the single fin
 VTAIL_TAPER_RATIO: Final[float] = 0.6
 VTAIL_PAIR_ASPECT_RATIO: Final[float] = 4.0  # V-tail: tip-to-tip span^2 / total area of both panels (spec band 3-6)
 # Boom-end pusher: axial gap from the tail trailing edge to the boom end, and boom end to propeller hub (motor plus
-# its mount), as fractions of the propeller diameter. The mount length covers every catalog outrunner (<= 0.12 D).
+# its mount), as fractions of the propeller diameter. A motor longer than the mount length allows (the QX-MOTOR
+# QAA2814, 36 mm, is 0.142 of a 10 inch propeller) moves the hub back by what it needs (`pusher_mount_length_m`).
 TRACTOR_PROPELLER: Final[str] = "tractor_nose"  # LayoutSpec.propeller of a nose tractor
 PUSHER_TAIL_GAP_FRACTION: Final[float] = 0.10
 PUSHER_MOTOR_MOUNT_FRACTION: Final[float] = 0.15
@@ -137,9 +138,10 @@ def pusher_tail_gap_m(propeller_diameter_m: float) -> float:
     return PUSHER_TAIL_GAP_FRACTION * propeller_diameter_m
 
 
-def pusher_mount_length_m(propeller_diameter_m: float) -> float:
-    """Tail-boom end to propeller hub for a boom-end pusher: the motor and its mount."""
-    return PUSHER_MOTOR_MOUNT_FRACTION * propeller_diameter_m
+def pusher_mount_length_m(propeller_diameter_m: float, motor_length_m: float = 0.0, plate_m: float = 0.0) -> float:
+    """Tail-boom end to propeller hub for a boom-end pusher: the motor and its mount, PUSHER_MOTOR_MOUNT_FRACTION of
+    the propeller, or the motor's own length and its mount plate (`plate_m`) when they are longer (the kit's MP-B)."""
+    return max(PUSHER_MOTOR_MOUNT_FRACTION * propeller_diameter_m, motor_length_m + plate_m)
 
 
 def has_tail_boom(spec: LayoutSpec, boom_start_m: float, boom_end_m: float, fuselage_length_m: float) -> bool:
