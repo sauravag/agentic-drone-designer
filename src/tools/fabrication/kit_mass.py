@@ -27,7 +27,7 @@ from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication.kit import (OVERWRAP_LABEL, CoverKind, CoverSurface, FoamPart, Kit, KitPart, LinearStock,
                                        Strap, TubePart)
-from src.tools.gear import GearGeometry, gear_mass_kg
+from src.tools.gear import GearGeometry, cuts_nose_leg, gear_mass_kg
 
 GLUE_NAME: Final[str] = "glue_hardware"
 GEAR_NAME: Final[str] = "landing_gear"
@@ -166,12 +166,12 @@ def kit_mass_kg(kit: Kit, settings: FabricationSettings) -> float:
 
 
 def residual_gear_item(sizing: SizingOutput, layout: AircraftLayout, gear: GearGeometry) -> mp.MassItem | None:
-    """Landing gear the kit does not cut: the shared gear mass spread over the pod as a solid cylinder (a flat pod: a
-    solid box); none for a gearless design."""
+    """Landing gear the kit does not cut (a blunt nose's leg it does: `gear.cuts_nose_leg`): the shared gear mass spread
+    over the pod as a solid cylinder (a flat pod: a solid box); none for a gearless design."""
     if gear.kind == "none":
         return None
     pod = layout.pod
-    mass = gear_mass_kg(gear, sizing.airframe_topology, sizing.mtow_kg)
+    mass = gear_mass_kg(gear, sizing.airframe_topology, sizing.mtow_kg, nose_leg_cut=cuts_nose_leg(layout.pod))
     centre = (pod.length_m / 2.0, 0.0, 0.0)
     if pod.is_round:
         return mp.cylinder_item(GEAR_NAME, mass, centre, pod.length_m, pod.width_m)

@@ -33,6 +33,7 @@ with K-57).
 """
 
 import functools
+import logging
 import json
 import math
 from dataclasses import astuple, dataclass, field, replace
@@ -67,6 +68,8 @@ from src.tools.sizing.mass_model import pod_shell_kg
 from src.tools.sizing.mission_solver import WIRING_KEY, component_needs, size_aircraft
 from src.tools.sizing.pack_loop import SIZING_BUDGET
 from src.tools.sizing.pod_record import built_pod_fields, cad_pod, joint_record_of, sized_pod
+from src.tools.gear import NOSE_LEG_SHARE, cuts_nose_leg
+from src.tools.sizing.pod_pass import round_pod_reason
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.topology import GROUP2_UPPER_KG
 from src.tools.sizing.wing_seat import least_pod_width_m
@@ -86,6 +89,7 @@ MAX_BUILT_PASSES: Final[int] = 12
 # Custom and g3 each settle in 3 of these passes (host closure, final fix wave), so 6 is twice the slowest.
 POD_FLIGHT_PASSES: Final[int] = 6
 CLOSURE_CACHE_SIZE: Final[int] = 256
+logger = logging.getLogger(__name__)
 MODEL_KEYS: Final[tuple[str, ...]] = ("landing_gear", "wiring")  # K7: sizing's own gear model and wiring estimate
 # The user's "~30 kg" kit extension line (spec decision 2: the user's figure, not a sourced one). Not enabled (K-54:
 # Task 11 skipped; the kit cap stays at the Group 2 line); reported as a margin only.
@@ -187,6 +191,7 @@ class _Inputs:
     assumptions: DesignAssumptions
     settings: FabricationSettings
     db_path: Path
+    round_only: bool = False  # sized on the round pod: the flat design grew past Group 1 (`_close`)
 
 
 @dataclass(frozen=True)
@@ -248,7 +253,9 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
     found = flat_closure_kit(sizing, bom, settings, anchor_m)
     if found.kit is None or found.tube is None:
         return None, found.refusal or "no kit was built"
-    ledger = kit_ledger(found.kit, sizing.empty_mass_breakdown["landing_gear"], sizing.estimated_wiring_kg, settings)
+    gear_kg = sizing.empty_mass_breakdown["landing_gear"]  # sized on a kit: the main legs already (`_with_built`)
+    gear_kg *= 1.0 - NOSE_LEG_SHARE if sized_on is None and cuts_nose_leg(found.pod) else 1.0
+    ledger = kit_ledger(found.kit, gear_kg, sizing.estimated_wiring_kg, settings)
     has_grown = found.pod.height_m > sized_pod(sizing).height_m + POD_DIAMETER_TOLERANCE_M
     least_m = found.pod.height_m if has_grown else 0.0 if sized_on is None else sized_on.least_pod_height_m
     return BuiltMass(ledger, found.pod, anchor_m, wing_joint=found.joint, least_pod_height_m=least_m,
@@ -258,7 +265,8 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
 def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],
            kit: Optional[KitStructure] = None) -> tuple[SizingOutput, SelectedBOM]:
     """`req` sized (on `sized_on`, or on the kit-structure model `kit`) and its BOM."""
-    sizing = size_aircraft(inputs.req, dict(inputs.overrides), inputs.assumptions, _sizing_input(sized_on), kit)
+    sizing = size_aircraft(inputs.req, dict(inputs.overrides), inputs.assumptions, _sizing_input(sized_on), kit,
+                           round_pod=inputs.round_only)
     return sizing, select_bom(inputs.db_path, component_needs(sizing, inputs.req), inputs.assumptions)
 
 
@@ -543,12 +551,27 @@ def _pod_closed(closed: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, bu
     return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, notes)
 
 
+def _past_group_1(inputs: _Inputs, state: ClosureState, number: int) -> Optional[str]:
+    """Why a flat design must close on the round pod after all: it grew past what the flat pod's kit was checked for
+    (`pod_pass.round_pod_reason` on the pass's own weight). Once round, a closure stays round."""
+    if inputs.round_only or sized_pod(state.sizing).is_round:
+        return None
+    reason = round_pod_reason(inputs.req, state.sizing.mtow_kg)
+    return None if reason is None else (f"round pod: with a flat one the closure reached {state.sizing.mtow_kg:.3f} "
+                                        f"kg in pass {number}, past Group 1 ({reason})")
+
+
 def _close(inputs: _Inputs) -> ClosedDesign:
     states: list[ClosureState] = []
     sized_on: Optional[BuiltMass] = None
     anchor_m: Optional[float] = None
     for _ in range(MAX_BUILT_PASSES):
         state = _pass(inputs, sized_on, anchor_m)
+        turned = _past_group_1(inputs, state, len(states) + 1)
+        if turned is not None:
+            logger.warning("%s", turned)
+            closed = _close(replace(inputs, round_only=True))
+            return replace(closed, notes=(*closed.notes, turned))
         states.append(state)
         outcome = _outcome(states)
         if outcome is not None:

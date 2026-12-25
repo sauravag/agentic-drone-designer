@@ -35,6 +35,7 @@ from src.tools.sizing.pack_loop import MAX_PACK_PASSES  # noqa: E402
 from src.tools.sizing.pod_contents import NoPackArrangementError  # noqa: E402
 from src.tools.sizing.pod_record import built_pod, sized_pod, wing_joint_of  # noqa: E402
 from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape  # noqa: E402
+from src.tools.sizing.topology import GROUP1_UPPER_KG  # noqa: E402
 from src.tools.sizing.wing_seat import WingJoint, least_pod_width_m  # noqa: E402
 from tests.reference_designs import CASES, DESIGN_KNOBS, G1_CUSTOM_PAYLOAD, LEVER_END_KNOBS  # noqa: E402
 from tests.round_pods import round_pods  # noqa: E402
@@ -399,3 +400,28 @@ def test_no_reader_uses_the_old_diameter() -> None:
     found = {str(path.relative_to(root)) for path in (root / "src").rglob("*.py")
              if re.search(r"fuselage_diameter_m|built_pod_diameter_m", path.read_text(encoding="utf-8"))}
     assert found <= set(READERS), sorted(found - set(READERS))
+
+
+def test_a_flat_design_past_group_1_in_its_closure_closes_round_and_stays_round(monkeypatch: pytest.MonkeyPatch,
+                                                                               db: Path) -> None:
+    """The flat pod's kit was checked in Group 1 only: a closure whose flat design grows past it starts again on the
+    round pod, and every pass after is round, whatever it weighs then."""
+    flat = sized("g1")
+    with round_pods():
+        round_g1 = size_aircraft(CASES["g1"], DESIGN_KNOBS.get("g1"))
+    heavy = flat.model_copy(update={"mtow_kg": GROUP1_UPPER_KG + 0.5, "dod_group": 2})
+    asked: list[bool] = []
+
+    def scripted(inputs: closure._Inputs, sized_on: object, anchor_m: Optional[float]) -> ClosureState:
+        asked.append(inputs.round_only)
+        bom = select_bom(db, component_needs(round_g1, CASES["g1"]))
+        return ClosureState(round_g1 if inputs.round_only else heavy, bom, None, None, anchor_m, "no kit here")
+    monkeypatch.setattr(closure, "_pass", scripted)
+    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, db))
+    assert asked[0] is False and len(asked) >= 2 and all(asked[1:])
+    assert not sized_pod(heavy).is_round and sized_pod(closed.sizing).is_round
+    assert any("past Group 1" in note and "round pod" in note for note in closed.notes)
+
+
+def test_a_closure_on_the_round_pod_sizes_round() -> None:
+    assert sized_pod(size_aircraft(CASES["g1"], DESIGN_KNOBS.get("g1"), A, round_pod=True)).is_round

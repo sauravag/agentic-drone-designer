@@ -41,7 +41,7 @@ from src.tools.electrical.avionics_set import avionics_for_pass, generator_share
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
 from src.tools.database.packs import PackLimitError, class_cells, lightest_pack, rounded_packs
-from src.tools.gear import GearGeometry
+from src.tools.gear import NOSE_LEG_SHARE, GearGeometry, cuts_nose_leg
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
                                               PropulsionMatchError)
 from src.tools.sizing.built_mass import BuiltMass
@@ -234,11 +234,14 @@ def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass],
                 match: Optional[PropulsionMatch]) -> dict[str, float]:
     """The model breakdown with the built items in place of those keys ("glue_hardware" is added by them). A routed
     wiring item stands only for the set it was routed for (`BuiltMass.wiring_set`); a design matched to another set
-    keeps its own wiring estimate (gust-flutter diagnosis 2026-12-21)."""
+    keeps its own wiring estimate (gust-flutter diagnosis 2026-12-21). A kit that cuts its nose leg leaves the gear the main
+    legs (`gear.NOSE_LEG_SHARE`)."""
     if built is None:
         return breakdown
     other_set = built.wiring_set is not None and match is not None and match.set_key != built.wiring_set
-    return {**breakdown, **{key: mass for key, mass in built.items.items() if not (other_set and key == WIRING_KEY)}}
+    legs = {"landing_gear": (1.0 - NOSE_LEG_SHARE) * breakdown["landing_gear"]} if cuts_nose_leg(built.pod) else {}
+    return {**breakdown, **legs,
+            **{key: mass for key, mass in built.items.items() if not (other_set and key == WIRING_KEY)}}
 
 
 def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[BoomSet, ...]]:
@@ -534,16 +537,18 @@ def _match_context(ev: _Evaluation) -> MatchContext:
 
 def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
                      params: dict[str, float], assumptions: DesignAssumptions,
-                     built: Optional[BuiltMass] = None, kit_structure: Optional[KitStructure] = None) -> _Evaluation:
+                     built: Optional[BuiltMass] = None, kit_structure: Optional[KitStructure] = None,
+                     round_pod: bool = False) -> _Evaluation:
     """`_size_on` the pod this aircraft gets (`pod_pass.round_pod_reason`): the built mass's kind when there is one, so
     that one closure never mixes the two; else flat, and round again when the flat design sizes past Group 1. A wheeled
-    aircraft that closes on the round pod alone keeps it, and its record says why."""
+    aircraft that closes on the round pod alone keeps it, and its record says why. `round_pod`: round whatever the
+    rule says (a closure whose flat design grew past Group 1)."""
     def on(is_flat: bool) -> _Evaluation:
         return _size_on(req, airframe, propulsion, params, assumptions, built, kit_structure, is_flat)
 
     if built is not None:
         return on(not built.pod.is_round)
-    if round_pod_reason(req) is not None:
+    if round_pod or round_pod_reason(req) is not None:
         return on(False)
     try:
         flat: _Evaluation = on(True)
@@ -706,14 +711,17 @@ def size_aircraft(
     assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS,
     built: Optional[BuiltMass] = None,
     kit_structure: Optional[KitStructure] = None,
+    *,
+    round_pod: bool = False,
 ) -> SizingOutput:
     """Converge a design for `req`, with its payload booked once: a named model at its datasheet mass and power,
     Custom at the stated mass and power. `built` (kit-fix 5.2) fixes the as-built structure items and the pod the
     fuselage drag sees; the design is still matched at its own MTOW (K-38). `kit_structure` (later-queue A) books the
-    kit-structure model's pod, tail boom and glue (`kit_structure`) instead of the generic estimate."""
+    kit-structure model's pod, tail boom and glue (`kit_structure`) instead of the generic estimate. `round_pod`: on
+    the round pod whatever the rule says (`_size_powertrain`)."""
     payload: Optional[Payload] = booked_payload(req)
     sizing: SizingOutput = _size_booked(sizing_requirements(req, payload), overrides, assumptions, built,
-                                        kit_structure)
+                                        kit_structure, round_pod)
     return sizing if payload is None else sizing.model_copy(update={"payload_name": payload.name})
 
 
@@ -723,6 +731,7 @@ def _size_booked(
     assumptions: DesignAssumptions,
     built: Optional[BuiltMass] = None,
     kit_structure: Optional[KitStructure] = None,
+    round_pod: bool = False,
 ) -> SizingOutput:
     """Size `req` as given. With propulsion "auto", size battery-electric first and fall back
     to series-hybrid when electric diverges or breaks the SRS electric envelope (MTOW/endurance)."""
@@ -730,13 +739,14 @@ def _size_booked(
     airframe: Airframe = select_airframe(req)
     if req.propulsion_type != "auto":
         return _to_output(_size_powertrain(req, airframe, req.propulsion_type, params, assumptions, built,
-                                           kit_structure))
+                                           kit_structure, round_pod))
     electric_failure: Optional[SizingDivergenceError] = None
     reason: ChoiceReason = "electric_did_not_close"
     electric_mtow_kg: Optional[float] = None
     tripped: Optional[TrippedLimit] = None
     try:
-        electric = _to_output(_size_powertrain(req, airframe, "electric", params, assumptions, built, kit_structure))
+        electric = _to_output(_size_powertrain(req, airframe, "electric", params, assumptions, built, kit_structure,
+                                               round_pod))
         electric_mtow_kg = electric.mtow_kg
         if select_propulsion(req, electric.mtow_kg) == "electric":
             return _with_choice(electric, _choice("electric", None, electric_mtow_kg, None))
@@ -748,7 +758,8 @@ def _size_booked(
         electric_failure = exc
         logger.info("electric sizing failed (%s); falling back to series-hybrid", exc)
     try:
-        hybrid = _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built, kit_structure))
+        hybrid = _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built, kit_structure,
+                                             round_pod))
     except SizingDivergenceError as exc:
         raise _neither_closes(electric_failure, exc) from (electric_failure or exc)
     return _with_choice(hybrid, _choice("series_hybrid", reason, electric_mtow_kg, tripped))

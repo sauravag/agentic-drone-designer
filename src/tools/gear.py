@@ -37,6 +37,10 @@ LEG_GIVE_BASIS: Final[str] = (
     "stand-in, 2026-12-24: how far the main wheels' legs, which the kit does not know, bend up in a firm landing")
 GEAR_FRACTION: Final[Mapping[str, float]] = MappingProxyType(
     {"fixed_wing": 0.04, "quadplane_vtol": 0.015})  # of MTOW, by topology
+NOSE_LEG_SHARE: Final[float] = 1.0 / 3.0
+NOSE_LEG_SHARE_BASIS: Final[str] = (
+    "stand-in, 2026-12-25: GEAR_FRACTION is one figure for three legs of one height, and no split by leg was found, so "
+    "each takes a third. A kit with a blunt nose cuts its own nose leg and books its parts (`nose_extras`)")
 
 
 @dataclass(frozen=True)
@@ -164,13 +168,20 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
                                      GearContact("RIGHT_MAIN", x_main, track, z, False)), height, base)
 
 
-def gear_mass_kg(gear: GearGeometry, airframe_topology: str, mtow_kg: float) -> float:
+def cuts_nose_leg(pod: PodShape) -> bool:
+    """A flat pod's blunt nose: its kit cuts the nose leg and books it by its parts."""
+    return not pod.is_round and pod.has_blunt_nose
+
+
+def gear_mass_kg(gear: GearGeometry, airframe_topology: str, mtow_kg: float, *, nose_leg_cut: bool = False) -> float:
     """Landing-gear mass: GEAR_FRACTION of MTOW for the airframe topology, scaled by the leg height over its base
-    height (so a tractor's mass is unchanged and a taller leg weighs proportionally more); 0 without gear."""
+    height (so a tractor's mass is unchanged and a taller leg weighs proportionally more); 0 without gear. The legs
+    stand on one ground, so each is as tall as the gear. `nose_leg_cut`: the two main legs alone (NOSE_LEG_SHARE)."""
     if airframe_topology not in GEAR_FRACTION:
         raise ValueError(f"unknown airframe topology {airframe_topology!r}; expected one of {sorted(GEAR_FRACTION)}")
     if gear.kind == "none":
         return 0.0
     if gear.base_leg_height_m <= 0:
         raise ValueError(f"a {gear.kind!r} gear needs a positive base_leg_height_m, got {gear.base_leg_height_m}")
-    return GEAR_FRACTION[airframe_topology] * mtow_kg * gear.leg_height_m / gear.base_leg_height_m
+    share: float = 1.0 - NOSE_LEG_SHARE if nose_leg_cut else 1.0
+    return share * GEAR_FRACTION[airframe_topology] * mtow_kg * gear.leg_height_m / gear.base_leg_height_m

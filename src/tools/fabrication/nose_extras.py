@@ -23,7 +23,10 @@ from src.tools.gear import NOSE_COLLAR_M
 
 COWL_KG_M3: Final[float] = 30.0
 COWL_BASIS: Final[str] = "stand-in: soft foam of 30 kg/m3, solid but for what stands in it, 5 mm of air round the motor"
-BOOKED_WIRE_M: Final[float] = 0.006
+NOSE_WHEEL_KG: Final[float] = 0.0043
+NOSE_WHEEL_BASIS: Final[str] = (
+    "stand-in, 2026-12-25: a wheel of 40 x 7 mm sold for small robots weighs 4.3 g (Pololu, its listing at RobotShop); "
+    "no maker's figure for a model aircraft's nose wheel of 40 mm was found")
 SPINNER_M: Final[float] = 0.040
 SPINNER_KG: Final[float] = 0.009
 SPINNER_BASIS: Final[str] = "stand-in: a hollow plastic spinner 40 mm across and 40 mm long, 9 g; no maker's figure"
@@ -69,9 +72,10 @@ def _wire_length_m(wire: bd.Shape, wire_m: float) -> float:
     return float(wire.volume) / (0.25 * math.pi * wire_m**2)
 
 
-def _more_wire_kg(wire: bd.Shape, wire_m: float) -> float:
-    """What a wire weighs over one of BOOKED_WIRE_M, which the landing gear's share of the mass is taken to hold."""
-    return STEEL_KG_M3 * float(wire.volume) * max(0.0, 1.0 - (BOOKED_WIRE_M / wire_m) ** 2)
+def nose_wheel_kg(wire: bd.Shape) -> float:
+    """The wheel and all of its leg's wire: the landing gear's share leaves the nose leg to the kit
+    (`gear.NOSE_LEG_SHARE`)."""
+    return NOSE_WHEEL_KG + STEEL_KG_M3 * float(wire.volume)
 
 
 def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPart]:
@@ -118,7 +122,7 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
                    "thread lock"),
         BoughtPart(SERVO_NAME.replace("_", " "), 0.0, (leg.x_m, 0.0350, 0.0), nose_gear.SERVO_SIZE_M,
                    "1 micro servo for the nose leg, 23 × 12.2 × 27 mm, 1.6 kg cm or more, 9 g"),
-        BoughtPart("nose wheel", _more_wire_kg(solids["wire"], wire_m), (leg.x_m, 0.0, leg.axle_z_m),
+        BoughtPart("nose wheel", nose_wheel_kg(solids["wire"]), (leg.x_m, 0.0, leg.axle_z_m),
                    (0.040, 0.015, 0.040),
                    f"1 nose wheel 40 mm and {wire_m * 1e3:.0f} mm music wire (ASTM A228) for its leg, "
                    f"{_wire_length_m(solids['wire'], wire_m) * 1e3:.0f} mm with its crank and its axle, {turns}; 1 "
