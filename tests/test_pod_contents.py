@@ -25,6 +25,7 @@ from src.tools.database.packs import PackBoxError, build_pack
 from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.aero_model import air_properties, fuselage_drag_area_m2
 from src.tools.sizing.matcher_needs import component_needs
+from src.tools.sizing import pod_contents
 from src.tools.sizing.pod_contents import (ARRANGEMENT_BASIS, KIT_MARGINS, SHELL_FIT_FRACTION, Box,
                                            NoPackArrangementError, PodContents, _grids, best_pod, pack_arrangements,
                                            pod_for, pod_options)
@@ -487,3 +488,11 @@ def test_options_pair_every_pack_with_both_bay_layouts(designs: dict) -> None:
 
 def test_pods_are_flat(designs: dict) -> None:
     assert isinstance(pod_for(G1, True), PodShape) and not pod_for(G1, False).is_round
+
+
+def test_the_pod_for_some_contents_is_worked_out_once() -> None:
+    """Sizing asks for the pod of the same contents thousands of times a run (Task 13a review: 24 thousand calls)."""
+    contents = PodContents((0.10, 0.07, 0.05), (0.09, 0.05, 0.03), None, None, 0.0)
+    pod_contents.pod_for.cache_clear()
+    first = pod_contents.pod_for(contents, True)
+    assert pod_contents.pod_for(contents, True) is first and pod_contents.pod_for.cache_info().hits == 1

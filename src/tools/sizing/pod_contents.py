@@ -17,6 +17,7 @@ and yet more skin, so neither area alone decides. It is an estimate before resiz
 motor, and what a longer pod does to the tail's arm and size, are not in it.
 """
 
+import functools
 import math
 from dataclasses import dataclass
 from itertools import permutations
@@ -118,6 +119,7 @@ KIT_MARGINS: Final[PodMargins] = kit_margins(DEFAULT_FABRICATION)  # the only ma
 
 
 # ----------------------------------------------------------------------------------------- the pod ---
+POD_CACHE_SIZE: Final[int] = 4096
 def _corner_drop_m(room: PodSection, half_width_m: float) -> float:
     """How far the room's rounded corner comes in from its flat floor (or roof) at `half_width_m` from the middle."""
     return room.half_height_m - room.half_height_at(min(half_width_m, room.half_width_m))
@@ -133,6 +135,7 @@ def _settled_height_m(width_m: float, needed: Callable[[PodShape], float]) -> fl
     return height
 
 
+@functools.lru_cache(maxsize=POD_CACHE_SIZE)
 def _kit_section_m(contents: PodContents, min_width_m: float) -> tuple[float, float]:
     """(width, height) of a kit pod, by the default settings' margins (KIT_MARGINS)."""
     side, bottom, top = KIT_MARGINS.side_m, KIT_MARGINS.bottom_m, KIT_MARGINS.top_m
@@ -154,6 +157,7 @@ def _kit_section_m(contents: PodContents, min_width_m: float) -> tuple[float, fl
     return width, _settled_height_m(width, needed)
 
 
+@functools.lru_cache(maxsize=POD_CACHE_SIZE)
 def _shell_section_m(contents: PodContents, min_width_m: float) -> tuple[float, float]:
     """(width, height) of a pod without a kit: every box on the axis (`components.fits_section`)."""
     width: float = max(min_width_m, *(box[1] / SHELL_FIT_FRACTION for box in contents.boxes))
@@ -182,12 +186,14 @@ def _length_m(contents: PodContents, width_m: float, height_m: float, kit_built:
     return (sum(lengths) + gaps * COMPONENT_GAP_M + end_room) / CONSTANT_SECTION_SHARE
 
 
+@functools.lru_cache(maxsize=POD_CACHE_SIZE)
 def pod_for(contents: PodContents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0,
             min_height_m: float = 0.0) -> PodShape:
     """The smallest flat pod that holds the contents, at least `min_width_m` wide and `min_height_m` high.
     `length_factor` lengthens it; one below 1 changes nothing, since the contents would no longer fit. A kit pod always
     takes the default fabrication settings' margins (KIT_MARGINS), not the run's own. A blunt nose makes the pod as
-    much longer as it reaches past NOSE_WITHIN_M, so that what lies behind the firewall keeps its room, the tail boom's root with it."""
+    much longer as it reaches past NOSE_WITHIN_M, so that what lies behind the firewall keeps its room, the tail
+    boom's root with it. Cached on its arguments: sizing asks for the same contents' pod thousands of times."""
     if not (math.isfinite(length_factor) and length_factor > 0.0):
         raise ValueError(f"the pod's length factor must be positive and finite, got {length_factor!r}")
     width, height = (_kit_section_m if kit_built else _shell_section_m)(contents, min_width_m)
