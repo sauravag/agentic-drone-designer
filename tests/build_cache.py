@@ -424,6 +424,10 @@ def cache_from_env(cold: bool) -> Optional[ClosureDiskCache]:
     """The cache this session uses: None when ISR_FORGE_TEST_BUILD_CACHE=0; no reads with `--cold-builds`."""
     if os.environ.get(CACHE_ENV, "1") == "0":
         return None
+    if APP_LOADED_AT_START:  # the digest was taken after the app was imported: it may not be the code that runs
+        log.warning("build cache: off for this session; app code was imported before the digest was taken (%s ...)",
+                    APP_LOADED_AT_START[0])
+        return None
     directory = Path(os.environ.get(CACHE_DIR_ENV, str(REPO_ROOT / ".cache" / "test-builds")))
     return ClosureDiskCache(directory, reads=not cold, source=START_DIGEST, mtimes=START_MTIMES)
 

@@ -313,6 +313,14 @@ def test_the_digest_is_taken_before_the_app_is_imported() -> None:
     assert build_cache.APP_LOADED_AT_START == ()
 
 
+def test_app_code_loaded_before_the_digest_turns_the_cache_off(monkeypatch: pytest.MonkeyPatch,
+                                                              caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.delenv(CACHE_ENV, raising=False)
+    monkeypatch.setattr(build_cache, "APP_LOADED_AT_START", ("src", "src.tools"))
+    with caplog.at_level(logging.WARNING, logger=build_cache.log.name):
+        assert cache_from_env(cold=False) is None
+    assert [r.getMessage() for r in caplog.records if "imported before" in r.getMessage()]
+
 
 # -------------------------------------------------------------------- what the guard sees in place (review 2) ---
 @pytest.fixture()
