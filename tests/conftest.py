@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Final, Iterator, Optional
 import pytest
 
 # First, before any app module: the closure cache takes the code's digest as it imports (tests/build_cache.py).
-from tests.build_cache import COLD_OPTION, ClosureDiskCache, cache_from_env
+from tests.build_cache import COLD_OPTION, ClosureDiskCache, cache_from_env, summarise
 
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
@@ -35,6 +35,8 @@ if TYPE_CHECKING:  # the kit fixtures need build123d; sizing-only tests must col
     from src.tools.fabrication.tubes import SparPlan
 
 BUILD_CACHE: Final = pytest.StashKey[Optional[ClosureDiskCache]]()
+WORKER_COUNTERS_STASH: Final = pytest.StashKey[list[dict[str, Any]]]()  # the controller's: one entry per worker
+WORKER_COUNTERS: Final[str] = "closure_cache_counters"  # the key in a worker's `workeroutput`
 
 
 # ---------------------------------------------------------------------------- the closures' disk cache ---
@@ -68,11 +70,29 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             cache.call_ended()
 
 
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any, error: Any) -> None:
+    """xdist controller: keep each worker's cache counters (the worker hands them over in `workeroutput`)."""
+    counters = getattr(node, "workeroutput", {}).get(WORKER_COUNTERS)
+    if counters is not None:
+        node.config.stash[WORKER_COUNTERS_STASH] = [*node.config.stash.get(WORKER_COUNTERS_STASH, []), counters]
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """xdist worker: hand the cache's counters to the controller."""
+    cache = session.config.stash.get(BUILD_CACHE, None)
+    output = getattr(session.config, "workeroutput", None)
+    if cache is not None and output is not None:
+        output[WORKER_COUNTERS] = cache.counters()
+
+
 def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
     cache = config.stash.get(BUILD_CACHE, None)
-    line = cache.summary() if cache is not None else None
+    workers = config.stash.get(WORKER_COUNTERS_STASH, None)
+    counters = workers if workers is not None else ([cache.counters()] if cache is not None else [])
+    line = summarise(counters)
     if line is not None:
-        terminalreporter.write_line(line, yellow=cache.off_reason is not None or cache.code_moved_live > 0)
+        terminalreporter.write_line(line, yellow="OFF" in line)
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:

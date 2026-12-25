@@ -367,6 +367,31 @@ def test_the_summary_says_apart_that_the_code_moved(tmp_path: Path) -> None:
     assert session.summary().endswith("OFF from the moment src/ or data/ changed: 1 closed live because the code moved")
 
 
+def _counters(**changes: object) -> dict:
+    return {"hits": 0, "writes": 0, "bypassed": 0, "code_moved_live": 0, "code_moved": False, "off_reason": None,
+            "directory": "/store", **changes}
+
+
+def test_the_workers_counters_are_summed_into_one_line() -> None:
+    line = build_cache.summarise([_counters(hits=2, writes=1, bypassed=3), _counters(hits=1, bypassed=1),
+                                  _counters()])
+    assert line == "closure cache: 3 read, 1 stored, 4 closed live under a patch (/store)"
+
+
+def test_a_worker_that_went_off_is_named_in_the_summed_line() -> None:
+    line = build_cache.summarise([_counters(hits=2), _counters(off_reason="app code was imported early"),
+                                  _counters(code_moved=True, code_moved_live=4, hits=1)])
+    assert line is not None and line.startswith("closure cache: 3 read, 0 stored, 0 closed live under a patch")
+    assert "OFF from the moment src/ or data/ changed: 4 closed live because the code moved" in line
+    assert "OFF for the whole run in 1 of 3 workers (app code was imported early)" in line
+
+
+def test_every_worker_off_gives_the_off_line_and_no_workers_gives_none() -> None:
+    line = build_cache.summarise([_counters(off_reason="early"), _counters(off_reason="early")])
+    assert line == "closure cache: OFF for this run (early); every closure was closed live"
+    assert build_cache.summarise([]) is None and build_cache.summarise([_counters()]) is None
+
+
 def test_a_cache_that_did_nothing_says_nothing(tmp_path: Path) -> None:
     assert _cache(tmp_path / "store", _tree(tmp_path / "repo")).summary() is None
 

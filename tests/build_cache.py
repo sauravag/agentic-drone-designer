@@ -373,19 +373,15 @@ class ClosureDiskCache:
         except OSError:  # a file removed between the listing and the read
             return False
 
+    def counters(self) -> dict[str, Any]:
+        """What this session's cache did, as plain data (a worker hands it to the controller)."""
+        return {"hits": self.hits, "writes": self.writes, "bypassed": self.bypassed,
+                "code_moved_live": self.code_moved_live, "code_moved": self._code_moved,
+                "off_reason": self.off_reason, "directory": str(self.directory)}
+
     def summary(self) -> Optional[str]:
-        """The run's closing line: what the cache did, and, said apart, when it lost its speed-up (off for the
-        session, or off from the moment the code changed). None when it did and lost nothing."""
-        if self.off_reason is not None:
-            return f"closure cache: OFF for this run ({self.off_reason}); every closure was closed live"
-        if not (self.hits or self.writes or self.bypassed or self.code_moved_live or self._code_moved):
-            return None
-        line = (f"closure cache: {self.hits} read, {self.writes} stored, "
-                f"{self.bypassed} closed live under a patch ({self.directory})")
-        if self._code_moved:
-            line += (f"; OFF from the moment src/ or data/ changed: {self.code_moved_live} closed live "
-                     "because the code moved")
-        return line
+        """The run's closing line (see `summarise`)."""
+        return summarise([self.counters()])
 
     def key(self, inputs: Any, version: int, pods: str) -> str:
         text = json.dumps({"format": FORMAT, "source": self._source, "pods": pods, "env": _environment(),
@@ -450,6 +446,28 @@ class ClosureDiskCache:
             return closed
         self.writes += 1
         return closed
+
+
+def summarise(counters: list[dict[str, Any]]) -> Optional[str]:
+    """The closing line for one session's `counters()`, or the sum of every worker's: what the cache did and, said
+    apart, when it lost its speed-up (off for the whole run, or from the moment the code changed). None when the
+    cache did nothing and lost nothing."""
+    off = [c for c in counters if c["off_reason"] is not None]
+    reasons = "; ".join(sorted({c["off_reason"] for c in off}))
+    if counters and len(off) == len(counters):
+        return f"closure cache: OFF for this run ({reasons}); every closure was closed live"
+    total = {k: sum(c[k] for c in counters) for k in ("hits", "writes", "bypassed", "code_moved_live")}
+    moved = any(c["code_moved"] for c in counters)
+    if not (any(total.values()) or moved):
+        return None
+    line = (f"closure cache: {total['hits']} read, {total['writes']} stored, "
+            f"{total['bypassed']} closed live under a patch ({counters[0]['directory']})")
+    if moved:
+        line += (f"; OFF from the moment src/ or data/ changed: {total['code_moved_live']} closed live "
+                 "because the code moved")
+    if off:
+        line += f"; OFF for the whole run in {len(off)} of {len(counters)} workers ({reasons})"
+    return line
 
 
 def cache_from_env(cold: bool) -> Optional[ClosureDiskCache]:
