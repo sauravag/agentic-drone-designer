@@ -127,8 +127,9 @@ def test_nothing_in_the_nose_keeps_the_kit_from_being_ready(case: str) -> None:
     assert p.kit.side_plates.is_ready, p.kit.side_plates.fault
 
 
-# Task 13a review: 0.110 and 0.111 before the nose leg's wire and wheel were booked at the nose (each leg once)
-@pytest.mark.parametrize("case, margin", [("g1", 0.129), ("g1_vtail", 0.120)])
+# Task 13a review: 0.110 and 0.111 before the nose leg's wire and wheel were booked at the nose (each leg once); 0.129
+# and 0.120 before Task 13d's lighter spring, seats and trays
+@pytest.mark.parametrize("case, margin", [("g1", 0.117), ("g1_vtail", 0.110)])
 def test_it_balances_by_the_codes_own_neutral_point(case: str, margin: float) -> None:
     result = packed(case).result
     assert result.is_balanced and result.static_margin == pytest.approx(margin, abs=0.006)
@@ -390,7 +391,7 @@ def test_the_springs_peak_is_that_of_a_plain_spring_in_the_legs_travel(case: str
     assert packed(case).result.mass.mass_kg + 0.095 * mains < heavy < packed(case).result.mass.mass_kg + 0.180 * mains
     assert loads.stop_ms2 >= 2.1336**2 / 0.030
     # As wound: k = G d^4 / (8 D^3 n), and it fits between the block and the collar.
-    assert spring.rate_n_m == pytest.approx(79e9 * spring.wire_m**4 / (8.0 * 0.045**3 * spring.turns))
+    assert spring.rate_n_m == pytest.approx(79e9 * spring.wire_m**4 / (8.0 * spring.coil_m**3 * spring.turns))
     assert (spring.turns + 1.5) * spring.wire_m + travel < spring.free_m - 0.001 <= 0.062
 
 

@@ -3,7 +3,7 @@ drawn and checked with (`nose_leg_parts`, `nose_leg_strength`)."""
 
 import math
 
-from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, SEAT_M, UPPER_BLOCK_M,
+from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, UPPER_BLOCK_M,
                                           UPPER_SEAT_M, NoseLeg)
 from src.tools.fabrication import nose_leg_parts as parts
 from src.tools.fabrication import nose_leg_strength as strength
@@ -36,7 +36,7 @@ def _collar(collar_from_top_m: float) -> str:
             "for steel, both parts bright, the gap filled all round")
 
 
-def _blocks(leg: NoseLeg, wire_m: float) -> str:
+def _blocks(leg: NoseLeg, spring: LegSpring, wire_m: float) -> str:
     deep = 2.0 * (leg.front_m - leg.x_m)
     slot = f"{_mm(2.0 * parts.SLOT_M[1])} mm wide and {_mm(0.5 * deep + parts.SLOT_M[0])} mm deep"
     notch = f"{_mm(2.0 * parts.NOTCH_M[1])} mm wide and {_mm(0.5 * deep - parts.NOTCH_M[0], 1)} mm deep"
@@ -44,7 +44,7 @@ def _blocks(leg: NoseLeg, wire_m: float) -> str:
     bushing = strength.BUSHINGS[wire_m]
     cut = ("" if not parts.is_flange_cut(wire_m) else
            " In the lower block cut the flange off flush with the notch, or the steering pin runs into it.")
-    ring, bore, high = strength.SEAT_RING_M
+    ring, bore, high = spring.ring_m
     return (f"(3) Cut two nylon blocks, {_mm(BLOCK_WIDTH_M)} mm wide and {_mm(deep)} mm deep, the lower "
             f"{_mm(LOWER_BLOCK_M)} and the upper {_mm(UPPER_BLOCK_M)} mm high. Drill them right through "
             f"{_mm(2.0 * parts.CLEAR_M)} mm wider than the wire: it must touch nothing but its two bushings, igus "
@@ -55,13 +55,14 @@ def _blocks(leg: NoseLeg, wire_m: float) -> str:
             f"across and {_mm(strength.FLANGE_M)} mm deep (measure it), and press the bushings in flush. The lower "
             "block gets a slot for the arm from its front, "
             f"{slot}, {_mm(ARM_M[0])} to {_mm(ARM_M[1])} mm above its foot, and in the middle of its front a notch "
-            f"{notch} for the pin, over its whole height.{cut} Screw the upper seat under it, a disc {_mm(SEAT_M)} mm "
+            f"{notch} for the pin, over its whole height.{cut} Screw the upper seat under it, a disc "
+            f"{_mm(spring.seat_m, 1)} mm "
             f"across and {_mm(UPPER_SEAT_M)} mm thick with a hole of {_mm(wire_m + 2.0 * parts.CLEAR_M, 1)} mm for the "
             "wire, which must not touch it, with two M3 x 8 countersunk screws flush with the disc, 11 mm to "
             f"either side of the wire. The disc has a slot 10 x {_mm(parts.SEAT_SLOT_M[1] - parts.SEAT_SLOT_M[0], 1)} "
             f"mm, its middle {pin_at} mm ahead of the wire's, under the notch. Roughen both seats and the two rings, "
-            f"{_mm(ring)} "
-            f"mm across, {_mm(bore)} mm inside and {_mm(high)} mm high, and glue a ring with epoxy in the middle of "
+            f"{_mm(ring, 1)} "
+            f"mm across, {_mm(bore, 1)} mm inside and {_mm(high)} mm high, and glue a ring with epoxy in the middle of "
             "each seat, on the side of the spring: they keep the coil in its place. The arm is "
             f"{_mm(ARM_M[1] - ARM_M[0])} mm thick, {_mm(2.0 * parts.ARM_HALF_M)} mm wide and {_mm(parts.ARM_TIP_M)} mm "
             "long from the wire's middle, and turns freely on the wire. Its holes for the pin and the rod are "
@@ -70,10 +71,10 @@ def _blocks(leg: NoseLeg, wire_m: float) -> str:
 
 
 def _spring(leg: NoseLeg, spring: LegSpring, wire_m: float) -> str:
-    return (f"(4) From above slide on the wire: the lower seat, a disc {_mm(SEAT_M)} mm across and "
+    return (f"(4) From above slide on the wire: the lower seat, a disc {_mm(spring.seat_m, 1)} mm across and "
             f"{_mm(LOWER_SEAT_M)} mm thick with a hole of {_mm(wire_m + 2.0 * parts.FIT_M, 1)} mm, which lies loose "
             f"on the collar, its ring up; the spring, its ends ground flat, wire {_mm(spring.wire_m, 1)} "
-            f"mm, coil {_mm(strength.SPRING_COIL_M)} mm from wire middle to wire middle, {spring.turns:.1f} turns that "
+            f"mm, coil {_mm(spring.coil_m, 1)} mm from wire middle to wire middle, {spring.turns:.1f} turns that "
             f"give, {_mm(spring.free_m)} mm long, {spring.rate_n_m / 1e3:.1f} N/mm, {_mm(leg.travel_m)} mm of travel, "
             f"{spring.peak_n:.0f} N at the end of it; the lower block with the arm in its slot; the steering clamp; "
             "the upper block")
@@ -102,7 +103,8 @@ def leg_words(leg: NoseLeg, spring: LegSpring, wire_m: float, drag_share: float)
     risen, locks = strength.friction_rise(leg, drag_share)
     collar = leg.top_m - leg.travel_m - (leg.foot_m - UPPER_SEAT_M - spring.free_m + strength.PRELOAD_M
                                         - LOWER_SEAT_M)
-    steps = (_wire(leg, wire_m, collar + NOSE_COLLAR_M), _collar(collar), _blocks(leg, wire_m), _spring(leg, spring, wire_m),
+    steps = (_wire(leg, wire_m, collar + NOSE_COLLAR_M), _collar(collar), _blocks(leg, spring, wire_m),
+             _spring(leg, spring, wire_m),
              _fitting(leg))
     return (f" The nose wheel's leg, {_mm(leg.x_m)} mm behind the front of the cowl. {'. '.join(steps)}. Polish the "
             "wire where it slides with fine emery cloth, and grease it lightly. The bushings' maker gives a friction "

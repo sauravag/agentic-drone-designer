@@ -46,7 +46,7 @@ BUSHING_MIDDLE_M: Final[float] = 0.00275  # half of 5 and 6 mm (`nose_leg_streng
 BLOCK_BASIS: Final[str] = (
     "design choices, 2026-12-24: two nylon blocks made for this leg, 30 mm wide and 20 mm deep, drilled for the "
     "wire. No bought part is behind them")
-SEAT_M: Final[float] = 0.050  # across the two discs that the coil stands between, 45 mm and its wire
+SEAT_M: Final[float] = 0.050  # across the widest discs a coil stands between (`LegSpring.seat_m`): the room kept
 UPPER_SEAT_M, LOWER_SEAT_M = NOSE_SEATS_M
 CRANK_REACH_M: Final[float] = 0.026  # from the wire's line to the outside of the thickest wire beside the tyre
 WIRE_MOST_M: Final[float] = 0.007  # the thickest wire a leg can get (`nose_leg_strength`)

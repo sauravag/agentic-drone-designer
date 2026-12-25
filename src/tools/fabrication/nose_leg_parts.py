@@ -14,13 +14,12 @@ from typing import Final, Mapping, Sequence
 
 import build123d as bd
 
-from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, DRIVER_M, LOWER_BLOCK_M, LOWER_SEAT_M, SEAT_M,
-                                          UPPER_BLOCK_M, UPPER_SEAT_M, NoseLeg)
+from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, DRIVER_M, LOWER_BLOCK_M, LOWER_SEAT_M, UPPER_BLOCK_M,
+                                          UPPER_SEAT_M, NoseLeg)
 from src.tools.fabrication.joint_scene import common_m3
 from src.tools.fabrication.nose_leg_strength import (BUSHINGS, COLLAR_M, FLANGE_M, PIN_AT_M, PIN_M, PRELOAD_M,
-                                                     SEAT_RING_M,
-                                                     SPRING_COIL_M, WHEEL_HALF_M, ring_slack_m, seat_shift_m,
-                                                     LegSpring, bend_radius_m, wheel_beside_m)
+                                                     WHEEL_HALF_M, ring_slack_m, seat_shift_m, LegSpring,
+                                                     bend_radius_m, wheel_beside_m)
 from src.tools.gear import NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_WHEEL_DIAMETER_M
 
 Aside = tuple[float, float]
@@ -80,8 +79,13 @@ def _wire(leg: NoseLeg, wire_m: float) -> bd.Shape:
                     path=path)
 
 
-def _ring(z0_m: float) -> bd.Shape:
-    across, bore, high = SEAT_RING_M
+def seat_m(spring: LegSpring) -> float:
+    """Across the two discs the coil stands between."""
+    return spring.seat_m
+
+
+def _ring(spring: LegSpring, z0_m: float) -> bd.Shape:
+    across, bore, high = spring.ring_m
     return _bar(0.5 * across, z0_m, z0_m + high) - _bar(0.5 * bore, z0_m - 0.01, z0_m + high + 0.01)
 
 
@@ -100,7 +104,7 @@ def _bushing(wire_m: float, end_m: float, way: float) -> bd.Shape:
     return body + flange - _bar(0.5 * wire_m + 0.5 * FIT_M, end_m - 0.02, end_m + 0.02)
 
 
-def _fixed(leg: NoseLeg, wire_m: float) -> dict[str, bd.Shape]:
+def _fixed(leg: NoseLeg, spring: LegSpring, wire_m: float) -> dict[str, bd.Shape]:
     bore_m = 0.5 * wire_m + CLEAR_M  # the wire touches the bushings only
     deep, wide, foot = leg.front_m - leg.x_m, 0.5 * BLOCK_WIDTH_M, leg.foot_m
     top = foot + LOWER_BLOCK_M
@@ -112,10 +116,10 @@ def _fixed(leg: NoseLeg, wire_m: float) -> dict[str, bd.Shape]:
     upper = _brick((-deep, deep), (-wide, wide), (leg.upper_foot_m, end)) - _bar(bore_m, leg.upper_foot_m - 0.01,
                                                                                end + 0.01)
     low, high = _bushing(wire_m, foot, 1.0), _bushing(wire_m, end, -1.0)
-    seat = _bar(0.5 * SEAT_M, foot - UPPER_SEAT_M, foot) - _bar(bore_m, foot - 0.01, foot + 0.01)
+    seat = _bar(0.5 * seat_m(spring), foot - UPPER_SEAT_M, foot) - _bar(bore_m, foot - 0.01, foot + 0.01)
     seat -= _brick((-SEAT_SLOT_M[1], -SEAT_SLOT_M[0]), (-NOTCH_M[1], NOTCH_M[1]), (foot - 0.01, foot + 0.01))
     return {"lower block": lower - low, "upper block": upper - high, "lower bushing": low, "upper bushing": high,
-            "upper seat": seat, "upper ring": _ring(foot - UPPER_SEAT_M - SEAT_RING_M[2])}
+            "upper seat": seat, "upper ring": _ring(spring, foot - UPPER_SEAT_M - spring.ring_m[2])}
 
 
 def leg_solids(leg: NoseLeg, spring: LegSpring, wire_m: float, up_m: float = 0.0,
@@ -125,7 +129,7 @@ def leg_solids(leg: NoseLeg, spring: LegSpring, wire_m: float, up_m: float = 0.0
     bore, foot = 0.5 * wire_m + FIT_M, leg.foot_m
     under = foot - UPPER_SEAT_M  # where the coil's upper end lies
     low = under - spring.free_m + PRELOAD_M
-    seat = _bar(0.5 * SEAT_M, low - LOWER_SEAT_M, low) - _bar(bore, low - 0.01, low + 0.01)
+    seat = _bar(0.5 * seat_m(spring), low - LOWER_SEAT_M, low) - _bar(bore, low - 0.01, low + 0.01)
     held = low - LOWER_SEAT_M
     wire = _wire(leg, wire_m)
     collar = _bar(COLLAR_M, held - NOSE_COLLAR_M, held) - _bar(0.5 * wire_m, held - 0.02, held + 0.01)
@@ -144,14 +148,14 @@ def leg_solids(leg: NoseLeg, spring: LegSpring, wire_m: float, up_m: float = 0.0
     turn = bd.Rotation(0.0, 0.0, turn_deg)
     moving = {"wire": wire, "clamp": clamp, "pin": pin, "wheel": wheel}
     placed = {name: bd.Location((leg.x_m, 0.0, up_m)) * turn * solid for name, solid in moving.items()}
-    for name, solid in (("collar", collar), ("lower seat", seat), ("lower ring", _ring(low))):
+    for name, solid in (("collar", collar), ("lower seat", seat), ("lower ring", _ring(spring, low))):
         placed[name] = bd.Location((leg.x_m + low_m[0], low_m[1], up_m)) * solid
     placed["arm"] = bd.Location((leg.x_m, 0.0, 0.0)) * turn * arm
     coil_z = (low + up_m, under)
-    coil = _bar(0.5 * (SPRING_COIL_M + spring.wire_m), *coil_z) - _bar(
-        0.5 * (SPRING_COIL_M - spring.wire_m), coil_z[0] - 0.01, coil_z[1] + 0.01)
+    coil = _bar(0.5 * (spring.coil_m + spring.wire_m), *coil_z) - _bar(
+        0.5 * (spring.coil_m - spring.wire_m), coil_z[0] - 0.01, coil_z[1] + 0.01)
     placed["spring"] = bd.Location((leg.x_m + coil_m[0], coil_m[1], 0.0)) * coil
-    return {**placed, **{name: bd.Location((leg.x_m, 0.0, 0.0)) * solid for name, solid in _fixed(leg, wire_m).items()}}
+    return {**placed, **{name: bd.Location((leg.x_m, 0.0, 0.0)) * solid for name, solid in _fixed(leg, spring, wire_m).items()}}
 
 
 def _touching(one: bd.Shape, other: bd.Shape) -> bool:
@@ -163,7 +167,7 @@ def _touching(one: bd.Shape, other: bd.Shape) -> bool:
 
 
 def _rest_faults(parts: Mapping[str, bd.Shape], spring: LegSpring) -> list[str]:
-    end_m2, said = math.pi * SPRING_COIL_M * spring.wire_m, []
+    end_m2, said = math.pi * spring.coil_m * spring.wire_m, []
     for name, step in (("upper seat", STEP_M), ("lower seat", -STEP_M)):
         rests_m2 = common_m3(parts["spring"].moved(bd.Location((0.0, 0.0, step))), parts[name]) / STEP_M
         if rests_m2 < LEAST_REST * end_m2:

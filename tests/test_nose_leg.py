@@ -50,8 +50,8 @@ def test_the_coil_rests_on_both_seats_and_touches_nothing_else(case: str, up_m: 
     p, parts, spring = packed(case), _parts(case, up_m), _loads(case).spring
     coil, wire = parts["spring"], spring.wire_m
     box = coil.bounding_box()
-    assert box.size.Z == pytest.approx(spring.free_m - 0.001 - up_m) and box.size.X == pytest.approx(0.045 + wire)
-    ring_m2 = math.pi * 0.045 * wire
+    assert box.size.Z == pytest.approx(spring.free_m - 0.001 - up_m) and box.size.X == pytest.approx(spring.coil_m + wire)
+    ring_m2 = math.pi * spring.coil_m * wire
     for seat, step in (("upper seat", 1e-5), ("lower seat", -1e-5)):
         pressed_m2 = common_m3(coil.moved(bd.Location((0.0, 0.0, step))), parts[seat]) / 1e-5
         assert pressed_m2 == pytest.approx(ring_m2, rel=0.01), seat
@@ -91,7 +91,7 @@ def test_a_coil_with_nothing_to_stand_on_or_in_the_way_is_named(
     p = packed("g1")
     layout = components.with_bom_propeller(p.layout, p.bom)
     assert p.kit.nose.fault is None
-    monkeypatch.setattr(nose_leg_parts, "SEAT_M", 0.036)
+    monkeypatch.setattr(nose_leg_parts, "seat_m", lambda _: 0.036)
     kit = nose_checks.with_nose(p.kit, p.sizing, layout, p.result.components, S)
     assert "the nose leg's spring does not rest on its upper seat" in kit.nose.fault
     monkeypatch.undo()
@@ -108,19 +108,20 @@ def test_seats_collar_and_spring_are_parts_with_mass_and_size(case: str) -> None
                         ("spring collar", "collar")):
         item, size = bought[label], solids[name].bounding_box().size
         assert item.mass_kg > 0.001 and item.size_m == pytest.approx((size.X, size.Y, size.Z), abs=1e-6)
-    assert "50 mm" in bought["upper spring seat"].words and "50 mm" in bought["lower spring seat"].words
+    across = f"{_loads(case).spring.seat_m * 1e3:.1f} mm"  # the coil and its wire, and 0.6 mm to either side
+    assert across in bought["upper spring seat"].words and across in bought["lower spring seat"].words
     assert "5754" in bought["lower spring seat"].words and "slot" in bought["upper spring seat"].words
-    for word in ("upper seat", "lower seat", "collar", "50 mm"):
+    for word in ("upper seat", "lower seat", "collar", across):
         assert word in _sheet(case)
 
 
 @pytest.mark.parametrize("case", CASES)
 def test_the_seats_bending_by_hand(case: str) -> None:
-    """A strip of the disc as wide as the edge it hangs over, the coil's push at 22.5 mm: over the collar, 14 mm across,
-    and over the block's front edge, 10 mm from the wire."""
-    push = 1.5 * _loads(case).spring.peak_n
-    lower = 6.0 * push * (0.0225 - 0.007) / (2.0 * math.pi * 0.007) / 0.003**2 / 130e6
-    upper = 6.0 * push * (0.0225 - 0.010) / (2.0 * math.pi * 0.010) / 0.002**2 / 130e6
+    """A strip of the disc as wide as the edge it hangs over, the coil's push at half its coil: over the collar, 14 mm
+    across, and over the block's front edge, 10 mm from the wire."""
+    push, coil = 1.5 * _loads(case).spring.peak_n, 0.5 * _loads(case).spring.coil_m
+    lower = 6.0 * push * (coil - 0.007) / (2.0 * math.pi * 0.007) / 0.003**2 / 130e6
+    upper = 6.0 * push * (coil - 0.010) / (2.0 * math.pi * 0.010) / 0.002**2 / 130e6
     assert _check(case, "the lower seat of the nose leg's spring bent") == pytest.approx(lower, rel=0.02)
     assert _check(case, "the upper seat of the nose leg's spring bent") == pytest.approx(upper, rel=0.02)
     assert max(lower, upper) < 1.0
@@ -290,7 +291,10 @@ def test_the_sheet_gives_every_size_that_the_leg_is_drawn_with(case: str) -> Non
 
 
 # ------------------------------------------------------------------ round 3: rings, preload, camera, bushings ---
-SLACK_M = 0.5 * 0.045 - 0.5 * 0.0038 - 0.020  # from the 40 mm ring to the inside of the coil
+def _slack_m(case: str) -> float:
+    """From the ring to the inside of the coil."""
+    spring = _loads(case).spring
+    return 0.5 * (spring.coil_m - spring.wire_m - spring.ring_m[0])
 
 
 def _aside(case: str, up_m: float, coil_m: tuple[float, float], low_m: tuple[float, float]) -> dict[str, bd.Shape]:
@@ -302,18 +306,19 @@ def _aside(case: str, up_m: float, coil_m: tuple[float, float], low_m: tuple[flo
 @pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("up_m", [0.0, 0.0175, TRAVEL_M])
 def test_a_ring_on_each_disc_keeps_the_coil_on_it(case: str, up_m: float) -> None:
-    for aside in ((SLACK_M, 0.0), (-SLACK_M, 0.0), (0.0, SLACK_M), (0.0, -SLACK_M)):
+    slack = _slack_m(case)
+    for aside in ((slack, 0.0), (-slack, 0.0), (0.0, slack), (0.0, -slack)):
         held = _aside(case, up_m, tuple(0.99 * a for a in aside), (0.0, 0.0))
         for name in ("upper ring", "lower ring"):
             size = held[name].bounding_box().size
-            assert (size.X, size.Z) == pytest.approx((0.040, 0.003))
+            assert (size.X, size.Z) == pytest.approx((_loads(case).spring.ring_m[0], 0.003))
             assert common_m3(held["spring"], held[name]) < 1e-13
             assert common_m3(held["pin"], held[name]) < 1e-13
         further = _aside(case, up_m, tuple(1.5 * a for a in aside), (0.0, 0.0))
         assert all(common_m3(further["spring"], further[name]) > 1e-10 for name in ("upper ring", "lower ring"))
         for seat, step in (("upper seat", 1e-5), ("lower seat", -1e-5)):
             pressed_m2 = common_m3(held["spring"].moved(bd.Location((0.0, 0.0, step))), held[seat]) / 1e-5
-            assert pressed_m2 > 0.98 * math.pi * 0.045 * _loads(case).spring.wire_m
+            assert pressed_m2 > 0.98 * math.pi * _loads(case).spring.coil_m * _loads(case).spring.wire_m
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -338,7 +343,7 @@ def test_coil_and_disc_at_their_worst_stay_3_mm_off_the_camera(case: str, up_m: 
     camera = _box(p.part("payload"))
     assert p.part("payload").x_min == pytest.approx(0.080)
     shift = strength.seat_shift_m(loads.leg, loads.spring, loads.wire.wire_m, up_m, 0.25)
-    held = _aside(case, up_m, (shift + SLACK_M, 0.0), (shift, 0.0))
+    held = _aside(case, up_m, (shift + _slack_m(case), 0.0), (shift, 0.0))
     for name in ("spring", "lower seat", "collar", "upper seat"):
         assert held[name].distance_to(camera) >= 0.003, name
 
@@ -417,7 +422,7 @@ def test_the_sheet_says_what_the_builder_must_not_do(case: str) -> None:
                   "a clevis at each end", "grease it lightly", "rings"):
         assert words in said, words
     bought = _bought(case)
-    assert "2 rings" in bought["spring rings"].words and "40" in bought["spring rings"].words
+    assert "2 rings" in bought["spring rings"].words and _loads(case).spring.ring.name in bought["spring rings"].words
     assert "thread lock" in bought["nose steering"].words
 
 

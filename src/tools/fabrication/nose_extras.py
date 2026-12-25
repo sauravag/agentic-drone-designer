@@ -16,8 +16,7 @@ from src.tools.aero_cad.nose_gear import BLOCK_WIDTH_M, CRUISE_ESC_NAME, CRUISE_
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit import BoughtPart
 from src.tools.fabrication.nose_leg_parts import CLEAR_M, FIT_M, PIN_LENGTH_M, leg_solids
-from src.tools.fabrication.nose_leg_strength import (BUSHINGS, COLLAR_M, SEAT_KG_M3, SEAT_RING_M,
-                                                     SPRING_COIL_M, STEEL_KG_M3, LegSpring,
+from src.tools.fabrication.nose_leg_strength import (BUSHINGS, COLLAR_M, SEAT_KG_M3, STEEL_KG_M3, LegSpring,
                                                      bend_radius_m)
 from src.tools.gear import NOSE_COLLAR_M
 
@@ -82,7 +81,8 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
     deep = 2.0 * (leg.front_m - leg.x_m)
     high = nose_gear.LOWER_BLOCK_M + nose_gear.UPPER_BLOCK_M
     middle, solids = 0.5 * sum(leg.bearings_z_m), leg_solids(leg, spring, wire_m)
-    seat_words = f"of 5754 H22 aluminium sheet, {nose_gear.SEAT_M * 1e3:.0f} mm across"
+    seat_words = f"of 5754 H22 aluminium sheet, {spring.seat_m * 1e3:.1f} mm across"
+    ring, bore, ring_high = spring.ring_m
     turns = f"bent round an inside radius of {(bend_radius_m(wire_m) - 0.5 * wire_m) * 1e3:.1f} mm"
     return [
         _drawn("upper spring seat", solids["upper seat"], SEAT_KG_M3,
@@ -94,9 +94,9 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
                f"{(wire_m + 2.0 * FIT_M) * 1e3:.1f} mm for the wire"),
         BoughtPart("spring rings", 2.0 * SEAT_KG_M3 * solids["upper ring"].volume,
                    (leg.x_m, 0.0, leg.foot_m - nose_gear.UPPER_SEAT_M - 0.5 * spring.free_m),
-                   (SEAT_RING_M[0], SEAT_RING_M[0], spring.free_m),
-                   f"2 rings {SEAT_RING_M[2] * 1e3:.0f} mm high, sawn off an aluminium tube of "
-                   f"{SEAT_RING_M[0] * 1e3:.0f} x {500.0 * (SEAT_RING_M[0] - SEAT_RING_M[1]):.0f} mm, for the 2 discs"),
+                   (ring, ring, spring.free_m),
+                   f"2 rings {ring_high * 1e3:.0f} mm high, sawn off an aluminium tube of {spring.ring.name}, "
+                   f"{ring * 1e3:.1f} mm across and {bore * 1e3:.1f} mm inside, for the 2 discs"),
         BoughtPart("nose leg bushings", BUSHING_KG_M3 * 2.0 * solids["upper bushing"].volume, (leg.x_m, 0.0, middle),
                    (BUSHINGS[wire_m].flange_m, BUSHINGS[wire_m].flange_m, leg.bearing_m),
                    f"2 flange bushings igus iglidur G {BUSHINGS[wire_m].name} for {wire_m * 1e3:.0f} mm wire"),
@@ -105,9 +105,9 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
                f"{wire_m * 1e3:.0f} mm wire, without a screw, and tin solder with 3.5 % silver and flux for steel"),
         BoughtPart("nose leg spring", spring.mass_kg,
                    (leg.x_m, 0.0, leg.foot_m - nose_gear.UPPER_SEAT_M - 0.5 * spring.free_m),
-                   (SPRING_COIL_M, SPRING_COIL_M, spring.free_m),
+                   (spring.coil_m, spring.coil_m, spring.free_m),
                    f"1 compression spring of music wire (ASTM A228) for the nose leg: wire {spring.wire_m * 1e3:.1f} "
-                   f"mm, {SPRING_COIL_M * 1e3:.0f} mm from wire middle to wire middle, {spring.turns:.1f} turns that "
+                   f"mm, {spring.coil_m * 1e3:.1f} mm from wire middle to wire middle, {spring.turns:.1f} turns that "
                    f"give, ends closed and ground flat, {spring.free_m * 1e3:.0f} mm long, "
                    f"{spring.rate_n_m / 1e3:.1f} N/mm, "
                    f"{leg.travel_m * 1e3:.0f} mm of travel"),

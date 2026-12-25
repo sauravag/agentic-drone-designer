@@ -559,14 +559,18 @@ def _drawn_faults(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedC
 def _loads_with_its_own_mass(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
                              settings: FabricationSettings, masses: Sequence[mp.MassItem]) -> NoseLoads:
     """The leg and the cowl ride on the nose wheel too, and a heavier nose asks for a heavier spring: weighed again
-    until what is counted is no lighter than what is bought."""
+    until no part bought is heavier than it was counted. Each part is counted at the most it was ever bought at, so the
+    count only grows: the spring is chosen with its coil (Task 13d), and a heavier nose may take a lighter spring with
+    heavier seats."""
     loads = nose_loads(sizing, layout, components, settings, masses)
-    bought = _bought(layout, components, loads)
+    bought, counted = _bought(layout, components, loads), {}
     for _ in range(WEIGHINGS):
-        own = [mp.box_item(e.label, e.mass_kg, e.center_m, e.size_m) for e in bought if e.mass_kg]
-        loads, counted = nose_loads(sizing, layout, components, settings, [*masses, *own]), bought
+        counted = {**counted, **{e.label: e for e in bought
+                                 if e.label not in counted or e.mass_kg > counted[e.label].mass_kg}}
+        own = [mp.box_item(e.label, e.mass_kg, e.center_m, e.size_m) for e in counted.values() if e.mass_kg]
+        loads = nose_loads(sizing, layout, components, settings, [*masses, *own])
         bought = _bought(layout, components, loads)
-        if sum(e.mass_kg for e in bought) <= sum(e.mass_kg for e in counted) + WEIGHED_TO_KG:
+        if all(e.label in counted and e.mass_kg <= counted[e.label].mass_kg + WEIGHED_TO_KG for e in bought):
             break
     return loads
 
