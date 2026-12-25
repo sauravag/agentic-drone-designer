@@ -547,9 +547,12 @@ def foam_channel_depth_m(local_thickness_m: float, settings: FabricationSettings
     return local_thickness_m - 2.0 * FOAM_CHANNEL_WALL_M - settings.fit_clearance_m
 
 
+NO_WING_TUBE: Final[str] = "no stock tube fits the wing"  # the closure steps the root on it (`as_built.root_step`)
+
+
 def unavailable_at(y_m: float) -> KitUnavailable:
     """The refusal when no stock tube fits (and carries) the wing at station y."""
-    return KitUnavailable(f"no stock tube fits the wing at y = {y_m:.3f} m")
+    return KitUnavailable(f"{NO_WING_TUBE} at y = {y_m:.3f} m")
 
 
 def root_candidates(depth_m: float, cases: tuple[LoadCase, ...],

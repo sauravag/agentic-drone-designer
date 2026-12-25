@@ -45,7 +45,7 @@ from pydantic import BaseModel
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
-from src.schemas.knobs import ALL_SERIES_COUNTS_KEY, BATTERY_CLASS_KG_KEY, MIN_POD_DIAMETER_KEY
+from src.schemas.knobs import ALL_SERIES_COUNTS_KEY, BATTERY_CLASS_KG_KEY, MIN_POD_DIAMETER_KEY, ROOT_THICKNESS_SCALE_KEY
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import AS_BUILT_LEDGER_SOURCE, SizingOutput
 from src.tools.aero_cad import components
@@ -55,6 +55,7 @@ from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL
                                              _cad_result, _cap_result, cad_moved, cap_reason, needs_rerun,
                                              rerun_skipped)
 from src.tools.as_built.ledger import kit_ledger
+from src.tools.as_built.root_step import root_note, stepped_root, wing_tube_refused
 from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
 from src.tools.database.packs import PackPin
@@ -625,6 +626,31 @@ def _closed_on(inputs: _Inputs, found: tuple[ClosedDesign, Optional[Sequence[Clo
     return _fly_needed_pod(inputs, outcome, states[-1].refusal) if no_kit_on_model else outcome
 
 
+def _root_stepped(inputs: _Inputs, state: ClosureState) -> Optional[tuple[_Inputs, ClosureState, str]]:
+    """A flat design's first pass refused for its wing's tube, passed again at the first root thickness where that
+    refusal is gone (`root_step`): the inputs with that root, its pass and the note; None otherwise."""
+    if sized_pod(state.sizing).is_round or not wing_tube_refused(state.refusal):
+        return None
+    was = state.sizing.root_thickness_scale
+
+    def at(root: float) -> _Inputs:
+        return replace(inputs, overrides={**inputs.overrides, ROOT_THICKNESS_SCALE_KEY: root})
+    found = stepped_root(was, lambda root: _pass(at(root), None, None), lambda s: s.refusal)
+    if found is None:
+        return None
+    root, first = found
+    return at(root), first, root_note(was, root, state.refusal or "")
+
+
+def _with_root(closed: ClosedDesign, stepped: Optional[tuple[_Inputs, ClosureState, str]]) -> ClosedDesign:
+    """`closed` with the root its closure stepped to, in its rule settings and its notes."""
+    if stepped is None:
+        return closed
+    root = stepped[0].overrides[ROOT_THICKNESS_SCALE_KEY]
+    return replace(closed, notes=(*closed.notes, stepped[2]),
+                   rule_overrides={ROOT_THICKNESS_SCALE_KEY: root, **closed.rule_overrides})
+
+
 def _close(inputs: _Inputs) -> ClosedDesign:
     """The closure loop (module docstring). A pass may bring in a rule that starts it again (`_restarted`). Packs that
     take turns are pinned whole (`_pack_pin`), with a budget of their own; a pinned run that still cycles is resolved as
@@ -634,14 +660,19 @@ def _close(inputs: _Inputs) -> ClosedDesign:
     anchor_m: Optional[float] = None
     pin_note: Optional[str] = None
     first_kg: Optional[float] = None
+    stepped: Optional[tuple[_Inputs, ClosureState, str]] = None
     passes, budget = 0, MAX_BUILT_PASSES
     while passes < budget:
         state = _pass(inputs, sized_on, anchor_m)
         passes += 1
+        stepped = _root_stepped(inputs, state) if passes == 1 else stepped
+        if passes == 1 and stepped is not None:
+            logger.warning("%s", stepped[2])
+            inputs, state = stepped[0], stepped[1]
         first_kg = state.sizing.mtow_kg if first_kg is None else first_kg
         restarted = _restarted(inputs, first_kg, state, passes)
         if restarted is not None:
-            return restarted
+            return _with_root(restarted, stepped)
         states.append(state)
         cycle = _cycle(states)
         pinned = None if cycle is None or inputs.pack_pin is not None else _pack_pin(cycle)
@@ -653,7 +684,7 @@ def _close(inputs: _Inputs) -> ClosedDesign:
             continue
         found = _outcome(states, passes)
         if found is not None:
-            return _closed_on(inputs, found, states, pin_note)
+            return _with_root(_closed_on(inputs, found, states, pin_note), stepped)
         sized_on, anchor_m = state.next_built, state.anchor_m
     on_pin = "" if inputs.pack_pin is None else f" on the pinned pack ({pin_note})"
     raise SizingDivergenceError(f"the kit/mass closure did not settle in {MAX_BUILT_PASSES} passes{on_pin} (MTOW within "
