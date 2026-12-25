@@ -231,7 +231,15 @@ def match_payload(
     """The generic payload class for a requested mass, from the catalogue database. `sensor_type` filters the
     classes outright; otherwise the pools of `_class_tiers` are tried in order (the lightest class at or above the
     mass in the first pool that has one), so the envelope matches the stated type or mount before falling back."""
-    rows: list[Payload] = load_catalog(db_path, "payloads")
+    return payload_class(load_catalog(db_path, "payloads"), target_mass_kg, sensor_type, max_power_w, internal_first,
+                         stated_sensor_type)
+
+
+def payload_class(
+    rows: Sequence[Payload], target_mass_kg: float, sensor_type: Optional[SensorType], max_power_w: Optional[float],
+    internal_first: bool, stated_sensor_type: Optional[SensorType],
+) -> Payload:
+    """`match_payload` over catalogue `rows` (sizing has the rows, and no database)."""
     if sensor_type is not None:
         return lightest_generic_payload(rows, target_mass_kg, sensor_type, max_power_w)
     *preferred, everything = _class_tiers(rows, stated_sensor_type, internal_first)

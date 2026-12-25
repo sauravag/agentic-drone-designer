@@ -58,6 +58,9 @@ from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX
 from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
 from src.tools.sizing.mission_solver import SizingDivergenceError
+from src.tools.sizing.pod_contents import NoPackArrangementError
+from src.tools.sizing.pod_record import cad_pod
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.topology import GroupClassificationError
 from src.tools.structures.gust_basis import AEP83_EDITION
 from src.tools.structures.gust_loads import rating_warning
@@ -95,7 +98,7 @@ CAD_RESIZE_MESSAGE: Final[str] = ("The kit or pod at the balanced wing station d
 SITL_MESSAGE: Final[str] = "Generating ArduPilot parameters and flying the SITL take-off and doublet test"
 RunT = TypeVar("RunT")
 # Re-sizes on a CAD ledger and pod (`closure.size_from_cad` with the run's inputs bound)
-Resize = Callable[[Mapping[str, float], tuple[float, float]], ClosedDesign]
+Resize = Callable[[Mapping[str, float], PodShape], ClosedDesign]
 AeroCad = tuple[ClosedDesign, Optional[AeroStabilityOutput], Optional[CADArtifacts]]
 FIRST_CAD_SUFFIX: Final[str] = ".first-cad"  # the run folder's copy while a CAD re-run might be discarded (K-60)
 DISCARDED_CAD_SUFFIX: Final[str] = ".discarded-cad"  # the re-run's folder while the first CAD's is swapped back in
@@ -112,6 +115,7 @@ DESIGN_ERRORS: Final[tuple[type[Exception], ...]] = (
     CADPackingError, AeroAnalysisError, FlightModelError, ParamGenerationError, SitlValidationError,
     IncompleteAvionicsError,  # a partial bom.json (final review M11)
     GensetBookingMismatchError,  # the BOM's genset is not the one sizing booked (L-17; later-queue final review M2)
+    NoPackArrangementError,  # the battery's cells fit in no box of its volume, so no flat pod can hold it
 )
 
 
@@ -348,11 +352,12 @@ def _discard_backup(out_dir: Path) -> None:
     shutil.rmtree(_backup_path(out_dir), ignore_errors=True)
 
 
-def _cad_seed(cad: Optional[CADArtifacts]) -> tuple[Mapping[str, float], tuple[float, float]]:
+def _cad_seed(cad: Optional[CADArtifacts]) -> tuple[Mapping[str, float], PodShape]:
     """The CAD ledger and pod a re-run re-sizes on (`closure.cad_moved` only lets a CAD with both through)."""
-    if cad is None or cad.as_built_ledger is None or cad.built_pod_m is None:
+    pod = None if cad is None or cad.built_pod_m is None else cad_pod(cad)
+    if cad is None or cad.as_built_ledger is None or pod is None:
         raise ValueError("CAD re-run: the first CAD has no as-built ledger or pod to re-size on")
-    return cad.as_built_ledger, cad.built_pod_m
+    return cad.as_built_ledger, pod
 
 
 def _restored(out_dir: Path) -> Optional[str]:

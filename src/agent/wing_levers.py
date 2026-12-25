@@ -21,6 +21,7 @@ from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.state import CADArtifacts, SizingOutput, WingCapacityFailure
 from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M
 from src.tools.fabrication.overwrap import OVERWRAP_GAP_CAUSE
+from src.tools.sizing.pod_record import cad_pod, sized_pod
 from src.tools.structures.gust_loads import rating_warning
 from src.tools.sizing.topology import (GROUP1_UPPER_KG, GROUP2_UPPER_KG, GROUP3_UPPER_KG, hand_launch_limits,
                                        resolved_launch_method)
@@ -130,7 +131,7 @@ def reading_from_cad(sizing: SizingOutput, cad: CADArtifacts, overrides: Mapping
         root_scale=sizing.root_thickness_scale, aspect_ratio=sizing.aspect_ratio, refused=refused,
         multiplier=cad.wing_capacity_multiplier, cause=cad.wing_capacity_cause, shortfall=cad.wing_capacity_shortfall,
         growth_m=0.0 if growth is None else growth.growth_m,
-        pod_m=cad.fuselage_diameter_m or sizing.fuselage_diameter_m, mtow_kg=sizing.mtow_kg, cd0=sizing.cd0,
+        pod_m=(cad_pod(cad) or sized_pod(sizing)).width_m, mtow_kg=sizing.mtow_kg, cd0=sizing.cd0,
         epp=sizing.wing_material == EPP_WING, pod_width_m=overrides.get(MIN_POD_DIAMETER_KEY, 0.0),
         **_limit_fields(limit))
 

@@ -24,7 +24,7 @@ from src.tools.aero_cad import components
 from src.tools.sizing.aero_model import MISC_DRAG_FACTOR, air_properties, fuselage_drag_ratio, reynolds_number
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.kit_structure import KIT_POD_AREAL_DENSITY_KG_M2
-from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_record import on_contents_pod, sized_pod
 from src.tools.sizing.pod_shape import POD_WETTED_FACTOR, PodShape
 
 OVERWRAP_GROWTH_LABEL: Final[str] = "Pod growth for the overwrap"
@@ -62,7 +62,8 @@ def overwrap_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: Operational
     overwrap did not widen the pod."""
     from src.tools.fabrication.kit_pod import overwrap_free_pod  # noqa: PLC0415 (lazy: the texts need no CAD stack)
 
-    free = overwrap_free_pod(sizing, bom, settings, built.pod, built.pod_anchor_m).grown_to(sized_pod(sizing))
+    free = overwrap_free_pod(sizing, bom, settings, built.pod, built.pod_anchor_m).grown_to(
+        sized_pod(on_contents_pod(sizing)))
     if free.width_m >= built.pod.width_m:
         return None
     pod, without = (_at_required_length(sizing, bom, shape) for shape in (built.pod, free))
@@ -97,6 +98,7 @@ def _kit_gap_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSett
     from src.tools.fabrication.kit_gate import default_station_kit  # noqa: PLC0415
     from src.tools.fabrication.overwrap import OverwrapGap  # noqa: PLC0415
 
+    sizing = on_contents_pod(sizing)
     try:
         default_station_kit(sizing, bom, _search_pod(sizing, bom, settings), settings)
     except OverwrapGap as gap:
@@ -126,6 +128,7 @@ def _search_anchor_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
 def _search_growth_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings) -> float:
     from src.tools.fabrication.kit_pod import overwrap_free_pod  # noqa: PLC0415
 
+    sizing = on_contents_pod(sizing)
     pod = _search_pod(sizing, bom, settings)
     free = overwrap_free_pod(sizing, bom, settings, pod, _search_anchor_m(sizing, bom))
     return max(pod.width_m - max(free.width_m, sized_pod(sizing).width_m), 0.0)

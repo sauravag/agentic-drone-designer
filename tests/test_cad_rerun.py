@@ -34,7 +34,7 @@ from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
-from src.tools.sizing.pod_record import cad_pod  # noqa: E402
+from src.tools.sizing.pod_record import built_pod, cad_pod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW  # noqa: E402
@@ -44,7 +44,7 @@ S = DEFAULT_FABRICATION
 MTOW_KG = 5.0
 HOST = BuiltMass({"wing": 0.52, "tail": 0.11, "fuselage": 0.31, "glue_hardware": 0.04, "landing_gear": 0.09,
                   "wiring": 0.21}, PodShape.round_pod(0.16, 0.89), 0.137)
-HOST_POD = (HOST.pod.width_m, HOST.pod.length_m)
+HOST_POD = HOST.pod
 # Gust-flutter Task 17 re-base (notes, Re-baseline record): under the V_C wing gust (Task 6) g1 builds no kit at the
 # default knobs (the closure keeps the model estimate) and g1_vtail resolves a kit/no-kit cycle (K-60 skips its CAD
 # re-run). Both close plainly on their kit at root x1.06, g1's lever end (task6-logs/lever-walk-g1.log), so the
@@ -101,14 +101,14 @@ def test_a_key_only_one_side_books_counts_as_zero_on_the_other() -> None:
     assert needs_rerun(HOST, added, HOST_POD, MTOW_KG) and needs_rerun(HOST, dropped, HOST_POD, MTOW_KG)
 
 
-@pytest.mark.parametrize("pod", [(HOST_POD[0] + 2 * CAD_POD_RERUN_TOL_M, HOST_POD[1]),
-                                 (HOST_POD[0], HOST_POD[1] - 2 * CAD_POD_RERUN_TOL_M)])
-def test_rerun_when_the_pod_moves_beyond_tolerance(pod: tuple[float, float]) -> None:
+@pytest.mark.parametrize("pod", [PodShape.round_pod(0.16 + 2 * CAD_POD_RERUN_TOL_M, 0.89),
+                                 PodShape.round_pod(0.16, 0.89 - 2 * CAD_POD_RERUN_TOL_M)])
+def test_rerun_when_the_pod_moves_beyond_tolerance(pod: PodShape) -> None:
     assert needs_rerun(HOST, dict(HOST.items), pod, MTOW_KG)
 
 
 def test_a_pod_within_tolerance_does_not_rerun() -> None:
-    pod = (HOST_POD[0] + CAD_POD_RERUN_TOL_M / 2, HOST_POD[1] - CAD_POD_RERUN_TOL_M / 2)
+    pod = PodShape.round_pod(0.16 + CAD_POD_RERUN_TOL_M / 2, 0.89 - CAD_POD_RERUN_TOL_M / 2)
     assert not needs_rerun(HOST, dict(HOST.items), pod, MTOW_KG)
 
 
@@ -213,7 +213,7 @@ def test_size_from_cad_sizes_on_the_cad_ledger_with_routed_wiring(vtail_closed: 
     host = vtail_closed.built
     assert host is not None
     ledger = _moved_ledger(vtail_closed, HELD_SET_WIRING_STEP_KG)
-    pod = (host.pod.width_m + 0.004, host.pod.length_m + 0.01)
+    pod = replace(host.pod, width_m=host.pod.width_m + 0.004, length_m=host.pod.length_m + 0.01)
     rerun = size_from_cad(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, S, db, ledger, pod)
     assert rerun.built is not None and rerun.sizing.propulsion_match is not None
     assert vtail_closed.sizing.propulsion_match is not None  # the set the wiring was routed for holds
@@ -223,7 +223,7 @@ def test_size_from_cad_sizes_on_the_cad_ledger_with_routed_wiring(vtail_closed: 
     assert rerun.built.items[GEAR_NAME] == rerun.sizing.empty_mass_breakdown[GEAR_NAME]  # sizing's own gear (K7)
     for key in ("wing", "tail", "fuselage", "glue_hardware"):
         assert rerun.sizing.empty_mass_breakdown[key] == pytest.approx(ledger[key])
-    assert (rerun.sizing.built_pod_diameter_m, rerun.sizing.built_pod_length_m) == pod
+    assert built_pod(rerun.sizing) == pod and rerun.sizing.built_pod_length_m == pod.length_m
     assert rerun.sizing.kit_pod_anchor_m == vtail_closed.sizing.kit_pod_anchor_m  # frozen from pass 1
     assert rerun.sizing.mtow_kg > vtail_closed.sizing.mtow_kg  # heavier wiring, heavier aircraft
     assert rerun.sizing.structure_source == vtail_closed.sizing.structure_source
@@ -241,7 +241,7 @@ G1_VTAIL_FIRST_CAD_LEDGER: dict[str, float] = {
     "wing": 0.23580145866703306, "tail": 0.048655281358208236, "fuselage": 0.4863398924704859,
     "tail_boom": 0.12231712575781804, "landing_gear": 0.2901332665468668, "glue_hardware": 0.07210299724466329,
     "wiring": 0.23661866108785032}
-G1_VTAIL_FIRST_CAD_POD: tuple[float, float] = (0.16512392025611705, 0.8561062495543311)
+G1_VTAIL_FIRST_CAD_POD: PodShape = PodShape.round_pod(0.16512392025611705, 0.8561062495543311)
 NO_SUCH_SET = (2, "a motor no catalogue lists", "a propeller no catalogue lists", None, None)
 
 
@@ -270,8 +270,8 @@ def _routed_for(closed: ClosedDesign, wiring_set: Any) -> BuiltMass:
     """`closed`'s kit ledger (no gear), its routed wiring HELD_SET_WIRING_STEP_KG over the estimate (`wiring_set`'s)."""
     assert closed.built is not None
     items = {key: mass for key, mass in closed.built.items.items() if key != GEAR_NAME}
-    return BuiltMass({**items, "wiring": items["wiring"] + HELD_SET_WIRING_STEP_KG}, closed.built.pod,
-                     closed.built.pod_anchor_m, wiring_set=wiring_set)
+    return replace(closed.built, items={**items, "wiring": items["wiring"] + HELD_SET_WIRING_STEP_KG},
+                   wiring_set=wiring_set)
 
 
 def test_sizing_books_a_routed_wiring_only_for_the_set_it_was_routed_for(vtail_closed: ClosedDesign,
@@ -302,8 +302,7 @@ def test_size_from_cad_keeps_a_cycle_resolved_label(closed_g1: ClosedDesign, db:
     monkeypatch.setattr(closure, "_closed", lambda *args: _cycle_resolved(real_closed(*args)))
     built = closed_g1.built
     assert built is not None
-    rerun = size_from_cad(G1_ELECTRIC_FW, ROOT_AT_THE_LEVERS_END, A, S, db, dict(built.items),
-                          (built.pod.width_m, built.pod.length_m))
+    rerun = size_from_cad(G1_ELECTRIC_FW, ROOT_AT_THE_LEVERS_END, A, S, db, dict(built.items), built.pod)
     assert rerun.sizing.structure_source == closure.CYCLE_RESOLVED_KIT_SOURCE
 
 
@@ -363,9 +362,9 @@ def _resized(closed: ClosedDesign) -> ClosedDesign:
     return replace(closed, sizing=closed.sizing.model_copy(update={"mtow_kg": closed.sizing.mtow_kg + RESIZED_STEP_KG}))
 
 
-def _host_pod(closed: ClosedDesign) -> tuple[float, float]:
+def _host_pod(closed: ClosedDesign) -> PodShape:
     assert closed.built is not None
-    return closed.built.pod.width_m, closed.built.pod.length_m
+    return closed.built.pod
 
 
 def test_closed_aero_cad_reruns_once_and_never_twice(vtail_closed: ClosedDesign, monkeypatch: pytest.MonkeyPatch,
@@ -379,7 +378,7 @@ def test_closed_aero_cad_reruns_once_and_never_twice(vtail_closed: ClosedDesign,
         return _resized(vtail_closed)
 
     closed, aero, cad = pipeline.closed_aero_cad(G1_VTAIL_PUSHER_FW, vtail_closed, tmp_path, lambda _: None, S, resize)
-    assert calls == [(moved.as_built_ledger, moved.built_pod_m)]  # the second CAD still moved: not re-run again
+    assert calls == [(moved.as_built_ledger, cad_pod(moved))]  # the second CAD still moved: not re-run again
     assert seen == [vtail_closed.sizing.mtow_kg, vtail_closed.sizing.mtow_kg + RESIZED_STEP_KG]
     assert closed.sizing.mtow_kg == seen[-1] and aero == {"name": "aero2"}  # type: ignore[comparison-overlap]
     assert cad.cad_reruns == MAX_CAD_RERUNS

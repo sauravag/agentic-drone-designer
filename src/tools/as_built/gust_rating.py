@@ -35,6 +35,7 @@ from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
 from src.tools.flight_control.runtime import SitlValidationError
 from src.tools.sizing.errors import SizingDivergenceError, SparTubeError
+from src.tools.sizing.pod_contents import NoPackArrangementError
 from src.tools.sizing.topology import GroupClassificationError
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS, GUST_UDE_AT_VCMAX_MS
 
@@ -49,7 +50,7 @@ _GRID_DECIMALS: Final[int] = 1
 NOT_CLOSING_ERRORS: Final[tuple[type[Exception], ...]] = (
     SizingDivergenceError, SparTubeError, KitUnavailable, GroupClassificationError, ComponentNotFoundError,
     CADPackingError, AeroAnalysisError, FlightModelError, ParamGenerationError, SitlValidationError,
-    IncompleteAvionicsError, GensetBookingMismatchError,
+    IncompleteAvionicsError, GensetBookingMismatchError, NoPackArrangementError,
 )
 
 

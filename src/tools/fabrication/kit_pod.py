@@ -53,7 +53,7 @@ from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
 from src.tools.fabrication.tubes import FIT_EPS_M, OTHER_ROOTS_REFUSED, KitUnavailable, SparPlan, plate_loads
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.pod_contents import pod_for
-from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_record import on_contents_pod, sized_pod
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import WingJoint, least_pod_width_m
 from src.units import MM_PER_M
@@ -414,6 +414,7 @@ def overwrap_free_pod(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricat
     check binds there), so a design the overwrap does not widen runs no second search. In a flat pod the wrap sets
     the width alone."""
     if not built.is_round:
+        sizing = on_contents_pod(sizing)
         if built.width_m <= _FlatDesign(sizing, bom, settings, False).pod_at().width_m + POD_DIAMETER_TOLERANCE_M:
             return built
         free = kit_pod(sizing, bom, settings, anchor_m, fit_overwrap=False).pod

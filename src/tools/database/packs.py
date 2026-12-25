@@ -122,8 +122,15 @@ def class_cells(cell_name: str) -> tuple[Cell, ...]:
 
 def lightest_pack(cells: Sequence[Cell], series: int, energy_j: float, peak_power_w: float,
                   assumptions: DesignAssumptions) -> tuple[Cell, Battery]:
-    """The lightest rounded pack over `cells` at `series` for this energy and peak power (ties by cell name). A cell
-    whose pack breaks the part limit is skipped; the first refusal is raised when every cell breaks it."""
+    """The lightest rounded pack over `cells` at `series` for this energy and peak power (ties by cell name)."""
+    return min(rounded_packs(cells, series, energy_j, peak_power_w, assumptions),
+               key=lambda item: (item[1].mass_kg, item[0].name))
+
+
+def rounded_packs(cells: Sequence[Cell], series: int, energy_j: float, peak_power_w: float,
+                  assumptions: DesignAssumptions) -> list[tuple[Cell, Battery]]:
+    """Each cell's rounded pack. A cell whose pack breaks the part limit is skipped; the first refusal is raised when
+    every cell breaks it."""
     packs: list[tuple[Cell, Battery]] = []
     refused: list[PackLimitError] = []
     for cell in cells:
@@ -133,4 +140,4 @@ def lightest_pack(cells: Sequence[Cell], series: int, energy_j: float, peak_powe
             refused.append(exc)
     if not packs:
         raise refused[0]
-    return min(packs, key=lambda item: (item[1].mass_kg, item[0].name))
+    return packs

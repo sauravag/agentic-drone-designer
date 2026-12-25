@@ -7,11 +7,19 @@ import cycle (the critic imports the as-built agreement).
 import math
 from typing import Final
 
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.state import SizingOutput
 from src.units import WH_TO_J
 
 RESERVE_MIN: Final[float] = 0.15  # SRS gate 4
+
+
+def reserve_fraction(params: dict[str, float], propulsion: str,
+                     assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS) -> float:
+    """The reserve a design is sized with: the critic's override if given, else the assumption (default 20% SoC electric,
+    10% fuel series-hybrid)."""
+    return params.get("reserve_fraction", assumptions.reserve_for(propulsion))
 
 
 def mission_energy_j(sizing: SizingOutput) -> float:
@@ -36,4 +44,4 @@ def installed_reserve(sizing: SizingOutput, bom: SelectedBOM) -> float:
     return reserve_with_energy(sizing, bom, mission_energy_j(sizing))
 
 
-__all__ = ["RESERVE_MIN", "installed_reserve", "mission_energy_j", "reserve_with_energy"]
+__all__ = ["RESERVE_MIN", "installed_reserve", "mission_energy_j", "reserve_fraction", "reserve_with_energy"]

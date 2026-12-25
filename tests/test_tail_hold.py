@@ -119,7 +119,7 @@ def test_a_hole_that_is_off_or_too_wide_is_not_a_hold() -> None:
 def test_a_foam_tail_still_butts_and_is_refused(case: str) -> None:
     kit = flat_kit(case).kit
     assert kit.tail is not None and "does not go through both its walls" in str(kit.tail.fault)
-    assert kit.tail.fault in str(kit.side_plates.fault) and kit_gate._not_ready(kit).grows is None
+    assert kit.tail.fault in str(kit.side_plates.fault) and kit_gate.not_ready(kit).grows is None
 
 
 # ----------------------------------------------------------------------------------------------------- the parts cut ---

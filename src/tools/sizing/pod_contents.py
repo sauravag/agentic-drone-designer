@@ -182,14 +182,16 @@ def _length_m(contents: PodContents, width_m: float, height_m: float, kit_built:
     return (sum(lengths) + gaps * COMPONENT_GAP_M + end_room) / CONSTANT_SECTION_SHARE
 
 
-def pod_for(contents: PodContents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0) -> PodShape:
-    """The smallest flat pod that holds the contents, at least `min_width_m` wide. `length_factor` lengthens it; one
-    below 1 changes nothing, since the contents would no longer fit. A kit pod always takes the default fabrication
+def pod_for(contents: PodContents, kit_built: bool, length_factor: float = 1.0, min_width_m: float = 0.0,
+            min_height_m: float = 0.0) -> PodShape:
+    """The smallest flat pod that holds the contents, at least `min_width_m` wide and `min_height_m` high.
+    `length_factor` lengthens it; one below 1 changes nothing, since the contents would no longer fit. A kit pod always takes the default fabrication
     settings' margins (KIT_MARGINS), not the run's own. A blunt nose makes the pod as much longer as it reaches past
     NOSE_WITHIN_M, so that what lies behind the firewall keeps its room, the tail boom's root with it."""
     if not (math.isfinite(length_factor) and length_factor > 0.0):
         raise ValueError(f"the pod's length factor must be positive and finite, got {length_factor!r}")
     width, height = (_kit_section_m if kit_built else _shell_section_m)(contents, min_width_m)
+    height = max(height, min_height_m)
     has_nose: bool = contents.has_nose_camera_on_wheels
     return PodShape.flat(width, height, max(1.0, length_factor) * _length_m(contents, width, height, kit_built)
                          + (NOSE_LENGTH_M - NOSE_WITHIN_M if has_nose else 0.0), NOSE_LENGTH_M if has_nose else 0.0)
@@ -248,16 +250,24 @@ def pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple
 
 # ---------------------------------------------------------------------------------------- the choice ---
 def pod_options(pack_boxes: Sequence[Box], avionics: AvionicsSet, module_in_line: bool, payload: Optional[Box],
-                generator: Optional[Box], fuel_m3: float) -> tuple[PodOption, ...]:
+                generator: Optional[Box], fuel_m3: float,
+                has_nose_camera_on_wheels: bool = False) -> tuple[PodOption, ...]:
     """Each pack box with the bay in one lane and in two, in the order given. `best_pod` takes these of the boxes from
     `pack_arrangements` as its options, and of the pack's own box alone as its default. `module_in_line`: the power
-    module rides on the battery, else in the bay (`avionics_boxes.module_rides_in_line`)."""
+    module rides on the battery, else in the bay (`avionics_boxes.module_rides_in_line`). `has_nose_camera_on_wheels`:
+    the pod's nose is blunt (`PodContents`)."""
     module: PowerModule = avionics.power_module
     bays = bay_layouts(bay_boxes(avionics.flight_controller, avionics.companion_computer,
                                  None if module_in_line else module, avionics.receiver, avionics.telemetry))
     return tuple(PodOption(box, lanes, PodContents(battery_group_size(box, module if module_in_line else None),
-                                                   bay.size_m, payload, generator, fuel_m3))
+                                                   bay.size_m, payload, generator, fuel_m3, has_nose_camera_on_wheels))
                  for box in pack_boxes for lanes, bay in enumerate(bays, start=1))
+
+
+def pod_cost_kg(pod: PodShape, reynolds_per_m: float, shell_kg_per_m2: float, drag_kg_per_m2: float) -> float:
+    """What a pod costs the aircraft before resizing: its shell, and the battery or fuel that its drag needs."""
+    drag_area_m2: float = fuselage_drag_area_m2(pod, reynolds_per_m * pod.length_m)
+    return shell_kg_per_m2 * pod.wetted_area_m2 + drag_kg_per_m2 * drag_area_m2
 
 
 def _width_cap_m(default: Sequence[PodShape], options: Sequence[PodShape]) -> float:
@@ -270,7 +280,7 @@ def _width_cap_m(default: Sequence[PodShape], options: Sequence[PodShape]) -> fl
 
 def best_pod(options: Sequence[PodContents], default: Sequence[PodContents], kit_built: bool, length_factor: float,
              min_width_m: float, reynolds_per_m: float, shell_kg_per_m2: float,
-             drag_kg_per_m2: float) -> tuple[int, PodShape]:
+             drag_kg_per_m2: float, min_height_m: float = 0.0) -> tuple[int, PodShape]:
     """(index, pod) of the option whose pod costs the least weight before resizing, among those no wider than the
     default pack's pod; a tie goes to the shorter pod, then to the earlier option. `default` holds the default pack's
     own contents, one for each bay layout. They set the width cap (`_width_cap_m`) and are never picked themselves: a
@@ -287,14 +297,13 @@ def best_pod(options: Sequence[PodContents], default: Sequence[PodContents], kit
                          f"{drag_kg_per_m2!r} kg/m2")
 
     def pod_of(contents: PodContents) -> PodShape:
-        return pod_for(contents, kit_built, length_factor, min_width_m)
+        return pod_for(contents, kit_built, length_factor, min_width_m, min_height_m)
     pods = [pod_of(contents) for contents in options]
     cap_m: float = _width_cap_m([pod_of(contents) for contents in default], pods)
     allowed = [index for index, pod in enumerate(pods) if pod.width_m <= cap_m]
 
     def rank(index: int) -> tuple[float, float]:
         pod = pods[index]
-        drag_area_m2: float = fuselage_drag_area_m2(pod, reynolds_per_m * pod.length_m)
-        return shell_kg_per_m2 * pod.wetted_area_m2 + drag_kg_per_m2 * drag_area_m2, pod.length_m
+        return pod_cost_kg(pod, reynolds_per_m, shell_kg_per_m2, drag_kg_per_m2), pod.length_m
     best: int = min(allowed, key=rank)
     return best, pods[best]

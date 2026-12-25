@@ -242,6 +242,8 @@ class SizingOutput(_Frozen):
     # left out of the record, before it: the pack's 3 : 1.5 : 1 box, and the lanes `placement.avionics_bay` picks.
     battery_box_m: Optional[tuple[Positive, Positive, Positive]] = Field(None, exclude_if=lambda value: value is None)
     avionics_lanes: Optional[Literal[1, 2]] = Field(None, exclude_if=lambda value: value is None)
+    # The width those contents ask for, before the wing's joint asked for more: what the wrap's growth is measured from.
+    contents_pod_width_m: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
     # The wing's joint, as the kit settled it (`tools/fabrication/wing_joint.py`): it sets the height of the wing's
     # tubes in a flat pod and the pod's least width. None, and left out of the record, for a round pod or without a kit.
     wing_joint: Optional[WingJointRecord] = Field(None, exclude_if=lambda value: value is None)

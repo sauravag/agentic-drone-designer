@@ -39,6 +39,7 @@ from src.tools.sizing.layouts import (
     pod_boom_diameter_m,
     pusher_mount_length_m,
     pusher_tail_gap_m,
+    tail_arm_by_chord_m,
     tail_arm_m,
     tail_boom_root_m,
     boom_past_tail_m,
@@ -128,6 +129,16 @@ class Geometry:
 
 
 @dataclass(frozen=True)
+class FlatPodSizes:
+    """What a flat pod's geometry takes from outside the mass iteration (`pod_pass`): the pod, the tail's arm in mean
+    wing chords and the tail boom's stock tube (outside, inside; None: the pod's own rule)."""
+
+    pod: PodShape
+    tail_arm_chords: float
+    tail_boom_tube_m: Optional[tuple[float, float]] = None
+
+
+@dataclass(frozen=True)
 class MatchedHardware:
     """Masses and diameters of a matched propulsion set (spec 6.5), held fixed through one sizing pass.
     `vtol_kg` is the whole lift system: lift rotor count x `lift_unit_mass_kg`."""
@@ -190,14 +201,17 @@ def size_geometry(
     fuselage_length_factor: float,
     spec: LayoutSpec,
     min_pod_width_m: float = 0.0,
+    flat: Optional[FlatPodSizes] = None,
 ) -> Geometry:
-    """Planform from wing area + AR; fuselage from MTOW scaling, at least `min_pod_width_m` wide; tail from volume
-    coefficients."""
+    """Planform from wing area + AR; tail from volume coefficients. A round pod follows the MTOW, at least
+    `min_pod_width_m` wide, and so does the tail's arm; a flat one (`flat`) and its arm are given."""
     span: float = math.sqrt(wing_area * aspect_ratio)
     chord: float = wing_area / span
     fus_length: float = _weight_based_length_m(mtow_kg, fuselage_length_factor)
     pod: PodShape = PodShape.round_pod(fus_length / FUSELAGE_FINENESS, fus_length).widened_to(min_pod_width_m)
     tail_arm: float = tail_arm_m(spec, fus_length)
+    if flat is not None:
+        pod, tail_arm = flat.pod, tail_arm_by_chord_m(spec, chord, flat.tail_arm_chords)
     h_area: float = tail_volume_h * wing_area * chord / tail_arm
     v_area: float = tail_volume_v * wing_area * span / tail_arm
     return Geometry(
@@ -205,6 +219,7 @@ def size_geometry(
         horizontal_tail_area_m2=h_area, vertical_tail_area_m2=v_area, tail_arm_m=tail_arm,
         tail_surfaces=_tail_surfaces(spec, h_area, v_area, tail_arm),
         prop_reference_m=prop_reference_diameter_m(mtow_kg, fuselage_length_factor, min_pod_width_m),
+        tail_boom_tube_m=None if flat is None else flat.tail_boom_tube_m,
     )
 
 

@@ -37,6 +37,7 @@ from src.tools.sizing.pod_shape import PodShape
 
 logger = logging.getLogger(__name__)
 
+POD_REFUSED: Final[str] = "do not build this kit: no pod within the search's limits holds it"
 # The default station, every scan station once, and three refining evaluations (12 with the 8 scan stations before
 # Task 11b added 0.60 and 0.65).
 MAX_BALANCE_ITERATIONS: Final[int] = 1 + len(WING_STATION_SCAN) + 3
@@ -83,6 +84,7 @@ class BalancedDesign:
     packing: PackingResult
     iterations: int  # evaluation that produced this (best) design
     total_iterations: int
+    pod_refusal: Optional[str] = None  # why the pod found can't hold a kit at any station (`kit_pod.KitPod.refusal`)
     stations_without_oml: tuple[float, ...] = ()  # searched, but OpenVSP gave no solid there nor at the retry beside
 
     def score(self, kit_first: bool = False) -> tuple[float, ...]:
@@ -110,7 +112,11 @@ class _Search:
                  settings: FabricationSettings = DEFAULT_FABRICATION) -> None:
         self.sizing, self.bom, self.analyse, self.settings = sizing, bom, analyse, settings
         # R23: one pod for aero and kit; its growth cap anchored where the host kit/mass closure froze it (Task 15)
-        found: PodShape = kit_pod(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m).pod
+        search = kit_pod(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
+        found: PodShape = search.pod
+        # what the pod itself fails, wherever the wing stands; a refusal of the whole kit is the default station's alone
+        self.pod_refusal: Optional[str] = (None if search.refusal is None or search.refusal.of_whole_kit
+                                           else search.refusal.text)
         self.min_pod: PodShape = PodShape.round_pod(found.width_m, required_fuselage_length_m(
             sizing, bom, max(found.width_m, sizing.fuselage_diameter_m))) if found.is_round else found
         self.evaluated: dict[float, BalancedDesign | None] = {}
@@ -361,7 +367,8 @@ def balance_design(sizing: SizingOutput, bom: SelectedBOM, analyse: Analyser,
     if not best.packing.is_balanced:
         logger.warning("design not balanced after %d evaluation(s): SM %.3f, %d interferences at wing station %.3f",
                        total, best.packing.static_margin, best.packing.interference_count, best.layout.wing_station)
-    return replace(best, total_iterations=total, stations_without_oml=tuple(sorted(search.without_oml)))
+    return replace(best, total_iterations=total, pod_refusal=search.pod_refusal,
+                   stations_without_oml=tuple(sorted(search.without_oml)))
 
 
 def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: float, out_dir: Path,
@@ -380,5 +387,8 @@ def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: fl
         design = replace(design, analysis=analyse(design.layout))
     artifacts: CADArtifacts = export_artifacts(design.packing, design.analysis.vsp3_path,
                                                design.analysis.step_path, out_dir)
-    return design.analysis.aero, artifacts.model_copy(update={"stations_without_oml": design.stations_without_oml,
+    refused = None if design.pod_refusal is None else f"{POD_REFUSED}: {design.pod_refusal}"
+    said = [text for text in (artifacts.kit_warning, refused) if text]
+    return design.analysis.aero, artifacts.model_copy(update={"kit_warning": "; ".join(said) or None,
+                                                              "stations_without_oml": design.stations_without_oml,
                                                               "oml_fused_booms": design.analysis.fused_booms or None})

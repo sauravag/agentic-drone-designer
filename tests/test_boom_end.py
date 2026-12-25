@@ -106,7 +106,7 @@ def test_every_flat_kit_says_how_its_boom_is_held(case: str) -> None:
     if case in ("g1_epp_hand", "g1_hand"):
         assert kit.boom.fault is not None and "what holds its tail boom is too weak or loose" in kit.boom.fault
         assert kit.boom.fault in str(kit.side_plates.fault) and not kit.side_plates.is_ready
-        assert kit_gate._not_ready(kit).grows is None
+        assert kit_gate.not_ready(kit).grows is None
 
 
 # ------------------------------------------------------------------------------------------------------ the loads ---

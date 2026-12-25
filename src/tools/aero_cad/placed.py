@@ -98,28 +98,34 @@ def hung_camera_top_m(pod: PodShape) -> float:
     return min(room.half_height_m - SCREW_HEAD_M, side_m) - sheet
 
 
-def _chin_z_m(layout: AircraftLayout, x_m: float, height_m: float, hand_launched: bool) -> float:
+def _chin_z_m(pod: PodShape, x_m: float, height_m: float, hand_launched: bool) -> float:
     """Flush with the belly. In a flat pod too low for the camera it hangs from the nose's inner top instead (at the
     middle of its bay, less the cover and a web), unless the aircraft lands on its belly."""
-    if layout.pod.has_blunt_nose:
-        return hung_camera_top_m(layout.pod) - height_m / 2
-    flush: float = -layout.pod.height_m / 2 + height_m / 2
-    if layout.pod.is_round or (hand_launched and not HAND_LAUNCHED_CAMERA_HANGS):
+    if pod.has_blunt_nose:
+        return hung_camera_top_m(pod) - height_m / 2
+    flush: float = -pod.height_m / 2 + height_m / 2
+    if pod.is_round or (hand_launched and not HAND_LAUNCHED_CAMERA_HANGS):
         return flush
-    inside_m: float = layout.pod.section_at(x_m).half_height_m - DEFAULT_FUSELAGE_COVER_THICKNESS_M - MIN_WEB_M
+    inside_m: float = pod.section_at(x_m).half_height_m - DEFAULT_FUSELAGE_COVER_THICKNESS_M - MIN_WEB_M
     return min(flush, inside_m - height_m / 2)
+
+
+def chin_centre_m(pod: PodShape, size_m: tuple[float, float, float],
+                  hand_launched: bool = False) -> tuple[float, float, float]:
+    """Where a payload of `size_m` outside the pod has its centre."""
+    # PHASE B SEAM: the external turret placement replaces this
+    front: float = NOSE_BAY_START_FRACTION * pod.length_m
+    if pod.has_blunt_nose:  # behind the firewall's two sheets and clear of the leg's spring (`nose_leg_parts`)
+        front = pod.nose_length_m + 2 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + CAMERA_BEHIND_FIREWALL_M
+    x: float = front + size_m[0] / 2
+    return x, 0.0, _chin_z_m(pod, x, size_m[2], hand_launched)
 
 
 def chin_payload(bom: SelectedBOM, layout: AircraftLayout, hand_launched: bool = False) -> PlacedComponent:
     """The chin payload at the booked mass (ruling K-17), in its catalogue envelope."""
-    # PHASE B SEAM: the external turret placement replaces this
     p = bom.built_payload
-    front: float = NOSE_BAY_START_FRACTION * layout.fuselage_length_m
-    if layout.pod.has_blunt_nose:  # behind the firewall's two sheets and clear of the leg's spring (`nose_leg_parts`)
-        front = layout.pod.nose_length_m + 2 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + CAMERA_BEHIND_FIREWALL_M
-    x: float = front + p.length_m / 2
-    z: float = _chin_z_m(layout, x, p.height_m, hand_launched)
-    return PlacedComponent(PAYLOAD_NAME, "box", p.mass_kg, (p.length_m, p.width_m, p.height_m), (x, 0.0, z), False)
+    size: tuple[float, float, float] = (p.length_m, p.width_m, p.height_m)
+    return PlacedComponent(PAYLOAD_NAME, "box", p.mass_kg, size, chin_centre_m(layout.pod, size, hand_launched), False)
 
 
 Band = tuple[float, float]

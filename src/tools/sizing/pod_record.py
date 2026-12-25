@@ -45,11 +45,30 @@ def sized_pod(sizing: SizingOutput) -> PodShape:
     return PodShape.round_pod(sizing.fuselage_diameter_m, sizing.fuselage_length_m)
 
 
+def on_contents_pod(sizing: SizingOutput) -> SizingOutput:
+    """The design on the pod that its contents alone ask for: what the wing joint's wrap widens. Itself with a round
+    pod, which sizing never widens for the wrap."""
+    if sizing.pod is None or sizing.contents_pod_width_m is None:
+        return sizing
+    pod = sized_pod(sizing)
+    bare = PodShape.flat(min(sizing.contents_pod_width_m, pod.width_m), pod.height_m, pod.length_m, pod.nose_length_m)
+    return sizing.model_copy(update={"pod": record_of(bare)})
+
+
 def built_pod(sizing: SizingOutput) -> Optional[PodShape]:
     """The built pod whose drag and mass sizing was closed on; None for a design sized without one."""
     if sizing.built_pod is not None:
         return _shape_of(sizing.built_pod)
     return _old_round_pod(sizing.built_pod_diameter_m, sizing.built_pod_length_m)
+
+
+def built_pod_fields(pod: Optional[PodShape]) -> dict[str, object]:
+    """The record's fields of a built pod, all of them, so that none is left from another; None clears them. The old two
+    hold a flat pod's equivalent diameter and its length. A round pod's record keeps its old form."""
+    if pod is None:
+        return {"built_pod_diameter_m": None, "built_pod_length_m": None, "built_pod": None}
+    return {"built_pod_diameter_m": pod.equivalent_diameter_m, "built_pod_length_m": pod.length_m,
+            "built_pod": None if pod.is_round else record_of(pod)}
 
 
 def cad_pod(cad: CADArtifacts) -> Optional[PodShape]:

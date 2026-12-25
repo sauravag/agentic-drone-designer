@@ -17,7 +17,7 @@ Results are cached per design and pod.
 """
 
 import functools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Optional, Sequence
 
 from pydantic import BaseModel
@@ -139,16 +139,23 @@ def stand_in_battery(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLay
                          f"tubes in a pod {pod_m * MM_PER_M:.0f} mm {word}", grows=side)
 
 
+def default_station_parts(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout,
+                          settings: FabricationSettings, *, fit_overwrap: bool = True) -> list[PlacedComponent]:
+    """What `default_station_kit` builds the kit around."""
+    parts = _fixed_parts(sizing, bom, layout, settings)
+    if layout.pod.is_round:
+        return parts
+    parts = [part for part in parts if part.name not in GPS_NAMES]
+    return [*parts, stand_in_battery(sizing, bom, layout, settings, parts, fit_overwrap=fit_overwrap)]
+
+
 def default_station_kit(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
                         settings: FabricationSettings, *, fit_overwrap: bool = True) -> Kit:
     """The kit built on `pod` at DEFAULT_WING_STATION around the fixed parts, in a flat pod with the stand-in battery;
     raises `KitUnavailable` or `PusherBoomClearanceError` when it cannot be built (`fit_overwrap` as `build_kit`). A
     flat pod's comes without the GPS: its mast goes between the lids, which the packer knows, and which checks it."""
     layout = default_station_layout(sizing, bom, pod, settings)
-    parts = _fixed_parts(sizing, bom, layout, settings)
-    if not layout.pod.is_round:
-        parts = [part for part in parts if part.name not in GPS_NAMES]
-        parts = [*parts, stand_in_battery(sizing, bom, layout, settings, parts, fit_overwrap=fit_overwrap)]
+    parts = default_station_parts(sizing, bom, layout, settings, fit_overwrap=fit_overwrap)
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), parts, settings, fit_overwrap=fit_overwrap)
 
 
@@ -156,12 +163,14 @@ def default_station_kit(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
 class PodRefusal:
     """Why no kit builds on a pod: the kit's own text, the side of the pod that has to grow (`KitUnavailable.grows`;
     None when no pod cures it), the size it needs when that is known, and the refusal's `cause`
-    (e.g. `overwrap_gap`; None for a plain one)."""
+    (e.g. `overwrap_gap`; None for a plain one). `of_whole_kit`: the kit built at the default wing station says so, and
+    another station or another tail boom may cure it; else a check of the pod's own sizes does."""
 
     text: str
     grows: Optional[PodSide] = "width"
     needed_m: Optional[float] = None
     cause: Optional[str] = None
+    of_whole_kit: bool = False
 
 
 def refusal_of(exc: Exception) -> PodRefusal:
@@ -170,7 +179,7 @@ def refusal_of(exc: Exception) -> PodRefusal:
     return PodRefusal(str(exc), getattr(exc, "grows", "length"), cause=getattr(exc, "cause", None))
 
 
-def _not_ready(kit: Kit) -> Optional[PodRefusal]:
+def not_ready(kit: Kit) -> Optional[PodRefusal]:
     """A flat pod's kit that is not ready to build. A deeper wing box carries more; what is stuck needs room beside
     it; no pod gives a motor in the nose or a tail boom the mount it lacks (`TabReport.mount_fault`)."""
     report = kit.side_plates
@@ -191,9 +200,10 @@ def _refusal(sizing_json: str, bom_json: str, pod: PodShape, settings_json: str,
     settings = FabricationSettings.model_validate_json(settings_json)
     try:
         kit = default_station_kit(sizing, bom, pod, settings, fit_overwrap=fit_overwrap)
+        refused = None if pod.is_round else not_ready(kit)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
-        return refusal_of(exc)
-    return None if pod.is_round else _not_ready(kit)
+        refused = refusal_of(exc)
+    return None if refused is None else replace(refused, of_whole_kit=True)
 
 
 def _asked_pod(pod: PodShape) -> PodShape:

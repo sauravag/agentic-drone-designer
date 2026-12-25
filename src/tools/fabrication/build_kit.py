@@ -556,7 +556,7 @@ def assert_unique_labels(parts: Sequence[KitPart], tubes: Sequence[TubePart]) ->
         raise KitUnavailable(f"duplicate kit labels: {', '.join(duplicates)}")
 
 
-def _boom_tip_mass(components: Sequence[PlacedComponent], boom_end: bool) -> Optional[BoomTipMass]:
+def boom_tip_mass(components: Sequence[PlacedComponent], boom_end: bool) -> Optional[BoomTipMass]:
     """A boom-end cruise motor (and propeller), which the tail boom carries (none for a nose or pod motor)."""
     motor = next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)
     if motor is None or not boom_end:
@@ -568,7 +568,7 @@ def _check_tail_boom(sizing: SizingOutput, layout: AircraftLayout, components: S
                      boom_end: bool, settings: FabricationSettings) -> None:
     if layout.tail_boom is not None:
         tail_boom_check(tail_boom_tube(layout.tail_boom, settings), sizing, layout, settings,
-                        _boom_tip_mass(components, boom_end))
+                        boom_tip_mass(components, boom_end))
 
 
 def _root_block_in_pod(layout: AircraftLayout, blocks: Sequence[KitPart]) -> bool:

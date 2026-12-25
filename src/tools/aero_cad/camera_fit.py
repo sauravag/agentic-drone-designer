@@ -2,7 +2,7 @@
 aircraft frame). Nothing here moves the camera: `placed.chin_payload` puts it where it is.
 
 The CAD step books drag for what stands out of a flat pod (`camera_open_m2`, `sizing.aero_model.CAMERA_DRAG_BASIS`).
-Sizing takes the same area once it designs flat pods. A round pod's camera has no drag of its own."""
+Sizing books the same area (`sizing.pod_pass`). A round pod's camera has no drag of its own."""
 
 import math
 from dataclasses import dataclass
@@ -11,6 +11,7 @@ from typing import Final, Optional, Sequence
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import HAND_LAUNCH, PAYLOAD_NAME, PlacedComponent
 from src.tools.gear import GearGeometry, nose_leg_x_m
+from src.tools.sizing.pod_shape import PodShape
 from src.units import MM_PER_M
 
 OPEN_LOOKS: Final[int] = 400  # slices of the camera's silhouette
@@ -95,11 +96,16 @@ def camera_open_m2(components: Sequence[PlacedComponent], layout: AircraftLayout
     wide as itself at the bottom, less the pod's own section where the camera starts. 0 in a round pod, whose drag never
     counted it."""
     camera = _camera(components)
-    if camera is None or layout.pod.is_round:
+    return 0.0 if camera is None else open_area_m2(camera.center_m, camera.size_m, layout.pod)
+
+
+def open_area_m2(center_m: tuple[float, float, float], size_m: tuple[float, float, float], pod: PodShape) -> float:
+    """`camera_open_m2` of a camera by its place and size; sizing asks for it on the pod it has just chosen."""
+    if pod.is_round:
         return 0.0
-    (_, y, z), (_, wide, high) = camera.center_m, camera.size_m
+    (x, y, z), (long, wide, high) = center_m, size_m
     radius, low = 0.5 * wide, z - 0.5 * high
-    section, step = layout.pod.section_at(camera.x_min), high / OPEN_LOOKS
+    section, step = pod.section_at(x - 0.5 * long), high / OPEN_LOOKS
     open_m2 = 0.0
     for k in range(OPEN_LOOKS):
         at = low + (k + 0.5) * step

@@ -40,7 +40,7 @@ from src.tools.sizing.aero_model import (
 from src.tools.electrical.avionics_set import avionics_for_pass, generator_share_w
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
-from src.tools.database.packs import PackLimitError, class_cells, lightest_pack
+from src.tools.database.packs import PackLimitError, class_cells, lightest_pack, rounded_packs
 from src.tools.gear import GearGeometry
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
                                               PropulsionMatchError)
@@ -63,7 +63,11 @@ from src.tools.sizing.mass_model import (
     sizing_gear,
 )
 from src.tools.sizing.pack_loop import PackSizing, pack_output_fields, size_with_pack
+from src.tools.sizing.pod_pass import (MAX_POD_PASSES, PodPass, pack_for_pod, pod_for_pass, record_fields,
+                                        round_pod_reason, same_pod)
+from src.tools.sizing.pod_record import built_pod_fields
 from src.tools.sizing.pod_shape import PodShape
+from src.tools.sizing.reserve import reserve_fraction  # noqa: F401  (re-exported: callers import it from here)
 from src.tools.sizing.payload_booking import booked_payload, sizing_requirements
 from src.tools.sizing.mission_profile import (
     GENERATOR_MARGIN,
@@ -136,6 +140,7 @@ class _Design:
     pack: Optional[Battery] = None  # the rounded pack booked as the battery mass (None: the continuous estimate)
     built: Optional[BuiltMass] = None  # the fixed as-built mass and pod (kit-fix 5.2; None: the model estimate)
     kit_structure: Optional[KitStructure] = None  # the kit-structure model (later-queue A; None: the generic model)
+    pod_pass: Optional[PodPass] = None  # the flat pod held through the mass iteration (None: round, by the weight)
 
 
 @dataclass(frozen=True)
@@ -156,13 +161,6 @@ class _Evaluation:
     wiring: WiringGeometry  # the run lengths the wiring estimate was booked on
     pack_passes: Optional[int] = None  # sizings the pack loop took to settle `design.pack` (None without a pack)
     pack_notes: tuple[str, ...] = ()  # the pack loop's notes (a pack cycle)
-
-
-def reserve_fraction(
-    params: dict[str, float], propulsion: Propulsion, assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS
-) -> float:
-    """Critic override if given, else the assumption (default 20% SoC electric, 10% fuel series-hybrid)."""
-    return params.get("reserve_fraction", assumptions.reserve_for(propulsion))
 
 
 def _validate_overrides(overrides: dict[str, float]) -> dict[str, float]:
@@ -252,7 +250,8 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     rho_c, mu_c = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
     geom = size_geometry(mtow, _wing_area_m2(mtow, design, rho_to, rho_c), p["aspect_ratio"],
                          p["tail_volume_h"], p["tail_volume_v"], p["fuselage_length_factor"], spec,
-                         min_pod_width_m=p[MIN_POD_DIAMETER_KEY])  # the rule-only minimum pod width (Task 6f2)
+                         min_pod_width_m=p[MIN_POD_DIAMETER_KEY],  # the rule-only minimum pod width (Task 6f2)
+                         flat=None if design.pod_pass is None else design.pod_pass.sizes)
     is_quad: bool = design.airframe == "quadplane_vtol"
     disk: float = _lift_disk_area_m2(mtow, design)
     rotor_d: float = _rotor_diameter_m(disk)
@@ -270,6 +269,7 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
         geom.wing_area_m2, geom.tail_area_m2, profile_cd, pod,
         reynolds_number(rho_c, req.cruise_speed_ms, pod.length_m, mu_c),
         booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d, wing_profile_delta=root_delta,
+        camera_open_m2=0.0 if design.pod_pass is None else design.pod_pass.camera_open_m2,
     )
     cd0 += p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured drag-area gap (0 unless VSPAERO booked one)
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
@@ -326,10 +326,12 @@ def _epp_spar_failure(req: OperationalRequirements, mtow: float, exc: SparTubeEr
 def _wiring_geometry(design: _Design, aero: AeroState, booms: tuple[BoomSet, ...]) -> WiringGeometry:
     """The wiring estimate's run lengths at this geometry (A2)."""
     rotors: int = VTOL_ROTOR_COUNT if design.airframe == "quadplane_vtol" else 0
+    pack_length_m: float = design.pack.length_m if design.pack is not None else 0.0
+    if design.pack is not None and design.pod_pass is not None:
+        pack_length_m = design.pod_pass.option.battery_box_m[0]  # as arranged in the flat pod
     return wiring_geometry(aero.geom, booms, layout_spec(design.req.airframe_layout), rotors,
                            _rotor_diameter_m(aero.disk_area_m2), _propeller_diameter_m(design),
-                           design.pack.length_m if design.pack is not None else 0.0,
-                           is_internal_mount(requirement_mount(design.req)))
+                           pack_length_m, is_internal_mount(requirement_mount(design.req)))
 
 
 def _rails(design: _Design, wiring: WiringGeometry) -> tuple[tuple[str, ...], float]:
@@ -490,10 +492,13 @@ def _generator_operating_point_w(req: OperationalRequirements, propulsion: Propu
 def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
                   params: dict[str, float], assumptions: DesignAssumptions, efficiencies: PropulsionEfficiencies,
                   match: Optional[PropulsionMatch], pack: Optional[Battery] = None,
-                  built: Optional[BuiltMass] = None, kit_structure: Optional[KitStructure] = None) -> _Evaluation:
+                  built: Optional[BuiltMass] = None, kit_structure: Optional[KitStructure] = None,
+                  is_flat: bool = False) -> _Evaluation:
     """One sizing pass with the propulsion frozen: re-pick the Reynolds-matched airfoil and re-evaluate its
     cruise/stall polars until airfoil and Re are self-consistent. If it never settles (e.g. flip-flopping across the
-    Re = 3e5 boundary), fall back to the visited design with the lowest stall CLmax - the conservative wing."""
+    Re = 3e5 boundary), fall back to the visited design with the lowest stall CLmax - the conservative wing.
+    With `is_flat` the pod follows its contents in the same loop (`pod_pass`): the first comes from what the seed
+    weight would need, each next one from the pass before, until it repeats."""
     initial: AirfoilPolar = airfoil_polar(*INITIAL_AIRFOIL)
     rotors: int = VTOL_ROTOR_COUNT if airframe == "quadplane_vtol" else 0
     hardware: Optional[MatchedHardware] = matched_hardware(match, rotors) if match is not None else None
@@ -504,14 +509,17 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid", price)
     design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
                      hardware, pack, built, kit_structure)
+    if is_flat:
+        design = replace(design, pod_pass=pod_for_pass(_checked_eval(_seed_mtow_kg(design), design), pack))
     visited: list[_Design] = []
-    for _ in range(MAX_AIRFOIL_PASSES):
+    for _ in range(MAX_POD_PASSES if is_flat else MAX_AIRFOIL_PASSES):
         visited.append(design)
         ev = _converge(design)
         name: str = select_airfoil(ev.wing_reynolds)
-        if _is_self_consistent(ev, name):
+        pod: Optional[PodPass] = pod_for_pass(ev, pack) if is_flat else None
+        if _is_self_consistent(ev, name) and same_pod(pod, design.pod_pass):
             return ev
-        design = replace(design, cruise_polar=_polar_at(name, ev.wing_reynolds),
+        design = replace(design, pod_pass=pod, cruise_polar=_polar_at(name, ev.wing_reynolds),
                          stall_polar=_polar_at(name, ev.stall_reynolds))
     conservative = min(visited, key=lambda d: d.stall_polar.cl_max_3d)
     logger.warning("Airfoil selection did not settle in %d passes; using conservative %s (CLmax %.3f)",
@@ -540,16 +548,41 @@ def _match_context(ev: _Evaluation) -> MatchContext:
 def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
                      params: dict[str, float], assumptions: DesignAssumptions,
                      built: Optional[BuiltMass] = None, kit_structure: Optional[KitStructure] = None) -> _Evaluation:
+    """`_size_on` the pod this aircraft gets (`pod_pass.round_pod_reason`): the built mass's kind when there is one, so
+    that one closure never mixes the two; else flat, and round again when the flat design sizes past Group 1. A wheeled
+    aircraft that closes on the round pod alone keeps it, and its record says why."""
+    def on(is_flat: bool) -> _Evaluation:
+        return _size_on(req, airframe, propulsion, params, assumptions, built, kit_structure, is_flat)
+
+    if built is not None:
+        return on(not built.pod.is_round)
+    if round_pod_reason(req) is not None:
+        return on(False)
+    try:
+        flat: _Evaluation = on(True)
+    except SizingDivergenceError as exc:
+        logger.warning("no flat pod for this %s design: %s", propulsion, exc)
+        kept: _Evaluation = on(False)
+        if round_pod_reason(req, kept.mtow_out) is not None:
+            return kept
+        return replace(kept, pack_notes=(*kept.pack_notes, f"round pod kept: with a flat one the design does not close "
+                                                           f"({exc})"))
+    return flat if round_pod_reason(req, flat.mtow_out) is None else on(False)
+
+
+def _size_on(req: OperationalRequirements, airframe: Airframe, propulsion: Propulsion,
+             params: dict[str, float], assumptions: DesignAssumptions, built: Optional[BuiltMass],
+             kit_structure: Optional[KitStructure], is_flat: bool) -> _Evaluation:
     """Size with the propulsion matched (spec 6.5): `size_with_matching` re-sizes with each matched record frozen
     until the re-match repeats it within OPERATING_POINT_REL_TOL (rulings K-38/K-39: matched at its own MTOW); the
     evaluation's design carries the record it was sized with."""
     def size_pass(efficiencies: PropulsionEfficiencies, match: Optional[PropulsionMatch]) -> _Evaluation:
         if match is None:  # pass 0 has no matched cell to round (ruling K2)
             return _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, None, built=built,
-                                 kit_structure=kit_structure)
+                                 kit_structure=kit_structure, is_flat=is_flat)
         result: PackSizing[_Evaluation] = size_with_pack(
             lambda pack: _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, match, pack,
-                                       built, kit_structure),
+                                       built, kit_structure, is_flat),
             _pick_pack, lambda ev: ev.mtow_out)
         return replace(result.evaluation, pack_passes=result.passes, pack_notes=result.notes)
 
@@ -565,13 +598,17 @@ def _size_powertrain(req: OperationalRequirements, airframe: Airframe, propulsio
 
 def _pick_pack(ev: _Evaluation) -> Battery:
     """The lightest rounded pack at the energy and peak power this sizing needs, over the matched cell's voltage class
-    at the matched series count (ruling K3: the bus voltage, and so the matched set, stays valid)."""
+    at the matched series count (ruling K3: the bus voltage, and so the matched set, stays valid). For a flat pod the
+    lightest together with its pod (`pod_pass.pack_for_pod`)."""
     match: Optional[PropulsionMatch] = ev.design.match
     if match is None:
         raise ValueError("internal: the pack is picked only in a matched pass")
     try:
-        return lightest_pack(class_cells(match.cell_name), match.series, ev.storage.battery_energy_j,
-                             ev.storage.battery_peak_w, ev.design.assumptions)[1]
+        needs = (class_cells(match.cell_name), match.series, ev.storage.battery_energy_j, ev.storage.battery_peak_w,
+                 ev.design.assumptions)
+        if ev.design.pod_pass is None:
+            return lightest_pack(*needs)[1]
+        return pack_for_pod(ev, rounded_packs(*needs))
     except PackLimitError as exc:  # no pack of the class holds this energy within the part limit
         raise SizingDivergenceError(str(exc)) from exc
 
@@ -632,6 +669,7 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         **pack_output_fields(design.pack, ev.pack_passes, ev.pack_notes,
                              design.match.cell_name if design.match is not None else None),
         **material_and_launch,
+        **record_fields(design.pod_pass),
         **_built_fields(design.built),
     )
 
@@ -641,8 +679,7 @@ def _built_fields(built: Optional[BuiltMass]) -> dict[str, object]:
     sets the passes and "model estimate")."""
     if built is None:
         return {}
-    return {"built_pod_diameter_m": built.pod.equivalent_diameter_m, "built_pod_length_m": built.pod.length_m,
-            "kit_pod_anchor_m": built.pod_anchor_m, "structure_source": "kit"}
+    return {**built_pod_fields(built.pod), "kit_pod_anchor_m": built.pod_anchor_m, "structure_source": "kit"}
 
 
 def _group(mtow_kg: float) -> Literal[1, 2, 3]:

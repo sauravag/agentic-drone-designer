@@ -19,8 +19,8 @@ A kit refused for the same reason with every tube keeps that reason.
 **How far it bends** is worked out and reported, not limited: no rule for a boom's stiffness was found (the pod shape
 plan, decision 5). Nor does the estimate of its flutter (`structures.boom_flutter`) count; it is not sure enough.
 
-`with_tube` writes the choice into the design; layout, sizing's kit model and kit read it from there. Sizing asks for no
-choice before that plan's Task 13."""
+`with_tube` writes the choice into the design; layout, sizing's kit model and kit read it from there. The closure asks for
+it on each pass (`closure_kit`) and sizes the next one with it."""
 
 import dataclasses
 import math

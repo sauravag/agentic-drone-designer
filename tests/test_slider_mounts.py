@@ -308,7 +308,7 @@ def test_a_battery_too_heavy_for_what_holds_it_makes_the_kit_not_ready() -> None
     chosen = choose_box(built.sizing, built.layout, built.kit.spar, (), S, loads)
     told = with_box_report(kit, built.layout, chosen, heavy, loads, S)
     assert kit.mounts.fault in told.side_plates.fault and kit.mounts.fault in told.side_plates.mount_fault
-    refusal = kit_gate._not_ready(told)
+    refusal = kit_gate.not_ready(told)
     assert refusal is not None and refusal.grows is None  # no other pod holds it better
 
 
