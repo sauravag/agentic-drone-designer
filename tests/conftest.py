@@ -15,6 +15,9 @@ from typing import TYPE_CHECKING, Any, Final, Iterator, Optional
 
 import pytest
 
+# First, before any app module: the closure cache takes the code's digest as it imports (tests/build_cache.py).
+from tests.build_cache import COLD_OPTION, ClosureDiskCache, cache_from_env
+
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.state import SizingOutput
@@ -24,7 +27,6 @@ from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pod_pass import round_pod_reason
-from tests.build_cache import COLD_OPTION, ClosureDiskCache, cache_from_env
 from tests.reference_designs import (CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, LEVER_END_KNOBS, saved_g1_at_its_lever_end,
                                      saved_kit_design)
 from tests.round_pods import round_pods, round_pods_for
@@ -42,7 +44,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    config.stash[BUILD_CACHE] = cache_from_env(cold=config.getoption(COLD_OPTION))
+    cache = cache_from_env(cold=config.getoption(COLD_OPTION))
+    if cache is not None:
+        cache.remove_stale_temporaries()
+    config.stash[BUILD_CACHE] = cache
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
@@ -76,7 +81,7 @@ def pytest_unconfigure(config: pytest.Config) -> None:
         cache.uninstall()
 
 
-LLM_ENV_VARS: Final[tuple[str, ...]] =("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "ISR_FORGE_LLM_PROVIDER",
+LLM_ENV_VARS: Final[tuple[str, ...]] = ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "ISR_FORGE_LLM_PROVIDER",
                                         "ISR_FORGE_MODEL", "ISR_FORGE_LLM_BASE_URL", "ISR_FORGE_LLM_API_KEY")
 LIVE_LLM_ENV: Final[dict[str, str]] = {k: os.environ[k] for k in LLM_ENV_VARS if os.environ.get(k)}
 

@@ -222,3 +222,86 @@ def test_a_module_loaded_under_the_round_pod_switch_keeps_the_cache_off(tmp_path
         cache._through_disk(_importing("src.loaded_under_round_pods", closure), _keyed(3.0), 1)
     assert cache._guard.state() is None
     monkeypatch.delitem(sys.modules, "src.loaded_under_round_pods")
+
+
+# ------------------------------------------------------------------------- the code changing under a session (review 1) ---
+def _named(name: str):
+    def run(inputs: types.SimpleNamespace, version: int) -> _Closed:
+        return _Closed(_Model(mass_kg=1.0, name=name), _Model(mass_kg=0.1, name="bom"), None, 3)
+    return run
+
+
+def test_a_closure_by_code_edited_mid_session_is_not_stored(tmp_path: Path) -> None:
+    """The session imported the old code; the files are new by the time it closes. Its closure must not be stored
+    under the new files' digest, or the next session, on the new code, would read the old code's answer."""
+    root, store = _tree(tmp_path / "repo"), tmp_path / "store"
+    session = _cache(store, root)
+    (root / "src" / "pkg" / "solver.py").write_text("SAFETY_FACTOR = 1.4\n")
+    session._through_disk(_named("old"), _keyed(), 1)
+    assert session.writes == 0 and not store.exists()
+    assert _cache(store, root)._through_disk(_named("new"), _keyed(), 1).sizing.name == "new"
+
+
+def test_a_session_whose_code_changed_reads_nothing_more(tmp_path: Path) -> None:
+    root, store = _tree(tmp_path / "repo"), tmp_path / "store"
+    _cache(store, root)._through_disk(_named("stored"), _keyed(), 1)
+    session = _cache(store, root)
+    (root / "src" / "pkg" / "solver.py").write_text("SAFETY_FACTOR = 1.4\n")
+    assert session._through_disk(_named("live"), _keyed(), 1).sizing.name == "live"
+    (root / "src" / "pkg" / "solver.py").write_text("SAFETY_FACTOR = 1.5\n")  # back as it was: still not trusted
+    assert session._through_disk(_named("live"), _keyed(), 1).sizing.name == "live"
+    assert session.hits == 0 and session.writes == 0
+
+
+def test_the_digest_is_taken_before_the_app_is_imported() -> None:
+    assert build_cache.APP_LOADED_AT_START == ()
+
+
+# -------------------------------------------------------------------- what the guard sees in place (review 2) ---
+@pytest.fixture()
+def app_module(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
+    module = types.ModuleType("src.guarded_for_the_test")
+    module.TABLE, module.ORDER, module.NAMES = {"a": 1}, [1, 2], {"x"}
+    module.SETTINGS = types.SimpleNamespace(margin=0.1)
+    module._PLAN_CACHE = {}
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    return module
+
+
+@pytest.mark.parametrize("change", [
+    lambda m: m.TABLE.__setitem__("b", 2), lambda m: m.TABLE.__setitem__("a", 3), lambda m: m.ORDER.append(3),
+    lambda m: m.NAMES.add("y"), lambda m: setattr(m.SETTINGS, "margin", 0.2)])
+def test_an_app_object_changed_in_place_stops_the_cache(app_module: types.ModuleType, change) -> None:
+    guard = PatchGuard()
+    change(app_module)
+    assert guard.state() is None
+
+
+def test_an_app_dict_patched_by_a_test_stops_the_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.tools.sizing import layouts
+    guard = PatchGuard()
+    spec = layouts.layout_spec("pod_boom_tractor")
+    monkeypatch.setitem(layouts._SPECS, "pod_boom_tractor", dataclasses.replace(spec, static_margin_knob="wing_sweep_deg"))
+    assert guard.state() is None
+
+
+def test_an_app_s_own_memo_filling_up_keeps_the_cache_on(app_module: types.ModuleType) -> None:
+    guard = PatchGuard()
+    app_module._PLAN_CACHE["g1"] = "a plan"
+    assert guard.state() == "plain"
+
+
+# ---------------------------------------------------------------------------------------- the folder (review 4) ---
+def test_a_crashed_write_s_leftovers_go_but_not_a_write_in_flight(tmp_path: Path) -> None:
+    import os
+    import time
+    store = tmp_path / "store"
+    store.mkdir()
+    old, fresh, kept = store / "tmpab12.tmp", store / "tmpcd34.tmp", store / "closure-0.pickle"
+    for path in (old, fresh, kept):
+        path.write_bytes(b"x")
+    long_ago = time.time() - 2 * build_cache.STALE_TEMPORARY_S
+    os.utime(old, (long_ago, long_ago))
+    os.utime(kept, (long_ago, long_ago))
+    ClosureDiskCache(store, reads=True, root=_tree(tmp_path / "repo")).remove_stale_temporaries()
+    assert sorted(p.name for p in store.iterdir()) == ["closure-0.pickle", "tmpcd34.tmp"]

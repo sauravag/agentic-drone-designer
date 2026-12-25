@@ -26,6 +26,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import types
 import warnings
 from contextlib import closing
@@ -34,6 +35,10 @@ from pathlib import Path
 from typing import Any, Callable, Final, Optional
 
 from pydantic import BaseModel
+
+# What of the app was loaded before this module (conftest imports it first): the digest below must see the code the
+# session runs, so it is taken before any of it is imported.
+APP_LOADED_AT_START: Final[tuple[str, ...]] = tuple(n for n in sys.modules if n == "src" or n.startswith("src."))
 
 CACHE_ENV: Final[str] = "ISR_FORGE_TEST_BUILD_CACHE"  # "0": off
 CACHE_DIR_ENV: Final[str] = "ISR_FORGE_TEST_BUILD_CACHE_DIR"  # default <repo>/.cache/test-builds
@@ -48,6 +53,8 @@ ROUND_POD_MODULE: Final[str] = "src.tools.sizing.mission_solver"
 ROUND_POD_ATTR: Final[str] = "round_pod_reason"
 ROUND_POD_PATCH_MODULE: Final[str] = "tests.round_pods"
 REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[1]
+STALE_TEMPORARY_S: Final[float] = 3600.0  # a .tmp this old is a crashed write, not one in flight on another worker
+MEMO_SUFFIX: Final[str] = "_CACHE"  # an app module's own memo (pin_station._STATION_CACHE ...): filled by design
 log = logging.getLogger(__name__)
 
 
@@ -113,13 +120,36 @@ def _logger_levels() -> list[tuple[str, int]]:
 
 
 # ---------------------------------------------------------------------------------------- the patch guard ---
-def _attributes(module: types.ModuleType) -> dict[str, int]:
-    """id() of each of the module's globals and of each attribute of the classes it defines."""
-    found: dict[str, int] = {}
+_NO_CONTENTS: Final = (types.ModuleType, type, types.FunctionType, types.BuiltinFunctionType, types.MethodType)
+
+
+def _contents(value: Any) -> Optional[int]:
+    """What a mutable value holds, by the id() of each item: a dict's keys and values, a list's or set's items, an
+    object's attributes. None for what has no contents to change in place."""
+    if isinstance(value, dict):
+        return hash(tuple((id(k), id(v)) for k, v in list(value.items())))
+    if isinstance(value, (list, set)):
+        return hash(tuple(id(item) for item in list(value)))
+    if isinstance(value, _NO_CONTENTS) or not hasattr(value, "__dict__"):
+        return None
+    try:
+        return hash(tuple((k, id(v)) for k, v in list(vars(value).items())))
+    except TypeError:  # a __dict__ that is not a mapping
+        return None
+
+
+def _seen(name: str, value: Any) -> tuple[int, Optional[int]]:
+    return id(value), (None if name.endswith(MEMO_SUFFIX) else _contents(value))
+
+
+def _attributes(module: types.ModuleType) -> dict[str, tuple[int, Optional[int]]]:
+    """Each of the module's globals and each attribute of the classes it defines: its id() and its contents' (one
+    level down: a dict item replaced or added is seen, a change inside that item is not)."""
+    found: dict[str, tuple[int, Optional[int]]] = {}
     for name, value in list(vars(module).items()):
-        found[name] = id(value)
+        found[name] = _seen(name, value)
         if isinstance(value, type) and value.__module__ == module.__name__:
-            found.update({f"{name}.{k}": id(v) for k, v in list(vars(value).items())})
+            found.update({f"{name}.{k}": _seen(k, v) for k, v in list(vars(value).items())})
     return found
 
 
@@ -245,10 +275,12 @@ class ClosureDiskCache:
     """Stands in for `closure._closed` (the closure's in-process cache): the same in-process cache, with the disk
     under it. Driven by the pytest hooks in tests/conftest.py."""
 
-    def __init__(self, directory: Path, reads: bool, root: Path = REPO_ROOT) -> None:
+    def __init__(self, directory: Path, reads: bool, root: Path = REPO_ROOT, source: Optional[str] = None) -> None:
+        """`source`: the code's digest when the session started (`START_DIGEST`); taken now if not given."""
         self.directory, self.reads, self.root = directory, reads, root
         self.hits = self.writes = self.bypassed = 0
-        self._source: Optional[str] = None
+        self._source: str = source or source_digest(root)
+        self._code_moved = False
         self._in_call = self._reads_paused = False
         self._module: Optional[types.ModuleType] = None
         self._original: Any = None
@@ -290,16 +322,34 @@ class ClosureDiskCache:
     def call_ended(self) -> None:
         self._in_call = self._reads_paused = False
 
+    def remove_stale_temporaries(self) -> None:
+        """Delete what writes that crashed left behind (`_write_atomic`'s .tmp files over an hour old)."""
+        if not self.directory.is_dir():
+            return
+        cutoff = time.time() - STALE_TEMPORARY_S
+        for leftover in self.directory.glob("*.tmp"):
+            try:
+                if leftover.stat().st_mtime < cutoff:
+                    leftover.unlink()
+            except OSError as error:  # another session removed it first, or the folder is read-only
+                log.debug("build cache: %s left in place (%s)", leftover.name, error)
+
+    def code_unchanged(self) -> bool:
+        """The files are still those the session started on. Once they are not, the session neither reads nor
+        stores again: its modules may be the old code or the new, and it cannot tell which."""
+        if not self._code_moved and source_digest(self.root) != self._source:
+            self._code_moved = True
+            log.warning("build cache: src/ or data/ changed during this session; it reads and stores no closure more")
+        return not self._code_moved
+
     def key(self, inputs: Any, version: int, pods: str) -> str:
-        if self._source is None:
-            self._source = source_digest(self.root)
         text = json.dumps({"format": FORMAT, "source": self._source, "pods": pods, "env": _environment(),
                            "loggers": _logger_levels(), "inputs": inputs_digest(inputs.value, version)})
         return hashlib.sha256(text.encode()).hexdigest()
 
     def _through_disk(self, compute: Callable[..., Any], inputs: Any, version: int) -> Any:
         pods = self._guard.state() if self._guard is not None else None
-        if pods is None:
+        if pods is None or not self.code_unchanged():
             self.bypassed += 1
             return compute(inputs, version)
         path = self.directory / f"closure-{self.key(inputs, version, pods)}.pickle"
@@ -338,6 +388,8 @@ class ClosureDiskCache:
             warnings.warn_explicit(w.message, w.category, w.filename, w.lineno, source=w.source)
         if caught or any(r.exc_info for r in recorder.records):
             return closed
+        if not self.code_unchanged():  # edited while it closed: by which code, nobody knows
+            return closed
         blob = encode_closed(closed, recorder.records)
         if decode_closed(blob)[0] != handed_out(closed):
             log.warning("build cache: %s does not read back equal; not stored", path.name)
@@ -356,4 +408,8 @@ def cache_from_env(cold: bool) -> Optional[ClosureDiskCache]:
     if os.environ.get(CACHE_ENV, "1") == "0":
         return None
     directory = Path(os.environ.get(CACHE_DIR_ENV, str(REPO_ROOT / ".cache" / "test-builds")))
-    return ClosureDiskCache(directory, reads=not cold)
+    return ClosureDiskCache(directory, reads=not cold, source=START_DIGEST)
+
+
+# Taken at import, before conftest imports the app (`APP_LOADED_AT_START`): the code this session runs.
+START_DIGEST: Final[Optional[str]] = source_digest(REPO_ROOT) if os.environ.get(CACHE_ENV, "1") != "0" else None
