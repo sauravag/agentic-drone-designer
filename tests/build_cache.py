@@ -68,6 +68,12 @@ def _source_files(root: Path) -> list[Path]:
     return found
 
 
+def source_mtimes(root: Path) -> dict[str, int]:
+    """Every watched file's `st_mtime_ns` by relative path: the set of files and when each was last written. A digest
+    cannot see an edit that was put back; a write's mtime can."""
+    return {p.relative_to(root).as_posix(): p.stat().st_mtime_ns for p in _source_files(root)}
+
+
 def source_digest(root: Path) -> str:
     """A digest of the code and data a closure can read: every file's path and bytes, the Python version and the
     installed packages' versions."""
@@ -275,10 +281,13 @@ class ClosureDiskCache:
     """Stands in for `closure._closed` (the closure's in-process cache): the same in-process cache, with the disk
     under it. Driven by the pytest hooks in tests/conftest.py."""
 
-    def __init__(self, directory: Path, reads: bool, root: Path = REPO_ROOT, source: Optional[str] = None) -> None:
-        """`source`: the code's digest when the session started (`START_DIGEST`); taken now if not given."""
+    def __init__(self, directory: Path, reads: bool, root: Path = REPO_ROOT, source: Optional[str] = None,
+                 mtimes: Optional[dict[str, int]] = None) -> None:
+        """`source`, `mtimes`: the code's digest and files' mtimes when the session started (`START_DIGEST`,
+        `START_MTIMES`); taken now (mtimes first) if not given."""
         self.directory, self.reads, self.root = directory, reads, root
         self.hits = self.writes = self.bypassed = 0
+        self._mtimes: dict[str, int] = dict(mtimes) if mtimes is not None else source_mtimes(root)
         self._source: str = source or source_digest(root)
         self._code_moved = False
         self._in_call = self._reads_paused = False
@@ -335,12 +344,20 @@ class ClosureDiskCache:
                 log.debug("build cache: %s left in place (%s)", leftover.name, error)
 
     def code_unchanged(self) -> bool:
-        """The files are still those the session started on. Once they are not, the session neither reads nor
-        stores again: its modules may be the old code or the new, and it cannot tell which."""
-        if not self._code_moved and source_digest(self.root) != self._source:
+        """The files are still those the session started on: the same set, each last written when it was, with the
+        same content. Once they are not, the session neither reads nor stores again: its modules may be the old code
+        or the new, and it cannot tell which. The mtimes catch an edit put back (same bytes, a module imported while
+        it was edited)."""
+        if not self._code_moved and not self._files_as_at_start():
             self._code_moved = True
             log.warning("build cache: src/ or data/ changed during this session; it reads and stores no closure more")
         return not self._code_moved
+
+    def _files_as_at_start(self) -> bool:
+        try:
+            return source_mtimes(self.root) == self._mtimes and source_digest(self.root) == self._source
+        except OSError:  # a file removed between the listing and the read
+            return False
 
     def key(self, inputs: Any, version: int, pods: str) -> str:
         text = json.dumps({"format": FORMAT, "source": self._source, "pods": pods, "env": _environment(),
@@ -408,8 +425,11 @@ def cache_from_env(cold: bool) -> Optional[ClosureDiskCache]:
     if os.environ.get(CACHE_ENV, "1") == "0":
         return None
     directory = Path(os.environ.get(CACHE_DIR_ENV, str(REPO_ROOT / ".cache" / "test-builds")))
-    return ClosureDiskCache(directory, reads=not cold, source=START_DIGEST)
+    return ClosureDiskCache(directory, reads=not cold, source=START_DIGEST, mtimes=START_MTIMES)
 
 
 # Taken at import, before conftest imports the app (`APP_LOADED_AT_START`): the code this session runs.
+# The mtimes first: a file written between the two reads then differs from them, and so stops the cache.
+START_MTIMES: Final[Optional[dict[str, int]]] = (source_mtimes(REPO_ROOT) if os.environ.get(CACHE_ENV, "1") != "0"
+                                                  else None)
 START_DIGEST: Final[Optional[str]] = source_digest(REPO_ROOT) if os.environ.get(CACHE_ENV, "1") != "0" else None

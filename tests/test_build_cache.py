@@ -1,6 +1,8 @@
 """The closures' disk cache (tests/build_cache.py): what it keys on, when it reads, and when it must not."""
 
 import dataclasses
+import logging
+import os
 import sqlite3
 import sys
 import types
@@ -253,8 +255,63 @@ def test_a_session_whose_code_changed_reads_nothing_more(tmp_path: Path) -> None
     assert session.hits == 0 and session.writes == 0
 
 
+def _touch_later(path: Path, text: str) -> None:
+    """Write `text` and give the file a later mtime than any it had (a filesystem's clock may not tick between two
+    quick writes)."""
+    before = path.stat().st_mtime_ns
+    path.write_text(text)
+    os.utime(path, ns=(before + 10**9, before + 10**9))
+
+
+def test_a_file_edited_and_put_back_still_stops_the_cache(tmp_path: Path) -> None:
+    """Edit, a module imported while edited, revert: the digest matches again but the session ran edited code."""
+    root, store = _tree(tmp_path / "repo"), tmp_path / "store"
+    solver = root / "src" / "pkg" / "solver.py"
+    original = solver.read_text()
+    session = _cache(store, root)
+    session._through_disk(_named("first"), _keyed(9.0), 1)
+    _touch_later(solver, "SAFETY_FACTOR = 1.4\n")
+    _touch_later(solver, original)  # same bytes as at the start, a newer mtime
+    assert source_digest(root) == session._source
+    assert session._through_disk(_named("edited-code"), _keyed(), 1).sizing.name == "edited-code"
+    assert session.writes == 1 and session.hits == 0  # only the first closure was stored
+    assert _cache(store, root)._through_disk(_named("fresh"), _keyed(), 1).sizing.name == "fresh"
+
+
+def test_a_file_edited_and_put_back_during_a_closure_is_not_stored(tmp_path: Path) -> None:
+    root, store = _tree(tmp_path / "repo"), tmp_path / "store"
+    solver = root / "src" / "pkg" / "solver.py"
+    original = solver.read_text()
+    session = _cache(store, root)
+
+    def closure(inputs: types.SimpleNamespace, version: int) -> _Closed:
+        _touch_later(solver, "SAFETY_FACTOR = 1.4\n")  # a lazy import here would load the edit
+        out = _named("edited-code")(inputs, version)
+        _touch_later(solver, original)
+        return out
+
+    session._through_disk(closure, _keyed(), 1)
+    assert session.writes == 0 and not store.exists()
+
+
+@pytest.mark.parametrize("change", ["added", "removed"])
+def test_a_file_added_or_removed_stops_the_cache(tmp_path: Path, change: str) -> None:
+    root, store = _tree(tmp_path / "repo"), tmp_path / "store"
+    extra = root / "src" / "pkg" / "extra.py"
+    if change == "removed":
+        extra.write_text("X = 1\n")
+    session = _cache(store, root)
+    if change == "added":
+        extra.write_text("X = 1\n")
+    else:
+        extra.unlink()
+    session._through_disk(_named("live"), _keyed(), 1)
+    assert session.writes == 0 and session.bypassed == 1
+
+
 def test_the_digest_is_taken_before_the_app_is_imported() -> None:
     assert build_cache.APP_LOADED_AT_START == ()
+
 
 
 # -------------------------------------------------------------------- what the guard sees in place (review 2) ---
