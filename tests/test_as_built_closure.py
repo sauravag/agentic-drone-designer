@@ -75,9 +75,6 @@ def test_closure_converges_with_kit_mass_booked(g1_closed: ClosedDesign) -> None
     assert g1_closed.sizing.built_mass_passes == g1_closed.passes >= 2  # sized without, then on, its kit
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Task 13g finding: on g1 (for the retired g1_vtail) the anchor is 123.0 mm, the pod of the first pass sized again "
-    "at its joint's width (Task 13b), not the plain model sizing's 107.9 mm this test compares with"))
 def test_pod_cap_anchored_on_first_pass(g1_closed: ClosedDesign, db: Path) -> None:
     assert g1_closed.built is not None and g1_closed.pod_cap_m is not None
     anchor = g1_closed.built.pod_anchor_m
@@ -87,8 +84,14 @@ def test_pod_cap_anchored_on_first_pass(g1_closed: ClosedDesign, db: Path) -> No
     assert g1_closed.built.pod.width_m <= g1_closed.pod_cap_m + 1e-9
     assert f"= {g1_closed.pod_cap_m * 1e3:.1f} mm" in g1_closed.notes[0]
     assert g1_closed.sizing.kit_pod_anchor_m == anchor
-    sizing, _ = _model(db, G1_ELECTRIC_FW)  # pass 1 is the model sizing: a flat pod's own width is the anchor
-    assert g1_closed.built.pod_anchor_m == sized_pod(sizing).width_m
+    # pass 1 is the model sizing at the root the closure stepped to (`root_step`), sized again at the width its wing
+    # joint needs (`closure._at_joint_width`, Task 13b): that flat pod's own width is the anchor
+    root = {ROOT_THICKNESS_SCALE_KEY: g1_closed.sizing.root_thickness_scale}
+    inputs = closure._Inputs(G1_ELECTRIC_FW, root, A, S, db)
+    first = closure._sized(inputs, None)
+    at_joint = closure._at_joint_width(inputs, *first)
+    assert at_joint is not None and sized_pod(at_joint[0]).width_m > sized_pod(first[0]).width_m
+    assert g1_closed.built.pod_anchor_m == sized_pod(at_joint[0]).width_m
 
 
 def test_gear_and_wiring_stay_sizing_own(g1_closed: ClosedDesign) -> None:

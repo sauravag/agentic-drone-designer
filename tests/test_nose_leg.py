@@ -4,6 +4,7 @@ its collar, and whether the sheet and the shopping list say all of it (pod and b
 import dataclasses
 import math
 import re
+from typing import Any
 
 import pytest
 
@@ -422,37 +423,52 @@ def test_the_sheet_says_what_the_builder_must_not_do(case: str) -> None:
 
 # ------------------------------------------------------------------------------------------------ a 7 mm wire ---
 THICK = 0.007
+# Task 13g fix round 1: no remaining design needs the 7 mm wire (g1 takes 5 mm; g1_vtail took 6), so these tests stand
+# it on g1's leg made LONGER_LEG_M longer, which has room for its crank (probed 2026-12-27: 4 mm is enough, g1's own
+# leg has 24 mm where the crank needs more), and on g1's own leg, which refuses it in words.
+LONGER_LEG_M = 0.006
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Task 13g finding: g1's leg has no room for a crank in 7 mm wire (24 mm are there); only g1_vtail's 6 mm leg was "
-    "drawn to take it, and no remaining design needs more than 5 mm"))
+def _longer_leg(leg: Any) -> Any:
+    return dataclasses.replace(leg, ground_z_m=leg.ground_z_m - LONGER_LEG_M)
+
+
+def _around_g1() -> Any:
+    from src.tools.fabrication.nose_checks import _around
+    p = packed("g1")
+    return _around(p.kit, components.with_bom_propeller(p.layout, p.bom), p.result.components, S)
+
+
+def test_a_seven_millimetre_wire_on_a_leg_too_short_for_its_crank_is_refused_in_words() -> None:
+    from src.tools.fabrication import nose_leg_parts as drawn
+    loads = _loads("g1")
+    faults = drawn.leg_faults(loads.leg, loads.spring, THICK, 0.25, _around_g1())
+    assert faults == ["the nose wheel's leg has no room for a crank in 7 mm wire (24 mm are there)"]
+
+
 def test_a_seven_millimetre_wire_s_leg_fits_as_drawn() -> None:
     """Crank, seats, rings, collar, bushings and pin, all the way in and out and steered to both sides. The flange of the
     maker's bushing is 15 mm wide and reaches 0.5 mm into the steering pin's way: it is cut off flush with the slot."""
     from src.tools.fabrication import nose_leg_parts as drawn
     from src.tools.fabrication import nose_leg_strength as strength
-    from src.tools.fabrication.nose_checks import _around
-    p, loads = packed("g1"), _loads("g1")  # Task 13g: g1's leg, for the retired g1_vtail's
-    layout = components.with_bom_propeller(p.layout, p.bom)
-    assert drawn.leg_faults(loads.leg, loads.spring, THICK, 0.25, _around(p.kit, layout, p.result.components, S)) == []
-    parts = drawn.leg_solids(loads.leg, loads.spring, THICK)
+    loads = _loads("g1")
+    leg = _longer_leg(loads.leg)
+    assert drawn.leg_faults(leg, loads.spring, THICK, 0.25, _around_g1()) == []
+    parts = drawn.leg_solids(leg, loads.spring, THICK)
     size = parts["upper bushing"].bounding_box().size
     assert size.Z == pytest.approx(0.006) and size.Y == pytest.approx(0.015)
     assert parts["lower bushing"].distance_to(parts["pin"]) >= 0.0005
-    assert strength.bushing_ratio(loads.leg, THICK, 60.0, S) < 1.0
+    assert strength.bushing_ratio(leg, THICK, 60.0, S) < 1.0
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Task 13g finding: on g1's shorter leg the 7 mm wire's extra steel is 18.0 g, below the 20 g this test's bound "
-    "took from g1_vtail's leg"))
 def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> None:
     from src.tools.fabrication import nose_extras, nose_leg_words
-    loads = _loads("g1")  # Task 13g: g1's leg, for the retired g1_vtail's
-    said = nose_leg_words.leg_words(loads.leg, loads.spring, THICK, 0.25)
+    loads = _loads("g1")
+    leg = _longer_leg(loads.leg)
+    said = nose_leg_words.leg_words(leg, loads.spring, THICK, 0.25)
     assert "GFM-0709-06" in said and "9 mm" in said and "15 mm" in said and "cut the flange" in said
     assert "cut the flange" not in _sheet("g1")
-    thick, thin = ({item.label: item for item in nose_extras._leg_parts(loads.leg, loads.spring, d)}
+    thick, thin = ({item.label: item for item in nose_extras._leg_parts(leg, loads.spring, d)}
                    for d in (THICK, 0.006))
     more_g = 1e3 * (sum(i.mass_kg for i in thick.values()) - sum(i.mass_kg for i in thin.values()))
     long_m = float(re.search(r"(\d+) mm with its crank", thick["nose wheel"].words)[1]) / 1e3
@@ -463,4 +479,5 @@ def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> N
     whole = math.pi / 4.0 * 0.007**2 * 7850.0 * long_m * 1e3
     assert thin["nose wheel"].mass_kg > nose_extras.NOSE_WHEEL_KG
     assert 1e3 * thick["nose wheel"].mass_kg == pytest.approx(1e3 * nose_extras.NOSE_WHEEL_KG + whole, rel=0.02)
-    assert "GFM-0709-06" in thick["nose leg bushings"].words and 20.0 < wire < 40.0 and more_g > wire - 1.0
+    # the extra steel of a 7 mm wire over a 6 mm one: 20 to 40 g on g1_vtail's leg, about 18.5 g on this one
+    assert "GFM-0709-06" in thick["nose leg bushings"].words and 15.0 < wire < 40.0 and more_g > wire - 1.0

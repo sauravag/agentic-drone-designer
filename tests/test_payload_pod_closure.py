@@ -77,6 +77,7 @@ def test_a_kit_design_is_untouched(db: Path) -> None:
     # g1_vtail is retired, and no round reference settles on a plain kit; g1_epp_hand at its gust rating closes on its
     # kit, cycle-resolved
     closed = size_as_built(G1_EPP_HAND, DESIGN_KNOBS["g1_epp_hand"], A, S, db)
+    # "kit (cycle-resolved; model breakdown)": g1_epp_hand closes cycle-resolved, so not the plain "kit"
     assert closed.sizing.structure_source.startswith("kit")  # a kit: the kit closure flies its pod, as before
     assert closed.sizing.kit_pod_anchor_m is not None and "pod-flight" not in closed.notes[0]
 
