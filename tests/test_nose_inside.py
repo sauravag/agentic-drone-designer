@@ -63,3 +63,15 @@ def test_a_distance_the_kernel_cannot_find_falls_back_to_the_boxes_gap(monkeypat
         raise RuntimeError("There's no solution")
     monkeypatch.setattr(bd.Shape, "distance_to", fails)
     assert parts._distance_m(one, other) == pytest.approx(0.02)  # boxes' gap: never more than the true distance
+
+
+def test_the_crush_words_survive_a_missing_part() -> None:
+    """g1_vtail's closure stopped on math.ceil(inf): a check that finds no part reads infinite (Task 13f)."""
+    pytest.importorskip("build123d")
+    import math
+    from src.tools.fabrication import nose_checks
+    from src.tools.fabrication.nose_loads import NoseLoads
+    from src.tools.fabrication.side_plate_tabs import TabCheck
+    found = [TabCheck("the cheeks' corner blocks, which the kit does not have", math.inf, nose_checks.RUN_IN, 1.0)]
+    said = nose_checks._crush_words(found, NoseLoads(None, None, (), 1.0, 1.0))
+    assert "no crush is enough" in said

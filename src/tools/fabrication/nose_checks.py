@@ -525,6 +525,9 @@ def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
     """How much has to be crushed for the parts to hold when the nose runs into something: their push goes with one over
     it."""
     worst = max((c.ratio for c in found if c.case == RUN_IN), default=0.0)
+    if not math.isfinite(worst):  # a part the check counts on is missing: said as a fault already
+        return (f" Running in nose first: a part the check counts on is missing, so no crush is enough "
+                f"({next(c.name for c in found if c.case == RUN_IN and not math.isfinite(c.ratio))}).")
     return (f" Running in nose first counts on {NOSE_CRUSH_M * MM_PER_M:.0f} mm of the "
             f"{'spinner' if loads.motor else 'cowl'} being crushed, which nobody has tested: under "
             f"{math.ceil(NOSE_CRUSH_M * MM_PER_M * worst)} mm something behind it breaks.")
