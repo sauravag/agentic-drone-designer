@@ -422,7 +422,7 @@ def test_reversed_elevator_fails_sitl(tmp_path: Path) -> None:
 
 @pytest.mark.docker
 def test_reversed_ruddervator_fails_sitl(tmp_path: Path) -> None:
-    """The V-tail G1 flies its generated parameters through ArduPilot's own V-tail mixer; reversing one ruddervator
+    """The V-tail pusher (g1_epp_hand) flies its generated parameters through ArduPilot's own V-tail mixer; reversing one ruddervator
     servo must fail SITL (each panel is its own JSBSim surface, so nothing un-mixes the wrong sign)."""
     sv = pytest.importorskip("src.tools.flight_control.sitl_validator", exc_type=ImportError)
     if not sv.sitl_available():
@@ -446,7 +446,7 @@ def test_reversed_ruddervator_fails_sitl(tmp_path: Path) -> None:
 
 @pytest.mark.docker
 def test_vtail_passes_the_full_robustness_check(tmp_path: Path) -> None:
-    """The as-built V-tail G1 (kit inertia) passes the SITL check on all three plants (nominal, hot, sluggish), within
+    """The as-built V-tail pusher, g1_epp_hand (kit inertia), passes the SITL check on all three plants (nominal, hot, sluggish), within
     the retry budget and the unchanged limits: the capped rate D keeps the hot corner from ringing at the gains the
     sluggish corner needs."""
     sv = pytest.importorskip("src.tools.flight_control.sitl_validator", exc_type=ImportError)

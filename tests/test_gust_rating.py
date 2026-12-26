@@ -272,7 +272,7 @@ def test_the_fallback_loop_search_restore_then_converge_with_the_rating(monkeypa
     assert verified[0] == {ROOT_THICKNESS_SCALE_KEY: 1.0, MIN_POD_DIAMETER_KEY: 0.0, "aspect_ratio": 12.0}
     assert "fallback: rated to 9.4 m/s gust" in update["critic_log"][-1]["summary"]
     # pass 2: the pipeline re-ran on those overrides (a built, balanced design; the sizing books the rating)
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
     second = {"requirements": req, "sizing_results": sizing.model_copy(update={"gust_rating_ms": 9.4}),
               "selected_bom": bom, "aero_stability": aero, "cad_artifacts": cad, "out_dir": str(tmp_path),
               "sizing_overrides": update["sizing_overrides"], "critic_log": update["critic_log"],

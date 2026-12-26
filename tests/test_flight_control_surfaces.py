@@ -293,13 +293,13 @@ AP_YAW_RIGHT: float = 1.0  # ArduPilot scaled rudder output above zero demands n
 
 
 @pytest.fixture(scope="module")
-def vtail_g1_design() -> DesignInputs:
+def vtail_design() -> DesignInputs:
     return load_vtail_design()
 
 
 @pytest.fixture(scope="module")
-def vtail_model(vtail_g1_design: DesignInputs) -> FlightModel:
-    return build_flight_model(*vtail_g1_design)
+def vtail_model(vtail_design: DesignInputs) -> FlightModel:
+    return build_flight_model(*vtail_design)
 
 
 def _panels(model: FlightModel) -> tuple[ControlChannel, ControlChannel]:
@@ -307,26 +307,27 @@ def _panels(model: FlightModel) -> tuple[ControlChannel, ControlChannel]:
     return by_name["ruddervator_left"], by_name["ruddervator_right"]
 
 
-def test_vtail_fixture_is_the_vtail_pusher(vtail_g1_design: DesignInputs) -> None:
-    _, sizing, _, aero, cad = vtail_g1_design
+def test_vtail_fixture_is_the_vtail_pusher(vtail_design: DesignInputs) -> None:
+    _, sizing, _, aero, cad = vtail_design
     assert sizing.airframe_layout == VTAIL_LAYOUT and [t.control for t in sizing.tail_surfaces] == ["ruddervator"]
     assert [s.name for s in aero.control_surfaces] == ["aileron", "ruddervator_left", "ruddervator_right"]
     assert cad.propeller_x_m is not None and cad.propeller_x_m > cad.x_cg_m  # boom-end pusher behind the CG
 
 
-def test_vtail_channels_and_servos(vtail_g1_design: DesignInputs, vtail_model: FlightModel) -> None:
+def test_vtail_channels_and_servos(vtail_design: DesignInputs, vtail_model: FlightModel) -> None:
     model = vtail_model
     assert [(c.surface, c.servo, c.servo_function) for c in model.channels][:3] == [
         ("aileron", 1, 4), ("ruddervator_left", 2, 79), ("ruddervator_right", 4, 80)]
-    params = pg.generate_params(model, *vtail_g1_design[1:3])
-    assert params["MIXING_GAIN"] == 0.5 and params["SERVO5_FUNCTION"] == 26
+    params = pg.generate_params(model, *vtail_design[1:3])
+    # Task 13g: the V-tail pusher is hand-launched (no wheels), so no ground-steering servo (function 26)
+    assert params["MIXING_GAIN"] == 0.5 and "SERVO5_FUNCTION" not in params
     assert (params["SERVO2_FUNCTION"], params["SERVO4_FUNCTION"]) == (79, 80)
     assert set(params) <= KNOWN_PARAMS
 
 
-def test_vtail_panels_carry_their_own_measured_derivatives(vtail_g1_design: DesignInputs,
+def test_vtail_panels_carry_their_own_measured_derivatives(vtail_design: DesignInputs,
                                                            vtail_model: FlightModel) -> None:
-    aero = vtail_g1_design[3]
+    aero = vtail_design[3]
     left, right = _panels(vtail_model)
     records = {s.name: s for s in aero.control_surfaces}
     for channel in (left, right):
@@ -358,30 +359,30 @@ def _moments(model: FlightModel, params: pg.ParamSet, elevator: float, rudder: f
     return cm, cn
 
 
-def test_vtail_pitch_up_and_yaw_right_demands_give_nose_up_and_nose_right(vtail_g1_design: DesignInputs,
+def test_vtail_pitch_up_and_yaw_right_demands_give_nose_up_and_nose_right(vtail_design: DesignInputs,
                                                                           vtail_model: FlightModel) -> None:
-    params = pg.generate_params(vtail_model, *vtail_g1_design[1:3])
+    params = pg.generate_params(vtail_model, *vtail_design[1:3])
     pitch_cm, pitch_cn = _moments(vtail_model, params, AP_PITCH_UP, 0.0)
     yaw_cm, yaw_cn = _moments(vtail_model, params, 0.0, AP_YAW_RIGHT)
     assert pitch_cm > 0 and abs(pitch_cn) < 0.1 * pitch_cm
     assert yaw_cn > 0 and abs(yaw_cm) < 0.1 * abs(pitch_cm)
 
 
-def test_vtail_reversal_follows_each_panels_pitch_sign(vtail_g1_design: DesignInputs,
+def test_vtail_reversal_follows_each_panels_pitch_sign(vtail_design: DesignInputs,
                                                       vtail_model: FlightModel) -> None:
     """VSPAERO records are normalised to trailing edge down (Cm < 0), so the generated design always gets
     SERVOn_REVERSED 0; the rule is a guard for records built any other way, exercised here with a hand-flipped panel."""
-    params = pg.generate_params(vtail_model, *vtail_g1_design[1:3])
+    params = pg.generate_params(vtail_model, *vtail_design[1:3])
     assert (params["SERVO2_REVERSED"], params["SERVO4_REVERSED"]) == (0, 0)
     flipped = tuple(s.model_copy(update={"cm_per_rad": -s.cm_per_rad, "cn_per_rad": -s.cn_per_rad,
                                          "cl_per_rad": -s.cl_per_rad, "cl_roll_per_rad": -s.cl_roll_per_rad})
                     if s.name == "ruddervator_left" else s for s in vtail_model.surfaces)
-    flipped_params = pg.generate_params(replace(vtail_model, surfaces=flipped), *vtail_g1_design[1:3])
+    flipped_params = pg.generate_params(replace(vtail_model, surfaces=flipped), *vtail_design[1:3])
     assert flipped_params["SERVO2_REVERSED"] == 1 - params["SERVO2_REVERSED"]
     assert flipped_params["SERVO4_REVERSED"] == params["SERVO4_REVERSED"]
 
 
-def test_vtail_pitch_gains_use_the_mixed_control_power(vtail_g1_design: DesignInputs,
+def test_vtail_pitch_gains_use_the_mixed_control_power(vtail_design: DesignInputs,
                                                        vtail_model: FlightModel) -> None:
     left, right = _panels(vtail_model)
     mixed = 0.5 * (left.derivatives.cm + right.derivatives.cm)
@@ -401,9 +402,9 @@ def test_tractor_params_have_no_mixing_or_reversal() -> None:
     assert "MIXING_GAIN" not in params and not any(name.endswith("_REVERSED") for name in params)
 
 
-def test_vtail_damping_reads_the_effective_tail_areas(vtail_g1_design: DesignInputs,
+def test_vtail_damping_reads_the_effective_tail_areas(vtail_design: DesignInputs,
                                                       vtail_model: FlightModel) -> None:
-    req, sizing, bom, aero, cad = vtail_g1_design
+    req, sizing, bom, aero, cad = vtail_design
     bigger = tuple(t.model_copy(update={"area_m2": 2 * t.area_m2}) for t in sizing.tail_surfaces)
     doubled = build_flight_model(req, sizing.model_copy(update={"tail_surfaces": bigger}), bom, aero, cad)
     assert doubled.aero.cm_q / vtail_model.aero.cm_q == pytest.approx(2.0, rel=0.05)
@@ -419,9 +420,9 @@ def _xyz(node: ET.Element) -> tuple[float, ...]:
     return tuple(float(node.find(axis).text) for axis in "xyz")  # type: ignore[union-attr,arg-type]
 
 
-def test_pusher_thrust_at_propeller_station(vtail_g1_design: DesignInputs, vtail_model: FlightModel,
+def test_pusher_thrust_at_propeller_station(vtail_design: DesignInputs, vtail_model: FlightModel,
                                             tmp_path: Path) -> None:
-    cad = vtail_g1_design[4]
+    cad = vtail_design[4]
     force = _cruise_force(ET.parse(export_jsbsim(vtail_model, tmp_path).xml_path).getroot())
     assert _xyz(force.find("location")) == pytest.approx(  # type: ignore[arg-type]
         (cad.propeller_x_m, 0.0, cad.propeller_z_m), rel=1e-5, abs=1e-9)  # the XML keeps 6 significant digits
@@ -468,20 +469,6 @@ def test_truth_log_records_each_channels_surface(vtail_model: FlightModel, tmp_p
     assert {"aileron_rad", "ruddervator_left_rad", "ruddervator_right_rad"} <= set(bridge.stats.truth[-1])
 
 
-def test_vtail_model_rests_on_its_gear_in_jsbsim(vtail_model: FlightModel, tmp_path: Path) -> None:
-    jsbsim = pytest.importorskip("jsbsim")
-    jsb = export_jsbsim(vtail_model, tmp_path)
-    fdm = jsbsim.FGFDMExec(str(tmp_path), None)
-    fdm.set_debug_level(0)
-    assert fdm.load_model(jsb.name)  # every per-panel command property is declared
-    fdm["ic/h-agl-ft"] = (jsb.rest_height_m + 0.01) / 0.3048
-    fdm.run_ic()
-    for _ in range(1200):
-        fdm.run()
-    assert abs(fdm["attitude/theta-deg"]) < 10 and abs(fdm["attitude/phi-deg"]) < 1
-    assert fdm["velocities/vt-fps"] * 0.3048 < 0.5
-
-
 # ------------------------------------------------------------------- rate-loop D path (Task 8 fix) ---
 def _roll_loop(model: FlightModel) -> tuple[float, float]:
     """(L_delta_a in rad/s^2 per rad, aileron throw in rad) as the gain design computes them."""
@@ -495,11 +482,11 @@ def _d_loop_gain(params: pg.ParamSet, prefix: str, control_power: float, throw_r
     return params[f"{prefix}_D"] / pg._to_ap_units(1.0, throw_rad) * control_power
 
 
-def test_light_roll_inertia_caps_the_rate_d_path(vtail_g1_design: DesignInputs) -> None:
+def test_light_roll_inertia_caps_the_rate_d_path(vtail_design: DesignInputs) -> None:
     """The V-tail's as-built roll inertia (kit, 0.095 kg m^2) makes its bare roll mode fast (|L_p| ~ 80 1/s); D = P x
     servo lag then gives the D path a loop gain ~2 (the tractor's is 0.73), which rings the rate loop at ~13 Hz on the
     hot corner once the retry raises P. D is capped at D_LOOP_GAIN_MAX; P, I and FF are unchanged."""
-    model = build_flight_model(*vtail_g1_design)
+    model = build_flight_model(*vtail_design)
     l_da, throw = _roll_loop(model)
     params = pg.fixed_wing_gains(model)
     assert _d_loop_gain(params, "RLL_RATE", l_da, throw) == pytest.approx(pg.D_LOOP_GAIN_MAX, rel=1e-9)

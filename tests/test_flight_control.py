@@ -54,8 +54,9 @@ def g2() -> tuple[DesignInputs, FlightModel]:
 
 
 def load_vtail_design() -> DesignInputs:
-    """The saved V-tail G1 design (scripts/generate_flight_control_fixtures.py)."""
-    return load_design("g1_vtail")
+    """The saved V-tail pusher design, the hand-launched g1_epp_hand (scripts/generate_flight_control_fixtures.py;
+    Task 13g: it replaced the retired wheeled g1_vtail)."""
+    return load_design("g1_epp_hand")
 
 
 # ---------------------------------------------------------------- flight model ---

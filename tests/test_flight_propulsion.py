@@ -70,7 +70,7 @@ def test_cruise_thrust_matches_propulsor(matched_g2: Any) -> None:
 
 
 def test_pusher_cruise_thrust_carries_the_installation_factor() -> None:
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
     model = build_flight_model(req, sizing, bom, aero, cad, pusher_installation_factor=0.9)
     assert model.cruise_propulsor.installation_factor == 0.9
     tractor = build_flight_model(*load_design("g1"), pusher_installation_factor=0.9)
@@ -246,7 +246,7 @@ LOW_PUSHER_FACTOR: float = 0.85
 
 def test_sitl_flight_model_takes_the_runs_pusher_factor() -> None:
     sv = pytest.importorskip("src.tools.flight_control.sitl_validator", exc_type=ImportError)
-    inputs = load_design("g1_vtail")
+    inputs = load_design("g1_epp_hand")
     lossy = DEFAULT_ASSUMPTIONS.model_copy(update={"pusher_efficiency_factor": LOW_PUSHER_FACTOR})
     default_model = sv.fcs_flight_model(*inputs, DEFAULT_ASSUMPTIONS)
     lossy_model = sv.fcs_flight_model(*inputs, lossy)
@@ -264,7 +264,7 @@ def test_pipeline_and_agent_hand_the_assumptions_to_sitl(monkeypatch: pytest.Mon
     seen: list[Any] = []
     monkeypatch.setattr(sv, "generate_and_verify_fcs", lambda *args, **kwargs: seen.append(args[6]) or "fcs")
     lossy = DEFAULT_ASSUMPTIONS.model_copy(update={"pusher_efficiency_factor": LOW_PUSHER_FACTOR})
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
     assert pipeline.run_sitl(req, sizing, bom, aero, cad, tmp_path, lambda _: None, lossy) == "fcs"
     monkeypatch.setattr(nodes, "_write", lambda *args: None)
     state = {"requirements": req, "sizing_results": sizing, "selected_bom": bom, "aero_stability": aero,

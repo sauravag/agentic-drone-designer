@@ -1,0 +1,103 @@
+{
+  "oml_vsp3_path": "fixture/oml.vsp3",
+  "oml_step_path": "fixture/oml.step",
+  "assembly_step_path": "fixture/assembly.step",
+  "x_cg_m": 0.43212335860956086,
+  "static_margin": 0.1102238060934976,
+  "collision_count": 0,
+  "as_built_mass_kg": 2.8384476243319163,
+  "ixx_kgm2": 0.16703909391058694,
+  "iyy_kgm2": 0.24012598477616243,
+  "izz_kgm2": 0.38479620516134644,
+  "ixz_kgm2": 0.016469019256006537,
+  "viewer_model_path": "fixture/viewer_model.json",
+  "kit_dir": "fixture/kit",
+  "build_sheet_path": "fixture/kit/build_sheet.md",
+  "kit_mass_kg": 1.2666326945553867,
+  "kit_warning": null,
+  "stations_without_oml": [],
+  "oml_fused_booms": null,
+  "pod_length_note": null,
+  "connections_path": "fixture/electrical/connections.csv",
+  "routed_wiring_kg": 0.23565618188403564,
+  "routed_regulator_kg": 0.027000000000000003,
+  "fuselage_diameter_m": 0.14851917843373963,
+  "fuselage_length_m": 0.7403055851898371,
+  "as_built_ledger": {
+    "wing": 0.40610014567772307,
+    "tail": 0.17496179370894466,
+    "fuselage": 0.3542003317621943,
+    "tail_boom": 0.1593781258241803,
+    "foam_blocks": 0.10683285364154797,
+    "landing_gear": 0.0,
+    "glue_hardware": 0.0651594439407967,
+    "wiring": 0.23565618188403561
+  },
+  "built_pod_m": [
+    0.14851917843373963,
+    0.7403055851898371
+  ],
+  "cad_reruns": 0,
+  "cad_rerun_flag": null,
+  "propeller_x_m": 1.1573686937310268,
+  "propeller_z_m": 0.0,
+  "prop_strike": null,
+  "needs_folding_prop": true,
+  "spar_insert_note": null,
+  "structure_checks": {
+    "altitude_m": 500.0,
+    "wing_gust": [
+      {
+        "case": "V_C",
+        "speed_ms": 18.0,
+        "gust_ms": 9.0,
+        "load_factor": 6.538298049449671,
+        "alleviation": 0.5257326381399626
+      },
+      {
+        "case": "V_Cmax",
+        "speed_ms": 22.68,
+        "gust_ms": 4.5,
+        "load_factor": 4.489127771153292,
+        "alleviation": 0.5257326381399626
+      }
+    ],
+    "tail_gust": [
+      {
+        "surface": "vtail_pair",
+        "gust_panel_load_n": 22.02292025696734,
+        "r35_panel_load_n": 17.849999493962837,
+        "governing": "gust",
+        "balancing_load_included": false
+      }
+    ],
+    "flutter": [
+      {
+        "surface": "wing",
+        "flutter_speed_ms": 22.661346274753523,
+        "required_ms": 31.50043976493788,
+        "gated": false,
+        "panel_aspect_ratio": 5.781036488887809,
+        "thickness_ratio": 0.0921024869874409,
+        "passed": false,
+        "note": null
+      },
+      {
+        "surface": "vtail_pair",
+        "flutter_speed_ms": 44.74629713148313,
+        "required_ms": 31.50043976493788,
+        "gated": true,
+        "panel_aspect_ratio": 1.9334504133560169,
+        "thickness_ratio": 0.1,
+        "passed": true,
+        "note": null
+      }
+    ],
+    "notes": [
+      "No trim balancing tail load is available when the kit is planned: each tail takes the gust increment alone (CS-VLA 425/443) or its R35 load, whichever is larger.",
+      "Tail flutter stiffness is an estimate: GJ is the tail's carbon spar alone at the panel's mid-span; the ribs, film covering and any foam are credited with no torsional stiffness (conservative)."
+    ]
+  },
+  "side_plates_checked": true,
+  "side_plate_fault": "Do not build this kit as drawn: the side plates WM-L and WM-R, which carry the wing, are too weak. In unsymmetrical lift one tab carries 173 N, 1.9 times the limit (fore tab bearing, safety factor 1.5 included). No number of sheets in the tabs and the former cures it. In unsymmetrical lift one plate carries 207 N, 3.7 times the limit (plate over the sleeve, safety factor 1.5 included). More sheets in the tabs do not cure that. Do not fly this kit"
+}

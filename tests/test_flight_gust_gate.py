@@ -169,8 +169,8 @@ def test_the_tail_volume_step_is_applied_within_its_bounds() -> None:
 
 # ----------------------------------------------------------------------------- the critic on re-entry ---
 def _reentry_state(tmp_path: Path, fcs: Optional[FCSArtifacts], **extra: Any) -> dict[str, Any]:
-    """The matched G1 V-tail (every design gate passes) after SITL flew it: the critic is entered again."""
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    """The matched V-tail pusher, g1_epp_hand (every design gate passes) after SITL flew it: the critic is entered again."""
+    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
     return {"requirements": req, "sizing_results": sizing, "selected_bom": bom, "aero_stability": aero,
             "cad_artifacts": cad, "out_dir": str(tmp_path), "sizing_overrides": {}, "critic_log": [],
             "iteration_count": 2, "converged": True, "fcs_artifacts": fcs, **extra}
@@ -238,10 +238,10 @@ def test_a_converged_design_that_already_flew_is_not_flown_again(tmp_path: Path)
 
 def _tool_nodes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fcs: FCSArtifacts,
                 overrides_seen: list[dict[str, float]]) -> None:
-    """The tool nodes stand in for the pipeline (the matched G1 V-tail every pass, and a flight that always fails the
+    """The tool nodes stand in for the pipeline (the matched V-tail pusher every pass, and a flight that always fails the
     vertical gust); the REAL design_critic and the real graph routing run. Sizing clears the flight as the real one
     does (nodes.run_sizing)."""
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
     monkeypatch.setattr(nodes, "parse_requirements",
                         lambda state, ctx: {"requirements": req, "out_dir": str(tmp_path), "run_id": "gusty"})
     monkeypatch.setattr(nodes, "run_sizing", lambda state, ctx: {
@@ -287,7 +287,7 @@ def test_a_fix_that_undoes_the_gust_fix_stops_the_critic_and_names_the_conflict(
     # and its fix would take tail_volume_h back to 0.5, the design that already failed the gust
     gust_step = critic.AppliedChange("tail_volume_h", "increase", 0.5, 0.6, "rule", H_REASON)
     log = [{"iteration": 2, "failed": ["flight_gust"], "changes": [], "applied": [asdict(gust_step)]}]
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
     state = {"requirements": req, "sizing_results": sizing, "selected_bom": bom, "aero_stability": aero,
              "cad_artifacts": cad.model_copy(update={"static_margin": SM_BAND_HIGH}), "out_dir": str(tmp_path),
              "sizing_overrides": {"tail_volume_h": 0.6}, "critic_log": log, "iteration_count": 3}

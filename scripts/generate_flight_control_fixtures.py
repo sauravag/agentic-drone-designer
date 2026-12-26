@@ -5,10 +5,11 @@ current code. Needs the Docker toolchain (OpenVSP/VSPAERO):
     docker run --rm -v "$PWD":/app -w /app isr-forge:latest \
         python scripts/generate_flight_control_fixtures.py [case ...]
 
-Cases: g1 and g2 (the reference missions) and g1_vtail (the G1 mission, with its original mission name, on the
-single-boom V-tail pusher). No case named: all three. g1 and g1_vtail last regenerated 2026-12-17 (Task 11c: the G1
-references carry the NextVision Raptor); all three before it 2026-12-02 on the named avionics (before it 2026-11-25,
-matched propulsion).
+Cases: g1 and g2 (the reference missions) and g1_epp_hand (the hand-launched V-tail pusher, sized at its gust
+rating, `DESIGN_KNOBS`), the V-tail design of the flight-control tests since Task 13g retired the wheeled g1_vtail (a
+V-tail pusher never takes off from a runway). No case named: all three. g1_epp_hand written 2026-12-26 (Task 13g); g1
+last regenerated 2026-12-17 (Task 11c: the G1 references carry the NextVision Raptor); g1 and g2 before it 2026-12-02
+on the named avionics (before it 2026-11-25, matched propulsion).
 """
 
 import json
@@ -26,20 +27,11 @@ from src.tools.aero_cad.build import build_aero_cad  # noqa: E402
 from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
-from tests.reference_designs import CASES  # noqa: E402
+from tests.reference_designs import CASES, DESIGN_KNOBS  # noqa: E402
 
-VTAIL_LAYOUT: Final[str] = "single_boom_vtail_pusher"
-FIXTURE_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g1_vtail")
+FIXTURE_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g1_epp_hand")
 FIXTURE_PREFIX: Final[str] = "fixture"
 DATA_DIR: Final[Path] = Path(__file__).resolve().parents[1] / "tests" / "data" / "flight_control"
-
-
-def _requirements(case: str) -> OperationalRequirements:
-    """The fixture's mission: a reference case, or (g1_vtail) G1 on the V-tail pusher layout."""
-    if case == "g1_vtail":
-        base = CASES["g1"]
-        return type(base).model_validate({**base.model_dump(), "airframe_layout": VTAIL_LAYOUT})
-    return CASES[case]
 
 
 def _write(folder: Path, name: str, record: BaseModel) -> None:
@@ -51,8 +43,8 @@ def _write(folder: Path, name: str, record: BaseModel) -> None:
 
 def generate(case: str) -> None:
     """Size, select, build and balance `case`, then write its five records."""
-    req = _requirements(case)
-    sizing = size_aircraft(req)
+    req: OperationalRequirements = CASES[case]
+    sizing = size_aircraft(req, DESIGN_KNOBS.get(case))
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
         aero, cad = build_aero_cad(sizing, bom, req.service_ceiling_m, Path(tmp) / "aero_cad")
