@@ -139,7 +139,8 @@ def test_only_the_wood_under_g1_hands_sleeve_makes_a_pod_taller(found: dict[str,
         assert (0.0004 < grew < 0.0012) if case == "g1_hand" else grew == pytest.approx(0.0, abs=1e-6), (case, grew)
 
 
-@pytest.mark.parametrize("case", CASES)
+# g1_hand left out (Task 13e fix round 2): hand launch on a flat balsa pod is no product path
+@pytest.mark.parametrize("case", [case for case in CASES if case != "g1_hand"])
 def test_the_avionics_pass_under_the_tubes_at_every_station_that_builds(found: dict[str, Found], case: str) -> None:
     """Front, middle and back of the stations its box stands at: the floor is the same but for the wood under a pin
     that had to move."""

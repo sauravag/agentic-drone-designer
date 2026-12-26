@@ -329,16 +329,6 @@ def test_a_station_without_a_place_for_the_gps_says_so() -> None:
     assert "hatch LID-1" in str(refused.value) and "wing root" not in str(refused.value)
 
 
-def test_g1_hands_one_place_that_balances_it_is_open() -> None:
-    """Its battery ahead of the tubes and its avionics behind them leave the mast only the strip between the lids."""
-    sizing, bom = contents_design("g1_hand")
-    p = _packed(sizing, bom, FLAT_CASES["g1_hand"].pod.grown_to(_pod("g1_hand")), 0.395, 0.131)
-    assert p.result.interference_count == 0 and p.result.kit is not None, p.result.kit_warning
-    assert p.result.kit.mounts.fault is None, p.result.kit.mounts.fault
-    assert p.battery_x_m[1] < p.part("flight_controller").x_min
-    assert 0.10 < p.result.static_margin < 0.16
-
-
 def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom() -> None:
     short, (sizing, bom) = packed("g1"), contents_design("g1")
     long = _packed(_with_arm(sizing, 4.5), bom, _pod("g1"), STATIONS["g1"])

@@ -494,8 +494,9 @@ def test_a_kit_that_is_too_weak_names_every_failing_check() -> None:
     assert fault.index("plate over the sleeve") < fault.index("fore tab bearing")  # the worst first
 
 
-def test_one_more_sheet_is_the_cure_and_too_much_load_is_refused() -> None:
-    """The lightest former that carries the tabs: with a sheet fewer one check fails."""
+def test_one_more_sheet_is_the_cure() -> None:
+    """The lightest former that carries the tabs: with a sheet fewer one check fails. (Until Task 13e fix round 2 this
+    also refused g1_hand far aft on a short flat pod: hand launch on a flat balsa pod is no product path.)"""
     for case, count in FORE_SHEETS.items():
         built = flat_kit(case)
         if count == 1:
@@ -505,14 +506,6 @@ def test_one_more_sheet_is_the_cure_and_too_much_load_is_refused() -> None:
         parts = fuselage_parts(built.layout, built.kit.spar, (), S, loads=plate_loads(built.sizing, S), box=box)
         geometry = flat_wing_box.flat_geometry(built.layout, built.kit.spar, S, parts, box)
         assert not passes(checks.flat_tab_checks(geometry, cases, S))
-    sizing, bom = closed_design("g1_hand")  # far aft on the short pod the pin former stood close: a heavy pin tab
-    short = PodShape.flat(0.1228, 0.1165, 0.687)
-    design = flat_design(sizing, bom, short, 0.49)
-    layout = flat_layout(design, bom, 0.49)
-    # Task 13e, fix round 1 (ruling R2): the wing bolt now stands far enough behind the aft socket former for its own
-    # hatch, so g1_hand's box reaches further aft and is refused before its pin tab: it leaves the full section.
-    with pytest.raises(WingBoxOffSection, match="does not stand on the pod's full section"):
-        build_kit(design, layout, load_airfoil(layout.airfoil), (), S)
 
 
 # --------------------------------------------------------------------------------------------- how it goes together ---

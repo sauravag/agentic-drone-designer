@@ -44,9 +44,11 @@ SEED: Final[int] = 10
 RANDOM_CASES: Final[int] = 300
 CLASH_M3: Final[float] = 1e-10
 CASE: Final[str] = "g1_epp_hand"
-# (wing station, tail arm in wing chords; None: the design's own 2.07): front, middle, further back with its battery and
-# avionics in, and where it should balance. The last two take a shorter arm, for the ground.
-PLACES: Final[tuple[tuple[float, Optional[float]], ...]] = ((0.17, None), (0.30, None), (0.38, 1.9), (0.41, 1.8))
+# (wing station, tail arm in wing chords; None: the design's own 2.07): front, middle, and further back with its battery
+# and avionics in, with a shorter arm for the ground. 0.41, where it should balance, went in Task 13e fix round 2: the
+# wing bolt's hatch clearance (`bolt_hatch`) puts the wing box off the full section there, and hand launch on a flat
+# balsa pod is no product path (the belly and foam-block mechanics are product on the foam-pod branch).
+PLACES: Final[tuple[tuple[float, Optional[float]], ...]] = ((0.17, None), (0.30, None), (0.38, 1.9))
 LOADED: Final[float] = 0.38
 LOADED_ARM: Final[float] = 1.9
 PLAN_POD: Final[PodShape] = PodShape.flat(0.1107, 0.1021, 0.643)

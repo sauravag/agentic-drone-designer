@@ -152,6 +152,9 @@ def _with_fat_sleeve() -> FabricationSettings:
                                                       key=lambda t: t.od_m))})
 
 
+LOW_POD_M: float = 0.081  # the slim joint fits, the fat one reaches the crutch (79 mm: both refused; 83 mm: both fit)
+
+
 def test_a_fatter_sleeve_lowers_the_tubes_or_is_refused_by_the_crutch() -> None:
     """Review Focus 5: a sleeve 8 mm over its root tube. It sits lower by half of what it gained; in a low pod the
     plates would come down to the crutch, and that is said in words."""
@@ -161,9 +164,10 @@ def test_a_fatter_sleeve_lowers_the_tubes_or_is_refused_by_the_crutch() -> None:
     slim, lowered = (seated_layout(flat.sizing, flat.layout, j) for j in (slim_joint, joint))
     assert slim.wing.z_root_m - lowered.wing.z_root_m == pytest.approx(0.003, abs=2e-4)
     pod = FLAT_PODS["g1"]
-    low = closed_on("g1", PodShape.flat(pod.width_m, 0.073, pod.length_m), STATIONS["g1"])
+    # 81 mm (Task 13e fix round 2): since the wing bolt keeps its hatch's room (ruling R2) the plates sit deeper, and on
+    # the 73 mm pod this used even the slim joint is refused; at 81 mm the slim one fits and the fat one does not
+    low = closed_on("g1", PodShape.flat(pod.width_m, LOW_POD_M, pod.length_m), STATIONS["g1"])
     assert settled_joint(low.sizing, low.layout, S).socket_od_m == pytest.approx(0.014)
-    # Task 13e, fix round 1 (ruling R2): the bolt's station search now meets the crutch first, in its own words
     with pytest.raises(KitUnavailable, match="reach down to the crutch"):
         settled_joint(low.sizing, low.layout, fat)
 
