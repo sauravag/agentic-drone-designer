@@ -131,3 +131,13 @@ def test_a_ready_pass_after_a_not_ready_one_has_not_settled(monkeypatch: pytest.
     closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, db))
     assert len(calls) == 3 and closed.passes == 3
     assert not any("not ready" in note for note in closed.notes)
+
+
+def test_a_flat_closures_budget_counts_the_passes_a_pin_and_a_check_afresh_add() -> None:
+    """Review I3: a pin and a held tube's failed check afresh each give the closure MAX_BUILT_PASSES more; a flat
+    design's note says so, and its sizings count them (round designs keep their text until the re-baseline)."""
+    n, budget = closure.MAX_BUILT_PASSES, closure.SIZING_BUDGET
+    note = closure.budget_note(flat=True)
+    assert f"{n} closure passes + {n} after a pin + {n} after a held tube's check afresh" in note
+    assert note.endswith(f"= {(3 * n + closure.MAX_CAD_RERUNS) * budget} sizings")
+    assert closure.budget_note() == closure.budget_note(flat=False) and "after a pin" not in closure.budget_note()

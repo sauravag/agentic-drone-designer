@@ -270,16 +270,22 @@ def margin_note(mtow_kg: float) -> str:
             "the Group 2 line not enabled)")
 
 
-def budget_note(kit_model: bool = False, pod_flight: bool = False) -> str:
+def budget_note(kit_model: bool = False, pod_flight: bool = False, flat: bool = False) -> str:
     """The whole sizing budget (spec 5.1, final review M4): each closure pass, the kit-model re-size of an EPP design's
     first pass (`kit_model`, Tasks 12-13 review I1), the passes that fly a no-kit design's needed pod (`pod_flight`,
-    final review M1) and the CAD re-size are one sizing, whose own budget the pack loop states (SIZING_BUDGET)."""
+    final review M1) and the CAD re-size are one sizing, whose own budget the pack loop states (SIZING_BUDGET). A flat
+    design's closure gets MAX_BUILT_PASSES more after a pin and after a held tube's failed check afresh (`_close`,
+    review I3 of Task 13e); a round design's text stays as it was until the re-baseline."""
     resizes = KIT_MODEL_RESIZES if kit_model else 0
     pod_passes = POD_FLIGHT_PASSES if pod_flight else 0
-    sizings = MAX_BUILT_PASSES + resizes + pod_passes + MAX_CAD_RERUNS
+    extra = 2 * MAX_BUILT_PASSES if flat else 0
+    sizings = MAX_BUILT_PASSES + extra + resizes + pod_passes + MAX_CAD_RERUNS
     kit_term = f" + {resizes} kit-model re-size" if resizes else ""
     pod_term = f" + {pod_passes} pod-flight passes" if pod_passes else ""
-    return (f"closure budget ({MAX_BUILT_PASSES} closure passes{kit_term}{pod_term} + {MAX_CAD_RERUNS} CAD re-size) x "
+    flat_term = (f" + {MAX_BUILT_PASSES} after a pin + {MAX_BUILT_PASSES} after a held tube's check afresh"
+                 if flat else "")
+    return (f"closure budget ({MAX_BUILT_PASSES} closure passes{flat_term}{kit_term}{pod_term} + {MAX_CAD_RERUNS} CAD "
+            "re-size) x "
             f"{SIZING_BUDGET} sizings each = {sizings * SIZING_BUDGET} sizings")
 
 
@@ -297,7 +303,8 @@ def _with_kit_model_note(closed: ClosedDesign, first: ClosureState) -> ClosedDes
 
 
 def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int, pod_flight: bool = False) -> str:
-    budget = budget_note(kit_model=_on_foam(state.sizing), pod_flight=pod_flight)
+    budget = budget_note(kit_model=_on_foam(state.sizing), pod_flight=pod_flight,
+                         flat=not sized_pod(state.sizing).is_round)
     if built is None or state.pod_cap_m is None:
         return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget}"
     return (f"structure: kit built at the default wing station; pod {built.pod_anchor_m * MM_PER_M:.1f} mm sized/COTS "
@@ -633,7 +640,7 @@ def _close(inputs: _Inputs) -> ClosedDesign:
             return _with_root(_closed_on(inputs, found, states, pin_note), stepped)
         sized_on, anchor_m = state.next_built, state.anchor_m
     on_pin = "" if inputs.pack_pin is None else f" on the pinned pack ({pin_note})"
-    raise SizingDivergenceError(f"the kit/mass closure did not settle in {MAX_BUILT_PASSES} passes{on_pin} (MTOW within "
+    raise SizingDivergenceError(f"the kit/mass closure did not settle in {passes} passes{on_pin} (MTOW within "
                                 f"{BUILT_LOOP_TOL:g} and the same kit, pack and pod): {describe_states(states)}")
 
 
