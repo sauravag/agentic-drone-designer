@@ -9,6 +9,8 @@ import pytest
 pytest.importorskip("build123d")
 
 from src.tools.aero_cad import mass_properties as mp  # noqa: E402
+from src.tools.aero_cad.components import boom_obstacles  # noqa: E402
+from src.tools.aero_cad.placed import COMPONENT_GAP_M  # noqa: E402
 from src.tools.aero_cad.layout import layout_from_sizing  # noqa: E402
 from src.tools.electrical import placement, servo_masses  # noqa: E402
 from src.tools.electrical.wiring import servo_stations  # noqa: E402
@@ -60,10 +62,16 @@ def test_more_servos_than_the_systems_weigh_are_not_made_up() -> None:
 # ----------------------------------------------------------------------------------------------- the battery's place ---
 @pytest.mark.parametrize("case", CASES)
 def test_the_battery_is_placed_by_the_finished_kits_weights(case: str) -> None:
-    """At these stations the battery has room both ways. With its trays, lids and straps not weighed it left g1 at
-    0.094, not at the band's target."""
-    result = packed(case).result
-    assert result.static_margin == pytest.approx(result.band.target, abs=0.003) and result.interference_count == 0
+    """With its trays, lids and straps not weighed the battery left g1 at 0.094. On these fixture pods (687 and 780 mm,
+    the tail at 4.0 chords since Task 12) the battery has one free place only, between the wing box and the tail boom's
+    start, so the margin cannot reach the band's target (g1 0.129, g1_vtail 0.121; Task 13e fix round 1 measured the
+    solver's best at 0.019 and 0.0105 off it): the battery stands as far aft as the boom lets it, and the aircraft
+    balances inside the band, nose-heavy of the target."""
+    p = packed(case)
+    result, battery = p.result, p.part("battery")
+    boom_m = min(c.x_min for c in boom_obstacles(p.layout))  # what the solver keeps the battery off
+    assert boom_m - battery.x_max == pytest.approx(COMPONENT_GAP_M, abs=1e-4)
+    assert result.band.target < result.static_margin < result.band.maximum and result.interference_count == 0
 
 
 # --------------------------------------------------------------------------------------------------- the build sheet ---
