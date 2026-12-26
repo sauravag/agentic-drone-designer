@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Final, Sequence
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.tools.fabrication.load_case_basis import PLY_ROLLING_SHEAR_ALLOW_PA
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
+from src.tools.main_leaf import LIFT_SHARE
 from src.tools.gear import (NOSE_COIL_CLEAR_M, NOSE_COLLAR_M, NOSE_LEG_BEHIND_M, NOSE_LEG_TRAVEL_M, NOSE_LOWER_BLOCK_M,
                             NOSE_SEAT_HALF_M, NOSE_SEATS_M, NOSE_SPRING_ROOM_M, NOSE_TOP_PLATE_M)
 
@@ -179,7 +180,8 @@ def _second_m4(wire_m: float) -> float:
 def _spring(wire_m: float, coil_m: float, moving_kg: float, speed_ms: float, weight_n: float,
             settings: FabricationSettings) -> LegSpring:
     travel = NOSE_LEG_TRAVEL_M
-    rate = (moving_kg * speed_ms**2 + 2.0 * weight_n * travel) / (travel**2 + 2.0 * PRELOAD_M * travel)
+    falling = (1.0 - LIFT_SHARE) * weight_n  # 23.473(e): the wing's lift carries 2/3 of it, as the main legs'
+    rate = (moving_kg * speed_ms**2 + 2.0 * falling * travel) / (travel**2 + 2.0 * PRELOAD_M * travel)
     peak = rate * (travel + PRELOAD_M)
     turns = STEEL_G_PA * wire_m**4 / (8.0 * coil_m**3 * rate)
     index = coil_m / wire_m
@@ -328,18 +330,28 @@ BLOCK_AFT_M: Final[float] = 0.010  # `aero_cad.nose_gear.BLOCK_AFT_M`
 BLOCK_WIDE_M: Final[float] = 0.030  # `aero_cad.nose_gear.BLOCK_WIDTH_M`
 
 
-def nose_leg_kg(moving_kg: float, static_n: float, below_m: float, pod_width_m: float,
-                settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
-    """A flat blunt nose's leg as the kit builds it, before it is packed (`gear._nose_kg`): the spring the kit's rule
-    takes with its seats and rings, its thinnest wire from the axle to the collar, its wheel, the block, the collar, the
-    plate NT-1 and the steering. `below_m`: the gear under the pod."""
+def nose_leg_items(moving_kg: float, static_n: float, below_m: float, pod_width_m: float,
+                   settings: FabricationSettings = DEFAULT_FABRICATION) -> dict[str, float]:
+    """A flat blunt nose's leg as the kit builds it, before it is packed (`gear._nose_kg`), part by part: the spring
+    the kit's rule takes with its seats and rings, its thinnest wire from the axle to the collar, its wheel, the block,
+    the collar, the plate NT-1 and the steering. `below_m`: the gear under the pod."""
     spring = leg_spring(moving_kg, LANDING_SINK_RATE_FLOOR_MS, static_n, settings)
     wire = LEG_WIRES_M[0]
     long_m = below_m + NOSE_LOWER_BLOCK_M + NOSE_COLLAR_M + 2.0 * wheel_beside_m(wire) + AXLE_END_M
-    block = NYLON_KG_M3 * (NOSE_LEG_BEHIND_M + BLOCK_AFT_M) * BLOCK_WIDE_M * NOSE_LOWER_BLOCK_M
-    collar = STEEL_KG_M3 * math.pi * (COLLAR_M**2 - 0.25 * wire**2) * NOSE_COLLAR_M
     sheet = settings.sheet_for("plate")
-    plate = sheet.density_kg_m3 * (NOSE_LEG_BEHIND_M + NOSE_SEAT_HALF_M + NOSE_COIL_CLEAR_M) * pod_width_m * \
-        NOSE_TOP_PLATE_M
-    return (fitted_kg(spring, settings) + STEEL_KG_M3 * 0.25 * math.pi * wire**2 * long_m + NOSE_WHEEL_KG + block
-            + collar + plate + STEERING_KG)
+    return {
+        "spring, seats and rings": fitted_kg(spring, settings),
+        "leg wire": STEEL_KG_M3 * 0.25 * math.pi * wire**2 * long_m,
+        "wheel": NOSE_WHEEL_KG,
+        "nylon block": NYLON_KG_M3 * (NOSE_LEG_BEHIND_M + BLOCK_AFT_M) * BLOCK_WIDE_M * NOSE_LOWER_BLOCK_M,
+        "collar": STEEL_KG_M3 * math.pi * (COLLAR_M**2 - 0.25 * wire**2) * NOSE_COLLAR_M,
+        "plate NT-1": sheet.density_kg_m3 * (NOSE_LEG_BEHIND_M + NOSE_SEAT_HALF_M + NOSE_COIL_CLEAR_M) * pod_width_m
+        * NOSE_TOP_PLATE_M,
+        "steering": STEERING_KG,
+    }
+
+
+def nose_leg_kg(moving_kg: float, static_n: float, below_m: float, pod_width_m: float,
+                settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
+    """`nose_leg_items` summed."""
+    return sum(nose_leg_items(moving_kg, static_n, below_m, pod_width_m, settings).values())

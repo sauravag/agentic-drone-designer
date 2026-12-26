@@ -147,3 +147,25 @@ def test_the_rings_are_cut_from_the_kits_plywood_and_checked(case: str) -> None:
                  "the glue of the nose spring's rings to their seats", "the nose spring's rings pressed by the coil"):
         assert 0.0 < checks[name] <= 1.0, name
     assert kit.nose.fault is None
+
+
+def test_the_nose_springs_landing_takes_the_wings_lift_as_the_main_legs_do() -> None:
+    """Important 2 (coordinator, 2026-12-26): 23.473(e)'s lift of 2/3 W in the nose leg's case too."""
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from src.tools import main_leaf as ml
+    from src.tools.fabrication import nose_leg_strength as nls
+    from src.tools.gear import NOSE_LEG_TRAVEL_M
+    moving, speed, weight = 0.6, 2.1336, 12.0
+    spring = nls._spring(0.004, 0.04, moving, speed, weight, DEFAULT_FABRICATION)
+    travel = NOSE_LEG_TRAVEL_M
+    expected = ((moving * speed**2 + 2.0 * (1.0 - ml.LIFT_SHARE) * weight * travel)
+                / (travel**2 + 2.0 * nls.PRELOAD_M * travel))
+    assert spring.rate_n_m == pytest.approx(expected)
+
+
+def test_the_nose_legs_mass_is_its_parts() -> None:
+    from src.tools.fabrication import nose_leg_strength as nls
+    items = nls.nose_leg_items(1.66, 7.3, 0.14, 0.108)
+    assert set(items) == {"spring, seats and rings", "leg wire", "wheel", "nylon block", "collar", "plate NT-1",
+                          "steering"}
+    assert nls.nose_leg_kg(1.66, 7.3, 0.14, 0.108) == pytest.approx(sum(items.values()))
