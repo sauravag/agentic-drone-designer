@@ -272,3 +272,12 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
   limit in the nose slapping down, and the tail cone's cover beside BM-1 at 1.06 times its limit in the tail's
   greatest load. Both are strength checks of the nose and the boom mount, not this task's placement rules: left as
   they are, reported.
+- **Full suite #1 (Task 13b, 2026-12-26):** 308 files on 3 workers, 7867 passed, 51 skipped, 12 xfailed, 8 failed (2 h 58
+  min, load 7-19). One failure was this task's own change (the jump-midpoint test, which now follows the bisection);
+  the other seven had been red since Task 13a/13e: four stub propellers, the battery rule's knob words, and two g1
+  tests from before the root step. All eight are fixed. UI files, serial: 162 passed, 1 skipped, 1 xfailed, and 1 red:
+  `test_ui.py::test_app_runs_a_sizing_only_design_headlessly` times out at AppTest's 120 s, because g1's closure (root
+  step plus its kit) takes 156-171 s alone. That is a run-time fault from Task 13e, left red, its limit not raised.
+- **User decision, 2026-12-26: "No wheels" for the V-tail pusher.** g1_vtail as a wheeled reference is being retired
+  by a separate task. The slot case built for it (`pod_length._for_the_slot`) stays in, tested, with no remaining
+  wheeled user.
