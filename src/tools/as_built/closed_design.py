@@ -106,8 +106,29 @@ def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad:
     note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station (its kit, {wiring} and pod "
             f"{pod_size_text(cad.pod, ' x ', 1)}): MTOW "
             f"{host.sizing.mtow_kg:.3f} -> {sizing.mtow_kg:.3f} kg")
-    return ClosedDesign(sizing.model_copy(update=update), bom, reported, passes, (*host.notes, note), host.pod_cap_m,
+    return ClosedDesign(sizing.model_copy(update=update), bom, reported, passes,
+                        (*host.notes, note, *_moved_by_item(host.sizing, sizing)), host.pod_cap_m,
                         host.rule_overrides, host.pack_pin)
+
+
+NOTE_ITEM_KG: Final[float] = 0.0005  # items that moved less than this are left out of the line (it prints grams)
+
+
+def _moved_by_item(host: SizingOutput, resized: SizingOutput) -> tuple[str, ...]:
+    """A plain line saying item by item why the re-size on the CAD ledger differs from the closure's sizing, when its
+    MTOW moved by more than CAD_RERUN_TOL (Task 13b, item 2); none otherwise."""
+    if abs(resized.mtow_kg - host.mtow_kg) <= CAD_RERUN_TOL * host.mtow_kg:
+        return ()
+    moves = [(resized.battery_mass_kg - host.battery_mass_kg, "battery",
+              f" ({host.battery_pack_name} -> {resized.battery_pack_name})"
+              if resized.battery_pack_name != host.battery_pack_name else "")]
+    for key in sorted(set(host.empty_mass_breakdown) | set(resized.empty_mass_breakdown)):
+        moved = resized.empty_mass_breakdown.get(key, 0.0) - host.empty_mass_breakdown.get(key, 0.0)
+        moves.append((moved, key.replace("_", " "), ""))
+    words = [f"{name} {1e3 * kg:+.0f} g{extra}" for kg, name, extra in sorted(moves, key=lambda m: -abs(m[0]))
+             if abs(kg) >= NOTE_ITEM_KG]
+    return (f"CAD re-size against the closure, by item: {', '.join(words)} (MTOW {host.mtow_kg:.3f} -> "
+            f"{resized.mtow_kg:.3f} kg)",)
 
 
 def cap_reason(sizing: SizingOutput) -> str:

@@ -226,7 +226,7 @@ def test_size_from_cad_sizes_on_the_cad_ledger_with_routed_wiring(vtail_closed: 
     assert rerun.sizing.mtow_kg > vtail_closed.sizing.mtow_kg  # heavier wiring, heavier aircraft
     assert rerun.sizing.structure_source == vtail_closed.sizing.structure_source
     assert rerun.passes == vtail_closed.passes + 1 and rerun.sizing.built_mass_passes == rerun.passes
-    assert "CAD re-run" in rerun.notes[-1] and rerun.pod_cap_m == vtail_closed.pod_cap_m
+    assert any(note.startswith("CAD re-run") for note in rerun.notes[-2:]) and rerun.pod_cap_m == vtail_closed.pod_cap_m
     assert rerun.built.wiring_set == rerun.sizing.propulsion_match.set_key  # review minor 4: the set is carried
 
 
