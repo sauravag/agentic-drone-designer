@@ -219,3 +219,43 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
   rose from 6S5P to 6S6P and the closure settled there at 4.362 kg, its kit not ready (glue of the cheeks' tabs in the
   firewall, 1.02 times its limit), where the default root settles at 4.027 kg on 6S5P, READY. Kept: the ratchet is what
   ends the pack cycles; the notes of such a run say the pin rose, and the user's path (the default root) is not affected.
+
+## Task 13b: the CAD balance and the longer pod (2026-12-26)
+
+- **The rule as built (`aero_cad/pod_length.py`, ruling 15):** a flat pod on which no wing station balances with its
+  kit is lengthened once, at most x1.25 the kit pod search's own length, and searched again; the arm is not touched.
+  The length: a balanced station whose kit is refused for a wing box off the full section gets box end behind the
+  root's leading edge / (0.80 - station) at the foremost such station; else the CG shortfall to the band's target at
+  the station nearest the band from aft x total mass / battery mass. The second search's design is taken when it
+  balances where the first did not, or builds the kit the first lacked; else the first's best is kept and
+  `CADArtifacts.pod_length_note` says so. A flat pod's search never starts shorter than the pod sizing flew (a CAD
+  re-run's built pod). Round pods are never lengthened: the round designs (g1_hand, g1_epp_hand, g2, g2_vtail, g3)
+  are byte for byte as before, closures and CAD path alike; `build.py`'s round pod stays for them until the foam pod.
+- **g1_vtail in OpenVSP (Docker, 1331 s): NOT READY.** First search on 801 mm: 0.40 SM -0.017 (kit), 0.45 / 0.50 /
+  0.536 no slot for the battery and bay, 0.55 SM 0.123 balanced but no kit (BM-C1 crossed by hatch_column_1 over
+  1.1 mm; clears 6.1 mm forward or 107.0 mm aft), 0.60 0.265, 0.65 0.413. The rule asks 865 mm ("at station 0.400 the
+  CG stands 22 mm behind the target; the battery, 1.351 of 4.049 kg, brings it there from 65 mm further forward"). On
+  865 mm: 0.40 SM 0.032, 0.45 no slot, 0.50 0.684 (the battery jumps ahead of the wing box), 0.55 0.821, 0.60 0.287,
+  0.65 0.446: no balanced station. The first search's 0.55 is kept, kitless.
+- **Why the shortfall rule falls short here:** it assumes the battery slides forward into the length gained. On
+  g1_vtail at 0.40 the battery stands behind the wing box, whose aft former is its forward stop and moves with the
+  wing; lengthening gains only through the nose's parts, about station x their share of the mass (0.40 x ~0.5): the
+  865 mm pod raised the margin at 0.40 by 0.049 where the rule expected 0.127. What bars the stations between 0.40 and
+  0.50 is the slot behind the box: it ends where the tail boom starts, at about 0.78 of the pod's length (probe of
+  the flat fixtures: 563 mm on 725, 621 on 798, 720 on 922). The battery (184 mm) needs about 314 mm behind the wing's
+  leading edge (box ~120 mm, gaps). A slot at station s needs L >= 314 / (0.78 - s): 870 mm at 0.42, 897 at 0.43,
+  922 at 0.44; balance at the target lies near 0.43-0.44 on such a pod (synthetic-aero probe: g1_vtail on 922 mm
+  balances at 0.40-0.44 within 0.002 of the target, battery 68 mm clear of the boom at 0.40). **Proposed (needs the
+  controller's ruling):** a third case in `longer_pod_m` before the CG shortfall: where stations between one too far
+  aft and one balanced or too far forward have no slot, the length at which the battery's slot behind the wing box
+  reaches past the tail boom's start; about 900 mm for g1_vtail, inside the 1001 mm cap. Not built: it is a new rule.
+- **g1 in OpenVSP (Docker, 1071 s): READY, no retry.** First CAD balanced at 0.400 with its kit; the CAD re-run, re-sized
+  on the CAD ledger to 3.681 kg, balances at 0.374, margin 0.111, 0 collisions, kit without warning; packed pod 109.9 x
+  101.7 x 794.7 mm. The same figures as Task 13e.
+- **Why the closure (3.607 kg) and the CAD-ledger re-size (3.681 kg) differ by 74 g, and why the closure does not book
+  the CAD's station:** the station is OpenVSP's (the neutral point comes from VSPAERO), which the host closure does
+  not run. By key, closure -> re-size: battery +52 g (21700 4S4P 1.209 kg -> 18650 high-drain 4S7P 1.261 kg: the
+  pack the heavier re-size picks, which also gives the longer, lower pod), wiring +36 g (routed at the packed
+  positions against sizing's estimate, K7), tail boom +9 g, gear and systems +4 g, fuselage -25 g and glue -2 g (the
+  kit at 0.374 on its own pod against the closure's at the default station). The station itself moves the kit by
+  about -18 g; the rest is the routed wiring and the pack re-pick, which the closure cannot know before the CAD.
