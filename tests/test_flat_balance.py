@@ -2,13 +2,15 @@
 sit, the battery is placed by the weights of the finished kit, and the build sheet says where the balance point is."""
 
 import dataclasses
+from pathlib import Path
+from tempfile import mkdtemp
 from typing import Final
 
 import pytest
 
 pytest.importorskip("build123d")
 
-from src.tools.aero_cad import mass_properties as mp  # noqa: E402
+from src.tools.aero_cad import cad_packer, mass_properties as mp  # noqa: E402
 from src.tools.aero_cad.components import boom_obstacles  # noqa: E402
 from src.tools.aero_cad.placed import COMPONENT_GAP_M  # noqa: E402
 from src.tools.aero_cad.layout import layout_from_sizing  # noqa: E402
@@ -18,10 +20,13 @@ from src.tools.fabrication.balance_words import BALANCE_TITLE, with_balance_note
 from src.tools.fabrication import joint_assembly  # noqa: E402
 from src.tools.fabrication.fuselage_parts import wing_box_mount  # noqa: E402
 from src.tools.fabrication.joint_scene import Scene  # noqa: E402
-from tests.pod_fixtures import S, closed_design  # noqa: E402
-from tests.test_nose_mount import Packed, packed  # noqa: E402
+from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
+from tests.pod_fixtures import S, closed_design, contents_design, flat_design, flat_layout  # noqa: E402
+from tests.test_nose_mount import PODS, Packed, _np_offset, packed  # noqa: E402
+from tests.test_nose_mount import STATIONS as NOSE_STATIONS  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+FINISHED_PREFIXES: Final[tuple[str, ...]] = ("TR-", "P-")  # the trays and straps that only the finished kit has
 SERVO_KG: Final[float] = 0.012
 
 
@@ -61,17 +66,44 @@ def test_more_servos_than_the_systems_weigh_are_not_made_up() -> None:
 
 # ----------------------------------------------------------------------------------------------- the battery's place ---
 @pytest.mark.parametrize("case", CASES)
-def test_the_battery_is_placed_by_the_finished_kits_weights(case: str) -> None:
-    """With its trays, lids and straps not weighed the battery left g1 at 0.094. On these fixture pods (687 and 780 mm,
-    the tail at 4.0 chords since Task 12) the battery has one free place only, between the wing box and the tail boom's
-    start, so the margin cannot reach the band's target (g1 0.129, g1_vtail 0.121; Task 13e fix round 1 measured the
-    solver's best at 0.019 and 0.0105 off it): the battery stands as far aft as the boom lets it, and the aircraft
-    balances inside the band, nose-heavy of the target."""
+def test_the_battery_stands_as_far_aft_as_the_boom_lets_it_and_balances_inside_the_band(case: str) -> None:
+    """On these fixture pods (687 and 780 mm, the tail at 4.0 chords since Task 12) the battery has one free place
+    only, between the wing box and the tail boom's start, so the margin cannot reach the band's target (g1 0.129,
+    g1_vtail 0.121; Task 13e fix round 1 measured the solver's best at 0.019 and 0.0105 off it): the battery stands as
+    far aft as the boom lets it, and the aircraft balances inside the band, nose-heavy of the target. (What the kit's
+    weights do to it: the next test.)"""
     p = packed(case)
     result, battery = p.result, p.part("battery")
     boom_m = min(c.x_min for c in boom_obstacles(p.layout))  # what the solver keeps the battery off
     assert boom_m - battery.x_max == pytest.approx(COMPONENT_GAP_M, abs=1e-4)
     assert result.band.target < result.static_margin < result.band.maximum and result.interference_count == 0
+
+
+def _solves_weigh(monkeypatch: pytest.MonkeyPatch, case: str) -> list[set[str]]:
+    """The airframe's items in each solve of the battery and the bay, in order, for a fresh packing."""
+    seen: list[set[str]] = []
+    real = cad_packer._solved_sliders
+
+    def spy(inputs: object, airframe: object, *args: object, **kwargs: object) -> object:
+        seen.append({item.name for item in airframe.items})  # type: ignore[attr-defined]
+        return real(inputs, airframe, *args, **kwargs)  # type: ignore[arg-type]
+    monkeypatch.setattr(cad_packer, "_solved_sliders", spy)
+    sizing, bom = contents_design(case)
+    design = flat_design(sizing, bom, PODS[case], NOSE_STATIONS[case])
+    layout = flat_layout(design, bom, NOSE_STATIONS[case])
+    step = _synthetic_oml(layout, Path(mkdtemp()) / "oml.step")
+    cad_packer.pack_layout(design, bom, _synthetic_aero(layout, _np_offset(case, design, layout)), layout, step, S)
+    return seen
+
+
+def test_the_battery_is_solved_again_with_the_finished_kits_weights(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The battery and the bay are solved again with the finished kit's trays, lids and straps, which the first solve's
+    airframe does not have (Task 11c fix round 1). Shown to fail with `cad_packer.WEIGHED_PASSES` at 0 (fix round 2):
+    every solve then weighs the first airframe."""
+    weighs = _solves_weigh(monkeypatch, "g1")
+    finished = {name for name in weighs[-1] if name.startswith(FINISHED_PREFIXES)}
+    assert {"TR-battery_groupF", "TR-battery_groupB"} <= finished, weighs[-1]
+    assert not any(name.startswith(FINISHED_PREFIXES) for name in weighs[0]), weighs[0]
 
 
 # --------------------------------------------------------------------------------------------------- the build sheet ---
