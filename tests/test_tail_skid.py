@@ -70,7 +70,37 @@ def test_the_least_give_that_clears_the_boom_is_taken() -> None:
 
 
 def test_a_skid_touch_nothing_holds_is_a_note_to_the_user() -> None:
-    words = ts.skid_note(11.4, 42.6, [("BM-2 bent by the boom's slope in it", 1.21)])
+    words = ts.skid_note(11.4, 42.6, [("BM-2 bent by the boom's slope in it", 1.21)], 0.030)
     for said in ("11 degrees nose-up", "43 N", "BM-2 bent by the boom's slope in it, 1.21 times", "23.481(a)(2)",
                  "may be damaged"):
         assert said in words
+
+
+def test_the_strip_has_room_to_give_under_the_boom() -> None:
+    """Fix round 4: the strip leads from its block forward of the boom's end to its tip under the end, SKID_DROP_M
+    below the boom; a give that would press the tip into the boom does not hold, and the room is a row of its own."""
+    from src.tools.tail_contact import SKID_DROP_M
+    energy = ts.tail_skid(4.2, 4.2 * 0.04, 0.95).energy_j
+    for strip in range(len(ts.STRIPS_M)):
+        assert not ts.holds(ts._bow(energy, strip, SKID_DROP_M))
+    skid = ts.tail_skid(4.2, 4.2 * 0.04, 0.95)
+    room = next(r for r in ts.skid_rows(skid, 0.028) if r[0] == "the tail skid's tip against the boom at its give")
+    assert room[1] == pytest.approx(skid.give_m / (SKID_DROP_M - skid.thick_m))
+    assert "forward" in ts.SKID_BASIS_STRIP and "trailing straight back" not in ts.SKID_BASIS_STRIP
+
+
+def test_the_block_is_weighed_from_its_wedge() -> None:
+    """The block holds the strip's root at its slope: a wedge of the kit's plywood, its glue at the kit's fraction."""
+    from src.schemas.fabrication import BIRCH_DENSITY_KG_M3, DEFAULT_FABRICATION
+    skid = ts.tail_skid(4.2, 4.2 * 0.04, 0.95)
+    slope = ts.slope_sin(skid)
+    deep = skid.thick_m + 0.5 * ts.SKID_GROOVE_M * slope
+    wood = BIRCH_DENSITY_KG_M3 * ts.SKID_GROOVE_M * ts.SKID_BLOCK_WIDE_M * deep
+    assert ts.block_kg(skid, DEFAULT_FABRICATION) == pytest.approx(wood * (1.0 + DEFAULT_FABRICATION.glue_fraction))
+
+
+def test_a_note_where_no_give_fits_is_at_the_largest_give_that_does() -> None:
+    assert ts.largest_give_m(lambda give: give <= 0.0331) == pytest.approx(0.033, abs=ts.GIVE_STEP_M)
+    assert ts.largest_give_m(lambda give: False) is None
+    words = ts.skid_note(9.0, 40.0, [("BM-2", 1.1)], 0.033)
+    assert "33 mm" in words and "40 N" in words

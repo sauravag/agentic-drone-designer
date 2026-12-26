@@ -30,6 +30,7 @@ from src.tools.gear import GearGeometry, landing_gear  # noqa: E402
 from src.tools.sizing import mass_model  # noqa: E402
 from src.tools.sizing.layouts import layout_spec  # noqa: E402
 from src.tools.sizing.pod_shape import PodSection, PodShape  # noqa: E402
+from src.tools.tail_contact import SKID_DROP_M, tail_point_of  # noqa: E402
 from tests.pod_fixtures import FLAT_CASES, S, contents_design, flat_kit  # noqa: E402
 from tests.test_nose_mount import Packed, packed  # noqa: E402
 
@@ -165,7 +166,7 @@ def test_a_motor_behind_the_tail_pulls_with_what_one_in_the_nose_would() -> None
 
 
 # ------------------------------------------------------------------------------------------------- the tail strike ---
-@pytest.mark.parametrize(("case", "what"), [("g1", "the end of the tail boom"), ("g1_vtail", "the propeller")])
+@pytest.mark.parametrize(("case", "what"), [("g1", "the tail skid"), ("g1_vtail", "the propeller")])
 def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
     """The kit places the main wheels by its own balance point, without the wires and the servos: 2 to 3 mm further back
     or forward, a quarter of a degree. Standing, the leaves sag (Task 13f); the take-off rotation is checked so."""
@@ -174,7 +175,7 @@ def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
     main = next(c for c in gear.contacts if not c.steerable)
     sag = 0.0 if gear.main_leaf is None else gear.main_leaf.clear_sag_m
     boom, prop = p.layout.tail_boom, p.result.propeller
-    x, z = (boom.x_end_m, -0.0125) if case == "g1" else (prop.x_m, -0.5 * prop.diameter_m)
+    x, z = (boom.x_end_m, -0.0125 - SKID_DROP_M) if case == "g1" else (prop.x_m, -0.5 * prop.diameter_m)
     by_hand = math.degrees(math.atan((z - main.z_m - sag) / (x - main.x_m)))
     strike = p.kit.boom.strike
     assert strike.what == what and strike.angle_deg == pytest.approx(by_hand, abs=0.25)
@@ -185,17 +186,20 @@ def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
 
 @pytest.mark.parametrize("case", CASES)
 def test_packing_kit_and_record_give_the_gear_the_same_tail(case: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The tail boom's end reaches every reader of the gear's rule on a flat pod; on a round one none sees it."""
+    """The tail's ground point reaches every reader of the gear's rule on a flat pod; on a round one none sees it.
+    Fix round 4: on a runway aircraft with a skid it is the skid's contact, under the boom's end."""
     p = packed(case)
     boom = p.layout.tail_boom
-    assert p.layout.tail_point == p.result.tail_point == (boom.x_end_m, -0.5 * boom.diameter_m)
-    assert dataclasses.replace(p.layout, pod=PodShape.round_pod(0.12, 0.8)).tail_point is None
+    point = tail_point_of(p.layout, p.sizing.launch_method)
+    assert point == p.result.tail_point
+    assert p.layout.boom_end_point == (boom.x_end_m, -0.5 * boom.diameter_m)
+    assert dataclasses.replace(p.layout, pod=PodShape.round_pod(0.12, 0.8)).boom_end_point is None
     asked: list[Any] = []
     for module in (boom_loads, nose_loads_module):
         monkeypatch.setattr(module, "landing_gear", lambda inputs: asked.append(inputs) or landing_gear(inputs))
     boom_loads.gear_of(p.sizing, p.layout, 0.32)
     nose_loads_module.nose_loads(p.sizing, p.layout, p.result.components, S)
-    assert len(asked) >= 2 and all(inputs.tail_point == p.layout.tail_point for inputs in asked)
+    assert len(asked) >= 2 and all(inputs.tail_point == point for inputs in asked)
 
 
 def test_sizing_s_own_gear_clears_its_long_boom_too() -> None:
@@ -212,6 +216,7 @@ def test_sizing_s_own_gear_clears_its_long_boom_too() -> None:
         end = mass_model._tail_boom_end_m(geometry, spec, 0.25)
         found = mass_model.sizing_gear(geometry, spec, "runway", 0.25)
         main, low = found.contacts[1], 0.5 * mass_model.sizing_booms(geometry, spec, 0.0, 0.25)[0].diameter_m
+        low += 0.0 if pod.is_round else SKID_DROP_M  # fix round 4: a flat pod's tail touches on its skid
         angles.append(math.degrees(math.atan2(-low - 0.030 - main.z_m, end - main.x_m)))
         return found
     angles: list[float] = []
@@ -513,7 +518,7 @@ def test_the_sheet_says_plainly_how_to_land(case: str) -> None:
     gear = boom_loads.gear_of(p.sizing, layout, p.result.mass.cg_m[0])
     main = next(c for c in gear.contacts if not c.steerable)
     prop, end = layout.propeller, layout.tail_boom.x_end_m
-    x, z = (prop.x_m, prop.z_m - prop.diameter_m / 2) if case == "g1_vtail" else (end, -0.0125)
+    x, z = (prop.x_m, prop.z_m - prop.diameter_m / 2) if case == "g1_vtail" else (end, -0.0125 - SKID_DROP_M)
     by_hand = math.degrees(math.atan2(z - main.z_m - strike.give_m, x - main.x_m))
     assert strike.bent_deg == pytest.approx(by_hand, abs=0.3)
 

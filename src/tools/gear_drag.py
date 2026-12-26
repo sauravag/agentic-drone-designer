@@ -206,5 +206,7 @@ def layout_gear_drag_m2(layout: "AircraftLayout", sizing: "SizingOutput", speed_
     from src.tools.sizing.mass_model import as_built_gear
     prop, wing = layout.propeller, layout.wing
     x_cg = wing.x_ac_m - layout_spec(sizing.airframe_layout).static_margin.target * wing.mac_m
-    gear = as_built_gear(sizing, x_cg, PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m), layout.tail_point)
+    from src.tools.tail_contact import tail_point_of
+    gear = as_built_gear(sizing, x_cg, PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m),
+                         tail_point_of(layout, sizing.launch_method))
     return sizing_gear_drag_m2(sizing.launch_method, gear, layout.pod, sizing.mtow_kg, speed_ms, rho, mu)

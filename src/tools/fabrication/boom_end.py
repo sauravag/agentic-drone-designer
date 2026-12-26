@@ -30,7 +30,7 @@ from src.tools.fabrication import boom_stiffness as stiff
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.boom_loads import (SKID, BoomCase, TailStrike, boom_cases, skid_at, tail_servos,
                                                 tail_strike)
-from src.tools.fabrication.tail_skid import SKID_GIVE_M, holds, searched_give_m, skid_note
+from src.tools.fabrication.tail_skid import SKID_GIVE_M, holds, largest_give_m, searched_give_m, skid_note
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, STRIP_PREFIX, WIRE_HOLE_M, labelled
 from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.fabrication.boom_words import boom_note
@@ -367,20 +367,26 @@ def strike_check(strike: TailStrike) -> TabCheck:
 def _settled_skid(found: tuple[TabCheck, ...], layout: AircraftLayout, masses: Sequence[mp.MassItem],
                   strike: Optional[TailStrike]) -> tuple[tuple[TabCheck, ...], Optional[float], Optional[str]]:
     """The skid's case at the least give that clears it (`tail_skid.searched_give_m`), with that give; where none
-    fits, its checks leave the faults for a note to the user (`tail_skid.SKID_NOTE_BASIS`)."""
+    fits, its checks leave the faults for a note to the user (`tail_skid.SKID_NOTE_BASIS`), its figures at the largest
+    give that fits (SKID_GIVE_M where none does). The checks go as the push, so as 1 / give."""
     rows = [check for check in found if check.case == SKID]
     worst = max((check.ratio for check in rows), default=0.0)
     if worst <= 1.0:
         return found, None, None
-    give = searched_give_m(worst, lambda m: holds(skid_at(layout, masses, m)))
+
+    def fits(give_m: float) -> bool:
+        return holds(skid_at(layout, masses, give_m))
+    give = searched_give_m(worst, fits)
     rest = tuple(check for check in found if check.case != SKID)
     if give is not None:
         scale = SKID_GIVE_M / give
         return (*rest, *(dataclasses.replace(c, ratio=c.ratio * scale, load_n=c.load_n * scale) for c in rows)), \
             give, None
-    over = [(check.name, check.ratio) for check in rows if check.ratio > 1.0]
+    most = largest_give_m(fits) or SKID_GIVE_M
+    scale = SKID_GIVE_M / most
+    over = [(check.name, check.ratio * scale) for check in rows if check.ratio * scale > 1.0]
     angle = math.nan if strike is None else strike.bent_deg
-    return rest, None, skid_note(angle, skid_at(layout, masses, SKID_GIVE_M).push_n, over)
+    return rest, None, skid_note(angle, skid_at(layout, masses, most).push_n, over, most)
 
 
 # ------------------------------------------------------------------------------------------------ the report ---

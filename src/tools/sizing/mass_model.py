@@ -52,6 +52,7 @@ from src.tools.sizing.layouts import (
 from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.topology import Airframe, LaunchMethod
+from src.tools.tail_contact import tail_ground_m
 from src.tools.structures.gust_loads import WingGustBasis
 from src.units import G0
 
@@ -347,13 +348,14 @@ def sizing_propeller_x_m(geom: Geometry, spec: LayoutSpec, matched_m: Optional[f
     return _sizing_propeller(geom, spec, matched_m).x_m
 
 
-def _sizing_tail_point(geom: Geometry, spec: LayoutSpec,
-                       propeller_diameter_m: Optional[float]) -> Optional[tuple[float, float]]:
-    """The underside of the tail boom's end, as `AircraftLayout.tail_point`; None on a round pod or without a boom."""
+def _sizing_tail_point(geom: Geometry, spec: LayoutSpec, propeller_diameter_m: Optional[float],
+                       launch: LaunchMethod) -> Optional[tuple[float, float]]:
+    """The tail's ground point, as `tail_contact.tail_point_of`; None on a round pod or without a boom."""
     if geom.pod.is_round:
         return None
     boom = next((b for b in sizing_booms(geom, spec, 0.0, propeller_diameter_m) if b.name == "tail_boom"), None)
-    return None if boom is None else (_tail_boom_end_m(geom, spec, propeller_diameter_m), -0.5 * boom.diameter_m)
+    end = None if boom is None else (_tail_boom_end_m(geom, spec, propeller_diameter_m), -0.5 * boom.diameter_m)
+    return tail_ground_m(launch, end, (_sizing_propeller(geom, spec, propeller_diameter_m),))
 
 
 def sizing_gear(geom: Geometry, spec: LayoutSpec, launch: LaunchMethod,
@@ -364,13 +366,13 @@ def sizing_gear(geom: Geometry, spec: LayoutSpec, launch: LaunchMethod,
     propeller: PropellerDisc = _sizing_propeller(geom, spec, propeller_diameter_m)
     x_cg: float = sizing_cg_x_m(geom, spec)
     return landing_gear(GearInputs(launch, geom.pod, geom.mean_chord_m, geom.wingspan_m, x_cg, propeller,
-                                   _sizing_tail_point(geom, spec, propeller_diameter_m), mtow_kg))
+                                   _sizing_tail_point(geom, spec, propeller_diameter_m, launch), mtow_kg))
 
 
 def as_built_gear(sizing: SizingOutput, x_cg_m: float, propeller: PropellerDisc,
                   tail_point: Optional[tuple[float, float]] = None, z_cg_m: Optional[float] = None) -> GearGeometry:
     """The gear of a packed design: the sized airframe with the as-built CG, the real propeller disc and the end of the
-    tail boom (`AircraftLayout.tail_point`). The CAD packer (residual mass, propeller clearance) and the flight model
+    tail's ground point (`tail_contact.tail_point_of`). The CAD packer (residual mass, propeller clearance) and the flight model
     (JSBSim contacts) both build it here."""
     return landing_gear(GearInputs(sizing.launch_method, sized_pod(sizing), sizing.mean_chord_m, sizing.wingspan_m,
                                    x_cg_m, propeller, tail_point, sizing.mtow_kg, z_cg_m))

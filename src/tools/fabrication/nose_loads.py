@@ -21,6 +21,7 @@ from typing import Final, Optional, Sequence
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
+from src.tools.tail_contact import tail_point_of
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, NoseLeg, nose_leg
 from src.tools.aero_cad.placed import PlacedComponent
@@ -148,7 +149,8 @@ def nose_loads(sizing: SizingOutput, layout: AircraftLayout, components: Sequenc
     # On the pod the kit is built on, which the pod search has not written into the sizing yet.
     z_cg = mp.combine([m for m in masses if m.mass_kg > 0.0]).cg_m[2] if any(m.mass_kg > 0.0 for m in masses) else None
     inputs = GearInputs(sizing.launch_method, layout.pod, sizing.mean_chord_m, sizing.wingspan_m,
-                        _balance(sizing, layout, masses)[0], disc, layout.tail_point, sizing.mtow_kg, z_cg)
+                        _balance(sizing, layout, masses)[0], disc, tail_point_of(layout, sizing.launch_method),
+                        sizing.mtow_kg, z_cg)
     wheels = residual_gear_item(sizing, layout, landing_gear(inputs)) if masses else None
     held = [*masses, *([] if wheels is None else [wheels])]
     heavy = _heaviest_kg(sizing, held)

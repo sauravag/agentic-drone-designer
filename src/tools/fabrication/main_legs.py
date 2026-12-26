@@ -13,11 +13,12 @@ from src.tools import main_leaf as ml
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
-from src.tools.fabrication.boom_loads import gear_of
+from src.tools.fabrication.boom_loads import gear_of, skid_contact_of
 from src.tools.fabrication.kit import BoughtPart, Kit
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.side_plate_tabs import TabCheck
-from src.tools.fabrication.tail_skid import SKID_GIVE_M, SKID_GROOVE_M, TailSkid, skid_rows, tail_skid
+from src.tools.fabrication.tail_skid import (SKID_GIVE_M, SKID_GROOVE_M, TailSkid, block_kg, skid_rows, slope_sin,
+                                             tail_skid)
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.sizing.layouts import layout_spec
 from src.tools.gear import (NOSE_LEG_TRAVEL_M, ROLL_CLEAR_DEG, TAXI_TURN_SHARE, GearGeometry, main_static_n,
@@ -32,7 +33,6 @@ VTAIL_PROP_NOTE: Final[str] = (
     "propeller is a consumable, so keep the two spares on the parts list. At take-off it is running and must not "
     "touch: do not rotate further than the sheet says")
 SPARE_LEAF_LABEL: Final[str] = "spare leaf"
-SKID_BLOCK_KG: Final[float] = 0.003  # stand-in: the plywood block under the boom's end, 60 x 12 x 6 mm, and its glue
 CAMERA_DOWN: Final[str] = "the camera's underside in a landing, the main legs at their give and the nose leg all in"
 ROLLED: Final[str] = "the wing tip, rolled 5 degrees with the main legs at their give"
 
@@ -101,8 +101,9 @@ def _words(leaf: ml.MainLeaf, mtow_kg: float, pod_width_m: float) -> str:
 
 def _note(leaf: ml.MainLeaf, gear: GearGeometry, skid: Optional[TailSkid], angle_deg: float) -> str:
     skid_words = "" if skid is None else (
-        "The tail skid is a carbon strip trailing behind the boom's end: a landing too far nose-up touches on it "
-        f"and it springs up about {skid.give_m * MM_PER_M:.0f} mm; if it cracks, cut a new one from the spare leaf. ")
+        "The tail skid is a carbon strip under the boom, its tip under the boom's end: a landing too far nose-up "
+        f"touches on it and it springs up about {skid.give_m * MM_PER_M:.0f} mm; if it cracks, cut a new one from the "
+        "spare leaf. ")
     return (f"Main legs: each leaf is the spring. Glue its strips side by side with epoxy, clamp its root in the "
             "cross-beam's slot with epoxy, and glue the beam inside the belly to both of the pod's sides; the leaves "
             "leave the pod through slots at its lower corners. Turn each so its width runs along the flight and its "
@@ -113,6 +114,23 @@ def _note(leaf: ml.MainLeaf, gear: GearGeometry, skid: Optional[TailSkid], angle
             f"{tipping_side_g(angle_deg):.2f} g in a turn; keep autonomous taxi turns under "
             f"{taxi_turn_g(angle_deg):.2f} "
             f"g ({TAXI_TURN_SHARE:.0%} of it, a stand-in). Not checked: " + "; ".join(ml.MOUNT_NOT_CHECKED))
+
+
+def _skid_part(skid: TailSkid, contact: tuple[float, float], under_m: float,
+               settings: FabricationSettings) -> BoughtPart:
+    """The strip and its wedge block, from the block forward of the boom's end to the tip at `contact`; `under_m`: the
+    boom's underside."""
+    whole = skid.long_m + SKID_GROOVE_M
+    size = (whole, skid.wide_m, under_m - contact[1])
+    middle = (contact[0] - 0.5 * whole, 0.0, 0.5 * (under_m + contact[1]))
+    slope = math.degrees(math.asin(slope_sin(skid)))
+    return BoughtPart(SKID_LABEL, skid.mass_kg + block_kg(skid, settings), middle, size, (
+        f"tail skid: one carbon strip of the leaves' stock, {skid.thick_m * MM_PER_M:.2f} x "
+        f"{skid.wide_m * MM_PER_M:.1f} mm, {whole * MM_PER_M:.0f} mm long, flat side down; its first "
+        f"{SKID_GROOVE_M * MM_PER_M:.0f} mm epoxied in the slot of a wedge block of the kit's plywood glued under the "
+        f"boom {whole * MM_PER_M:.0f} mm ahead of its end, the rest leading aft and down at about {slope:.0f} degrees "
+        f"to its tip, under the boom's end and {(under_m - contact[1]) * MM_PER_M:.0f} mm below it. Nothing of it "
+        "lies behind the boom's end"))
 
 
 def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
@@ -129,10 +147,10 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
         return dataclasses.replace(kit, main_legs=MountReport((), (
             "Do not build or fly this kit: " + ("; ".join(gear.faults) or "its main legs could not be sized"),)))
     camera = next((c for c in components if c.name == PAYLOAD_NAME), None)
-    boom = layout.tail_boom
+    boom, contact = layout.tail_boom, skid_contact_of(sizing, layout)
     give = (kit.boom.skid_give_m if kit.boom is not None else None) or SKID_GIVE_M  # `boom_end._settled_skid`
-    skid = None if boom is None else tail_skid(whole.mass_kg, float(whole.inertia_kgm2[1][1]), boom.x_end_m - x_cg,
-                                               give)
+    skid = None if boom is None or contact is None else tail_skid(
+        whole.mass_kg, float(whole.inertia_kgm2[1][1]), contact[0] - x_cg, give)
     found = main_leg_checks(gear, sizing, layout, x_cg, camera, settings)
     found += () if skid is None or boom is None else tuple(
         TabCheck(*row) for row in skid_rows(skid, boom.diameter_m, settings.safety_factor))
@@ -145,14 +163,8 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
                         (leaf.wide_m, 2.0 * abs(main.y_m), gear.leg_height_m),
                         _words(leaf, sizing.mtow_kg, layout.pod.width_m))
     extras = [bought]
-    if boom is not None and skid is not None:  # `tail_skid.SKID_LOAD_BASIS`
-        size = (skid.long_m + SKID_GROOVE_M, skid.wide_m, skid.thick_m)
-        under = (boom.x_end_m, 0.0, boom.z_m - 0.5 * boom.diameter_m - skid.thick_m)
-        extras += [BoughtPart(SKID_LABEL, skid.mass_kg + SKID_BLOCK_KG, under, size, (
-            f"tail skid: one carbon strip of the leaves' stock, {skid.thick_m * MM_PER_M:.2f} x "
-            f"{skid.wide_m * MM_PER_M:.1f} mm, {(skid.long_m + SKID_GROOVE_M) * MM_PER_M:.0f} mm long, flat side "
-            f"down; its first {SKID_GROOVE_M * MM_PER_M:.0f} mm epoxied in a slot of a block of the kit's plywood "
-            f"glued under the boom's end, the rest trailing straight back, {skid.long_m * MM_PER_M:.0f} mm"))]
+    if boom is not None and skid is not None and contact is not None:  # `tail_skid.SKID_LOAD_BASIS`
+        extras += [_skid_part(skid, contact, boom.z_m - 0.5 * boom.diameter_m, settings)]
     angle = overturn_deg(gear.contacts, x_cg, gear.leg_height_m + z_cg)  # `gear._cg_height_m`
     notes = [_note(leaf, gear, skid, angle)]
     extras += [BoughtPart(SPARE_LEAF_LABEL, 0.0, (main.x_m, 0.0, 0.0), (0.0, 0.0, 0.0),

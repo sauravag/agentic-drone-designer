@@ -158,7 +158,7 @@ class GearInputs:
     wingspan_m: float
     x_cg_m: float
     propeller: PropellerDisc
-    tail_point: Optional[tuple[float, float]] = None  # (x, z) of the tail boom end's underside; None: not looked at
+    tail_point: Optional[tuple[float, float]] = None  # (x, z) of the tail's ground point (`tail_contact`); None: none
     mtow_kg: Optional[float] = None  # a runway aircraft's: its main legs become leaves (`main_leaf`); None: stand-ins
     z_cg_m: Optional[float] = None  # the packed centre of gravity's height; None: CG_HEIGHT_BASIS's stand-in
 
@@ -195,7 +195,8 @@ def _rotation_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
 
 def _tail_leg_height_m(inputs: GearInputs, x_main_min_m: float, give_m: float = LEG_GIVE_M) -> float:
     """Smallest leg height at which nothing at the back touches ROTATION_ANGLE_DEG nose-up while the main legs bend by
-    `give_m`: the end of the tail boom and, behind it, the tip of a pusher's propeller. To just clear is enough: no
+    `give_m`: the tail's ground point (`tail_contact`: a runway aircraft's tail skid) and, behind it, the tip of a
+    pusher's propeller. To just clear is enough: no
     rule for more was found. 0 without a tail point."""
     if inputs.tail_point is None:
         return 0.0
