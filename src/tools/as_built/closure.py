@@ -625,7 +625,10 @@ def _close(inputs: _Inputs) -> ClosedDesign:
             sized_on, anchor_m = heavy.next_built, heavy.anchor_m
             continue
         found = _outcome(states, passes)
-        held = [s for s in (found[1] or states[-2:]) if s.next_built is not None and s.next_built.is_held] if found else []
+        # a state settled on a held tube is checked afresh (only the last pass's own kit: review M2); a cycle of held
+        # kits chooses the tube on every pass from there
+        held = ([] if found is None else [s for s in (found[1] or states[-1:])
+                                          if s.next_built is not None and s.next_built.is_held])
         if found is not None and held:  # checked afresh: settled, on the same kit; else the tube is chosen each pass
             afresh = _checked_afresh(state, inputs.settings) if found[1] is None else None
             if afresh is not None and _same_kit(state, afresh):

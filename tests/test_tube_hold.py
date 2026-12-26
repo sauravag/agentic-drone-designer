@@ -61,7 +61,7 @@ def test_a_held_tube_is_one_kit_and_the_same_kit(monkeypatch: pytest.MonkeyPatch
     assert not is_held and hold.tube_m == (choice.tube.od_m, choice.tube.id_m) and chosen_kits >= 1
     again = sizing.model_copy(update={"tail_boom_od_m": choice.tube.od_m, "tail_boom_id_m": choice.tube.id_m})
     held, _, kept, is_held = closure_kit._chosen(again, bom, pod, S, hold)
-    assert is_held and kept == hold and len(built) == chosen_kits + 1
+    assert is_held and kept == hold and len(built) <= chosen_kits + 1  # one kit at most (none when already kept)
     assert held.tube == choice.tube and held.kit.side_plates.is_ready == choice.kit.side_plates.is_ready
 
 
@@ -118,3 +118,20 @@ def test_a_check_afresh_that_differs_chooses_the_tube_on_every_pass_from_there(m
     assert checks == [1]
     first_wider = next(i for i, on in enumerate(seen) if on is not None and on.pod.width_m > FLAT.width_m + 1e-6)
     assert all(on is None or on.tube_hold is None for on in seen[first_wider:])
+
+
+def test_a_check_afresh_does_not_build_the_held_tubes_kit_again(monkeypatch: pytest.MonkeyPatch,
+                                                                vtail: tuple[Any, Any, Any]) -> None:
+    """Review M2: the kits are kept by the design, the pod and the tube, whatever was held; choosing the tube afresh on
+    a state built on a held tube builds no kit on that tube again."""
+    sizing, bom, pod = vtail
+    closure_kit.forget_kits()
+    _, _, hold, _ = closure_kit._chosen(sizing, bom, pod, S)
+    again = sizing.model_copy(update={"tail_boom_od_m": hold.tube_m[0], "tail_boom_id_m": hold.tube_m[1]})
+    closure_kit._chosen(again, bom, pod, S, hold)
+    tubes: list[float] = []
+    real = closure_kit.build_kit
+    monkeypatch.setattr(closure_kit, "build_kit",
+                        lambda s, at, *a, **k: tubes.append(at.tail_boom.diameter_m) or real(s, at, *a, **k))
+    closure_kit._chosen(again, bom, pod, S)
+    assert hold.tube_m[0] not in tubes

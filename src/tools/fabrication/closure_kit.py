@@ -11,8 +11,9 @@ import copy
 import dataclasses
 import functools
 import logging
+from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Final, Optional, Sequence
+from typing import Callable, Final, Optional, Sequence
 
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings, TubeStock
@@ -149,6 +150,27 @@ def _fresh_or_kept(kept: Chosen | Exception) -> Chosen:
 def forget_kits() -> None:
     """Let the kept kits go (a closure's end)."""
     _kept_choice.cache_clear()
+    _KITS.clear()
+
+
+_KITS: "OrderedDict[tuple[object, ...], Kit | Exception]" = OrderedDict()
+
+
+def _kept_kit(key: tuple[object, ...], build: Callable[[], Kit]) -> Kit:
+    """The kit on one tube for one design and pod, built once whatever tube was held (review M2 of Task 13e): a check
+    afresh finds the held tube's kit kept. A refusal is kept without its traceback and raised as a fresh copy."""
+    if key not in _KITS:
+        try:
+            _KITS[key] = build()
+        except KitUnavailable as exc:
+            exc.__traceback__, exc.__context__ = None, None
+            _KITS[key] = exc
+        if len(_KITS) > CHOICE_CACHE_SIZE:
+            _KITS.popitem(last=False)
+    kept = _KITS[key]
+    if isinstance(kept, Exception):
+        raise copy.copy(kept)
+    return kept
 
 
 @functools.lru_cache(maxsize=CHOICE_CACHE_SIZE)
@@ -169,8 +191,13 @@ def _chosen(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: Fab
     layout = default_station_layout(sizing, bom, pod, settings)
     parts, note = with_avionics(sizing, bom, layout, default_station_parts(sizing, bom, layout, settings), settings)
 
+    design = (sizing.model_dump_json(), bom.model_dump_json(), pod, settings.model_dump_json())
+
     def build(at: AircraftLayout) -> Kit:
-        return build_kit(sizing, at, load_airfoil(at.airfoil), parts, settings)
+        if at.tail_boom is None:
+            raise ValueError("internal: a tail boom's tube is chosen only for a design with a tail boom")
+        return _kept_kit((*design, at.tail_boom.diameter_m, at.tail_boom.bore_m),
+                         lambda: build_kit(sizing, at, load_airfoil(at.airfoil), parts, settings))
     tip = boom_tip_mass(parts, layout.propeller.is_pusher)
     moment, torque = tail_boom_loads(sizing, layout, settings, tip)
     now = TubeHold(sizing.tail_boom_tube_m or (0.0, 0.0), sizing.tail_arm_m, moment, torque, layout.pod.length_m)
