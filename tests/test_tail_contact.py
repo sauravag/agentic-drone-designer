@@ -76,3 +76,34 @@ def test_the_skids_effective_mass_and_lever_are_at_its_contact() -> None:
     depth = layout.tail_boom.z_m - contact[1]
     assert case.moment_nm == pytest.approx(case.push_n * (contact[0] - 0.7) + case.along_n * depth)
 
+
+# ------------------------------------------------------------------------------- B: never at a propeller ---
+PUSHER_AT_END = PropellerDisc(1.238, 0.0, 0.254)  # g1_vtail's: its plane 38 mm behind the boom's end
+
+
+def test_a_pusher_at_the_boom_end_gets_no_skid() -> None:
+    """Its propeller hangs lower than the skid's tip and behind it: it touches first at every nose-up attitude."""
+    reason = tc.skid_refusal(END, (PUSHER_AT_END,))
+    assert reason is not None and "propeller" in reason
+    assert tc.tail_ground_m("runway", END, (PUSHER_AT_END,)) == END
+
+
+def test_a_skid_never_reaches_a_propellers_plane() -> None:
+    crossing = PropellerDisc(1.1, 0.0, 0.10)  # small and high: its plane crosses the skid under the boom
+    reason = tc.skid_refusal(END, (crossing,))
+    assert reason is not None and "plane" in reason
+    assert tc.tail_ground_m("runway", END, (crossing,)) == END
+    assert tc.skid_refusal(END, (NOSE,)) is None
+    low_rotor = PropellerDisc(1.0, -0.03, 0.30)  # a lift rotor turning in a level plane through the skid's depth
+    assert "plane" in tc.skid_refusal(END, (NOSE,), (low_rotor,))
+    assert tc.skid_refusal(END, (NOSE,), (PropellerDisc(1.0, 0.05, 0.30),)) is None
+
+
+def test_g1_vtails_layout_carries_no_skid() -> None:
+    from tests.pod_fixtures import contents_design, flat_layout
+    sizing, bom = contents_design("g1_vtail")
+    layout = flat_layout(sizing, bom, 0.44)
+    assert layout.propeller.is_pusher and layout.propeller.x_m > layout.tail_boom.x_end_m
+    assert tc.tail_point_of(layout, "runway") == layout.boom_end_point
+    assert boom_loads.skid_contact_of(sizing, layout) is None
+    assert "propeller" in tc.skid_refusal_of(layout)

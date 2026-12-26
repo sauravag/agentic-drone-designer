@@ -21,6 +21,7 @@ from src.tools.fabrication.tail_skid import (SKID_GIVE_M, SKID_GROOVE_M, TailSki
                                              tail_skid)
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.sizing.layouts import layout_spec
+from src.tools.tail_contact import skid_refusal_of
 from src.tools.gear import (NOSE_LEG_TRAVEL_M, ROLL_CLEAR_DEG, TAXI_TURN_SHARE, GearGeometry, main_static_n,
                             overturn_deg, taxi_turn_g, tipping_side_g)
 from src.units import MM_PER_M
@@ -167,6 +168,8 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
         extras += [_skid_part(skid, contact, boom.z_m - 0.5 * boom.diameter_m, settings)]
     angle = overturn_deg(gear.contacts, x_cg, gear.leg_height_m + z_cg)  # `gear._cg_height_m`
     notes = [_note(leaf, gear, skid, angle)]
+    refused = None if boom is None else skid_refusal_of(layout)
+    notes += [] if refused is None else [f"Tail skid: none on this kit, because {refused}."]
     extras += [BoughtPart(SPARE_LEAF_LABEL, 0.0, (main.x_m, 0.0, 0.0), (0.0, 0.0, 0.0),
                           "spare leaf: one more of the main legs' leaves, its strips glued as the others")]
     if layout_spec(sizing.airframe_layout).tail in ("v", "inverted_v"):  # `propulsion_loop.VTAIL_FOLDING_BASIS`

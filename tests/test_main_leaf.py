@@ -179,3 +179,15 @@ def test_the_propeller_clears_at_the_leaves_1_5_g_deflection() -> None:
     assert leaf is not None and ml.CLEARANCE_G == 1.5 and "23.925(a)" in ml.CLEARANCE_G_BASIS
     assert leaf.clear_sag_m == pytest.approx(1.5 * leaf.sag_m)
     assert g._needed_m(_inputs(), 0.0, gear.contacts[1].x_m, leaf.clear_sag_m, leaf.clear_sag_m) <= gear.leg_height_m
+
+
+def test_a_pusher_at_the_boom_end_carries_no_skid_and_says_why() -> None:
+    """Fix round 4, B: g1_vtail's propeller sits behind the boom's end and hangs below where a skid would touch."""
+    pytest.importorskip("build123d")
+    from src.tools.fabrication import boom_loads
+    from tests.test_nose_mount import packed
+    kit = packed("g1_vtail").kit
+    assert not any(e.label == "tail skid" for e in kit.extras)
+    assert not any(c.case == boom_loads.SKID for c in (*kit.main_legs.checks, *kit.boom.checks))
+    (note,) = [n for n in kit.notes if n.startswith("Tail skid: none")]
+    assert "propeller" in note
