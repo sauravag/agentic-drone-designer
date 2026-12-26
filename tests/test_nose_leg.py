@@ -424,6 +424,9 @@ def test_the_sheet_says_what_the_builder_must_not_do(case: str) -> None:
 THICK = 0.007
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    "Task 13g finding: g1's leg has no room for a crank in 7 mm wire (24 mm are there); only g1_vtail's 6 mm leg was "
+    "drawn to take it, and no remaining design needs more than 5 mm"))
 def test_a_seven_millimetre_wire_s_leg_fits_as_drawn() -> None:
     """Crank, seats, rings, collar, bushings and pin, all the way in and out and steered to both sides. The flange of the
     maker's bushing is 15 mm wide and reaches 0.5 mm into the steering pin's way: it is cut off flush with the slot."""
@@ -440,6 +443,9 @@ def test_a_seven_millimetre_wire_s_leg_fits_as_drawn() -> None:
     assert strength.bushing_ratio(loads.leg, THICK, 60.0, S) < 1.0
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    "Task 13g finding: on g1's shorter leg the 7 mm wire's extra steel is 18.0 g, below the 20 g this test's bound "
+    "took from g1_vtail's leg"))
 def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> None:
     from src.tools.fabrication import nose_extras, nose_leg_words
     loads = _loads("g1")  # Task 13g: g1's leg, for the retired g1_vtail's

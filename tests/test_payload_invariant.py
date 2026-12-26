@@ -172,9 +172,12 @@ def _fixed_parts(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout)
 # Task 11c: swapped into the Raptor g1 unsized, the 0.7 m SAR/GMTI pod on its chin seat (0.04 L from the nose) runs
 # to x = 0.732 m in the 0.81 m pod and reaches the tail-boom root (from 0.728 m) by 4 mm. The chin seat is the Phase B
 # seam (unchanged by Phase A); strict, so a Phase B seat that clears the boom turns it red.
-UNSIZED_BOOM_REACH: Final[frozenset[tuple[str, str]]] = frozenset({("g1", "SAR/GMTI pod")})
-UNSIZED_BOOM_REACH_REASON: Final[str] = ("the unsized 0.7 m SAR/GMTI pod on the Raptor g1's chin seat reaches the "
-                                         "tail-boom root by 4 mm (Phase B seam)")
+# Task 13g: on g1_epp_hand, which took the V-tail case from g1_vtail, the same pod collides with a fixed part too (the
+# run of 2026-12-26), the same Phase B seam.
+UNSIZED_BOOM_REACH: Final[frozenset[tuple[str, str]]] = frozenset({("g1", "SAR/GMTI pod"),
+                                                                   ("g1_epp_hand", "SAR/GMTI pod")})
+UNSIZED_BOOM_REACH_REASON: Final[str] = ("the unsized 0.7 m SAR/GMTI pod on a G1's chin seat collides with a fixed "
+                                         "part (on the Raptor g1 it reaches the tail-boom root by 4 mm; Phase B seam)")
 EXTERNAL_PAIRS: Final[list] = [
     pytest.param(case, name, id=f"{case}-{name}" + ("-unsized-pod-reaches-the-boom-root"
                                                    if (case, name) in UNSIZED_BOOM_REACH else ""),

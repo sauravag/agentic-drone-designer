@@ -49,6 +49,9 @@ def _contexts(monkeypatch: pytest.MonkeyPatch, case: str,
     return mission_solver.size_aircraft(CASES[case], knobs or {}), seen
 
 
+@pytest.mark.xfail(strict=True, reason=(
+    "Task 13g finding: on g1 (for the retired g1_vtail) the 2-cell set's wire is 0.172 kg against the 4-cell's "
+    "0.162 kg, not more than 50 g heavier as on g1_vtail"))
 def test_a_flat_design_weighs_sizings_own_wire_lighter_at_more_cells(monkeypatch: pytest.MonkeyPatch) -> None:
     """The wire counted is sizing's estimate (`wiring_estimate`, the routed wiring's rule) of the set at this pass."""
     sizing, seen = _contexts(monkeypatch, "g1")  # Task 13g: g1, for the retired g1_vtail

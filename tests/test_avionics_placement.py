@@ -25,7 +25,7 @@ from src.tools.sizing.mission_solver import component_needs, size_aircraft  # no
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import (RAPTOR_EPP_PUSHER_RATING_MS, _fitted_layout, _synthetic_aero,  # noqa: E402
                                _synthetic_oml)
-from tests.reference_designs import CASES, LEVER_END_KNOBS, saved_kit_design  # noqa: E402
+from tests.reference_designs import CASES, DESIGN_KNOBS, LEVER_END_KNOBS, saved_kit_design  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
 TRACTOR: str = "g1"
@@ -48,10 +48,10 @@ def placed_designs(catalog: Path) -> dict[str, Design]:
 @pytest.fixture(scope="module")
 def kit_placed_designs(catalog: Path) -> dict[str, Design]:
     """As `placed_designs`, with g1 at its capacity levers' end (Task 17 group (d): at the default knobs the V_C gust
-    refuses its kit; `LEVER_END_KNOBS`)."""
+    refuses its kit; `LEVER_END_KNOBS`) and g1_epp_hand at its gust rating, where its kit builds (`DESIGN_KNOBS`)."""
     out: dict[str, Design] = {}
     for case in (TRACTOR, PUSHER):
-        sizing = size_aircraft(CASES[case], LEVER_END_KNOBS.get(case))
+        sizing = size_aircraft(CASES[case], LEVER_END_KNOBS.get(case) or DESIGN_KNOBS.get(case))
         out[case] = (sizing, select_bom(catalog, component_needs(sizing, CASES[case])))
     return out
 

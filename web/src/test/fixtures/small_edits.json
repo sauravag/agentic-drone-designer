@@ -538,14 +538,10 @@
       "values": {
         "airframe_layout": "single_boom_vtail_pusher"
       },
-      "rows": [
-        [
-          "Airframe layout",
-          "Pod-and-boom tractor",
-          "Single-boom V-tail pusher"
-        ]
-      ],
-      "refused": null
+      "rows": [],
+      "refused": [
+        "Launch: a Single-boom V-tail pusher cannot take off from a runway: its propeller, at the end of the tail boom, would need wheels so tall to clear the ground that it would tip over; choose hand launch, quadplane as the Airframe, or Pod-and-boom tractor for a runway take-off"
+      ]
     },
     {
       "run": "default",

@@ -17,8 +17,10 @@ from src.tools.sizing.layouts import PusherBoomClearanceError  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
 
-FLOORED_POD_FACTOR: float = 1.5  # pod floored 50 % over its sized length: the stations up to 0.30 cannot hold the boom
-UNBUILDABLE_POD_FACTOR: float = 4.0  # no scan station puts the tail and propeller gap behind the boom root
+# Task 13g, on g1_epp_hand (probe 2026-12-26; g1_vtail's were 1.5 and 4.0): floored 70 % over its sized length, the
+# stations up to 0.30 cannot hold the boom; floored x5, no scan station puts the tail and propeller gap behind its root
+FLOORED_POD_FACTOR: float = 1.7
+UNBUILDABLE_POD_FACTOR: float = 5.0
 INFEASIBLE_STATION: float = 0.30
 
 

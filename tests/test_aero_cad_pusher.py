@@ -150,7 +150,11 @@ def test_vtail_pusher_balances_on_host(vtail_hand, tmp_path: Path) -> None:
     assert BOOM_MOTOR_WIRING_NOTE in packing.kit.notes
 
 
-VTAIL_SCAN_STATIONS: tuple[float, ...] = (0.30, 0.35, 0.40, 0.45, 0.50)  # the balance scan's span (it was g1_vtail's)
+# the balance scan's span (it was g1_vtail's). Task 13g finding: on g1_epp_hand at 0.35 the GPS mast finds no clear spot
+# on the pod's top (wing root, payload, V-tail root and propeller disc block the constant section; run of 2026-12-26)
+NO_MAST_SPOT_REASON: str = "Task 13g finding: g1_epp_hand at 0.35 has no clear spot on the pod top for the GPS mast"
+NO_MAST_SPOT = pytest.mark.xfail(strict=True, reason=NO_MAST_SPOT_REASON)
+VTAIL_SCAN_STATIONS: tuple = (0.30, pytest.param(0.35, marks=NO_MAST_SPOT), 0.40, 0.45, 0.50)
 
 
 @pytest.mark.parametrize("station", VTAIL_SCAN_STATIONS)

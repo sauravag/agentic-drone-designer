@@ -36,13 +36,25 @@ def _design(case: str) -> tuple[SizingOutput, SelectedBOM]:
 
 
 # ----------------------------------------------------------------------------------- MP-B, the pusher's mount ---
+QAA2814: str = "QX-MOTOR QAA2814-430KV"  # 36 mm long: the motor g1_vtail's closure flew
+
+
+def _on_the_qaa2814(design: tuple[SizingOutput, SelectedBOM]) -> tuple[SizingOutput, SelectedBOM]:
+    """Task 13g: g1_epp_hand (whose own motor is 26 mm) with the retired g1_vtail's 36 mm motor and 10 inch propeller,
+    the case these tests were written for."""
+    sizing, bom = design
+    motor = next(m for m in catalog_rows("cruise_motors") if m.name == QAA2814)
+    ten_inch = next(p for p in catalog_rows("propellers") if p.name == "Carbon cruise prop 10x8in")
+    assert sizing.propulsion_match is not None
+    match = sizing.propulsion_match.model_copy(update={"cruise_motor": QAA2814})
+    return (sizing.model_copy(update={"propulsion_match": match}),
+            bom.model_copy(update={"cruise_motor": motor, "cruise_propeller": ten_inch}))
+
 def test_a_pusher_motor_longer_than_the_mount_allows_moves_its_propeller_back() -> None:
     """The QX-MOTOR QAA2814 is 36 mm long, 0.142 of a 10 inch propeller, and the mount gave 0.15 of it (38.1 mm)
     for the motor and its 3 mm plate: it reached 0.9 mm into MP-B. The hub now stands at least the motor and the plate
     behind the boom's end. Task 13g: on the hand-launched V-tail pusher, for the retired g1_vtail."""
-    sizing, bom = _design("g1_epp_hand")
-    ten_inch = next(p for p in catalog_rows("propellers") if p.name == "Carbon cruise prop 10x8in")
-    bom = bom.model_copy(update={"cruise_propeller": ten_inch})  # its closure's second pass flies one
+    sizing, bom = _on_the_qaa2814(_design("g1_epp_hand"))
     layout = layout_from_sizing(sizing, 0.30, propeller_diameter_m=bom.cruise_propeller.diameter_m)
     motor, boom = components.cruise_motor(bom, layout), layout.tail_boom
     plate_m = S.sheet_for("plate").thickness_m
@@ -101,9 +113,9 @@ def sizing_has_blunt_nose(sizing: SizingOutput) -> bool:
 def test_the_pusher_mount_takes_the_runs_own_plate() -> None:
     """Review of fix round 2: the mount was sized on the default plate whatever the run's sheet (Task 13g: on
     g1_epp_hand)."""
-    sizing, bom = _design("g1_epp_hand")
-    ten_inch = next(p for p in catalog_rows("propellers") if p.name == "Carbon cruise prop 10x8in")
-    hub = [layout_from_sizing(sizing, 0.30, propeller_diameter_m=ten_inch.diameter_m, plate_m=plate).propeller.x_m
+    sizing, bom = _on_the_qaa2814(_design("g1_epp_hand"))
+    diameter = bom.cruise_propeller.diameter_m
+    hub = [layout_from_sizing(sizing, 0.30, propeller_diameter_m=diameter, plate_m=plate).propeller.x_m
            for plate in (0.003, 0.006)]
     assert hub[1] - hub[0] == pytest.approx(0.003, abs=1e-12)
 
