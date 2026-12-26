@@ -378,7 +378,9 @@ def test_how_far_the_lower_disc_moves_by_hand(case: str) -> None:
 def test_a_camera_too_near_the_coil_is_named() -> None:
     p = packed("g1")
     layout = components.with_bom_propeller(p.layout, p.bom)
-    near = [dataclasses.replace(c, center_m=(c.center_m[0] - 0.0025, *c.center_m[1:])) if c.name == "payload" else c
+    gap = p.part("payload").x_min - (p.leg.x_m + 0.5 * _loads("g1").spring.seat_m)  # Task 13f: 8 mm on g1
+    by = gap - 0.002  # the camera 2 mm from the seats
+    near = [dataclasses.replace(c, center_m=(c.center_m[0] - by, *c.center_m[1:])) if c.name == "payload" else c
             for c in p.result.components]
     kit = nose_checks.with_nose(p.kit, p.sizing, layout, near, S)
     assert "within 3 mm of the camera" in kit.nose.fault
