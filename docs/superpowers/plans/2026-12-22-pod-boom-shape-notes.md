@@ -259,3 +259,16 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
   positions against sizing's estimate, K7), tail boom +9 g, gear and systems +4 g, fuselage -25 g and glue -2 g (the
   kit at 0.374 on its own pod against the closure's at the default station). The station itself moves the kit by
   about -18 g; the rest is the routed wiring and the pack re-pick, which the closure cannot know before the CAD.
+- **The controller's ruling (2026-12-26) and what it gave.** Built: the slot case (`pod_length._for_the_slot`), the
+  shortfall rule refused (and said so) where the battery stands behind the wing box, and the balance search bisecting
+  beside a jump midpoint that has no slot (`build._untried_in`), without which the 0.40-0.44 band was never tried.
+  The run's notes now list, item by item, why a CAD-ledger re-size differs from the closure (g1: battery +52 g with
+  the pack re-pick, wiring +36 g, fuselage -25 g, tail boom +9 g; the station itself about -18 g of kit).
+- **g1_vtail in OpenVSP on the slot rule (Docker, 2136 s):** the first search on 801 mm as before; the rule asks 866 mm
+  ("about 0.440, where it needs 295 mm behind the wing's leading edge before the tail boom starts"); the second search
+  balances at **0.425, SM 0.086, with a kit**, the hatch columns clear of BM-C1 (no crossing reported). The CAD re-size
+  on that ledger: 4.027 -> **4.088 kg** (fuselage +28 g, wiring +16 g, tail boom +9 g, gear +4, glue +2, systems +2),
+  re-run balanced at 0.425, **SM 0.083**, 0 collisions, kit cut but **NOT READY**: the firewall bends at 1.01 times its
+  limit in the nose slapping down, and the tail cone's cover beside BM-1 at 1.06 times its limit in the tail's
+  greatest load. Both are strength checks of the nose and the boom mount, not this task's placement rules: left as
+  they are, reported.
