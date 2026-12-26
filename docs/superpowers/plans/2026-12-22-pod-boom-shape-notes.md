@@ -295,3 +295,24 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
   warning is the as-built agreement gate's; the test hands it a stand-in CAD record whose as-built mass is 1.27 x the
   sized MTOW and that has no CAD ledger, so the gate compares the totals (the gear not separable without a ledger):
   sized 3.607 kg against built 4.581 kg, +27.0 %, outside the 3 % tolerance.
+
+## Task 13g: the V-tail pusher has no wheels (2026-12-26)
+
+- **The rule:** a single-boom V-tail pusher may not take off from a runway (`requirements.VTAIL_PUSHER_NO_RUNWAY`, the
+  user's "No wheels"): it is launched by hand or vertically. g1_vtail, the wheeled reference, is retired: its preset,
+  its reference image, its test fixtures and data. The remaining designs (g1, g1_hand, g1_epp_hand, g2, g2_vtail, g3)
+  close byte for byte as at 1bcf5647.
+- **Removed with it:** the slot case of `pod_length` (`_for_the_slot`, `_balances_at`, `_Search.no_slot`; the
+  CG-shortfall rule stays refused where the battery stands behind the wing box), the pusher's propeller in the
+  tail-strike gear rule (`gear._tail_leg_height_m`) and the boom-end motor on a flat pod's boom (`boom_loads`,
+  `boom_flutter`'s wires). A flat pod is the wheeled pod, so no flat pod has a pusher any more.
+- **A check owed at the re-baseline (Task 17): the jump bisection of Task 13b (703d308c) has no real-geometry exercise
+  left.** Its one was g1_vtail's OpenVSP run (0.425 found on 866 mm). The stub searches still cover it
+  (`test_pod_length_retry::test_a_jump_whose_midpoint_has_no_slot_is_searched_between_it_and_the_ends`,
+  `test_aero_cad_kit::test_refine_stops_when_the_jump_midpoint_cannot_be_packed`); Task 17 should look for a real
+  design whose balance search meets a jump, and say so if none does.
+- **The folding propeller on every V-tail launch (hand and vertical)** is not on this branch: here only a hand-launched
+  pusher folds (`clearance.always_folds_propeller`). The merge of `feat/pod-boom-light` / `feat/vtol-legs` brings
+  `needs_folding_prop` / `needs_folding_cruise_propeller`; that merge must also drop their wheeled-V-tail code (the
+  pusher's take-off propeller clearance in `gear.py`, the runway clause of `needs_folding_prop`, `VTAIL_PROP_NOTE` /
+  `SPARES_LABEL`, `tests/test_vtail_folding.py`).

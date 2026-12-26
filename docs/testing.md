@@ -13,7 +13,7 @@ $PY -m pytest -q -p no:cacheprovider -n 4 --dist loadfile <files>               
 - **`--dist loadfile`**: every file runs whole on one worker, so its module fixtures (sized designs, kits) are built
   once and the round-pod files keep their module-wide switch. Do not use the default `--dist load`.
 - Test ids with spaces or brackets go in a file, one per line, passed as `@ids.txt`.
-- The slowest file bounds a run: `tests/test_pod_switch.py` closes g1 and g1_vtail on their kits (about 30 min cold).
+- The slowest file bounds a run: `tests/test_pod_switch.py` closes g1 on its kit (g1_vtail too until Task 13g retired it; about 30 min cold with both).
 
 ## The closure cache (off by default)
 

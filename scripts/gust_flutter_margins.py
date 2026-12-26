@@ -53,7 +53,7 @@ from src.tools.structures.gust_basis import (  # noqa: E402
 from src.tools.structures.gust_loads import gust_mass_ratio, wing_gust_basis, wing_gust_cases  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
-REFERENCE_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g2_vtail", "g3", "g1_epp_hand")
+REFERENCE_CASES: Final[tuple[str, ...]] = ("g1", "g2_vtail", "g3", "g1_epp_hand")
 # Carbon shear moduli for the sensitivity column (sources note, see the module docstring).
 G_LOW_PA: Final[float] = 4.0e9
 G_CLT_PA: Final[float] = 5.5e9

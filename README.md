@@ -18,8 +18,9 @@ the computed results is flagged in the report.
 radius. Electric, runway take-off."), then what you asked for against what you got: 2.0 h on station with a 22 %
 reserve, Group 1, 4.87 kg as built, and all five checks and the simulated flight passed. The Sizing tab gives the
 take-off mass as 4.86 kg, and the Aero & CAD tab gives cruise L/D 16.5 and static margin 9.5 %. The screenshot predates
-the 2026-12-17 switch of the G1 examples to the 0.64 kg NextVision Raptor; the reference table below has the current
-figures.*
+the 2026-12-17 switch of the G1 examples to the 0.64 kg NextVision Raptor, and the G1 V-tail pusher example itself was
+retired on 2026-12-26 (a V-tail pusher no longer takes off from a runway); the reference table below has the current
+designs.*
 
 ![Animated replay of the simulated flight on the 3D model](docs/images/sitl-flight-replay.gif)
 
@@ -46,6 +47,7 @@ figures.*
 | **Group 3** | Experimental. Designs are sized, but the results page and the report label them experimental. The models are not validated at this size: there is no Group 3 structure model (masses are extrapolated from small-UAV methods), parked-rotor drag and the high-Reynolds airfoil switch are not recalibrated, high-voltage hybrid buses have no off-the-shelf power module, and convergence is not reliable. No laser-cut kit is built. |
 | **FPV quadcopter** (7-inch) | In progress. Step 1 sizes a 7-inch quad and picks its parts list, through the design pipeline only (`src.pipeline.run_design`). It is not in the web form, the command line or the agent yet. 3- to 6-inch quads are refused: no maker publishes thrust tables for those propellers to calibrate on. |
 | Twin-boom and flying-wing layouts | Recognised but rejected with "not available yet". |
+| **A V-tail pusher on wheels** | Not designed. A V-tail pusher is launched by hand or vertically (quadplane) and lands on its belly or vertically.<br>Its propeller, at the end of the tail boom, would need landing gear so tall to clear the ground that the aircraft would tip over. |
 
 The support rule and its wording live in one place, `EXPERIMENTAL_GROUP_NOTE` and `GROUP2_UPPER_KG` in
 `src/tools/sizing/topology.py`.
@@ -70,16 +72,16 @@ filling in the requirements: the critic then uses its rule table, and the report
 
 To run your first design in the classic form:
 
-1. Under **Start from an example**, pick **G1 V-tail pusher fixed-wing (reference)**.
+1. Under **Start from an example**, pick **G1 electric fixed-wing (reference)**.
 2. Leave **Avionics** as it is. Loading an example sets every input, avionics included: the reference designs
    carry a Cube Orange+ and no Jetson, and a fresh page starts from the first example, so it does too.
 3. Leave **How thorough?** on **Full design with simulated flight (minutes)**, the default in Docker, and press
    **Design aircraft**. The run takes about three minutes.
 
-The picture above predates the gust loads. With them, this example ends "not converged": as built it comes out about 3 %
-heavier than it was sized, and the result says why and what you could change.
+This example ends "not converged": as built it comes out about 3 % heavier than it was sized, and the result says why
+and what you could change.
 
-![The start page with the G1 V-tail pusher example loaded](docs/images/ui-mission-form.png)
+![The start page with the G1 V-tail pusher example loaded (an example retired since)](docs/images/ui-mission-form.png)
 
 *The start page reads top to bottom: **Start from an example**, then two tabs, **Fill in the requirements** and
 **Describe it in words**, then **How thorough?** (**Quick check** in seconds, or **Full design with simulated
@@ -339,7 +341,8 @@ ISR_FORGE_MODEL=openai/gpt-5.6-sol      # the name your router uses; there is no
 - **Pod-and-boom tractor** (`pod_boom_tractor`): a pod, a centre tail boom, a conventional tail, and the propeller
   on the nose.
 - **Single-boom V-tail pusher** (`single_boom_vtail_pusher`): the same pod and boom with a V-tail and the propeller
-  behind the boom end. The V-tail is one mirrored pair of ruddervators sized from the horizontal and vertical tail
+  behind the boom end. It is launched by hand or vertically, never from a runway (no wheels: see "What it will and
+  won't design"). The V-tail is one mirrored pair of ruddervators sized from the horizontal and vertical tail
   volumes. Cruise efficiency takes the pusher installation factor (0.95). ArduPilot mixes the pair as a V-tail. The
   kit adds the V-tail root block, per-panel spars and ribs, and a boom-end motor plate and clamp. The parser maps
   "V-tail" with "pusher" to it.
@@ -348,7 +351,7 @@ Both layouts use the 8-14 % static-margin band (target 11 %). Tail surfaces sit 
 offset that twin booms need is not built yet.
 
 **Launch method.** `auto` picks a runway fixed-wing if there is a runway, else a VTOL quadplane. `runway` and `hand`
-force one. A hand launch is a thrown fixed-wing: no runway, no VTOL, Group 1 only, MTOW at most 9.07 kg. SITL flies
+force one. A V-tail pusher is refused a runway take-off. A hand launch is a thrown fixed-wing: no runway, no VTOL, Group 1 only, MTOW at most 9.07 kg. SITL flies
 it as a 10 m/s throw from 2 m at 10° nose-up. To keep the throw 1.2 times above stall, the stall speed is capped at
 10 / 1.2 = 8.33 m/s by default, so a hand-launched design gets a larger wing. The form shows both limits and lets you
 edit them (the mass only downwards). A hand-launched design is also drag-sized for a 30 % laminar boundary layer on
@@ -364,17 +367,19 @@ propeller tip would hit the ground in a belly landing, the build sheet calls for
 
 ## Reference designs
 
-The seven examples in the form are the reference designs the test suite uses. All seven carry no Jetson. Six rows were
-run on 2026-12-23, after the gust and flutter checks (merged 2026-12-22) and with the tail and lift booms built at their
+The six examples in the form are the reference designs the test suite uses. All six carry no Jetson. The rows were run
+on 2026-12-23, after the gust and flutter checks (merged 2026-12-22) and with the tail and lift booms built at their
 true size in OpenVSP (Docker, `python -m src.main --spec`, aero/CAD on, SITL off; the EPP design with
-`--max-iterations 20`, because at the default 8 it stops before it sizes). **The G1 V-tail pusher row is out of date
-since 2026-12-22**: it is the run of 2026-12-17, before the gust checks, with which this example no longer converges.
-The two "SITL pass" results are older too, from the kit-fix review run; neither design was flown again.
+`--max-iterations 20`, because at the default 8 it stops before it sizes). The two "SITL pass" results are older,
+from the kit-fix review run; neither design was flown again.
+
+The V-tail pushers are the hand-launched EPP design, which lands on its belly, and the G2 quadplane, which takes off
+and lands vertically. Neither has wheels: a V-tail pusher on a runway needs gear so tall that it tips over, so the G1
+V-tail pusher on wheels was retired on 2026-12-26 (the user's decision).
 
 | Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
 |---|---|---|---|---|
 | G1 electric fixed-wing | 3.181 (G1) | built | 3.274, +3.1 % | **NOT CONVERGED.** NextVision Raptor (external chin gimbal). As built it is just outside the ±3 % tolerance, and its pod grew 9.4 mm for the wing joint's carbon overwrap (the wing-capacity check). L/D 15.2 against sizing's 17.6 (−14 %); static margin 0.112. |
-| G1 V-tail pusher fixed-wing | 3.754 (G1) | built | 3.755, +0.2 % | **Out of date since 2026-12-22** (see above). NextVision Raptor. The CAD re-run (3.677 -> 3.754 kg) ended at static margin 0.112, inside the band. |
 | G1 hand-launched fixed-wing | 4.417 (G1) | built | 4.753, +7.6 % | **NOT CONVERGED.** NextVision Raptor. The kit has no self-consistent mass under the gust loads, and as built it is outside the ±3 % tolerance. L/D 10.3 against sizing's 10.7 (−4 %); static margin 0.110. The critic has no automatic fix for that gap. |
 | G1 hand-launched EPP fixed-wing | 3.796 (G1) | built | 4.065, +7.1 % | **NOT CONVERGED.** It carries a NextVision NightHawk2-UZ and sizes on its own EPP kit. The kit has no self-consistent mass under the gust loads, as built it is outside the ±3 % tolerance, and its pod grew 31 mm for the wing joint's carbon overwrap (the wing-capacity check). L/D 9.6 against sizing's 9.7; static margin 0.090. |
 | G2 electric quadplane | 26.072 (**G3**) | refused (Group 3) | 26.079, not gated | converged; SITL pass (earlier run). L/D 17.9 against sizing's 16.6 (+8 %); static margin 0.109. It sizes 1.122 kg over the Group 2 line, so it is reported as Group 3. Sizing flies and weighs the 271 × 1631 mm pod its pack needs (its sized pod is 233 mm across). |
@@ -383,8 +388,8 @@ The two "SITL pass" results are older too, from the kit-fix review run; neither 
 
 The payload placement re-runs of 2026-12-15 to 17 are recorded in
 [docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md](docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md).
-Before payload placement, the same run reproduced the earlier figures exactly (G1 V-tail: 4.857 kg sized, 4.868 kg
-built, a +0.4 % gap). The G1 rows were sized for a 1.0 kg Custom payload until 2026-12-17, when the user moved the G1
+Before payload placement, the same run reproduced the earlier figures exactly (the retired G1 V-tail: 4.857 kg sized,
+4.868 kg built, a +0.4 % gap). The G1 rows were sized for a 1.0 kg Custom payload until 2026-12-17, when the user moved the G1
 examples to the NextVision Raptor (0.64 kg, 7 W) and the LiDAR left the catalogue.
 
 Hybrids book their generator from catalogue rows instead of a fixed 700 W/kg. Small series hybrids pick from sourced
@@ -400,10 +405,10 @@ slightly from the table above.
 
 | | |
 |---|---|
-| ![G1 electric tractor three-view](docs/images/design-g1-electric-tractor-three-view.png) | ![G1 V-tail pusher three-view](docs/images/design-g1-vtail-pusher-three-view.png) |
-| *G1 electric fixed-wing, tractor propeller.* | *G1 single-boom V-tail pusher.* |
-| ![G1 hand-launched three-view](docs/images/design-g1-hand-launched-three-view.png) | ![G2 V-tail pusher quadplane three-view](docs/images/design-g2-vtail-pusher-quadplane-three-view.png) |
-| *G1 hand-launched fixed-wing.* | *G2 V-tail pusher quadplane (VTOL).* |
+| ![G1 electric tractor three-view](docs/images/design-g1-electric-tractor-three-view.png) | ![G1 hand-launched three-view](docs/images/design-g1-hand-launched-three-view.png) |
+| *G1 electric fixed-wing, tractor propeller.* | *G1 hand-launched fixed-wing.* |
+| ![G2 V-tail pusher quadplane three-view](docs/images/design-g2-vtail-pusher-quadplane-three-view.png) | |
+| *G2 V-tail pusher quadplane (VTOL).* | |
 
 ## Critic gates
 
