@@ -553,9 +553,11 @@ def _closed_on(inputs: _Inputs, found: tuple[ClosedDesign, Optional[Sequence[Clo
 
 
 def _spar_refusal(inputs: _Inputs) -> Optional[str]:
-    """The wing spar's refusal at the inputs' root, from the spar plan alone (`stiffened_spar_plan` on sizing's own pod
-    at the default station), without the pod search and the kit: what the root step probes each root with."""
+    """The wing spar's refusal at the inputs' root, from the spar plan alone (`stiffened_spar_plan` at the default
+    station on the pod the first pass sizes on: sizing's own, at its joint's width, `_at_joint_width`), without the pod
+    search and the kit: what the root step probes each root with."""
     sizing, bom = _sized(inputs, None)
+    sizing, bom = _at_joint_width(inputs, sizing, bom) or (sizing, bom)
     try:
         layout = default_station_layout(sizing, bom, sized_pod(sizing), inputs.settings)
         stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), inputs.settings)

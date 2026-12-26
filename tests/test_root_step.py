@@ -3,6 +3,7 @@ first pass, a flat design's closure steps the wing root by the critic's step to 
 refusal is gone, before any kit pass, and says so. Round designs and other refusals are left alone."""
 
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Optional
 
 import pytest
@@ -143,3 +144,23 @@ def test_the_closure_probes_each_root_with_the_spar_plan_only(monkeypatch: pytes
     # Assert: no full pass at 1.03; the closure goes on at 1.06
     assert probed == [1.03, 1.06] and roots[:2] == [1.0, 1.06] and 1.03 not in roots
     assert closed.sizing.root_thickness_scale == 1.06
+
+
+def test_the_probe_runs_on_the_pod_the_first_pass_sizes_at_its_joints_width(monkeypatch: pytest.MonkeyPatch,
+                                                                              g1_first: tuple[Any, Any, Path]) -> None:
+    """Task 13b fix round 1, item 2: the full pass sizes a flat design again at its joint's width (`_at_joint_width`);
+    the probe must ask the spar plan on that pod, so that it cannot skip a root the full pass would accept."""
+    # Arrange
+    s, bom, db = g1_first
+    widened = s.model_copy(update={"mtow_kg": s.mtow_kg + 0.001})  # another sizing, at the joint's width
+    seen: list[Any] = []
+    monkeypatch.setattr(closure, "_sized", lambda *_a, **_k: (s, bom))
+    monkeypatch.setattr(closure, "_at_joint_width", lambda *_a: (widened, bom))
+    monkeypatch.setattr(closure, "default_station_layout",
+                        lambda sizing, *_a: seen.append(sizing) or SimpleNamespace(airfoil="naca"))
+    monkeypatch.setattr(closure, "load_airfoil", lambda *_a: None)
+    monkeypatch.setattr(closure, "stiffened_spar_plan", lambda *_a, **_k: None)
+    # Act
+    refusal = closure._spar_refusal(closure._Inputs(CASES["g1"], {}, A, S, db))
+    # Assert
+    assert refusal is None and seen == [widened]
