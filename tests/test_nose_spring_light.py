@@ -128,8 +128,8 @@ def test_the_spring_by_hand_stress_and_seats() -> None:
     assert lower == pytest.approx(6.0 * 1.5 * s.peak_n * hung / (2.0 * math.pi * strength.COLLAR_M) / 0.003**2 / 130e6)
 
 
-# ------------------------------------------------------------------------------------- on the two wheeled kits ---
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+# ------------------------------------------------------------------------------- on the wheeled kit (Task 13g) ---
+@pytest.mark.parametrize("case", ["g1"])
 def test_the_rings_are_cut_from_the_kits_plywood_and_checked(case: str) -> None:
     from tests.test_nose_mount import _loads, packed
     kit, spring = packed(case).kit, _loads(case).spring

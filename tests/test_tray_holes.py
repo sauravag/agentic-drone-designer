@@ -17,8 +17,9 @@ from tests.pod_fixtures import S
 SHEET_M: Final[float] = 0.003
 FORMER_M: Final[float] = 0.003
 SEATS: Final[tuple[float, ...]] = (-0.070, 0.0, 0.070)
-# Before Task 13d, on the two wheeled designs of `test_nose_mount` (grams): avionics' tray, battery's tray.
-BEFORE_G: Final[dict[str, tuple[float, float]]] = {"g1": (22.6, 32.2), "g1_vtail": (22.6, 36.0)}
+# Before Task 13d, on the wheeled design of `test_nose_mount` (grams): avionics' tray, battery's tray (Task 13h: the
+# wheeled g1_vtail is retired).
+BEFORE_G: Final[dict[str, tuple[float, float]]] = {"g1": (22.6, 32.2)}
 
 
 def _plate(long_m: float = 0.190, wide_m: float = 0.062) -> KitPart:
@@ -76,8 +77,8 @@ def test_a_narrowed_tray_gets_holes_inside_its_narrowest_place() -> None:
     assert hole.bounding_box().max.Y <= narrowest - SHEET_M - MIN_WEB_M + 1e-9
 
 
-# ------------------------------------------------------------------------------------- on the two wheeled kits ---
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+# ------------------------------------------------------------------------------- on the wheeled kit (Task 13g) ---
+@pytest.mark.parametrize("case", ["g1"])
 def test_both_trays_are_lighter_and_every_check_of_the_contents_still_passes(case: str) -> None:
     from tests.test_nose_mount import packed
     kit = packed(case).kit

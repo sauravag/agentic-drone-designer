@@ -109,24 +109,24 @@ def flight_points(plan: Sequence[PhaseSpec], phases: Sequence[PhaseResult], effi
 
 VTAIL_FOLDING_BASIS: Final[str] = (
     "the user, 2026-12-26: 'On a V tail, the propeller should be a folding propeller, and even if it breaks on "
-    "landing, I don't care.' Applied to a V-tail that takes off from a runway (Task 13f); a vertical launch's V-tail "
-    "is left as it was until asked. The folding propellers are the catalogue's (`catalog_variants`: each cruise "
-    "propeller with its hub and hinge, 1.3 times its mass, an estimate); the matching gives them the same efficiency, "
-    "and no folded drag is modelled, since in flight the propeller turns. Letting the propeller strike in a landing "
-    "departs from 23.925(b) by the user's decision of 2026-12-26; the running disc still clears the ground at "
-    "take-off, standing and through the rotation, as 23.925(b) asks (coordinator's ruling R5)")
+    "landing, I don't care.' A V-tail is a pusher, launched by hand or vertically, never from a runway (the user, "
+    "2026-12-26: 'No wheels'; `requirements.VTAIL_PUSHER_NO_RUNWAY`): a hand-launched one is belly-landed and folds by "
+    "the hand launch's rule; a vertical launch's V-tail lands on its legs and is left as it was until asked. The "
+    "folding propellers are the catalogue's (`catalog_variants`: each cruise propeller with its hub and hinge, 1.3 "
+    "times its mass, an estimate); the matching gives them the same efficiency, and no folded drag is modelled, "
+    "since in flight the propeller turns. Letting the propeller strike in a landing departs from 23.925(b) by the "
+    "user's decision of 2026-12-26")
 
 
-def needs_folding_prop(spec: LayoutSpec, launch: str, is_hand_launch: bool) -> bool:
-    """A hand launch's propeller folds; so does a V-tail's on a runway (VTAIL_FOLDING_BASIS)."""
-    return is_hand_launch or (spec.tail in ("v", "inverted_v") and launch == "runway")
+def needs_folding_prop(is_hand_launch: bool) -> bool:
+    """A hand launch's propeller folds, and with it every belly-landed V-tail's (VTAIL_FOLDING_BASIS)."""
+    return is_hand_launch
 
 
 def match_context(points: tuple[FlightPoint, ...], *, is_hybrid: bool, lift_rotor_count: int,
                   rotor_diameter_m: float, prop_reference_m: float, is_hand_launch: bool, spec: LayoutSpec,
                   hotel_w: float, assumptions: DesignAssumptions,
-                  generator_w: Optional[float] = None, energy_reserve: Optional[float] = None,
-                  launch: str = "") -> MatchContext:
+                  generator_w: Optional[float] = None, energy_reserve: Optional[float] = None) -> MatchContext:
     """The matching inputs (controller's rulings D3): cruise D up to PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO x the
     weight-based reference diameter; folding propellers for a hand launch; lift rotors at least the disk-loading
     diameter; the pusher installation factor for any pusher layout; LiPo for a hybrid buffer, else the
@@ -135,7 +135,7 @@ def match_context(points: tuple[FlightPoint, ...], *, is_hybrid: bool, lift_roto
         points=points, chemistry=HYBRID_BUFFER_CHEMISTRY if is_hybrid else None, is_hybrid=is_hybrid,
         lift_rotor_count=lift_rotor_count, min_lift_rotor_diameter_m=rotor_diameter_m,
         max_cruise_prop_diameter_m=PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO * prop_reference_m,
-        require_folding_prop=needs_folding_prop(spec, launch, is_hand_launch),
+        require_folding_prop=needs_folding_prop(is_hand_launch),
         pusher_factor=1.0 if spec.propeller == "tractor_nose" else assumptions.pusher_efficiency_factor,
         hotel_w=hotel_w, assumptions=assumptions, generator_w=generator_w if is_hybrid else None,
         energy_reserve=None if is_hybrid else energy_reserve,

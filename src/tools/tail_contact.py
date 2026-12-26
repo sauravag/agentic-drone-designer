@@ -4,16 +4,19 @@ up).
 A wheeled runway aircraft with a centre tail boom carries a flush wear strip under the boom's end (WEAR_STRIP_BASIS):
 the tail's ground point is the underside of the boom's end lowered by the strip's thickness. The gear's height at the
 take-off rotation, the tail strike, the landing attitude and the note of a tail-first touch all read it from
-`tail_point_of` (sizing: `tail_ground_m`). Any other design, and one whose strip would reach a propeller's plane
-(`strip_refusal`), touches with the underside of the boom's end, as before. A tail-first touch in a landing is told to
-the user (`tail_touch_note`), never a fault."""
+`tail_point_of` (sizing: `tail_ground_m`). Any other design touches with the underside of the boom's end, as before. A
+tail-first touch in a landing is told to the user (`tail_touch_note`), never a fault.
+
+Only a fixed-wing tractor takes off from a runway (a V-tail pusher never does, Task 13g; a quadplane launches
+vertically), so its propeller is in the nose and no strip can reach a propeller's plane: the strip's refusal for a
+pusher or a lift rotor went in Task 13h. A wheeled pusher layout to come would need it again."""
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Final, Optional, Sequence
+from typing import TYPE_CHECKING, Final, Optional
 
 from src.schemas.fabrication import FabricationSettings
-from src.tools.gear import GearGeometry, PropellerDisc
+from src.tools.gear import GearGeometry
 from src.tools.main_leaf import LEAF_KG_M3, STRIPS_M
 
 if TYPE_CHECKING:
@@ -53,45 +56,17 @@ def strip_box_m(end_m: Point) -> tuple[float, float, float, float]:
     return end_m[0] - WEAR_STRIP_LONG_M, end_m[0], end_m[1] - strip_thick_m(), end_m[1]
 
 
-def strip_refusal(end_m: Point, discs: Sequence[PropellerDisc], rotors: Sequence[PropellerDisc] = ()) -> Optional[str]:
-    """Why no strip may go under the boom's end `end_m`; None when it may. It may never reach a propeller: no cruise
-    propeller's plane (`discs`, turning across the flight) and no lift rotor's level plane (`rotors`) may cross it."""
-    x_min, x_max, z_min, z_max = strip_box_m(end_m)
-    for disc in discs:
-        if x_min <= disc.x_m <= x_max:
-            return (f"the propeller's plane, {disc.x_m * 1e3:.0f} mm from the nose, crosses where the strip would be "
-                    f"({x_min * 1e3:.0f} to {x_max * 1e3:.0f} mm)")
-    for rotor in rotors:
-        if z_min <= rotor.z_m <= z_max:
-            return f"a lift rotor's plane, {rotor.z_m * 1e3:.1f} mm high, crosses where the strip would be"
-    return None
-
-
-def tail_ground_m(launch: str, end_m: Optional[Point], discs: Sequence[PropellerDisc],
-                  rotors: Sequence[PropellerDisc] = ()) -> Optional[Point]:
-    """The tail's ground point: the wear strip's on a runway aircraft that may carry one (`strip_refusal`), else the
-    boom end's underside `end_m`; None without a boom (`gear.GearInputs.tail_point`)."""
-    if end_m is None or launch != "runway" or strip_refusal(end_m, discs, rotors) is not None:
+def tail_ground_m(launch: str, end_m: Optional[Point]) -> Optional[Point]:
+    """The tail's ground point: the wear strip's on a runway aircraft, else the boom end's underside `end_m`; None
+    without a boom (`gear.GearInputs.tail_point`)."""
+    if end_m is None or launch != "runway":
         return end_m
     return strip_contact_m(end_m)
 
 
-def _discs(layout: AircraftLayout) -> tuple[tuple[PropellerDisc, ...], tuple[PropellerDisc, ...]]:
-    """The layout's cruise propeller and its lift rotors (level discs)."""
-    prop = layout.propeller
-    rotors = tuple(PropellerDisc(x, z, layout.rotor_diameter_m) for x, _, z in layout.rotor_positions)
-    return (PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m),), rotors
-
-
 def tail_point_of(layout: AircraftLayout, launch: str) -> Optional[Point]:
     """`tail_ground_m` of a laid-out aircraft."""
-    return tail_ground_m(launch, layout.boom_end_point, *_discs(layout))
-
-
-def strip_refusal_of(layout: AircraftLayout) -> Optional[str]:
-    """`strip_refusal` of a laid-out aircraft; None without a boom's end."""
-    end = layout.boom_end_point
-    return None if end is None else strip_refusal(end, *_discs(layout))
+    return tail_ground_m(launch, layout.boom_end_point)
 
 
 def has_wear_strip(layout: AircraftLayout, launch: str) -> bool:

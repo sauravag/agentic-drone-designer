@@ -355,7 +355,7 @@ def _sizing_tail_point(geom: Geometry, spec: LayoutSpec, propeller_diameter_m: O
         return None
     boom = next((b for b in sizing_booms(geom, spec, 0.0, propeller_diameter_m) if b.name == "tail_boom"), None)
     end = None if boom is None else (_tail_boom_end_m(geom, spec, propeller_diameter_m), -0.5 * boom.diameter_m)
-    return tail_ground_m(launch, end, (_sizing_propeller(geom, spec, propeller_diameter_m),))
+    return tail_ground_m(launch, end)
 
 
 def sizing_gear(geom: Geometry, spec: LayoutSpec, launch: LaunchMethod,

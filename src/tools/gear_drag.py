@@ -67,8 +67,8 @@ NOSE_AXLE_END_M: Final[float] = AXLE_END_M
 NOSE_WHEEL_WIDTH_M: Final[float] = 2.0 * WHEEL_HALF_M
 NOSE_OPEN_WIRE_M: Final[float] = NOSE_BELOW_M - 0.5 * NOSE_WHEEL_DIAMETER_M + AXLE_END_M  # under the pod, leg out
 NOSE_WIRE_BASIS: Final[str] = (
-    "the kit's own leg wire (`nose_leg_strength.LEG_WIRES_M`, chosen by its check on the packed aircraft: 5 mm on g1, "
-    "6 mm on g1_vtail): sizing counts the thinnest it can build, the high end the thickest")
+    "the kit's own leg wire (`nose_leg_strength.LEG_WIRES_M`, chosen by its check on the packed aircraft: 5 mm on g1): "
+    "sizing counts the thinnest it can build, the high end the thickest")
 NOT_COUNTED_BASIS: Final[str] = (
     "not counted, 2026-12-25: the propeller's slipstream over the nose parts of a tractor (faster air there); the "
     "interference where legs meet the pod and the wheels, which only the high end holds (JOINT_BASIS), not the "

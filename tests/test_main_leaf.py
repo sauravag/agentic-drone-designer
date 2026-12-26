@@ -13,16 +13,10 @@ from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape
 
 G0 = 9.80665
 POD = PodShape.flat(0.1122, 0.112, 0.771, NOSE_LENGTH_M)
-VTAIL_POD = PodShape.flat(0.1161, 0.112, 0.884, NOSE_LENGTH_M)
 
 
 def _inputs(mtow: float | None = 3.65, launch: str = "runway", z_cg: float | None = None) -> GearInputs:
     return GearInputs(launch, POD, 0.157, 1.875, 0.3155, PropellerDisc(0.0, 0.0, 0.2032), (0.94, -0.0125), mtow, z_cg)
-
-
-def _vtail(mtow: float | None = 3.81) -> GearInputs:
-    return GearInputs("runway", VTAIL_POD, 0.16, 1.915, 0.4106, PropellerDisc(1.103, 0.0, 0.254), (1.05, -0.01),
-                      mtow)
 
 
 # --------------------------------------------------------------------------------------------- the criterion ---
@@ -135,12 +129,6 @@ def test_the_leaves_drag_is_the_edge_bound_and_both_faces_friction() -> None:
     friction = 2.0 * 1.328 / math.sqrt(per_m * leaf.wide_m) * leaf.wide_m * leaf.long_m
     assert term.area_m2 == pytest.approx(2.0 * (edge + friction))
     assert "bound" in ml.EDGE_BASIS and "TN 3038" in ml.EDGE_BASIS and "Searched again 2026-12-26" in ml.EDGE_BASIS
-
-
-def test_a_pusher_with_tall_legs_stands_within_the_overturn_limit() -> None:
-    """g1_vtail: its pusher at the boom's end needs a tall gear; within R3's 61.6 degrees it does not overturn."""
-    gear = landing_gear(_vtail())
-    assert gear.main_leaf is not None and gear.faults == ()
 
 
 def test_the_kit_reports_the_main_legs_and_lists_them() -> None:

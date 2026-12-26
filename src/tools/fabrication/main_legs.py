@@ -18,20 +18,14 @@ from src.tools.fabrication.kit import BoughtPart, Kit
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.slider_mounts import MountReport
-from src.tools.sizing.layouts import layout_spec
-from src.tools.tail_contact import (WEAR_STRIP, WEAR_STRIP_LONG_M, landing_touch_deg, strip_kg, strip_refusal_of,
-                                     tail_point_of, tail_touch_note)
+from src.tools.tail_contact import (WEAR_STRIP, WEAR_STRIP_LONG_M, landing_touch_deg, strip_kg, tail_point_of,
+                                     tail_touch_note)
 from src.tools.gear import (NOSE_LEG_TRAVEL_M, ROLL_CLEAR_DEG, TAXI_TURN_SHARE, GearGeometry, main_static_n,
                             overturn_deg, taxi_turn_g, tipping_side_g)
 from src.units import MM_PER_M
 
 LABEL: Final[str] = "main legs"
 STRIP_LABEL: Final[str] = "tail wear strip"
-SPARES_LABEL: Final[str] = "spare propellers"
-VTAIL_PROP_NOTE: Final[str] = (
-    "Propeller: on this V-tail it is a folding propeller, and in a landing it may touch the ground and break: the "
-    "propeller is a consumable, so keep the two spares on the parts list. At take-off it is running and must not "
-    "touch: do not rotate further than the sheet says")
 SPARE_LEAF_LABEL: Final[str] = "spare leaf"
 CAMERA_DOWN: Final[str] = "the camera's underside in a landing, the main legs at their give and the nose leg all in"
 ROLLED: Final[str] = "the wing tip, rolled 5 degrees with the main legs at their give"
@@ -124,13 +118,10 @@ def _strip_part(contact: tuple[float, float], settings: FabricationSettings) -> 
 
 
 def _strip_notes(layout: AircraftLayout, gear: GearGeometry) -> list[str]:
-    """The tail-first touch told to the user (`tail_contact.tail_touch_note`), or why there is no wear strip; none
-    without a boom. Information, never a fault."""
+    """The tail-first touch told to the user (`tail_contact.tail_touch_note`); none without a boom. Information,
+    never a fault."""
     if layout.boom_end_point is None:
         return []
-    refused = strip_refusal_of(layout)
-    if refused is not None:
-        return [f"Tail wear strip: none on this kit, because {refused}"]
     point = tail_point_of(layout, "runway")
     assert point is not None
     return [tail_touch_note(landing_touch_deg(gear, point))]
@@ -162,13 +153,9 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
     angle = overturn_deg(gear.contacts, x_cg, gear.leg_height_m + z_cg)  # `gear._cg_height_m`
     extras, notes = [bought], [_note(leaf, gear, angle), *_strip_notes(layout, gear)]
     contact = tail_point_of(layout, sizing.launch_method)
-    if contact is not None and strip_refusal_of(layout) is None:
+    if contact is not None:
         extras += [_strip_part(contact, settings)]
     extras += [BoughtPart(SPARE_LEAF_LABEL, 0.0, (main.x_m, 0.0, 0.0), (0.0, 0.0, 0.0),
                           "spare leaf: one more of the main legs' leaves, its strips glued as the others")]
-    if layout_spec(sizing.airframe_layout).tail in ("v", "inverted_v"):  # `propulsion_loop.VTAIL_FOLDING_BASIS`
-        extras += [BoughtPart(SPARES_LABEL, 0.0, (layout.propeller.x_m, 0.0, layout.propeller.z_m), (0.0, 0.0, 0.0),
-                              "spare propellers: two more of the folding propeller on this list")]
-        notes += [VTAIL_PROP_NOTE]
     return dataclasses.replace(kit, extras=(*kit.extras, *extras), main_legs=MountReport(found, tuple(faults)),
                                notes=(*notes, *kit.notes))

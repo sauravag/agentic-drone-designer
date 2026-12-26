@@ -9,11 +9,10 @@ from src.tools.gear import GearInputs, PropellerDisc, landing_gear
 from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape
 
 G1_POD = PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M)
-VTAIL_POD = PodShape.flat(0.1161, 0.10733, 0.838, NOSE_LENGTH_M)
-# (pod, chord, span, x_cg, propeller, tail point): the two wheeled test designs of `test_nose_mount`, roughly
+# (pod, chord, span, x_cg, propeller, tail point): the wheeled test design of `test_nose_mount`, roughly (Task 13h: the
+# wheeled g1_vtail is retired, Task 13g)
 DESIGNS = {
     "g1": (G1_POD, 0.157, 1.751, 0.3155, PropellerDisc(0.0, 0.0, 0.2032), None),
-    "g1_vtail": (VTAIL_POD, 0.16, 1.906, 0.4106, PropellerDisc(1.103, 0.0, 0.254), (1.05, -0.01)),
 }
 
 
@@ -43,9 +42,9 @@ def test_a_runway_track_is_the_narrowest_that_does_not_overturn(name: str) -> No
     assert track == pytest.approx(g.MIN_TRACK_FRACTION * span) or angle == pytest.approx(g.OVERTURN_DEG)
 
 
-def test_both_narrow_within_the_overturn_limit() -> None:
-    """With 61.6 deg (R3) both test designs narrow from 0.15 of the span and stand within the limit."""
-    for name in ("g1", "g1_vtail"):
+def test_a_runway_design_narrows_within_the_overturn_limit() -> None:
+    """With 61.6 deg (R3) the test design narrows from 0.15 of the span and stands within the limit."""
+    for name in DESIGNS:
         gear, (pod, _, span, x_cg, _, _) = _gear(name)
         angle = g.overturn_deg(gear.contacts, x_cg, gear.leg_height_m + g.CG_ABOVE_AXIS_SHARE * pod.height_m)
         assert _track(gear) <= g.MAIN_GEAR_TRACK_FRACTION * span + 1e-12

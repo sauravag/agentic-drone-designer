@@ -531,7 +531,7 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         points, is_hybrid=design.propulsion == "series_hybrid", lift_rotor_count=rotors,
         rotor_diameter_m=_disk_loading_rotor_diameter_m(ev.mtow_out) if is_quad else 0.0,
         prop_reference_m=propeller_reference_m(ev.aero.geom),
-        is_hand_launch=resolved_launch_method(req) == "hand", launch=resolved_launch_method(req),
+        is_hand_launch=resolved_launch_method(req) == "hand",
         spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.energy_power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
         energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),

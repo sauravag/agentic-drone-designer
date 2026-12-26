@@ -19,11 +19,11 @@ def test_on_a_runway_aircraft_the_tail_touches_on_its_wear_strip() -> None:
     """Round 5: a flush strip adds only its own thickness, a millimetre or so, below the boom."""
     thick = tc.strip_thick_m()
     assert 0.0002 <= thick <= 0.0011
-    assert tc.tail_ground_m("runway", END, (NOSE,)) == pytest.approx((1.2, -0.0125 - thick))
+    assert tc.tail_ground_m("runway", END) == pytest.approx((1.2, -0.0125 - thick))
     assert tc.strip_contact_m(END) == pytest.approx((1.2, -0.0125 - thick))
     for launch in ("hand", "vertical"):
-        assert tc.tail_ground_m(launch, END, (NOSE,)) == END
-    assert tc.tail_ground_m("runway", None, (NOSE,)) is None
+        assert tc.tail_ground_m(launch, END) == END
+    assert tc.tail_ground_m("runway", None) is None
     for words in ("flush wear strip", "Rock West", "design choice", "rounded"):
         assert words in tc.WEAR_STRIP_BASIS, words
 
@@ -89,24 +89,3 @@ def test_the_landing_has_no_tail_first_load_case_any_more() -> None:
     cases = boom_loads.boom_cases(sizing, layout, (), masses, 0.7, DEFAULT_FABRICATION)
     assert not any("tail" in c.name and "touch" in c.name for c in cases)
     assert not hasattr(boom_loads, "SKID")
-
-
-# ------------------------------------------------------------------------------- B: never at a propeller ---
-PUSHER_AT_END = PropellerDisc(1.238, 0.0, 0.254)  # g1_vtail's: its plane 38 mm behind the boom's end
-
-
-def test_a_pusher_at_the_boom_end_gets_a_strip_clear_of_its_plane() -> None:
-    assert tc.strip_refusal(END, (PUSHER_AT_END,)) is None
-    assert tc.strip_box_m(END)[1] < PUSHER_AT_END.x_m
-    assert tc.tail_ground_m("runway", END, (PUSHER_AT_END,)) == pytest.approx(tc.strip_contact_m(END))
-
-
-def test_a_strip_never_reaches_a_propellers_plane() -> None:
-    crossing = PropellerDisc(1.17, 0.0, 0.10)  # its plane crosses the strip under the boom
-    reason = tc.strip_refusal(END, (crossing,))
-    assert reason is not None and "plane" in reason
-    assert tc.tail_ground_m("runway", END, (crossing,)) == END
-    assert tc.strip_refusal(END, (NOSE,)) is None
-    level = PropellerDisc(1.18, END[1] - 0.0005, 0.30)  # a lift rotor turning in a level plane through the strip
-    assert "plane" in tc.strip_refusal(END, (NOSE,), (level,))
-    assert tc.strip_refusal(END, (NOSE,), (PropellerDisc(1.0, 0.05, 0.30),)) is None
