@@ -31,6 +31,7 @@ from typing import Callable, Final, Optional, Sequence
 
 import build123d as bd
 
+from src.units import MM_PER_M
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
@@ -118,9 +119,14 @@ BOOM_MOUNT_MIN_SPACING_M: Final[float] = 0.030
 
 def _assert_clear(frame: Frame, label: str, x_m: float, outline: bd.Face, grows: PodSide = "width") -> None:
     """Solid yz parts (firewall, boom mounts) take no openings: no component may cross them."""
-    for c in crossing(frame, x_m, x_m + frame.bulkhead_t_m):
+    x1_m = x_m + frame.bulkhead_t_m
+    for c in crossing(frame, x_m, x1_m):
         if shape_area(common(outline, yz_opening(c))) > AREA_EPS_M2:
-            raise KitUnavailable(f"{label}: the {c.name} crosses this bulkhead", grows=grows)
+            over_mm = (min(c.x_max, x1_m) - max(c.x_min, x_m)) * MM_PER_M  # how far the part and the bulkhead overlap
+            raise KitUnavailable(f"{label}: the {c.name} crosses this bulkhead (x {x_m * MM_PER_M:.1f} to "
+                                 f"{x1_m * MM_PER_M:.1f} mm) over {over_mm:.1f} mm: it clears it "
+                                 f"{(c.x_max - x_m) * MM_PER_M:.1f} mm further forward or "
+                                 f"{(x1_m - c.x_min) * MM_PER_M:.1f} mm further aft", grows=grows)
 
 
 # ------------------------------------------------------------------------------------- stations ---
