@@ -44,6 +44,10 @@ from src.tools.fabrication.nose_leg_words import leg_words
 from src.tools.gear import NOSE_COLLAR_M, nose_leg_x_m
 from src.units import G0, MM_PER_M
 
+SEPARATE_CASES_BASIS: Final[str] = (
+    "Task 13f fix round 1: the ground load conditions of 14 CFR 23 read (1-1-11 edition: 23.473, 23.481 to 23.497) "
+    "combine no engine thrust with a landing; thrust and torque are flight conditions (23.361, not read here). No "
+    "source read pairs a landing's peak with full thrust, so the firewall is checked under each alone")
 CHEEKS: Final[int] = 2
 WALLS: Final[int] = 2  # the pod's sides
 # `BIRCH_PLY_BENDING_PA` is for two sheets glued, as the firewall is. The camera's plate is one 3 mm sheet: the same
@@ -279,13 +283,7 @@ def _firewall_rows(at: NoseGeometry, loads: NoseLoads, plate_m: Optional[float])
     if loads.leg is not None:  # the block on its back face, over the lower half (Task 13f)
         leg_pa = [(_strip_pa(at, _bearing_n(loads, load), BLOCK_WIDTH_M, 0.5 * height - 0.5 * holes), load)
                   for load in loads.wheel]
-        rows += [(name, pa, load.case, load.up_n) for pa, load in leg_pa]
-        if loads.motor is not None and plate_m is not None:  # a landing with the motor at full thrust: both at once
-            m = loads.motor
-            motor_pa = _box_pa(at, m.thrust_n + 2.0 * (m.gyro_nm + m.torque_nm) / (2.0 * nose.BOX_INNER_Y_M
-                                                                                   + at.sheet_m), height - holes)
-            pa, load = max(leg_pa, key=lambda one: one[0])
-            rows += [(name, pa + motor_pa, f"{load.case} with the motor at full thrust", load.up_n)]
+        rows += [(name, pa, load.case, load.up_n) for pa, load in leg_pa]  # alone: SEPARATE_CASES_BASIS
     return [(what, pa / BIRCH_PLY_BENDING_PA, case, n) for what, pa, case, n in rows]
 
 

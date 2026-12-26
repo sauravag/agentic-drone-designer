@@ -59,10 +59,18 @@ def test_a_distance_the_kernel_cannot_find_falls_back_to_the_boxes_gap(monkeypat
     one, other = bd.Box(0.01, 0.01, 0.01), bd.Location((0.03, 0.0, 0.0)) * bd.Box(0.01, 0.01, 0.01)
     assert parts._distance_m(one, other) == pytest.approx(0.02)
 
+    from OCP.Standard import Standard_Failure
+
     def fails(*_args: object) -> float:
-        raise RuntimeError("There's no solution")
+        raise Standard_Failure("BRepExtrema_DistShapeShape::Value: There's no solution")
     monkeypatch.setattr(bd.Shape, "distance_to", fails)
     assert parts._distance_m(one, other) == pytest.approx(0.02)  # boxes' gap: never more than the true distance
+
+    def broken(*_args: object) -> float:
+        raise ValueError("a fault of ours")
+    monkeypatch.setattr(bd.Shape, "distance_to", broken)
+    with pytest.raises(ValueError):  # only the kernel's own failure falls back
+        parts._distance_m(one, other)
 
 
 def test_the_crush_words_survive_a_missing_part() -> None:
@@ -75,3 +83,13 @@ def test_the_crush_words_survive_a_missing_part() -> None:
     found = [TabCheck("the cheeks' corner blocks, which the kit does not have", math.inf, nose_checks.RUN_IN, 1.0)]
     said = nose_checks._crush_words(found, NoseLoads(None, None, (), 1.0, 1.0))
     assert "no crush is enough" in said
+
+
+def test_the_landing_and_full_thrust_are_separate_cases() -> None:
+    """Task 13f fix round 1 (I8): 14 CFR 23.473 (landing) and 23.361 (engine torque) are separate conditions; no source
+    pairs a landing's peak with full thrust, so the firewall is checked under each alone."""
+    pytest.importorskip("build123d")
+    from src.tools.fabrication import nose_checks
+    assert "23.361" in nose_checks.SEPARATE_CASES_BASIS and "23.473" in nose_checks.SEPARATE_CASES_BASIS
+    from tests.test_nose_mount import packed
+    assert not any("with the motor at full thrust" in c.case for c in packed("g1").kit.nose.checks)

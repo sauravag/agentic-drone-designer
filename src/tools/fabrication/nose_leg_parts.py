@@ -13,6 +13,7 @@ import math
 from typing import Final, Mapping, Sequence
 
 import build123d as bd
+from OCP.Standard import Standard_Failure
 
 from src.tools.aero_cad.nose_gear import ARM_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, UPPER_SEAT_M, NoseLeg
 from src.tools.fabrication.joint_scene import common_m3
@@ -165,7 +166,7 @@ def _distance_m(one: bd.Shape, other: bd.Shape) -> float:
     which is never more than the true distance, so a fault is said sooner, never later."""
     try:
         return one.distance_to(other)
-    except Exception:  # noqa: BLE001 - OCP's Standard_Failure; the boxes' gap is on the safe side
+    except Standard_Failure:  # BRepExtrema found no solution; the boxes' gap is on the safe side
         a, b = one.bounding_box(), other.bounding_box()
         gaps = (max(lo - hi, 0.0) for lo, hi in ((a.min.X, b.max.X), (b.min.X, a.max.X), (a.min.Y, b.max.Y),
                                                   (b.min.Y, a.max.Y), (a.min.Z, b.max.Z), (b.min.Z, a.max.Z)))
