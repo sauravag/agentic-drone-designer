@@ -25,7 +25,7 @@ from tests.test_cost_estimate import load_cost
 
 WORKED_EXAMPLE = Path(__file__).parents[1] / "docs" / "research" / "2026-12-02-g1-cost-worked-example.md"
 CENT_USD = 0.01  # the worked example is rounded to cents
-KIT_CASES = ("g1", "g1_vtail", "g1_epp_hand")  # the reference kits whose airframe the estimate prices
+KIT_CASES = ("g1", "g1_epp_hand")  # the reference kits whose airframe the estimate prices
 # Task 18 (coordinator ruling): under the V_C gust g1 builds its kit only at its capacity levers' end (root x1.06) and
 # the EPP sizes only at its 9.0 m/s gust rating, so their pipeline runs take those knobs (the agent's own walk).
 PIPELINE_KNOBS: dict[str, dict[str, float]] = {"g1": LEVER_END_KNOBS["g1"], "g1_epp_hand": DESIGN_KNOBS["g1_epp_hand"]}

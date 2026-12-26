@@ -23,8 +23,7 @@ from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pack_loop import MAX_PACK_PASSES, PackSizing, size_with_pack
 from src.units import WH_TO_J
-from tests.reference_designs import (CASES, G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW, G2_VTAIL_PUSHER_VTOL,
-                                     saved_kit_design)
+from tests.reference_designs import CASES, G1_ELECTRIC_FW, G1_HAND_LAUNCH, G2_VTAIL_PUSHER_VTOL, saved_kit_design
 
 FAKE_STRING_KG: Final[float] = 0.25  # fake pack: mass per parallel string
 FAKE_STRING_WH: Final[float] = 50.0
@@ -264,7 +263,7 @@ def test_a_matched_pass_does_not_depend_on_the_previous_pass(monkeypatch: pytest
         return real(size_pass, context_for, seed, *args, **kwargs)
 
     monkeypatch.setattr(ms, "size_with_matching", spy)
-    final = size_aircraft(G1_VTAIL_PUSHER_FW).propulsion_match
+    final = size_aircraft(G1_HAND_LAUNCH).propulsion_match  # Task 13g: for the retired G1 V-tail
     other = size_aircraft(G1_ELECTRIC_FW).propulsion_match  # another matched set, sized in between
     size_pass, seed = captured["size_pass"], captured["seed"]
     alone = size_pass(efficiencies_from(final, seed), final)

@@ -32,7 +32,7 @@ Design = tuple[SizingOutput, SelectedBOM]
 # One reference design per enabled (layout, topology), plus g3: the hybrid whose tank and generator crowd the section.
 LAYOUT_CASES: Final[dict[str, tuple[str, str]]] = {
     "g1": ("pod_boom_tractor", "fixed_wing"),
-    "g1_vtail": ("single_boom_vtail_pusher", "fixed_wing"),
+    "g1_epp_hand": ("single_boom_vtail_pusher", "fixed_wing"),  # Task 13g: hand-launched (g1_vtail is retired)
     "g2": ("pod_boom_tractor", "quadplane_vtol"),
     "g2_vtail": ("single_boom_vtail_pusher", "quadplane_vtol"),
 }
@@ -122,7 +122,7 @@ def test_every_internal_catalogue_payload_fits(invariant_designs: dict, case: st
     assert room + ROOM_TOL_M >= slider_run_m(sizing, bom), f"slider run {room:.4f} < {slider_run_m(sizing, bom):.4f}"
 
 
-KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")  # the kit-eligible invariant cases
+KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_epp_hand")  # the kit-eligible invariant cases
 
 
 def test_kit_cases_are_the_kit_eligible_ones(invariant_designs: dict) -> None:
@@ -139,13 +139,13 @@ def test_kit_pod_search_answers_for_every_internal_payload(invariant_designs: di
     assert kit_pod(sizing, bom).pod.width_m >= components.required_fuselage_diameter_m(sizing, bom)
 
 
-STRETCHED_SAR_LENGTH_M: Final[float] = 0.40  # a constructed payload: g1_vtail's pod then outruns its boom at 0.30
+STRETCHED_SAR_LENGTH_M: Final[float] = 0.40  # a constructed payload: g1_vtail's pod then outran its boom at 0.30
 
 
 def test_pod_too_long_for_the_pusher_boom_does_not_fit_the_kit(invariant_designs: dict) -> None:
     """A pusher pod so long that even the default wing station leaves the boom ending ahead of its root is a pod the
     kit does not fit (balancing books such a station infeasible), not an exception."""
-    sizing, base = invariant_designs["g1_vtail"]
+    sizing, base = invariant_designs["g1_epp_hand"]  # Task 13g: the hand-launched pusher, for g1_vtail
     stretched = _BY_NAME["Mini SAR"].model_copy(update={"length_m": STRETCHED_SAR_LENGTH_M})
     bom = base.model_copy(update={"payload": stretched, "payload_booked": None})
     diameter: float = components.required_fuselage_diameter_m(sizing, bom)

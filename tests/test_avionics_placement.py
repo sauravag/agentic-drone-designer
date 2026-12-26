@@ -29,7 +29,7 @@ from tests.reference_designs import CASES, LEVER_END_KNOBS, saved_kit_design  # 
 
 Design = tuple[SizingOutput, SelectedBOM]
 TRACTOR: str = "g1"
-PUSHER: str = "g1_vtail"
+PUSHER: str = "g1_epp_hand"  # Task 13g: the hand-launched V-tail, for the retired g1_vtail
 BAY_ROLES: tuple[str, ...] = ("flight_controller", "power_module", "rc_receiver", "telemetry")
 NAMED_PARTS: tuple[str, ...] = ("gps", "pitot", *BAY_ROLES)
 BIG_LINK: str = "DTC BluSDR-200"  # 254 x 210 x 71 mm: far wider than a Group 1 pod

@@ -63,31 +63,32 @@ def _pusher_layout(sizing: SizingOutput, bom: SelectedBOM) -> AircraftLayout:
                               propeller_diameter_m=bom.cruise_propeller.diameter_m)
 
 
-def _pack_and_export(vtail_g1: tuple[SizingOutput, SelectedBOM], tmp_path: Path) -> CADArtifacts:
-    sizing, bom = vtail_g1
+def _pack_and_export(design: tuple[SizingOutput, SelectedBOM], tmp_path: Path) -> CADArtifacts:
+    sizing, bom = design
     lay = _pusher_layout(sizing, bom)
     step = _synthetic_oml(lay, tmp_path / "oml.step")
     return cad_packer.pack_aircraft(sizing, bom, _synthetic_aero(lay), lay, tmp_path / "oml.vsp3", step,
                                     tmp_path / "out")
 
 
-def test_artifacts_carry_the_strike_and_pack_aircraft_warns_once(vtail_g1: tuple[SizingOutput, SelectedBOM],
+def test_artifacts_carry_the_strike_and_pack_aircraft_warns_once(vtail_g2: tuple[SizingOutput, SelectedBOM],
                                                                  tmp_path: Path, no_kit: None, short_legs: None,
                                                                  caplog: pytest.LogCaptureFixture) -> None:
+    """On legs: the vertical V-tail pusher (Task 13g: the wheeled G1 V-tail is retired)."""
     with caplog.at_level(logging.DEBUG, logger=cad_packer.logger.name):
-        cad = _pack_and_export(vtail_g1, tmp_path)
+        cad = _pack_and_export(vtail_g2, tmp_path)
     assert cad.collision_count >= 1
     assert cad.prop_strike is not None and cad.prop_strike.startswith("propeller strikes the ground")
     warned = [r for r in caplog.records if "propeller strike" in r.getMessage() and r.levelno >= logging.WARNING]
     assert [r.levelno for r in warned] == [logging.WARNING]
 
 
-def test_folding_prop_reaches_the_artifacts_without_a_kit(vtail_g1: tuple[SizingOutput, SelectedBOM],
+def test_folding_prop_reaches_the_artifacts_without_a_kit(vtail_hand: tuple[SizingOutput, SelectedBOM],
                                                           tmp_path: Path, no_kit: None,
                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     real = cad_packer.prop_clearance
     monkeypatch.setattr(cad_packer, "prop_clearance",
                         lambda layout, gear, launch, **kwargs: replace(real(layout, gear, launch, **kwargs),
                                                                        needs_folding_prop=True))
-    cad = _pack_and_export(vtail_g1, tmp_path)
+    cad = _pack_and_export(vtail_hand, tmp_path)
     assert cad.kit_dir is None and cad.needs_folding_prop and cad.prop_strike is None

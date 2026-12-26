@@ -128,18 +128,19 @@ def test_a_tail_too_thin_for_any_stock_is_unavailable(kit_designs, g1_kit_inputs
 
 # --------------------------------------------------------------------------------------- V-tail (Task 8) ---
 @pytest.fixture(scope="module")
-def vtail_layout(vtail_g1):
+def vtail_layout(vtail_g2):
+    """The built-up V-tail of saved g2_vtail at its balanced station (Task 13g: the built-up g1_vtail is retired)."""
     from tests.cad_helpers import _fitted_layout
 
-    return _fitted_layout(*vtail_g1, station=0.45, with_propeller=True)
+    return _fitted_layout(*vtail_g2, station=0.35, with_propeller=True)
 
 
-def test_vtail_panel_spar_moment_is_its_own_elliptic_root_moment(vtail_g1, vtail_layout):
+def test_vtail_panel_spar_moment_is_its_own_elliptic_root_moment(vtail_g2, vtail_layout):
     """R35 per panel: each V-tail panel lifts q S_panel CL_max normal to its plane, elliptically along the panel from
     its root (the root block's face)."""
     from src.tools.fabrication.tail_parts import panel_start_m
 
-    sizing, surface = vtail_g1[0], vtail_layout.tail_surfaces[0]
+    sizing, surface = vtail_g2[0], vtail_layout.tail_surfaces[0]
     loads = tail_spar_loads(sizing, vtail_layout, SETTINGS)
     panel = tail_surface_load_n(sizing, surface.planform.area_m2 / 2.0, SETTINGS)
     start = panel_start_m(vtail_layout, surface, SETTINGS)
@@ -150,10 +151,10 @@ def test_vtail_panel_spar_moment_is_its_own_elliptic_root_moment(vtail_g1, vtail
     assert 0.0 < tube_ratio(spars["vtail_pair"], ((loads["vtail_pair"], 0.0),), SETTINGS) <= 1.0
 
 
-def test_vtail_boom_loads_project_each_panel(vtail_g1, vtail_layout):
+def test_vtail_boom_loads_project_each_panel(vtail_g2, vtail_layout):
     """R26 per surface: each panel's load L (normal to it) bends the boom through its components, L cos G (pitch) and
     L sin G (side); in the antisymmetric (yaw) case each panel twists it by its full L at its MAC station's lever."""
-    sizing, surface = vtail_g1[0], vtail_layout.tail_surfaces[0]
+    sizing, surface = vtail_g2[0], vtail_layout.tail_surfaces[0]
     g = math.radians(surface.dihedral_deg)
     panel = tail_surface_load_n(sizing, surface.planform.area_m2 / 2.0, SETTINGS)
     arm = surface.planform.x_ac_m - vtail_layout.tail_boom.x_start_m

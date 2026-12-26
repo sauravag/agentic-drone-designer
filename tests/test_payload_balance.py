@@ -28,7 +28,7 @@ from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
-from tests.reference_designs import G1_VTAIL_CUSTOM_PAYLOAD  # noqa: E402
+from tests.reference_designs import G2_VTAIL_PUSHER_VTOL  # noqa: E402
 
 BAND = SimpleNamespace(minimum=0.08, maximum=0.14, target=0.11)
 AFT_BALANCE_STATION: float = 0.59  # where the stub's margin meets the band's target: aft of every pre-11b station
@@ -79,16 +79,20 @@ def test_the_budget_keeps_three_refining_evaluations_after_a_full_scan() -> None
 
 
 # ------------------------------------------------------------------------------- station screen ---
-PUSHER_STATION: float = 0.55  # g1_vtail with an internal payload: the screen read the bay's wiring wrongly here
+# g1_vtail with an internal payload: the screen read the bay's wiring wrongly at 0.55. Task 13g: on g2_vtail (its
+# 3 kg Custom payload inside), the station whose packed margin is in the band (probe 2026-12-26: 0.1374)
+PUSHER_STATION: float = 0.45
 SCREEN_TOLERANCE: float = 0.02  # a third of the 0.08-0.14 band: the screen must rank stations well inside it
 
 
 def test_the_payload_station_screen_books_the_routed_wiring(catalog: Path, tmp_path: Path,
                                                             monkeypatch: pytest.MonkeyPatch) -> None:
     """The margin screened at the payload station the packing takes equals the packed margin (before the fix:
-    0.215 screened against 0.126 packed), on a pusher whose avionics bay sits forward of the payload."""
-    sizing: SizingOutput = size_aircraft(G1_VTAIL_CUSTOM_PAYLOAD)
-    bom: SelectedBOM = select_bom(catalog, component_needs(sizing, G1_VTAIL_CUSTOM_PAYLOAD))
+    0.215 screened against 0.126 packed), on a pusher whose avionics bay sits forward of the payload. Task 13g: on
+    the vertical V-tail pusher (the wheeled g1_vtail is retired); it is past the kit's groups, so no kit is asked for
+    (no surviving pusher with a payload inside builds one)."""
+    sizing: SizingOutput = size_aircraft(G2_VTAIL_PUSHER_VTOL)
+    bom: SelectedBOM = select_bom(catalog, component_needs(sizing, G2_VTAIL_PUSHER_VTOL))
     layout = build._Search(sizing, bom, analyse=None)._layout(PUSHER_STATION)  # type: ignore[arg-type]
     screened: dict[float, float] = {}
     screen = cad_packer._screened_margin
@@ -102,6 +106,5 @@ def test_the_payload_station_screen_books_the_routed_wiring(catalog: Path, tmp_p
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,
                                     _synthetic_oml(layout, tmp_path / "oml.step"))
     payload = next(c for c in result.components if c.name == "payload")
-    assert result.kit is not None, result.kit_warning
     assert payload.is_internal
     assert screened[payload.center_m[0]] == pytest.approx(result.static_margin, abs=SCREEN_TOLERANCE)

@@ -14,7 +14,7 @@ build123d = pytest.importorskip("build123d")
 from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
 from src.tools.aero_cad import build, cad_packer, components, stability  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
-from src.tools.fabrication.kit import BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE, TAIL_CONE_SLOT_NOTE  # noqa: E402
+from src.tools.fabrication.kit import BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE  # noqa: E402
 from src.tools.fabrication.kit_mass import GEAR_NAME  # noqa: E402
 from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.sizing.topology import surface_laminar_fraction  # noqa: E402
@@ -31,7 +31,7 @@ DEG: float = math.pi / 180.0
 from dataclasses import replace as _replace  # noqa: E402
 
 from src.tools.aero_cad.clearance import BELLY_LANDING_PITCH_DEG, PropClearance, prop_clearance  # noqa: E402
-from src.tools.gear import (PROP_TIP_CLEARANCE_FRACTION, ROTATION_ANGLE_DEG, GearGeometry,
+from src.tools.gear import (PROP_TIP_CLEARANCE_FRACTION, GearGeometry,
                             GearInputs, PropellerDisc, gear_mass_kg, landing_gear)  # noqa: E402
 from src.tools.sizing import layouts as sizing_layouts  # noqa: E402
 
@@ -56,11 +56,11 @@ def _pack_pusher(sizing, bom, tmp_path: Path) -> cad_packer.PackingResult:
     return cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
 
 
-def test_cruise_motor_sits_ahead_of_its_station(round_designs: dict, vtail_g1) -> None:
+def test_cruise_motor_sits_ahead_of_its_station(round_designs: dict, vtail_hand) -> None:
     sizing, bom = round_designs["g1"]  # a pointed nose (a blunt one's motor: `test_nose_mount`)
     tractor = components.cruise_motor(bom, layout_from_sizing(sizing))
     assert tractor.x_max == pytest.approx(-components.COMPONENT_GAP_M) and tractor.center_m[1:] == (0.0, 0.0)
-    vsizing, vbom = vtail_g1
+    vsizing, vbom = vtail_hand
     lay = _pusher_layout(vsizing, vbom)
     pusher = components.cruise_motor(vbom, lay)
     assert pusher.x_max == pytest.approx(lay.propeller.x_m)
@@ -70,26 +70,8 @@ def test_cruise_motor_sits_ahead_of_its_station(round_designs: dict, vtail_g1) -
     assert not pusher.is_internal
 
 
-def test_runway_clearance_is_measured_at_the_rotation_angle(vtail_g1) -> None:
-    sizing, bom = vtail_g1
-    lay = _pusher_layout(sizing, bom)
-    x_cg = lay.wing.x_ac_m - 0.11 * lay.wing.mac_m
-    gear = _layout_gear(sizing, lay, "runway", x_cg)
-    clearance = prop_clearance(lay, gear, "runway")
-    radius = lay.propeller.diameter_m / 2
-    main = gear.contacts[1]
-    theta = math.radians(ROTATION_ANGLE_DEG)
-    expected = ((lay.propeller.z_m - radius - main.z_m) * math.cos(theta)
-                - (lay.propeller.x_m - main.x_m) * math.sin(theta))
-    assert clearance.ground_m == pytest.approx(expected)
-    assert clearance.ground_m == pytest.approx(PROP_TIP_CLEARANCE_FRACTION * radius)  # the gear rule sized the leg
-    te = max(t.planform.x_le_root_m + t.planform.root_chord_m for t in lay.tail_surfaces)
-    assert clearance.tail_gap_m == pytest.approx(lay.propeller.x_m - te)
-    assert clearance.belly_m is None and not clearance.needs_folding_prop
-
-
-def test_vertical_clearance_is_level(vtail_g1) -> None:
-    sizing, bom = vtail_g1
+def test_vertical_clearance_is_level(vtail_g2) -> None:
+    sizing, bom = vtail_g2
     lay = _pusher_layout(sizing, bom)
     x_cg = lay.wing.x_ac_m
     gear = _layout_gear(sizing, lay, "vertical", x_cg)
@@ -97,8 +79,8 @@ def test_vertical_clearance_is_level(vtail_g1) -> None:
     assert clearance.ground_m == pytest.approx(lay.propeller.z_m - lay.propeller.diameter_m / 2 + gear.leg_height_m)
 
 
-def test_hand_launched_pusher_needs_folding_prop(vtail_g1) -> None:
-    sizing, bom = vtail_g1
+def test_hand_launched_pusher_needs_folding_prop(vtail_hand) -> None:
+    sizing, bom = vtail_hand
     lay = _pusher_layout(sizing, bom)
     x_cg = lay.wing.x_ac_m
     gear = _layout_gear(sizing, lay, "hand", x_cg)
@@ -128,16 +110,16 @@ def test_epp_hand_launched_tractor_always_folds(designs: dict) -> None:
     assert prop_clearance(lay, GearGeometry("none", (), 0.0), "hand", epp_wing=True).needs_folding_prop
 
 
-def test_prop_disc_into_tail_is_a_collision(vtail_g1, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+def test_prop_disc_into_tail_is_a_collision(vtail_hand, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                             no_kit: None) -> None:
     monkeypatch.setattr(sizing_layouts, "PUSHER_TAIL_GAP_FRACTION", -0.5)  # disc pulled into the V-tail
-    sizing, bom = vtail_g1
+    sizing, bom = vtail_hand
     result = _pack_pusher(sizing, bom, tmp_path)
     assert result.clearance.tail_gap_m < 0
     assert result.collision_count >= 1 and not result.is_balanced
 
 
-def test_prop_ground_strike_is_reported(vtail_g1, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+def test_prop_ground_strike_is_reported(vtail_g2, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                         no_kit: None) -> None:
     real = cad_packer.as_built_gear
 
@@ -147,52 +129,39 @@ def test_prop_ground_strike_is_reported(vtail_g1, tmp_path: Path, monkeypatch: p
         return _replace(gear, contacts=tuple(_replace(c, z_m=-stub) for c in gear.contacts), leg_height_m=stub)
 
     monkeypatch.setattr(cad_packer, "as_built_gear", short_legs)
-    sizing, bom = vtail_g1
+    sizing, bom = vtail_g2  # the vertical V-tail pusher stands on legs (Task 13g: the wheeled one is retired)
     result = _pack_pusher(sizing, bom, tmp_path)
     assert result.clearance.ground_m < 0
     assert result.collision_count >= 1 and not result.is_balanced
 
 
-GEAR_CG_TOL_M: float = 0.005  # gear placed from the estimate CG vs the packed CG
-
-
-def test_vtail_pusher_g1_balances_on_host(vtail_g1, tmp_path: Path) -> None:
-    sizing, bom = vtail_g1
+def test_vtail_pusher_balances_on_host(vtail_hand, tmp_path: Path) -> None:
+    """Task 13g: on the hand-launched V-tail pusher (the wheeled G1 V-tail and its gear are retired): no gear, the
+    belly line instead of the ground."""
+    sizing, bom = vtail_hand
     design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
     packing = design.packing
     assert packing.is_balanced and packing.interference_count == 0
     assert design.layout.propeller.is_pusher
     assert design.layout.propeller.diameter_m == bom.cruise_propeller.diameter_m
-    # the kit's gear is built at the CG of the pass-2 estimate (target-CG residual gear), close to the packed CG
-    expected = _layout_gear(sizing, design.layout, "runway", packing.mass.cg_m[0])
-    assert packing.gear.kind == expected.kind and packing.gear.leg_height_m == pytest.approx(expected.leg_height_m,
-                                                                                               abs=GEAR_CG_TOL_M)
-    for got, want in zip(packing.gear.contacts, expected.contacts, strict=True):
-        assert (got.name, got.x_m) == (want.name, pytest.approx(want.x_m, abs=GEAR_CG_TOL_M))
-    assert packing.clearance.tail_gap_m > 0 and packing.clearance.ground_m > 0
+    assert packing.gear.kind == "none" and packing.clearance.ground_m is None
+    assert packing.clearance.tail_gap_m > 0 and packing.clearance.belly_m is not None
     assert packing.kit is not None, packing.kit_warning  # Task 8: the balanced V-tail pusher gets its kit
     assert BOOM_MOTOR_WIRING_NOTE in packing.kit.notes
 
 
-VTAIL_SCAN_STATIONS: tuple[float, ...] = (0.30, 0.35, 0.40, 0.45, 0.50)  # the balance scan's span for this design
-# Stations where the G1 V-tail gets no kit, with the readable reason (user, 2026-11-25: "accept, kit fixes later").
-# Re-baselined 2026-12-02 (electrical phase 2, ruling T4-3): with the named avionics placed individually the crutch
-# at 0.45 splits for the 600 x 400 mm bed again (it refused with the lumped tray), so the kit builds at every station.
-VTAIL_NO_KIT_STATIONS: dict[float, str] = {}
+VTAIL_SCAN_STATIONS: tuple[float, ...] = (0.30, 0.35, 0.40, 0.45, 0.50)  # the balance scan's span (it was g1_vtail's)
 
 
 @pytest.mark.parametrize("station", VTAIL_SCAN_STATIONS)
-def test_vtail_pusher_kit_builds_across_the_balance_scan(vtail_g1, station: float, tmp_path: Path) -> None:
-    """The packed G1 V-tail gets its kit at every wing station the balance search visits (not just a lucky one:
-    the crowded crutch must still find a bed-split joint)."""
-    sizing, bom = vtail_g1
+def test_vtail_pusher_kit_builds_across_the_balance_scan(vtail_hand, station: float, tmp_path: Path) -> None:
+    """The packed V-tail pusher gets its kit at every wing station the balance search visits (not just a lucky one).
+    Task 13g: on the hand-launched V-tail pusher, which folds its propeller (the wheeled G1 V-tail is retired)."""
+    sizing, bom = vtail_hand
     lay = _pusher_layout(sizing, bom, station)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
-    if station in VTAIL_NO_KIT_STATIONS:
-        assert result.kit is None and VTAIL_NO_KIT_STATIONS[station] in (result.kit_warning or "")
-        return
     assert result.kit is not None, result.kit_warning
-    assert BOOM_MOTOR_WIRING_NOTE in result.kit.notes and FOLDING_PROP_NOTE not in result.kit.notes
+    assert BOOM_MOTOR_WIRING_NOTE in result.kit.notes and FOLDING_PROP_NOTE in result.kit.notes
 
 
 def test_g2_vtail_pusher_packs_no_kit_and_says_why(vtail_g2, tmp_path: Path) -> None:
@@ -208,14 +177,7 @@ def test_g2_vtail_pusher_packs_no_kit_and_says_why(vtail_g2, tmp_path: Path) -> 
 KIT_BUILDING_VTAIL_STATION: float = 0.30  # the station the host V-tail balance settles at
 
 
-# Master merge: g1_vtail on the Raptor (Task 11c) under the gust takes one insert pair, at its first step
-# (merge-logs/batch2.log); was a root pair (14x12 to 156 mm) and a step pair (12x10 to 99 mm)
-G1_VTAIL_INSERT_NOTES = (
-    "Bond the 10x8 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to 141 mm (full-length "
-    "epoxy) before the member goes in; they carry part of the bending at the step at y = 96 mm.",)
-
-
-def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1, tmp_path: Path,
+def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_hand, tmp_path: Path,
                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
     real = cad_packer.prop_clearance
 
@@ -223,17 +185,14 @@ def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_g1
         return _replace(real(layout, gear, launch, **kwargs), needs_folding_prop=True)
 
     monkeypatch.setattr(cad_packer, "prop_clearance", folding)
-    sizing, bom = vtail_g1
+    sizing, bom = vtail_hand
     lay = _pusher_layout(sizing, bom, KIT_BUILDING_VTAIL_STATION)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
     assert result.kit is not None, result.kit_warning
-    # station 0.30: boom-end motor, VR-1 inside the tail cone, then the packer's folding-prop note. Task 6 (Task 17
-    # re-pin): under the V_C gust g1_vtail's 16x14 root and its 14x12 member take bonded inserts, whose two bond notes
-    # come before the packer's (task17-logs/full2/shard_aa.log). Since Task 11c the G1 V-tail carries the external
-    # NextVision Raptor, so no belly-window note (test_belly_window pins that note whole)
-    # the first is the side plates' (pod-boom plan, Task 7b)
-    assert result.kit.notes[1:] == (BOOM_MOTOR_WIRING_NOTE, TAIL_CONE_SLOT_NOTE, *G1_VTAIL_INSERT_NOTES,
-                                    FOLDING_PROP_NOTE)
+    # Task 13g: the boom-end motor's wiring, then the packer's folding-prop note last, once (the exact list of notes
+    # between them was the retired wheeled G1 V-tail's)
+    assert BOOM_MOTOR_WIRING_NOTE in result.kit.notes
+    assert result.kit.notes[-1] == FOLDING_PROP_NOTE and result.kit.notes.count(FOLDING_PROP_NOTE) == 1
 
 
 def test_packing_carries_the_real_gear_and_clearance(kit_designs: dict, packed) -> None:
@@ -247,18 +206,19 @@ def test_packing_carries_the_real_gear_and_clearance(kit_designs: dict, packed) 
     assert gear_item.mass_kg == pytest.approx(gear_mass_kg(r.gear, sizing.airframe_topology, sizing.mtow_kg))
 
 
-def test_a_mount_shorter_than_its_motor_is_made_as_long_as_the_motor(vtail_g1, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_mount_shorter_than_its_motor_is_made_as_long_as_the_motor(vtail_hand,
+                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     """Task 13a fix round 2: the hub stands at least the matched motor and its plate behind the boom's end, so the old
     packing error (a 13 mm mount for a 26 mm motor) cannot arise from a layout any more (`_check_motor_mount` stays for
     one built by hand)."""
     monkeypatch.setattr(sizing_layouts, "PUSHER_MOTOR_MOUNT_FRACTION", 0.05)
-    sizing, bom = vtail_g1
+    sizing, bom = vtail_hand
     lay = _pusher_layout(sizing, bom)
     cad_packer._check_motor_mount(lay, bom)
     assert lay.propeller.x_m - lay.tail_boom.x_end_m >= bom.cruise_motor.length_m
 
 
-def test_strike_is_warned_once_for_the_final_design(vtail_g1, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+def test_strike_is_warned_once_for_the_final_design(vtail_g2, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
                                                     caplog: pytest.LogCaptureFixture, no_kit: None) -> None:
     import logging
 
@@ -270,7 +230,7 @@ def test_strike_is_warned_once_for_the_final_design(vtail_g1, tmp_path: Path, mo
         return _replace(gear, contacts=tuple(_replace(c, z_m=-stub) for c in gear.contacts), leg_height_m=stub)
 
     monkeypatch.setattr(cad_packer, "as_built_gear", short_legs)
-    sizing, bom = vtail_g1
+    sizing, bom = vtail_g2  # on legs: the vertical V-tail pusher (Task 13g)
     with caplog.at_level(logging.DEBUG):
         design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
     strikes = [r for r in caplog.records if "propeller strike" in r.getMessage()]
@@ -280,15 +240,15 @@ def test_strike_is_warned_once_for_the_final_design(vtail_g1, tmp_path: Path, mo
 
 
 # ----------------------------------------------------------- V-tail ruddervators in VSPAERO (Docker, Task 7) ---
-def test_vtail_panel_derivatives_from_vspaero(vtail_g1, tmp_path: Path) -> None:
+def test_vtail_panel_derivatives_from_vspaero(vtail_hand, tmp_path: Path) -> None:
     """Each ruddervator deflected alone: both panels pitch nose-down for trailing edge down, the symmetric sum is the
     elevator power, the antisymmetric difference yaws (rudder convention), and the roll couplings are opposite."""
     pytest.importorskip("openvsp")
     from src.tools.aero_cad.openvsp_builder import analyse_layout
 
-    sizing, bom = vtail_g1
+    sizing, bom = vtail_hand
     layout = layout_from_sizing(sizing, propeller_diameter_m=bom.cruise_propeller.diameter_m)
-    aero, vsp3, *_ = analyse_layout(layout, sizing, CASES["g1"].service_ceiling_m, tmp_path)
+    aero, vsp3, *_ = analyse_layout(layout, sizing, CASES["g1_epp_hand"].service_ceiling_m, tmp_path)
     panels = {s.name: s for s in aero.control_surfaces}
     assert list(panels) == ["aileron", "ruddervator_left", "ruddervator_right"]
     left, right = panels["ruddervator_left"], panels["ruddervator_right"]
@@ -369,22 +329,13 @@ def _close(case: str, designs: dict, tmp_path: Path) -> build.BalancedDesign:
     return build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
 
 
-@pytest.mark.parametrize("case", [
-    pytest.param("g1_vtail", marks=pytest.mark.xfail(strict=True, reason=(
-        "Task 13b: on the synthetic analyser no station balances; OpenVSP balances it at 0.55, where no kit builds "
-        "(the hatch's column crosses BM-C1)"))),
-    "g2_vtail"])
+@pytest.mark.parametrize("case", ["g2_vtail"])
 def test_vtail_pusher_closes_sizing_and_cad(case: str, designs: dict, tmp_path: Path) -> None:
     design = _close(case, designs, tmp_path)
     assert design.layout.propeller.is_pusher
     assert design.packing.is_balanced and design.packing.interference_count == 0
     assert design.packing.kit is not None or NO_KIT_PREFIX in (design.packing.kit_warning or "")
     assert design.packing.clearance.ground_m is None or design.packing.clearance.ground_m >= 0
-
-
-def test_g1_vtail_reference_builds_its_kit(designs: dict, tmp_path: Path) -> None:
-    packing = _close("g1_vtail", designs, tmp_path).packing
-    assert packing.kit is not None, packing.kit_warning
 
 
 def test_g2_vtail_reference_has_no_kit_on_default_stock(designs: dict, tmp_path: Path) -> None:

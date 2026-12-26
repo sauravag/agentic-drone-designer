@@ -471,18 +471,18 @@ def test_open_fills_the_form_and_the_depth_controls(tmp_path: Path, monkeypatch:
 
 def test_a_finished_description_run_fills_the_form(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from src.ui import agent_service
-    from tests.reference_designs import G1_VTAIL_PUSHER_FW
+    from tests.reference_designs import G2_VTAIL_PUSHER_VTOL  # Task 13g: for the retired G1 V-tail
 
     view = agent_service.AgentRunView("converged", run_id="r1", out_dir=tmp_path,
-                                      requirements=G1_VTAIL_PUSHER_FW)
+                                      requirements=G2_VTAIL_PUSHER_VTOL)
     at = _llm_app(tmp_path, monkeypatch)
     depth_before = (at.radio(key="run_depth").value, at.checkbox(key="skip_flight").value)
     monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
     at.button(key="submit_prompt").click()
     at.run()
     assert not at.exception
-    assert at.selectbox(key="airframe_layout").value == G1_VTAIL_PUSHER_FW.airframe_layout
-    assert at.text_input(key="mission_name").value == G1_VTAIL_PUSHER_FW.mission_name
+    assert at.selectbox(key="airframe_layout").value == G2_VTAIL_PUSHER_VTOL.airframe_layout
+    assert at.text_input(key="mission_name").value == G2_VTAIL_PUSHER_VTOL.mission_name
     assert any(c.value == "Inputs of run #1" for c in at.caption)
     # a run that does not say its depth leaves the depth controls as they were
     assert (at.radio(key="run_depth").value, at.checkbox(key="skip_flight").value) == depth_before

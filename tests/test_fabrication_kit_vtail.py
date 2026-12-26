@@ -7,8 +7,6 @@ import json
 import math
 import re
 
-import build123d as bd
-import numpy as np
 import pytest
 
 from src.tools.aero_cad import components
@@ -19,7 +17,6 @@ from src.tools.fabrication.kit import (BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE
                                        TAIL_CONE_SLOT_NOTE, Kit, KitPart, KitUnavailable,
                                        with_clearance_notes)
 from src.tools.fabrication.kit_export import build_sheet_text
-from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.gear import GearGeometry
 from tests.cad_helpers import _fitted_layout, hole_diameters, part_solid, tube_solid
 from tests.cad_helpers import _placed_with_battery
@@ -27,7 +24,7 @@ from tests.kit_helpers import SETTINGS, G2_VTAIL_SOCKET_REFUSAL, USABLE_LONG_M, 
 
 
 # ------------------------------------------------------------------------------ V-tail pusher kit (Task 8) ---
-VTAIL_WING_STATIONS: dict[str, float] = {"g1": 0.45, "g2": 0.35}  # the balanced stations the phase-2 probe found
+VTAIL_WING_STATIONS: dict[str, float] = {"g1_epp_hand": 0.45, "g2": 0.35}
 ANGLE_TOL_DEG = 0.5
 TOUCH_M = 1e-6  # glued faces: solids meet within this distance
 
@@ -49,7 +46,7 @@ def _vtail_placed(sizing, bom, layout, settings) -> tuple:
 # with the 1.5 mm D-box); Task 6's 6 mm rod and D-box ladder built it, on a pin hole at e/d 1.04 / 1.69 (M5). Task 7's
 # sourced edge distance and pin station refuse it again; since Task 6 the gust refuses it at its socket
 # (`test_g2_vtail_kit_refuses_at_its_socket`).
-VTAIL_SETTINGS = {"g1": SETTINGS, "g2": SETTINGS}
+VTAIL_SETTINGS = {"g1_epp_hand": SETTINGS, "g2": SETTINGS}
 
 
 def _vtail_layout(design, case: str):
@@ -64,13 +61,17 @@ def _vtail_case(design, case: str) -> VTailCase:
     return VTailCase(sizing, bom, layout, placed, kit)
 
 
-# Task 7: the G2 V-tail's kit refuses (`test_g2_vtail_kit_refuses_at_its_socket`); g1 keeps the V-tail kit covered.
-VTAIL_CASES: list[str] = ["g1"]
+# Task 7: the G2 V-tail's kit refuses (`test_g2_vtail_kit_refuses_at_its_socket`). Task 13g: the hand-launched
+# g1_epp_hand keeps the V-tail pusher kit covered (the wheeled g1_vtail is retired). Its panels are foam on a spar, so
+# the built-up panels' own parts (ribs VR-01..., edge strips, film) have no kit left that builds them: no surviving
+# design builds a built-up V-tail kit (g2_vtail refuses at its socket; a hand-launched built-up G1 V-tail at the
+# overwrap, probe 2026-12-26).
+VTAIL_CASES: list[str] = ["g1_epp_hand"]
 
 
 @pytest.fixture(scope="module")
-def vtail_kits(vtail_g1) -> dict[str, VTailCase]:
-    return {"g1": _vtail_case(vtail_g1, "g1")}
+def vtail_kits(vtail_hand) -> dict[str, VTailCase]:
+    return {"g1_epp_hand": _vtail_case(vtail_hand, "g1_epp_hand")}
 
 
 def test_g2_vtail_kit_refuses_at_its_socket(vtail_g2):
@@ -119,44 +120,8 @@ def test_vtail_kit_has_two_panels_at_dihedral(case, vtail_kits):
     assert left.start_m == pytest.approx((right.start_m[0], -right.start_m[1], right.start_m[2]), abs=1e-9)
     assert left.tube == right.tube and left.length_m == pytest.approx(right.length_m, abs=1e-9)
     labels = {p.label for p in c.kit.parts}
-    assert {"VR-1", "VR-01", "VL-01"} <= labels
+    assert "VR-1" in labels  # Task 13g: foam panels have no ribs (VR-01, VL-01 were the built-up g1_vtail's)
     assert not labels & {"HR-01", "HL-01", "V-01", "TM-1"}
-
-
-@pytest.mark.parametrize("case", VTAIL_CASES)
-def test_vtail_ribs_stand_square_to_their_panel(case, vtail_kits):
-    """Each panel's ribs lie in planes normal to its span direction (0, +-cos G, sin G); the left panel mirrors the
-    right one."""
-    c = vtail_kits[case]
-    g = math.radians(_vtail_surface(c.layout).dihedral_deg)
-    parts = {p.label: p for p in c.kit.parts}
-    right = sorted(label for label in parts if re.fullmatch(r"VR-\d\d", label))
-    assert right and right == sorted(label.replace("VL-", "VR-") for label in parts if re.fullmatch(r"VL-\d\d", label))
-    for label in right:
-        for name, side in ((label, 1.0), (label.replace("VR-", "VL-"), -1.0)):
-            loc = parts[name].location
-            normal = np.array(tuple((loc * bd.Location((0.0, 0.0, 1.0))).position - loc.position))
-            assert abs(np.dot(normal, (0.0, side * math.cos(g), math.sin(g)))) == pytest.approx(1.0, abs=1e-9), name
-        mirrored = part_solid(parts[label], SETTINGS).mirror(bd.Plane.XZ).bounding_box()
-        box = part_solid(parts[label.replace("VR-", "VL-")], SETTINGS).bounding_box()
-        assert tuple(mirrored.min) == pytest.approx(tuple(box.min), abs=1e-9)
-        assert tuple(mirrored.max) == pytest.approx(tuple(box.max), abs=1e-9)
-
-
-@pytest.mark.parametrize("case", VTAIL_CASES)
-def test_vtail_root_block_rings_the_boom_and_carries_both_root_ribs(case, vtail_kits):
-    """`VR-1` is a ply clamp threaded on the tail boom; each panel's root rib is glued to one of its two faces at
-    +-G, and each panel spar starts at that face."""
-    c = vtail_kits[case]
-    parts, tubes = {p.label: p for p in c.kit.parts}, {t.label: t for t in c.kit.tubes}
-    block = parts["VR-1"]
-    boom = tubes["TB-1"]
-    assert block.family == "clamp"
-    assert hole_diameters(block.outline) == pytest.approx([boom.tube.od_m + SETTINGS.fit_clearance_m], abs=1e-9)
-    solid = part_solid(block, SETTINGS)
-    for rib, spar in (("VR-01", "TS-VR"), ("VL-01", "TS-VL")):
-        assert solid.distance_to(part_solid(parts[rib], SETTINGS)) < TOUCH_M, rib
-        assert solid.distance_to(tube_solid(tubes[spar])) < SETTINGS.sheet_for("rib").thickness_m, spar
 
 
 @pytest.mark.parametrize("case", VTAIL_CASES)
@@ -172,16 +137,6 @@ def test_vtail_kit_parts_fit_the_bed(vtail_kits):
             size = part.outline.bounding_box().size
             long, short = max(size.X, size.Y), min(size.X, size.Y)
             assert long <= USABLE_LONG_M + 1e-9 and short <= USABLE_SHORT_M + 1e-9, part.label
-
-
-def test_vtail_edge_strips_film_and_mass(vtail_kits):
-    c = vtail_kits["g1"]
-    for kind in ("le", "te"):
-        strips = sorted(s.label for s in c.kit.linear if s.kind == kind)
-        assert strips == sorted(f"{kind.upper()}-{s}" for s in ("WR", "WL", "VR", "VL"))
-    names = {i.name for i in kit_mass_items(c.kit, SETTINGS)}
-    assert {"film_wing", "film_vtail_pair", "VR-1", "MP-B", "MC-B"} <= names
-    assert not names & {"film_htail", "film_vtail"}
 
 
 @pytest.mark.parametrize("case", VTAIL_CASES)
@@ -210,7 +165,7 @@ def test_boom_end_motor_plate_sits_on_the_boom_end_ahead_of_the_motor(case, vtai
 
 
 def test_boom_end_motor_reaching_back_into_its_plate_is_unavailable(vtail_kits):
-    c = vtail_kits["g1"]
+    c = vtail_kits["g1_epp_hand"]
     motor = next(p for p in c.placed if p.name == "cruise_motor")
     forward = dataclasses.replace(motor, center_m=(c.layout.tail_boom.x_end_m, *motor.center_m[1:]))
     placed = tuple(forward if p is motor else p for p in c.placed)
@@ -228,13 +183,13 @@ SAVED_G1_INSERT_NOTES = (
 
 
 def test_boom_end_pusher_notes_the_motor_wiring(vtail_kits, g1_kit):
-    assert BOOM_MOTOR_WIRING_NOTE in vtail_kits["g1"].kit.notes
+    assert BOOM_MOTOR_WIRING_NOTE in vtail_kits["g1_epp_hand"].kit.notes
     # the tractor's build sheet has no motor wiring note; its first is the side plates' (pod-boom plan, Task 7b)
     assert g1_kit.notes[1:] == SAVED_G1_INSERT_NOTES
 
 
 def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
-    c = vtail_kits["g1"]
+    c = vtail_kits["g1_epp_hand"]
     belly = prop_clearance(c.layout, GearGeometry(kind="none", contacts=(), leg_height_m=0.0), "hand")
     assert belly.needs_folding_prop
     text = build_sheet_text(with_clearance_notes(c.kit, belly.needs_folding_prop), SETTINGS, {})
@@ -274,36 +229,17 @@ def test_built_layout_parts_are_the_tractor_and_the_vtail_pusher():
     assert BUILT_LAYOUT_PARTS == {(s.tail, s.propeller, s.booms) for s in specs}
 
 
-def test_skin_governed_vtail_root_still_meets_its_root_block(vtail_g1):
-    """Constructed case: at wing station 0.30 the V-tail root chord lies over the pod's tail cone, so the fuselage
-    skin, not the boom web, sets the panels' root station. VR-1's faces move out with it: both root ribs are still
-    glued to it and both spars still butt it (no disconnected joint)."""
-    from src.tools.fabrication.tail_parts import panel_start_m, root_block_face_m
-
-    sizing, bom = vtail_g1
-    layout = _fitted_layout(sizing, bom, 0.30, with_propeller=True)
-    surface = _vtail_surface(layout)
-    assert panel_start_m(layout, surface, SETTINGS) > root_block_face_m(layout, SETTINGS) + 0.01  # the skin governs
-    placed = _vtail_placed(sizing, bom, layout, SETTINGS)
-    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
-    parts, tubes = {p.label: p for p in kit.parts}, {t.label: t for t in kit.tubes}
-    block = part_solid(parts["VR-1"], SETTINGS)
-    for rib, spar in (("VR-01", "TS-VR"), ("VL-01", "TS-VL")):
-        assert block.distance_to(part_solid(parts[rib], SETTINGS)) < TOUCH_M, rib
-        assert block.distance_to(tube_solid(tubes[spar])) < SETTINGS.sheet_for("rib").thickness_m, spar
-
-
 # ------------------------------------------------------------ V-tail root inside the tail cone (M5 ruling) ---
-# Task 7: the G2 V-tail's kit refuses (`test_g2_vtail_kit_refuses_at_its_socket`); g1 keeps this covered.
-@pytest.mark.parametrize("case,station,in_pod", [("g1", 0.30, True), ("g1", 0.35, False)])
+# Task 7: the G2 V-tail's kit refuses (`test_g2_vtail_kit_refuses_at_its_socket`); the hand V-tail keeps this covered.
+@pytest.mark.parametrize("case,station,in_pod", [("hand", 0.30, True), ("hand", 0.35, False)])
 def test_vtail_root_block_in_the_tail_cone_clears_every_part(case, station, in_pod, request):
     """Where the V-tail root chord lies over the pod's tail cone (the skin sets its root station), VR-1, the root ribs
     and the spars clear every former, the crutch and every other kit part. At 0.30 VR-1 itself lies inside the pod (a
     blended root) and the build sheet says to slot the tail-cone covering; at 0.35 it is already aft of the pod."""
     sizing, bom = request.getfixturevalue(f"vtail_{case}")
     layout = _fitted_layout(sizing, bom, station, with_propeller=True)
-    placed = _vtail_placed(sizing, bom, layout, VTAIL_SETTINGS[case])
-    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, VTAIL_SETTINGS[case])
+    placed = _vtail_placed(sizing, bom, layout, SETTINGS)
+    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
     block = next(p for p in kit.parts if p.label == "VR-1")
     assert (block.location.position.X < layout.fuselage_length_m) == in_pod
     assert (TAIL_CONE_SLOT_NOTE in kit.notes) == in_pod
@@ -312,13 +248,13 @@ def test_vtail_root_block_in_the_tail_cone_clears_every_part(case, station, in_p
 
 
 def test_no_tail_cone_slot_note_when_the_root_block_is_aft_of_the_pod(vtail_kits):
-    c = vtail_kits["g1"]  # station 0.45: the V-tail root is behind the pod
+    c = vtail_kits["g1_epp_hand"]  # station 0.45: the V-tail root is behind the pod
     block = next(p for p in c.kit.parts if p.label == "VR-1")
     assert block.location.position.X > c.layout.fuselage_length_m
     assert TAIL_CONE_SLOT_NOTE not in c.kit.notes
 
 
-@pytest.mark.parametrize("label", ["VR-1", "VR-01", "TS-VL"])
+@pytest.mark.parametrize("label", ["VR-1", "TS-VL"])
 def test_tail_root_clashing_with_a_fuselage_part_refuses_the_kit(label, vtail_kits):
     """No relief exists for the V-tail root in a former: a clash of its block, a panel rib or a panel spar makes the
     kit unavailable, naming both parts (constructed former F-9 through the item's middle)."""
@@ -326,7 +262,7 @@ def test_tail_root_clashing_with_a_fuselage_part_refuses_the_kit(label, vtail_ki
     from src.tools.fabrication.formers import station_location
     from src.tools.fabrication.rib_outline import rect_face
 
-    kit = vtail_kits["g1"].kit
+    kit = vtail_kits["g1_epp_hand"].kit
     item = next((p for p in kit.parts if p.label == label), None)
     solid = part_solid(item, SETTINGS) if item is not None else tube_solid(next(t for t in kit.tubes
                                                                                 if t.label == label))

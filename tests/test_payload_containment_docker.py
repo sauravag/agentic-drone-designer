@@ -2,7 +2,8 @@
 Phase A rule and the sliders seated in the run it leaves them are all inside the OML (`containment_violations == 0`).
 One case per window/no-window kind and per pod type: g1 with the Multispectral 5-band camera (tractor fixed-wing, belly
 window; it replaced the LiDAR, removed from the catalogue 2026-12-17), g2 with the hyperspectral imager (tractor
-quadplane, the widest internal payload: it sets the pod) and g1_vtail with the Mini SAR (pusher, no window)."""
+quadplane, the widest internal payload: it sets the pod) and g2_vtail with the Mini SAR (pusher, no window; Task 13g:
+it was the retired g1_vtail)."""
 
 from pathlib import Path
 from typing import Final
@@ -29,7 +30,7 @@ from tests.reference_designs import CASES  # noqa: E402
 Design = tuple[SizingOutput, SelectedBOM]
 ROOM_TOL_M: Final[float] = 1e-9  # a pod sized for exactly the payload and the sliders leaves the run with no slack
 BUILT_CASES: Final[tuple[tuple[str, str], ...]] = (
-    ("g1", "Multispectral 5-band camera"), ("g2", "Hyperspectral imager"), ("g1_vtail", "Mini SAR"),
+    ("g1", "Multispectral 5-band camera"), ("g2", "Hyperspectral imager"), ("g2_vtail", "Mini SAR"),
 )
 
 

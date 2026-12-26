@@ -29,7 +29,7 @@ from src.tools.structures.gust_loads import (
     vertical_gust_alleviation, vtail_gust_increment_n, wing_gust_basis, wing_gust_cases,
 )
 from tests.cad_helpers import fitted_layout
-from tests.reference_designs import CASES, G1_EPP_HAND_GUST_RATING_MS, saved_kit_design
+from tests.reference_designs import CASES, DESIGN_KNOBS, G1_EPP_HAND_GUST_RATING_MS, saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
@@ -47,8 +47,9 @@ def g1():
 
 
 @pytest.fixture(scope="module")
-def g1_vtail():
-    sizing = size_aircraft(CASES["g1_vtail"])
+def vtail():
+    """The hand-launched V-tail pusher at its gust rating (Task 13g: for the retired wheeled g1_vtail)."""
+    sizing = size_aircraft(CASES["g1_epp_hand"], DESIGN_KNOBS["g1_epp_hand"])
     return sizing, layout_from_sizing(sizing)
 
 
@@ -91,8 +92,8 @@ def _kgt(sizing, layout, surface, slope: float) -> float:
                                      plan.area_m2 / span, slope)
 
 
-def test_vtail_panel_gust_uses_its_normal_components(g1_vtail):
-    sizing, layout = g1_vtail
+def test_vtail_panel_gust_uses_its_normal_components(vtail):
+    sizing, layout = vtail
     (surface,) = layout.tail_surfaces
     assert surface.planform.is_symmetric and 0.0 < surface.dihedral_deg < 90.0
     plan = surface.planform

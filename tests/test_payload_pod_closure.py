@@ -23,7 +23,8 @@ from src.tools.sizing.mass_model import pod_shell_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.pod_record import built_pod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
-from tests.reference_designs import G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL  # noqa: E402
+from tests.reference_designs import (DESIGN_KNOBS, G1_ELECTRIC_FW, G1_EPP_HAND, G2_ELECTRIC_VTOL,  # noqa: E402
+                                     G3_HYBRID_VTOL)
 
 A = DEFAULT_ASSUMPTIONS
 S = DEFAULT_FABRICATION
@@ -72,9 +73,11 @@ def test_closure_stays_inside_its_pass_budget(g3_closed) -> None:
 
 def test_a_kit_design_is_untouched(db: Path) -> None:
     # master merge: under the V_C wing gust (gust-flutter Task 6) the Raptor g1 builds no kit at the default knobs, so
-    # the kit design here is the Raptor g1_vtail, which settles on its kit there (merge-logs/probe-refs.log)
-    closed = size_as_built(G1_VTAIL_PUSHER_FW, None, A, S, db)
-    assert closed.sizing.structure_source == "kit"  # g1_vtail builds a kit: the kit closure flies its pod, as before
+    # the kit design here was the Raptor g1_vtail, which settled on its kit there (merge-logs/probe-refs.log). Task 13g:
+    # g1_vtail is retired, and no round reference settles on a plain kit; g1_epp_hand at its gust rating closes on its
+    # kit, cycle-resolved
+    closed = size_as_built(G1_EPP_HAND, DESIGN_KNOBS["g1_epp_hand"], A, S, db)
+    assert closed.sizing.structure_source.startswith("kit")  # a kit: the kit closure flies its pod, as before
     assert closed.sizing.kit_pod_anchor_m is not None and "pod-flight" not in closed.notes[0]
 
 

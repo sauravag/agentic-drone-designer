@@ -438,47 +438,30 @@ def test_pusher_tail_boom_reaches_past_the_tail_by_the_gap() -> None:
     assert mm.boom_mass_kg(pusher_boom) > mm.boom_mass_kg(plain_boom)
 
 
-def test_sizing_gear_puts_the_pusher_disc_at_the_boom_end() -> None:
-    from src.tools.gear import GearInputs, PropellerDisc, landing_gear
-
-    g, spec = _vtail_geometry(), layout_spec(VTAIL)
-    (boom,) = mm.sizing_booms(g, spec, 0.0)
-    boom_end = TAIL_BOOM_START_FRACTION * g.fuselage_length_m + boom.length_m
-    diameter = mm.PROP_TO_FUSELAGE_DIAMETER_RATIO * g.fuselage_diameter_m
-    _, _, x_ac = mm._default_station_wing_m(g)
-    x_cg = x_ac - spec.static_margin.target * g.mean_chord_m
-    expected = landing_gear(GearInputs("runway", PodShape.round_pod(diameter, g.fuselage_length_m), g.mean_chord_m,
-                                       g.wingspan_m, x_cg,
-                                       PropellerDisc(boom_end + PUSHER_MOTOR_MOUNT_FRACTION * diameter, 0.0, diameter)))
-    gear = mm.sizing_gear(g, spec, "runway")
-    assert gear == expected
-    assert gear.leg_height_m > gear.base_leg_height_m  # the take-off rotation sets the leg, not the fuselage
-
-
 def test_pusher_pod_has_no_estimate_yet() -> None:
     spec = dataclasses.replace(layout_spec(VTAIL), propeller="pusher_pod")
     with pytest.raises(ValueError, match="not built yet"):
         mm.sizing_gear(_vtail_geometry(), spec, "runway")
 
 
-def test_vtail_pusher_sizes_with_a_ruddervator_pair(vtail_g1_sizing: SizingOutput) -> None:
-    sizing = vtail_g1_sizing
+def test_vtail_pusher_sizes_with_a_ruddervator_pair(vtail_hand_sizing: SizingOutput) -> None:
+    sizing = vtail_hand_sizing  # Task 13g: hand-launched, so no gear (the wheeled G1 V-tail is retired)
     assert sizing.airframe_layout == VTAIL
     assert [(t.name, t.control) for t in sizing.tail_surfaces] == [("vtail_pair", "ruddervator")]
-    assert sizing.gear_kind == "tricycle"
+    assert sizing.gear_kind == "none"
     assert sizing.empty_mass_breakdown["tail_boom"] > 0
 
 
-def test_vtail_layout_places_one_mirrored_surface(vtail_g1_sizing: SizingOutput) -> None:
-    layout = layout_from_sizing(vtail_g1_sizing, propeller_diameter_m=G1_PROP_DIAMETER_M)
+def test_vtail_layout_places_one_mirrored_surface(vtail_hand_sizing: SizingOutput) -> None:
+    layout = layout_from_sizing(vtail_hand_sizing, propeller_diameter_m=G1_PROP_DIAMETER_M)
     (pair,) = layout.tail_surfaces
     assert pair.control == "ruddervator" and not pair.is_vertical and pair.planform.is_symmetric
-    assert pair.dihedral_deg == pytest.approx(vtail_g1_sizing.tail_surfaces[0].dihedral_deg)
-    assert pair.planform.x_ac_m - layout.wing.x_ac_m == pytest.approx(vtail_g1_sizing.tail_arm_m)
+    assert pair.dihedral_deg == pytest.approx(vtail_hand_sizing.tail_surfaces[0].dihedral_deg)
+    assert pair.planform.x_ac_m - layout.wing.x_ac_m == pytest.approx(vtail_hand_sizing.tail_arm_m)
 
 
-def test_boom_end_station_behind_vtail(vtail_g1_sizing: SizingOutput) -> None:
-    layout = layout_from_sizing(vtail_g1_sizing, propeller_diameter_m=G1_PROP_DIAMETER_M)
+def test_boom_end_station_behind_vtail(vtail_hand_sizing: SizingOutput) -> None:
+    layout = layout_from_sizing(vtail_hand_sizing, propeller_diameter_m=G1_PROP_DIAMETER_M)
     te = max(t.planform.x_le_root_m + t.planform.root_chord_m for t in layout.tail_surfaces)
     assert layout.propeller.is_pusher and layout.tail_boom.x_end_m == pytest.approx(te + 0.0279)
     assert layout.propeller.x_m == pytest.approx(layout.tail_boom.x_end_m
@@ -494,10 +477,10 @@ def test_tractor_station_gains_only_the_diameter(designs: dict) -> None:
     assert dataclasses.replace(with_d, propeller=plain.propeller) == plain
 
 
-def test_pusher_pod_station_is_not_built_yet(vtail_g1_sizing: SizingOutput, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pusher_pod_station_is_not_built_yet(vtail_hand_sizing: SizingOutput, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(layouts._SPECS, VTAIL, dataclasses.replace(layout_spec(VTAIL), propeller="pusher_pod"))
     with pytest.raises(ValueError, match="not built yet"):
-        layout_from_sizing(vtail_g1_sizing, propeller_diameter_m=G1_PROP_DIAMETER_M)
+        layout_from_sizing(vtail_hand_sizing, propeller_diameter_m=G1_PROP_DIAMETER_M)
 
 
 def test_flight_model_gear_uses_the_cad_propeller_station() -> None:
@@ -597,8 +580,7 @@ def test_cad_record_rejects_a_non_finite_propeller_station(bad: float) -> None:
 from src.agent.agent_schemas import DesignerTurn, FieldChange, ProposedChange  # noqa: E402
 from src.agent.design_chat import ChatContext, answer  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
-from src.ui.examples import (EXAMPLE_MISSIONS, G1_HAND_LAUNCH, G1_VTAIL_PUSHER_FW,  # noqa: E402
-                             G2_VTAIL_PUSHER_VTOL)
+from src.ui.examples import EXAMPLE_MISSIONS, G1_EPP_HAND, G1_HAND_LAUNCH, G2_VTAIL_PUSHER_VTOL  # noqa: E402
 from tests.agent_fakes import ScriptedLLM  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
@@ -606,8 +588,9 @@ UNBUILT_LAYOUTS: tuple[str, ...] = ("twin_boom_htail_pusher", "twin_boom_inverte
 
 
 def test_vtail_pusher_validation_enabled() -> None:
-    fixed = _with(airframe_layout=VTAIL, airframe_topology="fixed_wing")
-    auto = _with(airframe_layout=VTAIL)  # auto may resolve to either topology: both must be built
+    # Task 13g: never from a runway (test_vtail_no_wheels), so by hand, or auto without a runway
+    fixed = _with(airframe_layout=VTAIL, airframe_topology="fixed_wing", launch_method="hand", runway_available=False)
+    auto = _with(airframe_layout=VTAIL, runway_available=False)  # auto may resolve to either topology: both built
     quad = OperationalRequirements(**{**G2_ELECTRIC_VTOL.model_dump(), "airframe_layout": VTAIL,
                                       "airframe_topology": "quadplane_vtol"})
     assert (fixed.airframe_layout, auto.airframe_layout, quad.airframe_layout) == (VTAIL, VTAIL, VTAIL)
@@ -618,13 +601,13 @@ def test_vtail_pusher_validation_enabled() -> None:
 
 
 def test_reference_designs_cover_the_vtail_pusher_and_the_hand_launch() -> None:
-    assert G1_VTAIL_PUSHER_FW == _with(mission_name=G1_VTAIL_PUSHER_FW.mission_name, airframe_layout=VTAIL)
     assert G2_VTAIL_PUSHER_VTOL == OperationalRequirements(**{**G2_ELECTRIC_VTOL.model_dump(), "airframe_layout": VTAIL,
                                                               "mission_name": G2_VTAIL_PUSHER_VTOL.mission_name})
     assert G1_HAND_LAUNCH == _with(mission_name=G1_HAND_LAUNCH.mission_name, runway_available=False,
                                    launch_method="hand")
     assert resolved_launch_method(G1_HAND_LAUNCH) == "hand"
-    cases = {"g1_vtail": G1_VTAIL_PUSHER_FW, "g2_vtail": G2_VTAIL_PUSHER_VTOL, "g1_hand": G1_HAND_LAUNCH}
+    assert G1_EPP_HAND.airframe_layout == VTAIL and resolved_launch_method(G1_EPP_HAND) == "hand"
+    cases = {"g2_vtail": G2_VTAIL_PUSHER_VTOL, "g1_hand": G1_HAND_LAUNCH, "g1_epp_hand": G1_EPP_HAND}
     assert {k: CASES[k] for k in cases} == cases
     assert set(cases.values()) <= set(EXAMPLE_MISSIONS.values())
     assert len({r.mission_name for r in EXAMPLE_MISSIONS.values()}) == len(EXAMPLE_MISSIONS)
@@ -632,16 +615,17 @@ def test_reference_designs_cover_the_vtail_pusher_and_the_hand_launch() -> None:
 
 def test_chat_switches_to_vtail_pusher(tmp_path: Path) -> None:
     """Design chat 'make it a V-tail pusher' on a G1 design: the what-if is checked with the solver, the proposal
-    sets the layout and the re-run sizing carries one ruddervator pair."""
+    sets the layout and the re-run sizing carries one ruddervator pair. Task 13g: on the hand-launched G1 (a V-tail
+    pusher never takes off from a runway)."""
     vtail = ProposedChange(label="V-tail pusher", changes=[FieldChange(field="airframe_layout", value=VTAIL)])
     turns = [DesignerTurn(message="checking", what_ifs=[vtail], proposal=None, done=False),
              DesignerTurn(message="the V-tail pusher closes", what_ifs=[], proposal=vtail, done=True)]
-    ctx = ChatContext(requirements=G1_ELECTRIC_FW, assumptions=DEFAULT_ASSUMPTIONS, failed_gates=(), options=(),
+    ctx = ChatContext(requirements=G1_HAND_LAUNCH, assumptions=DEFAULT_ASSUMPTIONS, failed_gates=(), options=(),
                       allow_knobs=False, db_path=seed_database(tmp_path / "catalog.db"))
     reply = answer(ScriptedLLM(designer_turns=turns), ctx, (), "make it a V-tail pusher")
     (checked,) = reply.what_ifs
     assert checked.error is None and checked.result is not None
     assert reply.proposal is not None
-    new_req, _, _ = apply_changes(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, reply.proposal)
+    new_req, _, _ = apply_changes(G1_HAND_LAUNCH, DEFAULT_ASSUMPTIONS, reply.proposal)
     assert new_req.airframe_layout == VTAIL
     assert [t.control for t in size_aircraft(new_req).tail_surfaces] == ["ruddervator"]

@@ -192,18 +192,20 @@ def test_the_heavy_pack_connectors_are_priced_by_the_pair(catalog):
     assert lines["connector:AS150"].unit == "pair" and lines["connector:AS150"].label == "Connector AS150"
 
 
-def test_wire_and_connectors_are_bought_in_whole_units(round_designs):  # ruling C-17; a 12 AWG run: the round g1_vtail
+def test_wire_and_connectors_are_bought_in_whole_units(round_designs):  # ruling C-17; a 12 AWG run
+    # Task 13g: the round g1_epp_hand's, the pusher whose motor feed runs to the boom's end, as the retired g1_vtail's
     prices = default_price_list()
-    lines = _by_item(wiring_lines(_rows(round_designs, "g1_vtail"), prices, routed=True))
+    lines = _by_item(wiring_lines(_rows(round_designs, "g1_epp_hand"), prices, routed=True))
     wire = lines["wire:silicone:12"]
     close = [r for r in prices.exact("wire:silicone:12") if r.unit_qty <= OVERSIZED_LISTING_FACTOR * wire.quantity]
     totals = [math.ceil(wire.quantity / r.unit_qty) * r.price_usd for r in close]
     assert wire.cost_low_usd == pytest.approx(min(totals)) and wire.cost_high_usd == pytest.approx(max(totals))
     # two 1 m listings, 2 of each
     assert wire.cost_low_usd == pytest.approx(4.80) and wire.cost_high_usd == pytest.approx(8.58)
-    # Task 11c: the standalone G1 V-tail carries the NextVision Raptor (18650 4S5P), so its 12 AWG need is 1.848 m
-    # (was 2.059 m with the 1.0 kg internal Custom payload): 2 x 1 m bought
-    assert any(f.startswith("bought 2 m (2 x 1)") and "need 1.848" in f for f in wire.cost_flags), wire.cost_flags
+    # Task 11c: the standalone G1 V-tail carried the NextVision Raptor (18650 4S5P), so its 12 AWG need was 1.848 m
+    # (2.059 m with the 1.0 kg internal Custom payload). Task 13g: g1_epp_hand's need is 1.807 m (this test's own
+    # run, 2026-12-26): 2 x 1 m bought, as before
+    assert any(f.startswith("bought 2 m (2 x 1)") and "need 1.807" in f for f in wire.cost_flags), wire.cost_flags
     assert not any("30.48" in f for f in wire.cost_flags)  # review M1: the 100 ft spool is not one aircraft's buy
     assert wire.cost_basis == "exact"
     xt60 = lines["connector:XT60"]  # a 5-set pack for two pairs

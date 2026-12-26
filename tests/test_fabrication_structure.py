@@ -585,14 +585,15 @@ def test_g2_needs_the_dbox(kit_designs):
 
 
 # ------------------------------------------------------------------- V-tail boom-end motor (Task 8) ---
-def test_vtail_boom_check_includes_motor_mass(vtail_g1):
+def test_vtail_boom_check_includes_motor_mass(vtail_g2):
     """The boom-end motor (with its propeller) at n_limit g adds its moment about the boom root to the tail loads'
-    bending; the torque is unchanged; the reference V-tail boom still passes with it."""
+    bending; the torque is unchanged; the reference V-tail boom still passes with it (Task 13g: saved g2_vtail at its
+    balanced station, for the retired g1_vtail)."""
     from src.tools.aero_cad import components
     from src.units import G0
 
-    sizing, bom = vtail_g1
-    layout = _fitted_layout(sizing, bom, 0.45, with_propeller=True)
+    sizing, bom = vtail_g2
+    layout = _fitted_layout(sizing, bom, 0.35, with_propeller=True)
     motor = components.cruise_motor(bom, layout)
     tip = BoomTipMass(mass_kg=motor.mass_kg, x_m=motor.center_m[0])
     bare, loaded = tail_boom_loads(sizing, layout, SETTINGS), tail_boom_loads(sizing, layout, SETTINGS, tip)

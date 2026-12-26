@@ -1,6 +1,6 @@
 """Wheeled Group 1 aircraft on the round pod they had before the pod and boom plan's Task 13a, for the tests whose subject
 is the round pod's code. Belly landers, aircraft with lift booms, payloads inside and old runs still go through that code,
-and g1 and g1_vtail are the cases its hand sums and pins were worked out on. What the switched aircraft look like is
+and g1 and g1_vtail (retired in Task 13g) are the cases its hand sums and pins were worked out on. What the switched aircraft look like is
 tested in `test_pod_switch.py` and in the files on flat pods.
 
 The shared fixtures `designs` and `matched_g1` size with `round_pods`. ROUND_POD_FILES size live themselves; `conftest`
@@ -16,7 +16,7 @@ from src.tools.sizing import mission_solver
 ROUND_POD_FILES: Final[dict[str, str]] = {
     "test_avionics_placement": "mast, pitot and boxes on a round pod's top (flat: test_flat_packing)",
     "test_fabrication_tubes": "the spar and its insertion in a round pod (flat: test_wing_joint, test_flat_wing_box)",
-    "test_payload_pod_closure": "the pod a payload inside asks for, kit or no kit; its kit design is the round g1_vtail",
+    "test_payload_pod_closure": "the pod a payload inside asks for, kit or no kit; its kit design is g1_epp_hand",
     "test_root_choice": "the round kits' search and kit pick the same root",
     "test_wiring": "routing in a packed round pod (flat: test_flat_packing, test_control_servos)",
     "test_payload_invariant": "every catalogue payload in a round pod sized for it",

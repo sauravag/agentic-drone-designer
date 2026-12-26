@@ -1,5 +1,6 @@
 """Boom-end pusher balance search with a floored pod (whole-branch review I1, phase 2): a wing station whose tail
-plus propeller gap ends ahead of the boom root is infeasible, like a station with no packing slot, not fatal."""
+plus propeller gap ends ahead of the boom root is infeasible, like a station with no packing slot, not fatal. On the
+hand-launched V-tail pusher since Task 13g (the wheeled G1 V-tail is retired)."""
 
 from pathlib import Path
 
@@ -32,8 +33,8 @@ def _floor_pod(monkeypatch: pytest.MonkeyPatch, sizing: SizingOutput, factor: fl
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: factor * sizing.fuselage_length_m)
 
 
-def test_boom_ending_ahead_of_its_root_is_a_clearance_error(vtail_g1: tuple[SizingOutput, SelectedBOM]) -> None:
-    sizing, bom = vtail_g1
+def test_boom_ending_ahead_of_its_root_is_a_clearance_error(vtail_hand: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, bom = vtail_hand
     with pytest.raises(PusherBoomClearanceError, match="ahead of its root"):
         layout_from_sizing(sizing, INFEASIBLE_STATION,
                            PodShape.round_pod(sizing.fuselage_diameter_m,
@@ -41,19 +42,19 @@ def test_boom_ending_ahead_of_its_root_is_a_clearance_error(vtail_g1: tuple[Sizi
                            propeller_diameter_m=bom.cruise_propeller.diameter_m)
 
 
-def test_infeasible_forward_station_does_not_abort_the_search(vtail_g1: tuple[SizingOutput, SelectedBOM],
+def test_infeasible_forward_station_does_not_abort_the_search(vtail_hand: tuple[SizingOutput, SelectedBOM],
                                                               tmp_path: Path,
                                                               monkeypatch: pytest.MonkeyPatch) -> None:
-    sizing, bom = vtail_g1
+    sizing, bom = vtail_hand
     _floor_pod(monkeypatch, sizing, FLOORED_POD_FACTOR)
     design = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))
     assert design.layout.wing_station > INFEASIBLE_STATION
     assert design.packing.is_balanced and design.packing.interference_count == 0
 
 
-def test_no_feasible_station_is_a_readable_packing_error(vtail_g1: tuple[SizingOutput, SelectedBOM], tmp_path: Path,
+def test_no_feasible_station_is_a_readable_packing_error(vtail_hand: tuple[SizingOutput, SelectedBOM], tmp_path: Path,
                                                          monkeypatch: pytest.MonkeyPatch) -> None:
-    sizing, bom = vtail_g1
+    sizing, bom = vtail_hand
     _floor_pod(monkeypatch, sizing, UNBUILDABLE_POD_FACTOR)
     with pytest.raises(CADPackingError, match="no wing station produced a packable layout.*boom"):
         build.balance_design(sizing, bom, _synthetic_analyser(tmp_path))

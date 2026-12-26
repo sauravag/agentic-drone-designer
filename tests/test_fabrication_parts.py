@@ -469,19 +469,20 @@ def test_a_real_wing_rib_steps_at_the_dbox_web(dbox_stand_in_kit_inputs):
 
 # --------------------------------------------------------------------------------------- V-tail (Task 8) ---
 @pytest.fixture(scope="module")
-def vtail_layout(vtail_g1):
+def vtail_layout(vtail_g2):
+    """The built-up V-tail of saved g2_vtail at its balanced station (Task 13g: the built-up g1_vtail is retired)."""
     from tests.cad_helpers import _fitted_layout
 
-    return _fitted_layout(*vtail_g1, station=0.45, with_propeller=True)
+    return _fitted_layout(*vtail_g2, station=0.35, with_propeller=True)
 
 
-def test_vtail_panel_ribs_carry_their_panel_spar(vtail_g1, vtail_layout):
+def test_vtail_panel_ribs_carry_their_panel_spar(vtail_g2, vtail_layout):
     """Each V-tail panel has its own rib set (`VR-…` right, `VL-…` left, as the H-tail's `H{n}`), and its root rib is
     drilled for the panel's own strength-sized spar (R19)."""
     from src.schemas.fabrication import DEFAULT_FABRICATION as settings
 
     tail = load_airfoil(TAIL_AIRFOIL_NAME)
-    spars = tail_spar_tubes(vtail_g1[0], vtail_layout, tail, settings)
+    spars = tail_spar_tubes(vtail_g2[0], vtail_layout, tail, settings)
     assert set(spars) == {"vtail_pair"}
     by = ribs_by_label(tail_ribs(vtail_layout, tail, spars, settings))
     right = sorted(label for label in by if label.startswith("VR-") and label[3:].isdigit())

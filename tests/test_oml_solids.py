@@ -13,7 +13,9 @@ import pytest
 from src.tools.aero_cad.oml import load_oml
 from src.tools.aero_cad.placed import overlap_volume_m3
 
-REAL_OML_GZ: Final[Path] = Path(__file__).parent / "data" / "oml" / "g1_vtail_oml.step.gz"  # a Docker run's oml.step
+# An OpenVSP oml.step of g1_epp_hand at its gust rating and default wing station (Docker, 2026-12-26, Task 13g: it
+# replaced the retired g1_vtail's): pod 740 mm long, 106 mm across; wing from x = 0.222 m, 266 mm chord; V-tail from 0.660
+REAL_OML_GZ: Final[Path] = Path(__file__).parent / "data" / "oml" / "g1_epp_hand_oml.step.gz"
 ABOVE_POD: Final[tuple[float, float, float]] = (0.5, 0.0, 0.2)  # where the GPS sits: above the pod, below the fins
 INSIDE_POD: Final[tuple[float, float, float]] = (0.4, 0.0, 0.0)
 PROBE_M: Final[float] = 0.02
