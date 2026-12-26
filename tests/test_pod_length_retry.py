@@ -16,8 +16,6 @@ from src.schemas.fabrication import DEFAULT_FABRICATION as S  # noqa: E402
 from src.tools.aero_cad import build  # noqa: E402
 from src.tools.aero_cad.pod_length import (FULL_SECTION_END, POD_LENGTH_RETRIES, POD_LENGTH_RETRY_CAP,  # noqa: E402
                                            longer_pod_m, pod_length_ask)
-from src.tools.clearances import COMPONENT_GAP_M  # noqa: E402
-from src.tools.sizing.layouts import tail_boom_root_m  # noqa: E402
 from src.tools.as_built import closure  # noqa: E402
 from src.tools.as_built.closure import ClosedDesign  # noqa: E402
 from src.tools.database.matcher import select_bom  # noqa: E402
@@ -120,46 +118,11 @@ def test_a_centre_of_gravity_forward_of_the_band_everywhere_asks_for_none() -> N
     assert longer_pod_m([_design(0.30, 0.20, True), _design(0.40, 0.30, True)], POD) is None  # type: ignore[arg-type]
 
 
-# ------------------------------------------------------------- the third case: a slot behind the wing box ---
+# ----------------------------------------------------------- the battery behind the wing box: no longer pod ---
+# Task 13g removed the case that lengthened a pod for the battery's slot behind the box (its one user, g1_vtail, is
+# retired); the refusal of the CG-shortfall rule there stays. The 801 mm pod is the one g1_vtail flew, as a stand-in.
 VTAIL_POD = PodShape(POD.width_m, POD.height_m, POD.corner_radius_m, 0.801, POD.nose_length_m)
 BEHIND_M = 0.100  # the battery's front behind the wing's leading edge: past the spar, at the wing box's aft former
-
-
-def _vtail_like(length_m: float = VTAIL_POD.length_m) -> list[SimpleNamespace]:
-    """g1_vtail on 801 mm (OpenVSP, 2026-12-26): too far aft at 0.35 and 0.40 with the battery behind the wing box,
-    no slot at 0.45 and 0.50, balanced at 0.55 without a kit."""
-    return [_design(0.35, -0.137, True, length_m=length_m, behind_m=BEHIND_M),
-            _design(0.40, -0.017, True, length_m=length_m, behind_m=BEHIND_M),
-            _design(0.55, 0.123, refusal=KitUnavailable("BM-C1 crossed"), length_m=length_m, behind_m=BEHIND_M)]
-
-
-def _slot_length_m(station: float, slot_m: float) -> float:
-    """The pod length at which the tail boom's start (`tail_boom_root_m`, 0.80 x L less the mount) is `slot_m` behind
-    the wing's leading edge at `station`."""
-    mount_m = FULL_SECTION_END * VTAIL_POD.length_m - tail_boom_root_m(VTAIL_POD)
-    return (slot_m + mount_m) / (FULL_SECTION_END - station)
-
-
-def test_a_battery_behind_the_box_with_no_slot_where_it_would_balance_gets_the_slot_length() -> None:
-    # Arrange
-    designs = _vtail_like()
-    # Act
-    found = longer_pod_m(designs, VTAIL_POD, no_slot=(0.45, 0.50))  # type: ignore[arg-type]
-    # Assert: the margin climbs 2.4 per unit of station, so it reaches the band's minimum at 0.40 + 0.097 / 2.4; the
-    # battery needs its front's place behind the leading edge, its length and a component gap before the boom
-    balances_at = 0.40 + (BAND.minimum + 0.017) / ((-0.017 + 0.137) / 0.05)
-    slot = BEHIND_M + BATTERY_LONG_M + COMPONENT_GAP_M
-    assert found is not None and found[0] == pytest.approx(_slot_length_m(balances_at, slot))
-    assert found[1].startswith(f"pod lengthened from 801 to {found[0] * 1e3:.0f} mm: the battery needs room behind "
-                               "the wing box at the station where the aircraft balances"), found[1]
-
-
-def test_the_slot_length_is_capped_too() -> None:
-    designs = [_design(0.45, -0.20, True, length_m=0.801, behind_m=BEHIND_M),
-               _design(0.50, -0.10, True, length_m=0.801, behind_m=BEHIND_M)]
-    found = longer_pod_m(designs, VTAIL_POD, no_slot=(0.55, 0.60))  # type: ignore[arg-type]
-    assert found is not None and found[0] == pytest.approx(POD_LENGTH_RETRY_CAP * 0.801)
-    assert "(the most, x1.25)" in found[1]
 
 
 def test_a_battery_behind_the_box_with_a_slot_everywhere_is_not_lengthened_and_says_why() -> None:
@@ -173,7 +136,7 @@ def test_a_battery_behind_the_box_with_a_slot_everywhere_is_not_lengthened_and_s
 
 def test_a_battery_ahead_of_the_box_still_gets_the_shortfall_rule() -> None:
     designs = [_design(0.35, -0.137, True, length_m=0.801), _design(0.40, -0.017, True, length_m=0.801)]
-    found = longer_pod_m(designs, VTAIL_POD, no_slot=(0.45, 0.50))  # type: ignore[arg-type]
+    found = longer_pod_m(designs, VTAIL_POD)  # type: ignore[arg-type]
     assert found is not None and "brings it there from" in found[1] and "room behind" not in found[1]
 
 
@@ -324,24 +287,6 @@ def test_a_cad_re_run_on_the_longer_pod_keeps_the_note_of_the_cad_that_lengthene
     assert f"Pod length: {note}" in pipeline.design_warnings(g1[0], None, cad)
 
 
-def test_a_search_with_the_battery_behind_the_box_gets_the_slot_length_not_the_shortfalls(
-        monkeypatch: pytest.MonkeyPatch) -> None:
-    # Arrange: on the short pod the margin climbs 2.4 per station behind the box and 0.45-0.50 have no slot; on a pod
-    # long enough for the slot, 0.45 balances with its kit
-    def pack(station: float, length: float) -> SimpleNamespace:
-        if length > 0.85 and 0.44 <= station <= 0.46:
-            return _design(station, BAND.target, True, length_m=length, behind_m=BEHIND_M)
-        if 0.43 < station < 0.53:
-            raise build.PackingSlotError("no free fuselage slots for the battery and avionics bay")
-        margin = -0.017 + 2.4 * (station - 0.40) if station < 0.43 else 0.6
-        return _design(station, margin, True, length_m=length, behind_m=BEHIND_M)
-    # Act
-    design, packed = _search(monkeypatch, KIT_GROUP, pack, pod=VTAIL_POD)
-    # Assert
-    assert design.packing.kit is not None and design.packing.is_balanced
-    assert design.pod_length_note is not None and "room behind the wing box" in design.pod_length_note
-
-
 def test_a_search_whose_battery_is_behind_the_box_with_a_slot_everywhere_runs_once_and_says_why(
         monkeypatch: pytest.MonkeyPatch) -> None:
     design, packed = _search(monkeypatch, KIT_GROUP,
@@ -352,8 +297,9 @@ def test_a_search_whose_battery_is_behind_the_box_with_a_slot_everywhere_runs_on
 
 
 def test_a_jump_whose_midpoint_has_no_slot_is_searched_between_it_and_the_ends(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Arrange: g1_vtail on its longer pod: 0.40 too far aft, 0.45 no slot, 0.50 far too far forward (the battery ahead
-    # of the box); between 0.40 and 0.45 the battery still has its slot and the margin climbs into the band
+    # Arrange (stand-in numbers of the retired g1_vtail on its longer pod): 0.40 too far aft, 0.45 no slot, 0.50 far
+    # too far forward (the battery ahead of the box); between 0.40 and 0.45 the battery still has its slot and the
+    # margin climbs into the band
     bay = SimpleNamespace(name="avionics bay", mass_kg=0.2, x_min=0.25, x_max=0.30, is_internal=True,
                           center_m=(0.275, 0.0, 0.0))
 

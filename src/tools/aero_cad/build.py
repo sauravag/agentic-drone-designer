@@ -145,7 +145,6 @@ class _Search:
         self.first_balanced_at: int = 0  # evaluations made when it was found
         self.reasons: dict[str, str] = {}  # last infeasibility message per exception type
         self.without_oml: tuple[float, ...] = ()  # stations with no solid OML, the retry beside them included
-        self.no_slot: tuple[float, ...] = ()  # stations with no slot for the battery and the avionics bay
 
     @property
     def budget_left(self) -> bool:
@@ -174,8 +173,6 @@ class _Search:
         logger.info("[Tool] build_aero_cad evaluation %d: wing station %.3f -> %s", n, station, exc)
         self.evaluated[station] = None
         self.reasons[type(exc).__name__] = str(exc)
-        if isinstance(exc, PackingSlotError):
-            self.no_slot = (*self.no_slot, station)
 
     def _layout(self, station: float) -> AircraftLayout:
         """The layout at `station` with the BOM's propeller where the packing puts it (`components.with_bom_propeller`:
@@ -437,7 +434,7 @@ def _on_a_longer_pod(first: _Search, best: BalancedDesign,
     """The search run again on the pod `pod_length.longer_pod_m` asks for (POD_LENGTH_RETRIES: once): its design when
     it does better, else `best`, with the note that says which; (best, its search, evaluations, note). Every
     evaluation of both searches counts; a design of the second is numbered after the first's."""
-    asked = pod_length_ask(tuple(first.evaluated.values()), first.kit_pod, first.no_slot)
+    asked = pod_length_ask(tuple(first.evaluated.values()), first.kit_pod)
     total = len(first.evaluated)
     if asked.length_m is None or asked.reason is None:  # none asked; a reason says why not
         return best, first, total, asked.reason

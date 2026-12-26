@@ -8,16 +8,12 @@ runs again. The arm is not touched. How much (`longer_pod_m`):
   (`flat_box.WingBoxOffSection`), the length at which the box ends where the full section ends, at the foremost such
   station: the box's end behind the root's leading edge / (FULL_SECTION_END - station), the wing's leading edge standing
   at the station's share of the pod's length;
-- else, where the battery stands behind the wing box at the station nearest the band from aft and the stations behind it
-  have no slot for it (the controller's ruling of 2026-12-26, from g1_vtail), the length at which its slot behind the
-  box reaches the tail boom's start (`layouts.tail_boom_root_m`) at the station where the margin, climbing as it climbs
-  between the two nearest such stations, reaches the band's minimum: the battery needs its place behind the leading
-  edge, its length and a component gap there. Behind the box, the battery's forward stop is the box's aft former,
-  which moves with the wing, so the CG shortfall below cannot help, and a design with a slot everywhere is not
-  lengthened (its note says so);
 - else, where the centre of gravity stands behind the static margin's band at some station, the length that brings it
   to the band's target at the station nearest the band: that CG shortfall x the total mass / the battery's mass, the
-  battery moving forward by that much relative to the wing;
+  battery moving forward by that much relative to the wing; but not where the battery stands behind the wing box at
+  that station: there its forward stop is the box's aft former, which moves with the wing, so a longer pod cannot move
+  it forward relative to the wing (its note says so). (Task 13g removed the case that lengthened such a pod for the
+  battery's slot behind the box: its one user was the retired g1_vtail.)
 at most POD_LENGTH_RETRY_CAP x the kit pod search's own length. A pod as long as that already, or a design whose
 centre of gravity is ahead of the band wherever it was searched, gets none: a longer pod moves the wing aft of the
 nose's parts, which cures a centre of gravity too far aft only.
@@ -27,11 +23,10 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Optional, Sequence
 
-from src.tools.clearances import COMPONENT_GAP_M
 from src.tools.electrical.placement import BATTERY_NAME
 from src.tools.fabrication.flat_box import WingBoxOffSection
 from src.tools.fabrication.kit_pod import POD_DIAMETER_TOLERANCE_M
-from src.tools.sizing.layouts import SPAR_CHORD_STATION, tail_boom_root_m
+from src.tools.sizing.layouts import SPAR_CHORD_STATION
 from src.tools.sizing.pod_shape import POD_PROFILE, PodShape
 from src.units import MM_PER_M
 
@@ -107,45 +102,6 @@ def _is_behind_the_box(design: "BalancedDesign") -> bool:
     return battery is not None and battery.center_m[0] > wing.x_le_root_m + SPAR_CHORD_STATION * wing.root_chord_m
 
 
-def _behind_below_band(designs: Sequence["BalancedDesign"]) -> list["BalancedDesign"]:
-    return sorted((d for d in designs if d.packing.static_margin < d.packing.band.minimum and _is_behind_the_box(d)),
-                  key=lambda d: d.layout.wing_station)
-
-
-def _balances_at(designs: Sequence["BalancedDesign"]) -> Optional[float]:
-    """The station where the margin reaches the band's minimum, climbing as it climbs between the two aftmost stations
-    too far aft with the battery behind the box; None without two such stations or with a margin that does not climb."""
-    below = _behind_below_band(designs)
-    if len(below) < 2:
-        return None
-    (a, b) = below[-2:]
-    slope = (b.packing.static_margin - a.packing.static_margin) / (b.layout.wing_station - a.layout.wing_station)
-    if slope <= 0.0:
-        return None
-    return b.layout.wing_station + (b.packing.band.minimum - b.packing.static_margin) / slope
-
-
-def _for_the_slot(designs: Sequence["BalancedDesign"], no_slot: Sequence[float]) -> Optional[tuple[float, str]]:
-    """The length at which the battery's slot behind the wing box reaches the tail boom's start where the aircraft
-    balances, when the stations between the nearest one too far aft and the next one packed had no slot."""
-    below, station = _behind_below_band(designs), _balances_at(designs)
-    if not below or station is None:
-        return None
-    last = below[-1]
-    after = min((d.layout.wing_station for d in designs if d.layout.wing_station > last.layout.wing_station),
-                default=1.0)
-    if not any(last.layout.wing_station < s < after for s in no_slot) or station >= after:
-        return None
-    battery = next(part for part in last.packing.components if part.name == BATTERY_NAME)
-    slot_m = battery.x_max - last.layout.wing.x_le_root_m + COMPONENT_GAP_M  # its place, length and gap to the boom
-    pod = last.layout.pod
-    mount_m = FULL_SECTION_END * pod.length_m - tail_boom_root_m(pod)  # the boom's start ahead of the section's end
-    why = ("the battery needs room behind the wing box at the station where the aircraft balances: about "
-           f"{station:.3f}, where it needs {slot_m * MM_PER_M:.0f} mm behind the wing's leading edge before the tail "
-           "boom starts")
-    return (slot_m + mount_m) / (FULL_SECTION_END - station), why
-
-
 def _lengthened(found: tuple[float, str], now_m: float, cap_m: float) -> Optional[PodLengthAsk]:
     length_m = min(found[0], cap_m)
     if length_m <= now_m + POD_DIAMETER_TOLERANCE_M:
@@ -155,18 +111,16 @@ def _lengthened(found: tuple[float, str], now_m: float, cap_m: float) -> Optiona
                                   f"{capped}: {found[1]}")
 
 
-def pod_length_ask(search: Sequence[Optional["BalancedDesign"]], pod: PodShape,
-                   no_slot: Sequence[float] = ()) -> PodLengthAsk:
+def pod_length_ask(search: Sequence[Optional["BalancedDesign"]], pod: PodShape) -> PodLengthAsk:
     """The pod length the search's designs ask for, and why (module docstring); none when a station balances and
     builds its kit, when no case asks for a longer pod, or when the pod is as long as POD_LENGTH_RETRY_CAP x `pod`'s
-    (the kit pod search's own) already. `search`: the designs of every station searched (None where none was packed);
-    `no_slot`: the stations that had no slot for the battery and the avionics bay."""
+    (the kit pod search's own) already. `search`: the designs of every station searched (None where none was packed)."""
     designs = [design for design in search if design is not None]
     if not designs or any(d.packing.is_balanced and d.packing.kit is not None for d in designs):
         return PodLengthAsk()
     now_m = max(design.layout.fuselage_length_m for design in designs)
     cap_m = POD_LENGTH_RETRY_CAP * pod.length_m
-    found = _for_the_wing_box(designs) or _for_the_slot(designs, no_slot)
+    found = _for_the_wing_box(designs)
     if found is not None:
         return _lengthened(found, now_m, cap_m) or PodLengthAsk()
     behind = [d for d in designs if d.packing.static_margin < d.packing.band.minimum]
@@ -178,10 +132,9 @@ def pod_length_ask(search: Sequence[Optional["BalancedDesign"]], pod: PodShape,
     return PodLengthAsk() if found is None else (_lengthened(found, now_m, cap_m) or PodLengthAsk())
 
 
-def longer_pod_m(search: Sequence[Optional["BalancedDesign"]], pod: PodShape,
-                 no_slot: Sequence[float] = ()) -> Optional[tuple[float, str]]:
+def longer_pod_m(search: Sequence[Optional["BalancedDesign"]], pod: PodShape) -> Optional[tuple[float, str]]:
     """`pod_length_ask` as (the length, its reason); None when it asks for none."""
-    ask = pod_length_ask(search, pod, no_slot)
+    ask = pod_length_ask(search, pod)
     return None if ask.length_m is None or ask.reason is None else (ask.length_m, ask.reason)
 
 
