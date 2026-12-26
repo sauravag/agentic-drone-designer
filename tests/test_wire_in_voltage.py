@@ -88,7 +88,7 @@ def test_a_flat_design_ranks_its_voltages_on_the_pack_it_will_buy(monkeypatch: p
 
     def bought_kg(match: PropulsionMatch) -> float:
         return match.propulsion_mass_kg + _bought_pack_kg(match) + last.wiring_kg(match)
-    totals = {series: bought_kg(_by_series(last, series)) for series in (3, 4, 6)}
+    totals = {series: bought_kg(_by_series(last, series)) for series in last.offered_series}  # the user's rule's
     assert bought_kg(sizing.propulsion_match) == pytest.approx(min(totals.values()), abs=1e-9), totals
     assert getattr(last, "storage_as_bought", False)
 

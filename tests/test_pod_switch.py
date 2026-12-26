@@ -112,7 +112,7 @@ def test_a_design_that_closes_only_with_a_round_pod_keeps_it_and_says_so(monkeyp
     real = mission_solver._size_on
 
     def only_round(*args: object) -> object:
-        if args[-1]:
+        if args[7]:  # is_flat (`_size_on`'s eighth argument; the pack pin follows it)
             raise mission_solver.SizingDivergenceError("no box holds the pack")
         return real(*args)
     monkeypatch.setattr(mission_solver, "_size_on", only_round)
@@ -243,7 +243,7 @@ def test_the_wraps_width_reaches_sizing_and_stays_the_wraps(closed: dict[str, Cl
     assert growth.mass_kg > 0.0 < growth.cd0_delta
 
 
-@pytest.mark.parametrize("case", CYCLING_VTAIL)
+@pytest.mark.parametrize("case", WHEELED)  # g1_vtail settles since Task 13e (its pin holds)
 def test_a_design_whose_battery_sets_the_width_has_no_growth(case: str, closed: dict[str, ClosedDesign]) -> None:
     s = closed[case].sizing
     assert s.overwrap_pod_growth is None and s.contents_pod_width_m == pytest.approx(built_pod(s).width_m)

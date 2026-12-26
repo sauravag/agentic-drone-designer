@@ -318,7 +318,7 @@ def test_size_from_cad_reports_the_resized_design_without_a_kit_past_the_group_2
     """Final review I2 / K-71: a re-size past the Group 2 kit cap is the honest design: it is reported as re-sized
     (its own group), with no kit (structure: model estimate), never as the first design with its kit."""
     over = vtail_closed.sizing.model_copy(update={"mtow_kg": GROUP2_UPPER_KG + 0.25, "dod_group": 3})
-    monkeypatch.setattr(closure, "size_aircraft", lambda *_: over)
+    monkeypatch.setattr(closure, "size_aircraft", lambda *_a, **_k: over)
     assert vtail_closed.built is not None
     resized = size_from_cad(G1_VTAIL_PUSHER_FW, ROOT_AT_THE_LEVERS_END, A, S, db, _moved_ledger(vtail_closed),
                             _host_pod(vtail_closed))
