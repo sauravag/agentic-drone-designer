@@ -50,7 +50,8 @@ KNOCK_DOWN: Final[float] = 0.8
 KNOCK_DOWN_BASIS: Final[str] = (
     "stand-in, 2026-12-26: the strip's least flexural strength is taken at 0.8 where it leaves its clamp, for the "
     "pressure of the clamp's edge on its faces and a glue line between strips; no hole is drilled in it. No source for "
-    "the figure")
+    "the figure: searched 2026-12-26 (Important 4) for a clamped-bearing or environmental knock-down of unidirectional "
+    "carbon (CMH-17 volumes, NIAR qualification reports, the supplier's notes); none read gives one")
 LEAF_ALLOW_PA: Final[float] = LEAF_FLEX_MIN_PA * KNOCK_DOWN / ULTIMATE
 STRIPS_IN: Final[tuple[tuple[float, float], ...]] = (
     (0.019, 0.118), (0.040, 0.166), (0.057, 0.177), (0.070, 0.437), (0.092, 0.220), (0.125, 0.325), (0.125, 0.500))
@@ -103,7 +104,11 @@ EDGE_BASIS: Final[str] = (
     "a bound, not a measurement: the leaf's edge is counted as a cylinder across the stream on its thickness, 1.2 "
     "(Wieselsberger, NACA TN 84). No figure was read for a flat strip with rounded edges at a Reynolds number on its "
     "thickness of about 1,000 to 5,000. NACA TN 3038 (Delany and Sorensen, November 1953, read 2026-12-25), table I, "
-    "gives 0.4 on the thickness for a 2:1 rectangle with fully rounded corners at Re 1e5: out of range, not used")
+    "gives 0.4 on the thickness for a 2:1 rectangle with fully rounded corners at Re 1e5: out of range, not used. "
+    "Searched again 2026-12-26 (Important 3): rounded-edge flat plates and streamline wires at low Reynolds number "
+    "(NACA TN 480, Jacobs 1933, streamline wires; NACA Report 311, strut forms; Hoerner's Fluid-Dynamic Drag, not "
+    "readable online; UIUC low-speed airfoil data for a thin lenticular section was not found at a chord Reynolds "
+    "number of 2e4 to 4e4). None read covers a strip at a few thousand on its thickness: the bound stays")
 BLASIUS: Final[float] = 1.328
 FRICTION_BASIS: Final[str] = (
     "Blasius' laminar flat plate, Cf = 1.328 / sqrt(Re on the chord), on both faces, the leaf's width as its chord: "

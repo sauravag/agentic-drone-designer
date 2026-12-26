@@ -44,7 +44,7 @@ def test_the_landing_is_23_473_with_lift_and_the_leaf_holds_ultimate_over_1_5() 
 
 def test_the_carbon_is_the_stocked_strip_and_its_least_strength() -> None:
     assert "Rock West" in ml.LEAF_BASIS and "1.83 GPa" in ml.LEAF_BASIS and "minimum" in ml.LEAF_BASIS
-    assert "reference" in ml.LEAF_BASIS and "stand-in" in ml.KNOCK_DOWN_BASIS
+    assert "reference" in ml.LEAF_BASIS and "stand-in" in ml.KNOCK_DOWN_BASIS and "searched 2026-12-26" in ml.KNOCK_DOWN_BASIS
     assert "Easy Composites" in ml.LEAF_STOCK_BASIS  # what was read there and why it is not used
     leaf = ml.main_leaf(0.16, 0.12, 3.65, 15.0, 0.2)
     thick, strip = ml.STRIPS_M[leaf.strip]
@@ -134,7 +134,7 @@ def test_the_leaves_drag_is_the_edge_bound_and_both_faces_friction() -> None:
     edge = 1.2 * leaf.thick_m * leaf.long_m
     friction = 2.0 * 1.328 / math.sqrt(per_m * leaf.wide_m) * leaf.wide_m * leaf.long_m
     assert term.area_m2 == pytest.approx(2.0 * (edge + friction))
-    assert "bound" in ml.EDGE_BASIS and "TN 3038" in ml.EDGE_BASIS
+    assert "bound" in ml.EDGE_BASIS and "TN 3038" in ml.EDGE_BASIS and "Searched again 2026-12-26" in ml.EDGE_BASIS
 
 
 def test_a_pusher_with_tall_legs_stands_within_the_overturn_limit() -> None:
