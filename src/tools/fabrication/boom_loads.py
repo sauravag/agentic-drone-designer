@@ -27,6 +27,7 @@ from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR
 from src.tools.fabrication.nose_loads import MotorLoads, motor_loads, nose_loads
 from src.tools.fabrication.tail_boom import tail_boom_loads, tail_boom_push_n, tail_panel_count
+from src.tools.sizing.layouts import layout_spec
 from src.tools.gear import LEG_GIVE_M, GearGeometry, GearInputs, PropellerDisc, landing_gear
 from src.units import G0
 
@@ -179,8 +180,9 @@ def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[m
     points = [("the end of the tail boom", boom.x_end_m, boom.z_m - 0.5 * boom_od_m)]
     points += [("the propeller", prop.x_m, prop.z_m - 0.5 * prop.diameter_m)] if prop.is_pusher else []
 
-    def angles(give_m: float) -> list[tuple[float, str]]:
-        return [(math.degrees(math.atan2(z - main.z_m - give_m, x - main.x_m)), what) for what, x, z in points]
+    def angles(give_m: float, near: Sequence[tuple[str, float, float]]) -> list[tuple[float, str]]:
+        return [(math.degrees(math.atan2(z - main.z_m - give_m, x - main.x_m)), what) for what, x, z in near]
     sag = 0.0 if gear.main_leaf is None else gear.main_leaf.sag_m
-    standing = angles(sag)
-    return TailStrike(*min(standing), standing[0][0], min(angles(gear.main_give_m))[0], gear.main_give_m)
+    standing = angles(sag, points)
+    landing = points[:1] if layout_spec(sizing.airframe_layout).tail in ("v", "inverted_v") else points  # VTAIL_FOLDING
+    return TailStrike(*min(standing), standing[0][0], min(angles(gear.main_give_m, landing))[0], gear.main_give_m)

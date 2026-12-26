@@ -18,11 +18,17 @@ from src.tools.fabrication.kit import BoughtPart, Kit
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.slider_mounts import MountReport
+from src.tools.sizing.layouts import layout_spec
 from src.tools.gear import NOSE_LEG_TRAVEL_M, ROLL_CLEAR_DEG, GearGeometry, main_static_n
 from src.units import MM_PER_M
 
 LABEL: Final[str] = "main legs"
 SKID_LABEL: Final[str] = "tail skid"
+SPARES_LABEL: Final[str] = "spare propellers"
+VTAIL_PROP_NOTE: Final[str] = (
+    "Propeller: on this V-tail it is a folding propeller, and in a landing it may touch the ground and break: the "
+    "propeller is a consumable, so keep the two spares on the parts list. At take-off it is running and must not "
+    "touch: do not rotate further than the sheet says")
 SKID_KG: Final[float] = 0.002  # stand-in: a strip of the kit's plywood, 40 x 10 x 3 mm, and its glue
 SKID_SIZE_M: Final[tuple[float, float, float]] = (0.040, 0.010, 0.003)
 CAMERA_DOWN: Final[str] = "the camera's underside in a landing, the main legs at their give and the nose leg all in"
@@ -131,5 +137,10 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
         under = (boom.x_end_m - 0.5 * SKID_SIZE_M[0], 0.0, boom.z_m - 0.5 * boom.diameter_m - 0.5 * SKID_SIZE_M[2])
         extras += [BoughtPart(SKID_LABEL, SKID_KG, under, SKID_SIZE_M,
                               "tail skid: a strip of the kit's 3 mm plywood, 40 x 10 mm, glued under the boom's end")]
+    notes = [_note(leaf, gear)]
+    if layout_spec(sizing.airframe_layout).tail in ("v", "inverted_v"):  # `propulsion_loop.VTAIL_FOLDING_BASIS`
+        extras += [BoughtPart(SPARES_LABEL, 0.0, (layout.propeller.x_m, 0.0, layout.propeller.z_m), (0.0, 0.0, 0.0),
+                              "spare propellers: two more of the folding propeller on this list")]
+        notes += [VTAIL_PROP_NOTE]
     return dataclasses.replace(kit, extras=(*kit.extras, *extras), main_legs=MountReport(found, tuple(faults)),
-                               notes=(_note(leaf, gear), *kit.notes))
+                               notes=(*notes, *kit.notes))
