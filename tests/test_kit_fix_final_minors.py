@@ -55,7 +55,8 @@ def test_the_structure_note_states_the_budget_of_its_own_wing_material() -> None
     from src.schemas.requirements import BUILT_UP_WING, EPP_WING
 
     def note(wing_material: str) -> str:
-        state = SimpleNamespace(sizing=SimpleNamespace(wing_material=wing_material), refusal="test", pod_cap_m=None)
+        sizing = SimpleNamespace(wing_material=wing_material, pod=None, fuselage_diameter_m=0.1, fuselage_length_m=0.7)
+        state = SimpleNamespace(sizing=sizing, refusal="test", pod_cap_m=None)  # a round pod's budget
         return closure._structure_note(state, None, 3)  # type: ignore[arg-type]
 
     assert note(EPP_WING).endswith("= 2184 sizings")

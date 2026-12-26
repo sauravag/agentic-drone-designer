@@ -310,8 +310,9 @@ def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int
                          flat=not sized_pod(state.sizing).is_round)
     if built is None or state.pod_cap_m is None:
         return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget}"
-    return (f"structure: kit built at the default wing station; pod {built.pod_anchor_m * MM_PER_M:.1f} mm sized/COTS "
-            f"-> {built.pod.width_m * MM_PER_M:.1f} mm built (cap {MAX_POD_GROWTH:g}x max(COTS-fit, anchor) = "
+    kit, made = ("kit built", "built") if state.refusal is None else ("kit cut but not ready", "cut")
+    return (f"structure: {kit} at the default wing station; pod {built.pod_anchor_m * MM_PER_M:.1f} mm sized/COTS "
+            f"-> {built.pod.width_m * MM_PER_M:.1f} mm {made} (cap {MAX_POD_GROWTH:g}x max(COTS-fit, anchor) = "
             f"{state.pod_cap_m * MM_PER_M:.1f} mm); {passes} closure pass(es); {budget}")
 
 
