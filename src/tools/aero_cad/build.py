@@ -313,6 +313,25 @@ def _seen(search: _Search, station: float) -> bool:
     return round(station, STATION_DECIMALS) in search.evaluated
 
 
+def _untried_in(search: _Search, jump: tuple[BalancedDesign, BalancedDesign]) -> Optional[float]:
+    """The next station to bisect a jump at: its midpoint; where that had no packable slot, the midpoint of the half
+    beside the end nearer the target, and so on, no narrower than JUMP_MIN_WIDTH (g1_vtail, Task 13b: 0.40 too far aft
+    with the battery behind the wing box, 0.475 no slot, 0.55 far too far forward, and the band between 0.40 and
+    0.44). None when that point was packed already, or the half is too narrow."""
+    (a, b) = jump
+    def error(design: BalancedDesign) -> float:
+        return abs(design.packing.static_margin - design.packing.band.target)
+    near_a = error(a) <= error(b)
+    lo, hi = a.layout.wing_station, b.layout.wing_station
+    mid = 0.5 * (lo + hi)
+    while _seen(search, mid):
+        if search.evaluated[round(mid, STATION_DECIMALS)] is not None or hi - lo < 2.0 * JUMP_MIN_WIDTH:
+            return None
+        lo, hi = (lo, mid) if near_a else (mid, hi)
+        mid = 0.5 * (lo + hi)
+    return mid
+
+
 def _refine(search: _Search, is_final: bool = False) -> None:
     """Secant (regula falsi) inside same-configuration brackets, until balanced or out of budget. Two kinds of bracket
     wait for the final, post-scan refine (`is_final`), so that the scan's budget is never spent on them: one with an end
@@ -326,8 +345,8 @@ def _refine(search: _Search, is_final: bool = False) -> None:
             jump = _jump(search) if jumps_left > 0 else None
             if jump is None:
                 return
-            mid: float = 0.5 * (jump[0].layout.wing_station + jump[1].layout.wing_station)
-            if _seen(search, mid):  # the midpoint had no packable slot: no progress possible here
+            mid = _untried_in(search, jump)
+            if mid is None:  # every point bisection would try had no packable slot: no progress possible here
                 return
             jumps_left -= 1
             search.evaluate(mid)

@@ -349,3 +349,25 @@ def test_a_search_whose_battery_is_behind_the_box_with_a_slot_everywhere_runs_on
                                                              behind_m=BEHIND_M), pod=VTAIL_POD)
     assert len(_lengths(packed)) == 1 and design.pod_length_note is not None
     assert design.pod_length_note.startswith("pod kept at 801 mm: the battery stands behind the wing box")
+
+
+def test_a_jump_whose_midpoint_has_no_slot_is_searched_between_it_and_the_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange: g1_vtail on its longer pod: 0.40 too far aft, 0.45 no slot, 0.50 far too far forward (the battery ahead
+    # of the box); between 0.40 and 0.45 the battery still has its slot and the margin climbs into the band
+    bay = SimpleNamespace(name="avionics bay", mass_kg=0.2, x_min=0.25, x_max=0.30, is_internal=True,
+                          center_m=(0.275, 0.0, 0.0))
+
+    def pack(station: float, length: float) -> SimpleNamespace:
+        if 0.442 < station < 0.53:
+            raise build.PackingSlotError("no free fuselage slots for the battery and avionics bay")
+        if station < 0.45:  # the battery behind the box, behind the bay
+            found = _design(station, 0.032 + 2.2 * (station - 0.40), True, length_m=length, behind_m=BEHIND_M)
+        else:  # the battery ahead of the box, ahead of the bay: another packing configuration
+            found = _design(station, 0.684, True, length_m=length)
+        found.packing.components = (*found.packing.components, bay)
+        return found
+    # Act
+    design, packed = _search(monkeypatch, KIT_GROUP, pack, pod=VTAIL_POD)
+    # Assert: found between 0.40 and 0.45, on the pod it was given
+    assert design.packing.is_balanced and 0.40 < design.layout.wing_station < 0.45, design.layout.wing_station
+    assert _lengths(packed) == [VTAIL_POD.length_m]
