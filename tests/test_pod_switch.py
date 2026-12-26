@@ -46,8 +46,7 @@ BELLY: Final[tuple[str, ...]] = ("g1_epp_hand", "g1_hand")
 NEW_FIELDS: Final[tuple[str, ...]] = ("pod", "built_pod", "battery_box_m", "avionics_lanes", "wing_joint",
                                       "tail_arm_chords", "tail_boom_od_m", "tail_boom_id_m", "contents_pod_width_m")
 ROOT: Final[dict[str, float]] = LEVER_END_KNOBS["g1"]
-CYCLING_VTAIL: Final[list] = ["g1", pytest.param("g1_vtail", marks=pytest.mark.xfail(strict=True, reason=(
-    "its packs take turns, 6S4P at 3.94 kg and 6S5P at 4.03 kg: it reports one state's sizing (fix round 2)")))]
+PIN_RAISED: Final[str] = "raised to 6S6P"
 JOINT: Final[WingJoint] = WingJoint(0.024, 0.112, 0.003, 0.010)
 FLAT: Final[PodShape] = PodShape.flat(0.112, 0.103, 0.725, NOSE_LENGTH_M)
 
@@ -67,8 +66,15 @@ def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def closed(db: Path) -> dict[str, ClosedDesign]:
-    """Both where the critic's capacity levers end, on a root 6 % thicker (their kits: `test_both_wheeled_kits_...`)."""
+    """Both where the critic's capacity levers end, on a root 6 % thicker (g1's kit: `test_g1s_kit_is_ready_...`)."""
     return {case: size_as_built(CASES[case], ROOT, A, S, db) for case in WHEELED}
+
+
+@pytest.fixture(scope="module")
+def settled(closed: dict[str, ClosedDesign], db: Path) -> dict[str, ClosedDesign]:
+    """Each on the user's path: g1 at the levers' end, g1_vtail at the default root, which the closure steps itself
+    (Task 13e). At x1.06 g1_vtail's every kit fails the nose firewall, which no pod cures (`test_g1_vtail_at_...`)."""
+    return {"g1": closed["g1"], "g1_vtail": size_as_built(CASES["g1_vtail"], {}, A, S, db)}
 
 
 # --------------------------------------------------------------------------------------------- who switches ---
@@ -207,10 +213,10 @@ def test_a_pack_no_box_can_hold_reaches_the_user_as_a_design_error() -> None:
 
 
 # ---------------------------------------------------------------------------------------- sizing and the kit ---
-@pytest.mark.parametrize("case", CYCLING_VTAIL)
-def test_sizing_and_the_kit_agree_on_battery_pod_joint_and_tube(case: str, closed: dict[str, ClosedDesign],
+@pytest.mark.parametrize("case", WHEELED)
+def test_sizing_and_the_kit_agree_on_battery_pod_joint_and_tube(case: str, settled: dict[str, ClosedDesign],
                                                                 db: Path) -> None:
-    design = closed[case]
+    design = settled[case]
     s, pack = design.sizing, design.bom.battery
     assert s.structure_source == "kit", design.notes[0]
     assert (pack.length_m, pack.width_m, pack.height_m) == s.battery_box_m
@@ -244,20 +250,40 @@ def test_the_wraps_width_reaches_sizing_and_stays_the_wraps(closed: dict[str, Cl
     assert growth.mass_kg > 0.0 < growth.cd0_delta
 
 
-@pytest.mark.parametrize("case", WHEELED)  # g1_vtail settles since Task 13e (its pin holds)
+@pytest.mark.parametrize("case", WHEELED)  # at the levers' end (at the default root g1_vtail's width is its wrap's)
 def test_a_design_whose_battery_sets_the_width_has_no_growth(case: str, closed: dict[str, ClosedDesign]) -> None:
     s = closed[case].sizing
     assert s.overwrap_pod_growth is None and s.contents_pod_width_m == pytest.approx(built_pod(s).width_m)
 
 
+def _is_ready(design: ClosedDesign) -> bool:
+    return not any("not ready" in note or note.startswith("No kit") for note in design.warning_notes)
+
+
+def test_g1s_kit_is_ready_at_the_levers_end(closed: dict[str, ClosedDesign]) -> None:
+    assert _is_ready(closed["g1"]), closed["g1"].warning_notes
+
+
+def test_g1_vtails_kit_is_ready_at_the_default_root(settled: dict[str, ClosedDesign]) -> None:
+    """The user's path since the closure steps the root itself (Task 13e fix round 2, ruling 3(b))."""
+    design = settled["g1_vtail"]
+    assert design.sizing.structure_source == "kit" and _is_ready(design), (design.notes[0], design.warning_notes)
+
+
+def test_g1_vtail_at_the_levers_end_is_not_called_ready(closed: dict[str, ClosedDesign]) -> None:
+    """At x1.06 every kit of g1_vtail fails the nose firewall (1.01 to 1.11 times its limit), which no pod cures. Under
+    its pin the pack only gains strings (fix round 2): it settles on 6S6P, on a kit that is booked as cut but not ready,
+    and the run says so, naming the firewall, and says the pin was raised."""
+    design = closed["g1_vtail"]
+    assert not _is_ready(design) and any("firewall" in note for note in design.warning_notes), design.warning_notes
+    assert any(note.startswith(closure.FLAT_KIT_NOT_READY) for note in design.warning_notes), design.warning_notes
+    assert any(PIN_RAISED in note for note in design.notes), design.notes
+    assert design.pack_pin is not None and design.bom.battery.parallel == design.pack_pin[2]
+
+
 @pytest.mark.parametrize("case", WHEELED)
-def test_both_wheeled_kits_are_ready_at_the_levers_end(case: str, closed: dict[str, ClosedDesign]) -> None:
-    assert not any("not ready" in note or note.startswith("No kit") for note in closed[case].warning_notes)
-
-
-@pytest.mark.parametrize("case", CYCLING_VTAIL)
-def test_both_wheeled_closures_settle_on_their_kits(case: str, closed: dict[str, ClosedDesign]) -> None:
-    assert closed[case].sizing.structure_source == "kit", closed[case].notes[0]
+def test_both_wheeled_closures_settle_on_their_kits(case: str, settled: dict[str, ClosedDesign]) -> None:
+    assert settled[case].sizing.structure_source == "kit", settled[case].notes[0]
 
 
 def test_g1_is_slimmer_and_shorter_than_before(closed: dict[str, ClosedDesign]) -> None:
