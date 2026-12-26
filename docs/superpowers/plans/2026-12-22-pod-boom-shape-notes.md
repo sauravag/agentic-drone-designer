@@ -213,4 +213,9 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
   `test_wing_joint` even the slim joint is refused for the crutch now. It stays unconditional on flat pods (ruling 3(a)).
   Hand launch on a flat balsa pod is no product path: the g1_hand / g1_epp_hand flat-pod cases it put off the full
   section were taken out of this lane's tests; the belly and foam-block mechanics are product on the foam-pod branch.
-- **Old saved runs are of no interest (the user):** no compatibility code or tests for old records.
+- **Old saved runs are of no interest (the user):** no compatibility code or tests for old records.- **The pin ratchet can lock in a transient heavier pack (review minor 4 of Task 13e).** A pinned pack only gains strings
+  (`pack_pin.raised_pin`): a pass that needs one more string raises the pin, and no later pass brings it down, even when
+  that pass was a transient on the way to a lighter state. Seen on g1_vtail at the critic's root lever (x1.06): the pin
+  rose from 6S5P to 6S6P and the closure settled there at 4.362 kg, its kit not ready (glue of the cheeks' tabs in the
+  firewall, 1.02 times its limit), where the default root settles at 4.027 kg on 6S5P, READY. Kept: the ratchet is what
+  ends the pack cycles; the notes of such a run say the pin rose, and the user's path (the default root) is not affected.
