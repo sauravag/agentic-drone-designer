@@ -169,3 +169,22 @@ def test_the_flat_four_hour_hybrid_g1_is_offered_every_count(monkeypatch: pytest
     monkeypatch.setattr(mission_solver, "_match_context", lambda ev: seen.append(real(ev)) or seen[-1])
     sizing = mission_solver.size_aircraft(hybrid)
     assert not sizing.pod is None and seen and all(context.offered_series is None for context in seen)
+
+
+def test_a_class_change_drops_the_pin(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
+    """Review I4: a pinned 4S whose closure crosses 5 kg starts again in the 6S-12S class without the pin, whose series
+    the new class may not offer."""
+    sizing = size_aircraft(CASES["g1"], ROOT)
+    bom = select_bom(db, component_needs(sizing, CASES["g1"]), A)
+    left = iter([4.8, 5.2, 4.9, 4.9])
+    pins: list[Any] = []
+
+    def scripted(inputs: Any, sized_on: Optional[BuiltMass], _anchor: Optional[float]) -> ClosureState:
+        pins.append(inputs.pack_pin)
+        built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11)
+        return ClosureState(sizing.model_copy(update={"mtow_kg": next(left)}), bom, sized_on, built, 0.11)
+    monkeypatch.setattr(closure, "_pass", scripted)
+    monkeypatch.setattr(closure, "_with_overwrap_growth", lambda closed, _inputs: closed)
+    pin = ("Li-ion 21700 power 4.2Ah", 4, 4)
+    closure._close(closure._Inputs(CASES["g1"], ROOT, A, S, db, pack_pin=pin))
+    assert pins[:2] == [pin, pin] and pins[2:] == [None, None]

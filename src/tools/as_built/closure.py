@@ -502,7 +502,8 @@ def _held_class(inputs: _Inputs, first_kg: float, state: ClosureState, number: i
     note = (f"battery: the closure reached {state.sizing.mtow_kg:.3f} kg in pass {number}, out of the {class_text(was)} "
             f"class of its first pass; the {class_text(now)} class is held from there on (series counts by take-off "
             "weight, the user's rule of 2026-12-25)")
-    return replace(inputs, overrides={**over, BATTERY_CLASS_KG_KEY: state.sizing.mtow_kg}), note
+    # a pin's series may lie outside the new class (review I4): the new class's closure picks afresh
+    return replace(inputs, overrides={**over, BATTERY_CLASS_KG_KEY: state.sizing.mtow_kg}, pack_pin=None), note
 
 
 def _restarted(inputs: _Inputs, first_kg: float, state: ClosureState, number: int) -> Optional[ClosedDesign]:
