@@ -51,7 +51,7 @@ def _contexts(monkeypatch: pytest.MonkeyPatch, case: str,
 
 def test_a_flat_design_weighs_sizings_own_wire_lighter_at_more_cells(monkeypatch: pytest.MonkeyPatch) -> None:
     """The wire counted is sizing's estimate (`wiring_estimate`, the routed wiring's rule) of the set at this pass."""
-    sizing, seen = _contexts(monkeypatch, "g1_vtail")
+    sizing, seen = _contexts(monkeypatch, "g1")  # Task 13g: g1, for the retired g1_vtail
     assert not sized_pod(sizing).is_round and seen
     last = seen[-1]
     assert last.wiring_kg is not None

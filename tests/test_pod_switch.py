@@ -41,7 +41,7 @@ from src.tools.sizing.wing_seat import WingJoint, least_pod_width_m  # noqa: E40
 from tests.reference_designs import CASES, DESIGN_KNOBS, G1_CUSTOM_PAYLOAD, LEVER_END_KNOBS  # noqa: E402
 from tests.round_pods import round_pods  # noqa: E402
 
-WHEELED: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+WHEELED: Final[tuple[str, ...]] = ("g1",)  # Task 13g: a V-tail pusher has no wheels (g1_vtail is retired)
 BELLY: Final[tuple[str, ...]] = ("g1_epp_hand", "g1_hand")
 NEW_FIELDS: Final[tuple[str, ...]] = ("pod", "built_pod", "battery_box_m", "avionics_lanes", "wing_joint",
                                       "tail_arm_chords", "tail_boom_od_m", "tail_boom_id_m", "contents_pod_width_m")
@@ -66,15 +66,14 @@ def db(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def closed(db: Path) -> dict[str, ClosedDesign]:
-    """Both where the critic's capacity levers end, on a root 6 % thicker (g1's kit: `test_g1s_kit_is_ready_...`)."""
+    """Where the critic's capacity levers end, on a root 6 % thicker (g1's kit: `test_g1s_kit_is_ready_...`)."""
     return {case: size_as_built(CASES[case], ROOT, A, S, db) for case in WHEELED}
 
 
 @pytest.fixture(scope="module")
 def settled(closed: dict[str, ClosedDesign], db: Path) -> dict[str, ClosedDesign]:
-    """Each on the user's path: g1 at the levers' end, g1_vtail at the default root, which the closure steps itself
-    (Task 13e). At x1.06 g1_vtail's every kit fails the nose firewall, which no pod cures (`test_g1_vtail_at_...`)."""
-    return {"g1": closed["g1"], "g1_vtail": size_as_built(CASES["g1_vtail"], {}, A, S, db)}
+    """On the user's path: g1 at the levers' end."""
+    return {"g1": closed["g1"]}
 
 
 # --------------------------------------------------------------------------------------------- who switches ---
@@ -250,7 +249,7 @@ def test_the_wraps_width_reaches_sizing_and_stays_the_wraps(closed: dict[str, Cl
     assert growth.mass_kg > 0.0 < growth.cd0_delta
 
 
-@pytest.mark.parametrize("case", WHEELED)  # at the levers' end (at the default root g1_vtail's width is its wrap's)
+@pytest.mark.parametrize("case", WHEELED)  # at the levers' end
 def test_a_design_whose_battery_sets_the_width_has_no_growth(case: str, closed: dict[str, ClosedDesign]) -> None:
     s = closed[case].sizing
     assert s.overwrap_pod_growth is None and s.contents_pod_width_m == pytest.approx(built_pod(s).width_m)
@@ -264,23 +263,6 @@ def test_g1s_kit_is_ready_at_the_levers_end(closed: dict[str, ClosedDesign]) -> 
     assert _is_ready(closed["g1"]), closed["g1"].warning_notes
 
 
-def test_g1_vtails_kit_is_ready_at_the_default_root(settled: dict[str, ClosedDesign]) -> None:
-    """The user's path since the closure steps the root itself (Task 13e fix round 2, ruling 3(b))."""
-    design = settled["g1_vtail"]
-    assert design.sizing.structure_source == "kit" and _is_ready(design), (design.notes[0], design.warning_notes)
-
-
-def test_g1_vtail_at_the_levers_end_is_not_called_ready(closed: dict[str, ClosedDesign]) -> None:
-    """At x1.06 every kit of g1_vtail fails the nose firewall (1.01 to 1.11 times its limit), which no pod cures. Under
-    its pin the pack only gains strings (fix round 2): it settles on 6S6P, on a kit that is booked as cut but not ready,
-    and the run says so, naming the firewall, and says the pin was raised."""
-    design = closed["g1_vtail"]
-    assert not _is_ready(design) and any("firewall" in note for note in design.warning_notes), design.warning_notes
-    assert any(note.startswith(closure.FLAT_KIT_NOT_READY) for note in design.warning_notes), design.warning_notes
-    assert any(PIN_RAISED in note for note in design.notes), design.notes
-    assert design.pack_pin is not None and design.bom.battery.parallel == design.pack_pin[2]
-
-
 @pytest.mark.parametrize("case", WHEELED)
 def test_both_wheeled_closures_settle_on_their_kits(case: str, settled: dict[str, ClosedDesign]) -> None:
     assert settled[case].sizing.structure_source == "kit", settled[case].notes[0]
@@ -292,8 +274,8 @@ def test_g1_is_slimmer_and_shorter_than_before(closed: dict[str, ClosedDesign]) 
 
 
 def test_sizing_is_deterministic_and_settles(closed: dict[str, ClosedDesign], db: Path) -> None:
-    again = size_aircraft(CASES["g1_vtail"])
-    assert again == sized("g1_vtail") and again.pack_passes <= MAX_PACK_PASSES
+    again = size_aircraft(CASES["g1"])  # Task 13g: g1, for the retired g1_vtail
+    assert again == sized("g1") and again.pack_passes <= MAX_PACK_PASSES
     size_as_built.cache_clear()
     twice = size_as_built(CASES["g1"], ROOT, A, S, db)
     assert twice.sizing == closed["g1"].sizing and twice.passes <= 6
@@ -336,7 +318,7 @@ def test_what_sizing_is_given_keeps_the_joint_and_the_tube() -> None:
 
 def test_a_flat_designs_rerun_stays_flat_and_keeps_its_joint(closed: dict[str, ClosedDesign], db: Path) -> None:
     from src import pipeline
-    host = closed["g1_vtail"]
+    host = closed["g1"]  # Task 13g: g1, for the retired g1_vtail
     longer = dataclasses.replace(host.built.pod, length_m=host.built.pod.length_m + 0.040)
     ledger = {**host.built.items, "fuselage": host.built.items["fuselage"] + 0.05}
     from src.tools.aero_cad.cad_packer import _pod_fields
@@ -344,7 +326,7 @@ def test_a_flat_designs_rerun_stays_flat_and_keeps_its_joint(closed: dict[str, C
     packed = cad(4.0, as_built_ledger=ledger, **_pod_fields(longer))
     assert closure.cad_moved(host, packed)
     assert pipeline._cad_seed(packed) == (ledger, longer)
-    rerun = size_from_cad(CASES["g1_vtail"], ROOT, A, S, db, *pipeline._cad_seed(packed))
+    rerun = size_from_cad(CASES["g1"], ROOT, A, S, db, *pipeline._cad_seed(packed))
     assert built_pod(rerun.sizing) == longer == rerun.built.pod
     assert wing_joint_of(rerun.sizing) == wing_joint_of(host.sizing)
     assert rerun.sizing.tail_boom_tube_m == host.sizing.tail_boom_tube_m
@@ -352,7 +334,7 @@ def test_a_flat_designs_rerun_stays_flat_and_keeps_its_joint(closed: dict[str, C
 
 
 def test_a_pod_that_only_grew_in_height_is_a_moved_pod(closed: dict[str, ClosedDesign]) -> None:
-    host = closed["g1_vtail"].built
+    host = closed["g1"].built  # Task 13g: g1, for the retired g1_vtail
     taller = PodShape.flat(host.pod.width_m, host.pod.height_m + 0.0008, host.pod.length_m, host.pod.nose_length_m)
     assert abs(taller.equivalent_diameter_m - host.pod.equivalent_diameter_m) < closure.CAD_POD_RERUN_TOL_M
     assert closure.needs_rerun(host, host.items, taller, 4.0) and not closure.needs_rerun(host, host.items, host.pod, 4.0)
@@ -360,7 +342,7 @@ def test_a_pod_that_only_grew_in_height_is_a_moved_pod(closed: dict[str, ClosedD
 
 def test_no_stale_pod_survives_in_a_record(closed: dict[str, ClosedDesign]) -> None:
     """Wherever the old two fields are cleared the pod's own goes too."""
-    host = closed["g1_vtail"]
+    host = closed["g1"]  # Task 13g: g1, for the retired g1_vtail
     assert host.sizing.built_pod_diameter_m == pytest.approx(built_pod(host.sizing).equivalent_diameter_m)
     capped = closure._cap_result(host, host.sizing, host.bom).sizing
     assert built_pod(capped) is None and capped.built_pod is None and capped.built_pod_diameter_m is None

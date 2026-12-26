@@ -36,13 +36,13 @@ from tests.reference_designs import CASES  # noqa: E402
 # Master merge: g1 on the NextVision Raptor (payload placement Task 11c) closes cycle-resolved at its x1.06 lever end
 # (no kit at the default knobs), so it is not a settled reference either (its closure is pinned by
 # test_as_built_closure.test_g1_settles_on_its_kit; merge-logs/probe-refs.log).
-# Pod and boom plan, Task 13a: on its flat pod g1 settles on its own kit. g1_vtail takes turns between a kit and none
-# (the plan's notes, "the wire in the voltage"), so it is no settled reference until that is cured.
+# Pod and boom plan, Task 13a: on its flat pod g1 settles on its own kit. (g1_vtail took turns between a kit and none;
+# Task 13g retired it.)
 SETTLED_KIT_CASES: Final[tuple[str, ...]] = ("g1",)
 # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs and g1_vtail resolves
 # a kit/no-kit cycle; each settles on its own kit at root x1.06, g1's lever end (task6-logs/lever-walk-g1.log).
 SETTLED_KNOBS: Final[dict[str, dict[str, float]]] = {
-    "g1": {ROOT_THICKNESS_SCALE_KEY: 1.06}, "g1_vtail": {ROOT_THICKNESS_SCALE_KEY: 1.06}}
+    "g1": {ROOT_THICKNESS_SCALE_KEY: 1.06}}
 
 
 @pytest.fixture(scope="module")

@@ -1,6 +1,6 @@
 """The tail boom's tube, chosen once per closure (pod and boom plan Task 13e, part 4).
 
-A g1_vtail run from the picker spent 204 s of 417 s in the tube's choice: each pass chose it again, with a kit for each
+A g1_vtail run (retired in Task 13g; these tests run on g1) from the picker spent 204 s of 417 s in the tube's choice: each pass chose it again, with a kit for each
 tube tried. Now the closure keeps the tube it chose, building one kit on it, while the arm, the tail's loads at the
 boom's root and the pod's length stay within TUBE_HOLD_TOL of what they were, and the tube still passes its own checks.
 The state the closure settles on is built again with the tube chosen afresh, and must come out the same kit, with the
@@ -40,8 +40,8 @@ def test_a_hold_holds_while_what_decided_it_stays_within_its_tolerance() -> None
 @pytest.fixture(scope="module")
 def vtail() -> tuple[Any, Any, Any]:
     db = seed_database(Path(mkdtemp(prefix="tube_hold_")) / "catalog.db")
-    sizing = size_aircraft(CASES["g1_vtail"], ROOT)
-    bom = select_bom(db, component_needs(sizing, CASES["g1_vtail"]))
+    sizing = size_aircraft(CASES["g1"], ROOT)
+    bom = select_bom(db, component_needs(sizing, CASES["g1"]))
     return sizing, bom, pod_before_kit(sizing, bom, S, None).pod
 
 

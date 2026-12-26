@@ -56,11 +56,6 @@ def g3() -> SizingOutput:
 
 
 @pytest.fixture(scope="module")
-def g1_vtail() -> SizingOutput:
-    return size_aircraft(CASES["g1_vtail"])
-
-
-@pytest.fixture(scope="module")
 def g2_vtail() -> SizingOutput:
     return size_aircraft(CASES["g2_vtail"])
 
@@ -664,7 +659,7 @@ def test_hand_launched_sizing_uses_the_30_percent_laminar_profile_drag(monkeypat
     assert used > airfoil_polar(name, reynolds).cd_min
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g2", "g2_vtail"])
+@pytest.mark.parametrize("case", ["g1", "g2", "g2_vtail"])
 def test_runway_and_vertical_designs_keep_free_transition_profile_drag(case: str,
                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
     """The tripped-profile path is never consulted: these designs size exactly as before (goldens unchanged)."""

@@ -31,7 +31,7 @@ from src.tools.sizing.pod_record import built_pod, sized_pod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from src.tools.sizing.topology import GROUP2_UPPER_KG  # noqa: E402
 from tests.reference_designs import (G1_ELECTRIC_FW, G1_EPP_HAND, G1_EPP_HAND_GUST_RATING_MS,  # noqa: E402
-                                     G1_KIT_REFUSED, G1_VTAIL_PUSHER_FW, G3_HYBRID_VTOL, RAPTOR_EPP_HAND,
+                                     G1_KIT_REFUSED, G3_HYBRID_VTOL, RAPTOR_EPP_HAND,
                                      RAPTOR_EPP_PUSHER_RATING_MS, REQ_FAILED, rated)
 
 A = DEFAULT_ASSUMPTIONS
@@ -54,7 +54,7 @@ def _model(db: Path, req: OperationalRequirements,
 
 
 # The user's start, the default knobs (pod and boom plan Task 13b, E4): on flat pods g1 settles READY on its kit with
-# the root its closure stepped to (x1.03, `root_step`), g1_vtail READY at x1.00 (Task 13e).
+# the root its closure stepped to (x1.03, `root_step`). Task 13g: g1 took over the tests of the retired g1_vtail.
 DEFAULT_ROOT: dict[str, float] = {}
 
 
@@ -68,70 +68,56 @@ def g1_model(db: Path) -> tuple[SizingOutput, SelectedBOM]:
     return _model(db, G1_ELECTRIC_FW)
 
 
-@pytest.fixture(scope="module")
-def vtail_closed(db: Path) -> ClosedDesign:
-    """Task 14: the brief's g1_closed tests run on g1_vtail, which settles on its own kit. (g1 resolved a kit/no-kit
-    cycle then; since later-queue Task 7 it settles on its kit too: test_g1_settles_on_its_kit.)"""
-    return size_as_built(G1_VTAIL_PUSHER_FW, DEFAULT_ROOT, A, S, db)
-
-
 # ---------------------------------------------------------------------------------------------- the loop ---
-def test_closure_converges_with_kit_mass_booked(vtail_closed: ClosedDesign) -> None:
-    assert vtail_closed.sizing.structure_source == "kit" and vtail_closed.passes <= MAX_BUILT_PASSES
-    assert vtail_closed.sizing.empty_mass_breakdown["glue_hardware"] > 0.0
-    assert vtail_closed.sizing.built_mass_passes == vtail_closed.passes >= 2  # sized without, then on, its kit
+def test_closure_converges_with_kit_mass_booked(g1_closed: ClosedDesign) -> None:
+    assert g1_closed.sizing.structure_source == "kit" and g1_closed.passes <= MAX_BUILT_PASSES
+    assert g1_closed.sizing.empty_mass_breakdown["glue_hardware"] > 0.0
+    assert g1_closed.sizing.built_mass_passes == g1_closed.passes >= 2  # sized without, then on, its kit
 
 
-def test_pod_cap_anchored_on_first_pass(vtail_closed: ClosedDesign, db: Path) -> None:
-    assert vtail_closed.built is not None and vtail_closed.pod_cap_m is not None
-    anchor = vtail_closed.built.pod_anchor_m
+def test_pod_cap_anchored_on_first_pass(g1_closed: ClosedDesign, db: Path) -> None:
+    assert g1_closed.built is not None and g1_closed.pod_cap_m is not None
+    anchor = g1_closed.built.pod_anchor_m
     # Task 14 fix round (M1): the effective cap is max(this pass's COTS-fit base, anchor) x MAX_POD_GROWTH
-    base = components.required_fuselage_diameter_m(vtail_closed.sizing, vtail_closed.bom)
-    assert vtail_closed.pod_cap_m == pytest.approx(max(base, anchor) * MAX_POD_GROWTH, rel=1e-12)
-    assert vtail_closed.built.pod.width_m <= vtail_closed.pod_cap_m + 1e-9
-    assert f"= {vtail_closed.pod_cap_m * 1e3:.1f} mm" in vtail_closed.notes[0]
-    assert vtail_closed.sizing.kit_pod_anchor_m == anchor
-    sizing, _ = _model(db, G1_VTAIL_PUSHER_FW)  # pass 1 is the model sizing: a flat pod's own width is the anchor
-    assert vtail_closed.built.pod_anchor_m == sized_pod(sizing).width_m
+    base = components.required_fuselage_diameter_m(g1_closed.sizing, g1_closed.bom)
+    assert g1_closed.pod_cap_m == pytest.approx(max(base, anchor) * MAX_POD_GROWTH, rel=1e-12)
+    assert g1_closed.built.pod.width_m <= g1_closed.pod_cap_m + 1e-9
+    assert f"= {g1_closed.pod_cap_m * 1e3:.1f} mm" in g1_closed.notes[0]
+    assert g1_closed.sizing.kit_pod_anchor_m == anchor
+    sizing, _ = _model(db, G1_ELECTRIC_FW)  # pass 1 is the model sizing: a flat pod's own width is the anchor
+    assert g1_closed.built.pod_anchor_m == sized_pod(sizing).width_m
 
 
-def test_gear_and_wiring_stay_sizing_own(vtail_closed: ClosedDesign) -> None:
+def test_gear_and_wiring_stay_sizing_own(g1_closed: ClosedDesign) -> None:
     """Review M4 / K7: the ledger's gear and wiring are sizing's own (never the 0.0 kit_ledger would book)."""
-    assert vtail_closed.built is not None
-    breakdown = vtail_closed.sizing.empty_mass_breakdown
-    assert vtail_closed.built.items["landing_gear"] == breakdown["landing_gear"] > 0.0
-    assert vtail_closed.built.items["wiring"] == breakdown["wiring"] == vtail_closed.sizing.estimated_wiring_kg > 0.0
-
-
-def test_closed_design_books_the_reported_ledger(vtail_closed: ClosedDesign) -> None:
-    assert vtail_closed.built is not None
-    breakdown = vtail_closed.sizing.empty_mass_breakdown
-    assert all(breakdown[key] == pytest.approx(mass, rel=1e-12) for key, mass in vtail_closed.built.items.items())
-    assert built_pod(vtail_closed.sizing) == vtail_closed.built.pod
+    assert g1_closed.built is not None
+    breakdown = g1_closed.sizing.empty_mass_breakdown
+    assert g1_closed.built.items["landing_gear"] == breakdown["landing_gear"] > 0.0
+    assert g1_closed.built.items["wiring"] == breakdown["wiring"] == g1_closed.sizing.estimated_wiring_kg > 0.0
 
 
 def test_g1_books_the_ledger_it_was_sized_on(g1_closed: ClosedDesign) -> None:
     """Task 13b fix round 1, item 5: g1 settles through a held tube's check afresh (`closure._close`); the closed design
-    reports the ledger its sizing booked, not the afresh kit's (225ac0d8). The guard of g1_vtail's test, on a design
-    that stays."""
+    reports the ledger its sizing booked, not the afresh kit's (225ac0d8). It was g1_vtail's guard; Task 13g retired
+    that copy."""
     assert g1_closed.built is not None and g1_closed.sizing.structure_source == "kit"
     breakdown = g1_closed.sizing.empty_mass_breakdown
     assert all(breakdown[key] == pytest.approx(mass, rel=1e-12) for key, mass in g1_closed.built.items.items())
     assert built_pod(g1_closed.sizing) == g1_closed.built.pod
 
 
-def test_closed_design_is_a_fixed_point(vtail_closed: ClosedDesign) -> None:
+def test_closed_design_is_a_fixed_point(g1_closed: ClosedDesign) -> None:
     """Sized again on its own ledger, the closed design moves less than BUILT_LOOP_TOL."""
-    assert vtail_closed.built is not None
-    again = size_aircraft(G1_VTAIL_PUSHER_FW, DEFAULT_ROOT, A, vtail_closed.built)
-    assert again.mtow_kg == pytest.approx(vtail_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
+    assert g1_closed.built is not None
+    again = size_aircraft(G1_ELECTRIC_FW, DEFAULT_ROOT, A, g1_closed.built)
+    assert again.mtow_kg == pytest.approx(g1_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
 
 
-def test_notes_give_the_margins_to_both_lines(vtail_closed: ClosedDesign) -> None:
-    margins = next(n for n in vtail_closed.notes if n.startswith("margins:"))
-    assert f"{GROUP2_UPPER_KG - vtail_closed.sizing.mtow_kg:+.3f} kg to the Group 2 line (24.95 kg" in margins
-    assert f"{30.0 - vtail_closed.sizing.mtow_kg:+.3f} kg to the 30 kg line" in margins
-    assert vtail_closed.notes[0].startswith("structure: kit built at the default wing station")
+def test_notes_give_the_margins_to_both_lines(g1_closed: ClosedDesign) -> None:
+    margins = next(n for n in g1_closed.notes if n.startswith("margins:"))
+    assert f"{GROUP2_UPPER_KG - g1_closed.sizing.mtow_kg:+.3f} kg to the Group 2 line (24.95 kg" in margins
+    assert f"{30.0 - g1_closed.sizing.mtow_kg:+.3f} kg to the 30 kg line" in margins
+    assert g1_closed.notes[0].startswith("structure: kit built at the default wing station")
 
 
 def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
@@ -370,12 +356,12 @@ def test_entry_points_agree_on_mtow(db: Path, tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------- Task 14 fix round (M4, M5) ---
-def test_the_cache_returns_a_copy(vtail_closed: ClosedDesign, db: Path) -> None:
-    first = size_as_built(G1_VTAIL_PUSHER_FW, DEFAULT_ROOT, A, S, db)
+def test_the_cache_returns_a_copy(g1_closed: ClosedDesign, db: Path) -> None:
+    first = size_as_built(G1_ELECTRIC_FW, DEFAULT_ROOT, A, S, db)
     first.sizing.empty_mass_breakdown["wing"] = 99.0  # a caller mutating its result must not reach the cache
-    again = size_as_built(G1_VTAIL_PUSHER_FW, DEFAULT_ROOT, A, S, db)
+    again = size_as_built(G1_ELECTRIC_FW, DEFAULT_ROOT, A, S, db)
     assert again.sizing is not first.sizing and again.sizing.empty_mass_breakdown["wing"] != 99.0
-    assert again.sizing.empty_mass_breakdown == vtail_closed.sizing.empty_mass_breakdown
+    assert again.sizing.empty_mass_breakdown == g1_closed.sizing.empty_mass_breakdown
 
 
 def test_the_cache_key_reads_the_catalogue_version_in_the_db_file(db: Path, tmp_path: Path) -> None:
@@ -447,7 +433,7 @@ def test_first_pass_resizes_kit_designs_on_the_kit_structure_model(db: Path, epp
 def test_built_up_kits_skip_the_kit_structure_resize(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
     """Ruling L-13: the kit-structure model covers EPP designs only; a built-up kit is sized once, as before."""
     calls = _counting_sizer(monkeypatch)
-    first = _first_pass(db, G1_VTAIL_PUSHER_FW)
+    first = _first_pass(db, G1_ELECTRIC_FW)
     assert calls == [False] and first.kit_model_pod_m is None
     assert "glue_hardware" not in first.sizing.empty_mass_breakdown
 

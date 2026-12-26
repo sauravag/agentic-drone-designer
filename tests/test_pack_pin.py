@@ -54,11 +54,12 @@ def test_a_pin_at_another_series_is_said_plainly() -> None:
 
 
 def test_sizing_on_a_pin_keeps_its_series_and_its_cell(monkeypatch: pytest.MonkeyPatch) -> None:
-    """g1_vtail's matcher took 4S8P under a 6S5P pin; held, it is offered six cells of the pinned cell's class."""
+    """g1_vtail's matcher took 4S8P under a 6S5P pin; held, it is offered six cells of the pinned cell's class (Task 13g:
+    on g1, for the retired g1_vtail)."""
     seen: list[Any] = []
     real = mission_solver._match_context
     monkeypatch.setattr(mission_solver, "_match_context", lambda ev: seen.append(real(ev)) or seen[-1])
-    sizing = size_aircraft(CASES["g1_vtail"], ROOT, pack_pin=(CELL, 6, 5))
+    sizing = size_aircraft(CASES["g1"], ROOT, pack_pin=(CELL, 6, 5))
     assert seen and all(c.offered_series == (6,) and c.pinned_cell == CELL for c in seen)
     assert sizing.battery_cell_name == CELL and sizing.battery_series == 6 and sizing.battery_parallel >= 5
 

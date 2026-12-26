@@ -1,10 +1,11 @@
 """Kit-fix Task 17: the CAD re-run paths on the real OpenVSP/CAD pipeline (Docker only: skipped where openvsp is absent).
 
-No reference triggers a CAD re-run at Step 3 (K-60 skips the cycle-resolved g1 and g1_epp_hand; g1_vtail and g1_hand
-agree within CAD_RERUN_TOL), so each path is forced by perturbing one input, and everything else is the real pipeline
+No reference triggers a CAD re-run at Step 3 (K-60 skips the cycle-resolved g1 and g1_epp_hand; g1_hand agrees within
+CAD_RERUN_TOL), so each path is forced by perturbing one input, and everything else is the real pipeline
 (`pipeline.closed_aero_cad`, the real closure, `size_from_cad` and real CAD runs):
 
-- re-run kept: g1_vtail with its host built ledger lightened by FORCED_TRIGGER_FRACTION of MTOW, so the trigger fires;
+- re-run kept: g1 (Task 13g: it was the retired g1_vtail) with its host built ledger lightened by
+  FORCED_TRIGGER_FRACTION of MTOW, so the trigger fires;
   the re-size and the second CAD are real. Its final CAD also carries the K-66 end-to-end check: a real CAD ledger with
   the CAD's own gear, compared without the gear on both sides.
 - keep-first (K-60): later-queue Tasks 14-15: g1_epp_hand (NightHawk2-UZ) needs no perturbation. Its first CAD
@@ -42,8 +43,8 @@ from tests.reference_designs import CASES, DESIGN_KNOBS, LEVER_END_KNOBS  # noqa
 
 A = DEFAULT_ASSUMPTIONS
 S = DEFAULT_FABRICATION
-# Twice CAD_RERUN_TOL: g1_vtail's real CAD total sits +0.23 % from the host's (Task 15), so a 1 % lighter host ledger
-# moves it past the 0.5 % trigger.
+# Twice CAD_RERUN_TOL: the retired g1_vtail's real CAD total sat +0.23 % from the host's (Task 15), so a 1 % lighter
+# host ledger moved it past the 0.5 % trigger; g1's agrees within CAD_RERUN_TOL too (below).
 FORCED_TRIGGER_FRACTION: Final[float] = 2 * CAD_RERUN_TOL
 TRIGGER_KEY: Final[str] = "wiring"
 # A host probe of g1's ledger (Task 17): +20 kg on the fuselage re-sizes to 26.6 kg, +24 kg to 31.5 kg (Group 3);
@@ -105,10 +106,10 @@ def _digest(path: Path) -> str:
 def kept_rerun(db: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[ClosedDesign, pipeline.AeroCad, Path,
                                                                              list[str]]:
     """The forced, kept re-run, with the assembly STEP digest after each CAD run (review I2)."""
-    req = CASES["g1_vtail"]
-    # Task 18: g1_vtail closes cycle-resolved under the V_C gust (task18-logs/vtail-source-probe.log); relabelled a
-    # plain kit (`_as_plain_kit`) so K-60's cycle skip does not stop the forced re-run
-    host = _closed("g1_vtail", db)
+    req = CASES["g1"]
+    # relabelled a plain kit (`_as_plain_kit`, a no-op when it settles on its kit) so K-60's cycle skip does not stop
+    # the forced re-run
+    host = _closed("g1", db)
     out_dir = tmp_path_factory.mktemp("kept") / "run"
     digests: list[str] = []
     real_cad = pipeline.run_aero_cad
@@ -121,7 +122,7 @@ def kept_rerun(db: Path, tmp_path_factory: pytest.TempPathFactory) -> tuple[Clos
     patch = pytest.MonkeyPatch()
     patch.setattr(pipeline, "run_aero_cad", recorded)
     try:
-        outcome = _run(req, _lightened(_as_plain_kit(host)), out_dir, _resize("g1_vtail", db))
+        outcome = _run(req, _lightened(_as_plain_kit(host)), out_dir, _resize("g1", db))
     finally:
         patch.undo()
     return host, outcome, out_dir, digests
@@ -135,10 +136,7 @@ def test_a_forced_rerun_is_kept_with_the_resized_design(kept_rerun) -> None:
     assert len(digests) == 2 and digests[0] != digests[1]
     assert _digest(Path(cad.assembly_step_path)) == digests[1]
     assert cad.as_built_ledger is not None
-    # Task 18: the re-sized g1_vtail closes cycle-resolved under the V_C gust, as its host closure does (task18-logs/
-    # vtail-source-probe.log, docker2/test_cad_rerun_docker.log); was the plain kit label before the gust. Master
-    # merge: g1_vtail on the NextVision Raptor (payload placement Task 11c) settles on its own kit under the gust (host
-    # 3.7713 kg, merge-logs/probe-refs.log), and so does its re-size (merge-logs/docker2/test_cad_rerun_docker.log)
+    # the re-size settles on its own kit, as the host does (it did on the retired g1_vtail; Task 13g moved it to g1)
     assert closed.sizing.structure_source == "kit"
     assert closed.passes == host.passes + 1
     assert any(CAD_RERUN_NOTE_MARK in note for note in closed.notes)
@@ -152,8 +150,8 @@ def test_the_gate_excludes_each_sides_own_gear_on_a_real_cad_ledger(kept_rerun) 
     cad_gear = cad.as_built_ledger[GEAR_KEY]
     sized, built = closed.sizing.mtow_kg - sizing_gear, cad.as_built_mass_kg - cad_gear
 
-    agreement = as_built_agreement(closed.sizing, cad, CASES["g1_vtail"], closed.bom)
-    gate = agreement_gate(closed.sizing, cad, CASES["g1_vtail"], closed.bom)
+    agreement = as_built_agreement(closed.sizing, cad, CASES["g1"], closed.bom)
+    gate = agreement_gate(closed.sizing, cad, CASES["g1"], closed.bom)
 
     assert sizing_gear > 0.0 and cad_gear > 0.0
     assert f"{sized:.3f} vs {built:.3f} kg without the landing gear" in agreement.detail
