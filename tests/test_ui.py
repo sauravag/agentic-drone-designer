@@ -151,7 +151,9 @@ def test_app_runs_a_sizing_only_design_headlessly(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
     monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
-    at = AppTest.from_file(str(APP_PATH), default_timeout=120)
+    # 300 s, as the other UI tests that run a closure: the default form runs g1's full flat-kit closure (Task 13e: root
+    # step and kit), 113 s alone at a load of 10 (Task 13b fix round 1), inside the 200 s picker aim
+    at = AppTest.from_file(str(APP_PATH), default_timeout=300)
     at.run()
     assert not at.exception
     assert at.radio(key="run_depth").disabled == (not pipeline.aero_cad_available())

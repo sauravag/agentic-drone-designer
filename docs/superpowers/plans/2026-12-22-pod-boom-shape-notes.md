@@ -281,3 +281,8 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
 - **User decision, 2026-12-26: "No wheels" for the V-tail pusher.** g1_vtail as a wheeled reference is being retired
   by a separate task. The slot case built for it (`pod_length._for_the_slot`) stays in, tested, with no remaining
   wheeled user.
+- **Fix round 1 (Task 13b):** a flat kit fault no pod cures (a mount or arrangement fault) is booked as it is on any
+  pass, without the pod search: g1's closure 141 -> 112 s at a load of 10-13 (pass 2 at x1.03: 63 -> 34 s), the same
+  result to the last digit. `test_ui.py::test_app_runs_a_sizing_only_design_headlessly` then took 113 s alone against
+  its 120 s, no margin on a shared machine, so its limit is 300 s like the other UI tests that run a closure: the
+  default form runs g1's full flat-kit closure (Task 13e: root step and kit), 113 s alone, inside the 200 s picker aim.
