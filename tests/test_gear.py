@@ -100,14 +100,15 @@ def test_gear_clears_the_boom_end_at_rotation() -> None:
     assert main.x_m >= 0.26 + gear.leg_height_m * math.tan(math.radians(15.0)) - 1e-9
 
 
-def test_gear_clears_whatever_boom_and_propeller_at_rotation() -> None:
-    """300 random tails, pushers and tractors: with the legs bent nothing at the back touches at 12 degrees."""
+def test_gear_clears_whatever_boom_at_rotation() -> None:
+    """300 random tails of tractors: with the legs bent nothing at the back touches at 12 degrees. (Task 13g: no pusher
+    stands on wheels, so no propeller behind the boom's end.)"""
     rng = random.Random(12)
     taller = 0
     for _ in range(300):
         x_end, z_end, x_cg = rng.uniform(0.75, 1.6), rng.uniform(-0.03, 0.02), rng.uniform(0.2, 0.45)
         across = rng.uniform(0.15, 0.40)
-        prop = PropellerDisc(*((x_end + 0.04, 0.0) if rng.random() < 0.5 else (0.0, 0.0)), across)
+        prop = PropellerDisc(0.0, 0.0, across)
         gear = _with_tail((x_end, z_end), prop, x_cg)
         main = gear.contacts[1]
         taller += gear.leg_height_m > _with_tail(None, prop, x_cg).leg_height_m
