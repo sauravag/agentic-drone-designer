@@ -198,12 +198,19 @@ def _closed_kit(case: str, db_path: Path, overrides: Optional[dict[str, float]] 
 
 
 def test_g1_at_the_default_knobs_is_refused_as_a_wing_capacity_failure(db_path):
-    """The trigger of the critic's root lever (Task 6g): the closure builds no kit, and the kit's refusal is a wing
-    capacity refusal (here the socket of the insert roots on the widest pod the search tried)."""
+    """The trigger of the root lever (Task 6g): at the default knobs (root x1.00) the kit's wing refusal is a wing
+    capacity refusal. Since Task 13e the flat g1's closure steps the root itself on it (`root_step`) and settles on
+    its kit at x1.03, saying why; the refusal is the first pass's, on sizing's own pod."""
+    from src.tools.fabrication.kit_gate import default_station_layout
+    from src.tools.sizing.pod_record import sized_pod
+
     closed = size_as_built(CASES["g1"], None, DEFAULT_ASSUMPTIONS, SETTINGS, db_path)
-    assert closed.built is None
-    with pytest.raises(KitUnavailable) as refused:
-        wing_spar_choice(closed.sizing, kit_layout(closed, SETTINGS), load_airfoil(closed.sizing.airfoil), SETTINGS)
+    assert closed.built is not None and closed.sizing.root_thickness_scale == 1.03
+    assert any(note.startswith("wing root: thickened from x1.00") for note in closed.notes)
+    first = size_aircraft(CASES["g1"])
+    with pytest.raises(KitUnavailable) as refused:  # the joint settled on the pod asks for the spar already
+        layout = default_station_layout(first, closed.bom, sized_pod(first), SETTINGS)
+        wing_spar_choice(first, layout, load_airfoil(first.airfoil), SETTINGS)
     assert refusal_capacity(refused.value) is not None
 
 

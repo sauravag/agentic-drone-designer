@@ -112,9 +112,10 @@ def test_warnings_flag_mass_growth_margin_and_collisions(sizing_only_run: pipeli
     # cannot be cleared at the as-built mass (final review I1), and the line still shows it
     # Later-queue Task 7 (K-36, L-2/L-8): g1 now settles on its kit (structure "kit", not cycle-resolved), so the
     # agreement line reads "As-built agreement: structure: kit; ... +27.0 % (tolerance ±3 %)"
-    # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs (model estimate,
-    # 4.278 kg), so its mass growth is the generic line for a design without a kit
-    assert "As-built mass" in text and "+27% vs sized MTOW" in text and "As-built agreement" not in text
+    # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 built no kit at the default knobs. Task 13e: on its flat
+    # pod the closure steps the root to x1.03 and settles on its kit, so the growth is the agreement gate's line again
+    assert "As-built agreement: structure: kit" in text and "+27.0 % (tolerance ±3 %)" in text
+    assert "As-built mass" not in text
     assert "static margin" in text and "2 interference" in text
 
 

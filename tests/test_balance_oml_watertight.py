@@ -27,6 +27,13 @@ from tests.test_balance_kit_search import BAND, FIRST_STATION, KIT_GROUP, _layou
 from tests.test_wing_seat import FLAT_PODS, _on  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _propeller_as_laid_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stub layouts carry no propeller station (`components.with_bom_propeller`, added to the search in Task 13a,
+    is left out of them, as in `test_balance_kit_search`)."""
+    monkeypatch.setattr(build, "with_bom_propeller", lambda layout, _bom: layout)
+
+
 def _balance(monkeypatch: pytest.MonkeyPatch, leaky: set[float] | None) -> build.BalancedDesign:
     """Balance a fake design whose OML is not watertight at the `leaky` stations (None: at every station)."""
     def pack(_s: object, _b: object, _a: object, layout: SimpleNamespace, *_r: object) -> SimpleNamespace:
