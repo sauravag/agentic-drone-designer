@@ -11,17 +11,19 @@ thread root under the pin's couple, the plates' edge distances, the pin's spacin
 The hatch's two figures live here, so that the wing box can read them without the hatch's own imports (`hatch`
 imports them from here)."""
 
-from typing import Any, Final, Optional
+from typing import Final, Optional
 
+from src.schemas.fabrication import FabricationSettings
+from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication.fuselage_parts import mount_stations, wing_box_mount
-from src.tools.fabrication.tubes import FIT_EPS_M
+from src.tools.fabrication.tubes import FIT_EPS_M, SparPlan
 from src.units import MM_PER_M, PERCENT
 
 HATCH_CLEARANCE_M: Final[float] = 0.002
 LEAST_LAP_M: Final[float] = 0.0085  # an M3 clearance hole with 2.5 mm of plywood on either side
 
 
-def least_bolt_x_m(layout: Any, spar: Any, settings: Any) -> float:
+def least_bolt_x_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> float:
     """The foremost x a flat pod's wing bolt may stand at: the aft socket former's aft face, the nut strip's lap, the
     washer's radius and the hatch's clearance."""
     _, aft_m, _ = mount_stations(layout, spar)
@@ -29,7 +31,7 @@ def least_bolt_x_m(layout: Any, spar: Any, settings: Any) -> float:
     return face_m + LEAST_LAP_M + 0.5 * spar.bolt.size.washer_diameter_m + HATCH_CLEARANCE_M
 
 
-def bolt_hatch_reason(layout: Any, spar: Any, settings: Any) -> Optional[str]:
+def bolt_hatch_reason(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> Optional[str]:
     """Why the wing bolt at `spar.bolt`'s station stands too close behind the aft socket former for its hatch (None
     when it does not, or in a round pod)."""
     if layout.pod.is_round:
