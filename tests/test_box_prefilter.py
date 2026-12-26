@@ -2,7 +2,7 @@
 
 Two solids share no more volume than their bounding boxes do, so a pair whose boxes overlap by at most CLASH_M3 cannot
 clash and the boolean is skipped (`joint_scene.may_clash`). Tested on the function itself (fix round 2): over random
-solids of the shapes a kit is made of, moved by random offsets, the common volume never exceeds the boxes' overlap, so
+plates and tubes, what a kit is made of, moved by random offsets, the common volume never exceeds the boxes' overlap, so
 the filter never skips a pair that clashes."""
 
 import random
@@ -26,10 +26,11 @@ def test_the_overlap_of_two_boxes() -> None:
 
 
 def _solid(rnd: random.Random) -> "bd.Shape":
-    """A plate, a tube's solid or a rounded part, 2 to 60 mm, turned and placed within 50 mm."""
+    """A plate or a tube's solid, what a kit is made of, 2 to 60 mm, turned and placed within 50 mm. No spheres: the
+    app's image (build123d 0.14) gives the whole of one sphere as its common volume with another it only partly meets
+    (pair 91 of this seed: 13.16 cm3, more than the other sphere's 6.10 cm3), a boolean fault the filter cannot cause."""
     size = [rnd.uniform(0.002, 0.060) for _ in range(3)]
-    shape = rnd.choice([lambda: bd.Box(*size), lambda: bd.Cylinder(0.5 * size[0], size[1]),
-                        lambda: bd.Sphere(0.5 * size[2])])()
+    shape = rnd.choice([lambda: bd.Box(*size), lambda: bd.Cylinder(0.5 * size[0], size[1])])()
     turn = bd.Rotation(*(rnd.uniform(0.0, 90.0) for _ in range(3)))
     return shape.moved(bd.Location(tuple(rnd.uniform(-0.025, 0.025) for _ in range(3))) * turn)
 
