@@ -141,3 +141,24 @@ def test_a_flat_closures_budget_counts_the_passes_a_pin_and_a_check_afresh_add()
     assert f"{n} closure passes + {n} after a pin + {n} after a held tube's check afresh" in note
     assert note.endswith(f"= {(3 * n + closure.MAX_CAD_RERUNS) * budget} sizings")
     assert closure.budget_note() == closure.budget_note(flat=False) and "after a pin" not in closure.budget_note()
+
+
+def test_a_cad_rerun_closed_round_keeps_the_closures_rule_settings(monkeypatch: pytest.MonkeyPatch,
+                                                                    g1_first: tuple[Any, Any, Path]) -> None:
+    """Review M4: past Group 1 the CAD re-run closes again on the round pod, with the root the closure stepped to and
+    the pack it pinned."""
+    from src.schemas.knobs import ROOT_THICKNESS_SCALE_KEY
+    from src.tools.sizing.topology import GROUP1_UPPER_KG
+
+    s, bom, db = g1_first
+    built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11)
+    pin = (bom.battery.cell_name, bom.battery.series, bom.battery.parallel)
+    host = closure.ClosedDesign(s, bom, built, 5, ("a", "b"), None, {ROOT_THICKNESS_SCALE_KEY: 1.03}, pin)
+    heavy = s.model_copy(update={"mtow_kg": GROUP1_UPPER_KG + 0.5, "dod_group": 2})
+    asked: list[Any] = []
+    monkeypatch.setattr(closure, "size_as_built", lambda *_: host)
+    monkeypatch.setattr(closure, "size_aircraft", lambda *_a, **_k: heavy)
+    monkeypatch.setattr(closure, "_close", lambda inputs: asked.append(inputs) or host)
+    rerun = closure.size_from_cad(CASES["g1"], {}, A, S, db, dict(built.items), FLAT)
+    assert asked[0].round_only and asked[0].overrides[ROOT_THICKNESS_SCALE_KEY] == 1.03 and asked[0].pack_pin == pin
+    assert rerun.rule_overrides[ROOT_THICKNESS_SCALE_KEY] == 1.03

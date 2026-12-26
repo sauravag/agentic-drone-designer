@@ -718,8 +718,10 @@ def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str,
         turned = (f"round pod: with a flat one the CAD re-run reached {sizing.mtow_kg:.3f} kg, past Group 1 "
                   f"({round_pod_reason(req, sizing.mtow_kg)})")
         logger.warning("%s", turned)
-        closed = _close(_Inputs(req, dict(overrides or {}), assumptions, settings, db_path, round_only=True))
-        return replace(closed, notes=(*closed.notes, turned))
+        closed = _close(_Inputs(req, {**dict(overrides or {}), **host.rule_overrides}, assumptions, settings, db_path,
+                                round_only=True, pack_pin=host.pack_pin))  # what the host decided by rule (review M4)
+        return replace(closed, notes=(*closed.notes, turned), rule_overrides={**host.rule_overrides,
+                                                                              **closed.rule_overrides})
     bom = select_bom(db_path, component_needs(sizing, req), assumptions)
     if not kit_eligible(sizing):
         return _cap_result(host, sizing, bom)
