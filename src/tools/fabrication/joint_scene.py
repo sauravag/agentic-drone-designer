@@ -50,11 +50,6 @@ def boxes_meet(a: bd.BoundBox, b: bd.BoundBox, by: Vec3 = (0.0, 0.0, 0.0)) -> bo
                for lo_a, hi_a, lo_b, hi_b, d in zip(a.min, a.max, b.min, b.max, by))
 
 
-# Task 13e, fix round 1: two solids share no more volume than their bounding boxes, so a pair whose boxes overlap by at
-# most CLASH_M3 cannot clash and the boolean is skipped. Exact: the verdicts are the same without it (a test).
-BOX_PREFILTER: bool = True
-
-
 def overlap_m3(a: bd.BoundBox, b: bd.BoundBox, by: Vec3 = (0.0, 0.0, 0.0)) -> float:
     """The volume two boxes share, `a` moved by `by`."""
     return math.prod(max(0.0, min(hi_a + d, hi_b) - max(lo_a + d, lo_b))
@@ -62,8 +57,10 @@ def overlap_m3(a: bd.BoundBox, b: bd.BoundBox, by: Vec3 = (0.0, 0.0, 0.0)) -> fl
 
 
 def may_clash(a: bd.BoundBox, b: bd.BoundBox, by: Vec3 = (0.0, 0.0, 0.0)) -> bool:
-    """Whether the solids in these boxes can share more than CLASH_M3 (`BOX_PREFILTER`), else whether the boxes meet."""
-    return overlap_m3(a, b, by) > CLASH_M3 if BOX_PREFILTER else boxes_meet(a, b, by)
+    """Whether the solids in these boxes, `a` moved by `by`, can share more than CLASH_M3 (Task 13e, fix round 1): two
+    solids share no more volume than their bounding boxes do, so where the boxes overlap by at most CLASH_M3 the solid
+    boolean is skipped, with the same verdict (`tests/test_box_prefilter`)."""
+    return overlap_m3(a, b, by) > CLASH_M3
 
 
 def common_m3(a: bd.Shape, b: bd.Shape) -> float:
