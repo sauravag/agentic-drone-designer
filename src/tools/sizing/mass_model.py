@@ -14,7 +14,8 @@ from typing import Final, Optional
 from src.schemas.assumptions import Chemistry
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.state import SizingOutput, TailSurface
-from src.tools.gear import GearGeometry, GearInputs, PropellerDisc, gear_mass_kg, landing_gear
+from src.tools.gear import (GearGeometry, GearInputs, PropellerDisc, cuts_nose_leg, gear_items, gear_mass_kg,
+                            landing_gear)
 from src.tools.sizing.epp_mass import (
     EppFoam, epp_block_mass_kg, epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_foam_mass_kg,
     epp_wing_spar_mass_kg, sizing_pad_end_m,
@@ -367,12 +368,12 @@ def sizing_gear(geom: Geometry, spec: LayoutSpec, launch: LaunchMethod,
 
 
 def as_built_gear(sizing: SizingOutput, x_cg_m: float, propeller: PropellerDisc,
-                  tail_point: Optional[tuple[float, float]] = None) -> GearGeometry:
+                  tail_point: Optional[tuple[float, float]] = None, z_cg_m: Optional[float] = None) -> GearGeometry:
     """The gear of a packed design: the sized airframe with the as-built CG, the real propeller disc and the end of the
     tail boom (`AircraftLayout.tail_point`). The CAD packer (residual mass, propeller clearance) and the flight model
     (JSBSim contacts) both build it here."""
     return landing_gear(GearInputs(sizing.launch_method, sized_pod(sizing), sizing.mean_chord_m, sizing.wingspan_m,
-                                   x_cg_m, propeller, tail_point, sizing.mtow_kg))
+                                   x_cg_m, propeller, tail_point, sizing.mtow_kg, z_cg_m))
 
 
 @dataclass(frozen=True)
@@ -516,7 +517,7 @@ def empty_mass_breakdown(
     return {
         **_structure_mass(mtow_kg, geom, booms, epp, kit),
         **_propulsion_mass(loads),
-        "landing_gear": gear_mass_kg(gear, airframe, mtow_kg),
+        **gear_items(gear, airframe, mtow_kg, cuts_nose_leg(geom.pod)),
         "avionics": avionics_mass_kg,
         "systems": SYSTEMS_FRACTION * mtow_kg,
         "wiring": wiring_kg,

@@ -128,6 +128,11 @@ def main_leg_wire_m(weight_n: float, lever_m: float) -> float:
     return _leg_wire_m(0.5 * weight_n, lever_m)
 
 
+def nose_wire_m(weight_n: float, below_m: float) -> float:
+    """A plain nose leg's music wire (LEG_BASIS): a third of the weight, `below_m` under the pod and the axle's end."""
+    return _leg_wire_m(NOSE_LEG_SHARE * weight_n, below_m + NOSE_AXLE_END_M)
+
+
 def main_wheel_m(mtow_kg: float) -> tuple[float, float]:
     """(across, wide) of a main wheel (WHEEL_BASIS)."""
     return main_leaf.wheel_m(mtow_kg)
@@ -161,7 +166,7 @@ def _main_legs(gear: GearGeometry, pod: PodShape, weight_n: float, per_m: float)
     if leaf is None:
         wire = main_leg_wire_m(weight_n, main_leg_lever_m(gear, pod))
         return _wire_term("main legs", 2, wire, main_leg_m(gear, pod), per_m)
-    area = 2.0 * sum(main_leaf.leaf_drag_m2(leaf, per_m))
+    area = 2.0 * sum(main_leaf.leaf_drag_m2(leaf, per_m))  # the edge's bound and both faces (EDGE_BASIS)
     return DragTerm("main legs", area, area, area)
 
 

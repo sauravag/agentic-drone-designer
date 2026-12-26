@@ -68,7 +68,7 @@ from src.tools.sizing.mass_model import pod_shell_kg
 from src.tools.sizing.mission_solver import WIRING_KEY, component_needs, size_aircraft
 from src.tools.sizing.pack_loop import SIZING_BUDGET
 from src.tools.sizing.pod_record import built_pod_fields, cad_pod, joint_record_of, sized_pod
-from src.tools.gear import NOSE_LEG_SHARE, cuts_nose_leg
+from src.tools.gear import cuts_nose_leg, kit_gear
 from src.tools.sizing.pod_pass import round_pod_reason
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.topology import GROUP2_UPPER_KG
@@ -254,7 +254,8 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
     if found.kit is None or found.tube is None:
         return None, found.refusal or "no kit was built"
     gear_kg = sizing.empty_mass_breakdown["landing_gear"]  # sized on a kit: the main legs already (`_with_built`)
-    gear_kg *= 1.0 - NOSE_LEG_SHARE if sized_on is None and cuts_nose_leg(found.pod) else 1.0
+    if sized_on is None and cuts_nose_leg(found.pod):  # the kit cuts its nose leg and books it
+        gear_kg = kit_gear(sizing.empty_mass_breakdown)["landing_gear"]
     ledger = kit_ledger(found.kit, gear_kg, sizing.estimated_wiring_kg, settings)
     has_grown = found.pod.height_m > sized_pod(sizing).height_m + POD_DIAMETER_TOLERANCE_M
     least_m = found.pod.height_m if has_grown else 0.0 if sized_on is None else sized_on.least_pod_height_m

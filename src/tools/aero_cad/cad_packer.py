@@ -268,8 +268,8 @@ def _final_mass(sizing: SizingOutput, layout: AircraftLayout, final: _Airframe, 
     `extra`: mass carried without a solid (the systems and wiring booked at the avionics bay)."""
     placed = (*(c.mass_item() for c in components), *extra)
     estimate = (*final.items, *placed)
-    gear: GearGeometry = as_built_gear(sizing, mp.combine(list(estimate)).cg_m[0], _propeller_disc(layout),
-                                       layout.tail_point)
+    cg = mp.combine(list(estimate)).cg_m
+    gear: GearGeometry = as_built_gear(sizing, cg[0], _propeller_disc(layout), layout.tail_point, cg[2])
     if final.kit is None:
         return estimate, gear
     return (*final.kit_items, *_gear_items(sizing, layout, gear), *placed), gear

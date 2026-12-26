@@ -33,6 +33,14 @@ from src.units import G0
 TAIL: Final[str] = "the tail's greatest load"
 SLAP: Final[str] = "the nose slapping down"
 MAIN_WHEELS: Final[str] = "a landing on the main wheels"
+SKID: Final[str] = "a tail-first touch on the tail skid"
+SKID_BASIS: Final[str] = (
+    "Task 13f fix round 1: 14 CFR 23.481(a)(2), 1-1-11 edition (read 2026-12-26, govinfo.gov), takes a nose-wheel "
+    "aircraft's tail-down landing at 'a stalling attitude, or the maximum angle allowing ground clearance by each part "
+    "of the airplane, whichever is less'; a wear strip under the end of the boom, the tail skid, takes a touch past "
+    "that. Its load: 23.497(a)'s pattern for a tail wheel, 'the limit ground reaction obtained in the tail down "
+    "landing condition ... up and aft through the axle at 45 degrees', with that reaction taken as one main wheel's "
+    "limit in the landing (a stand-in: no tail-down reaction is worked out)")
 STRIKE: Final[str] = "nose-up on the main wheels"
 HANDLING_PUSH_N: Final[float] = 40.0
 HANDLING_BASIS: Final[str] = (
@@ -120,12 +128,13 @@ def _tail_case(sizing: SizingOutput, layout: AircraftLayout, components: Sequenc
                     torque + turn, thrust)
 
 
-def gear_of(sizing: SizingOutput, layout: AircraftLayout, x_cg_m: float) -> GearGeometry:
-    """The landing gear on the pod the kit is built on, as `nose_loads` has it."""
+def gear_of(sizing: SizingOutput, layout: AircraftLayout, x_cg_m: float,
+            z_cg_m: Optional[float] = None) -> GearGeometry:
+    """The landing gear on the pod the kit is built on, as `nose_loads` has it; `z_cg_m`: the packed CG's height."""
     prop = layout.propeller
     return landing_gear(GearInputs(sizing.launch_method, layout.pod, sizing.mean_chord_m, sizing.wingspan_m, x_cg_m,
                                    PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m), layout.tail_point,
-                                   sizing.mtow_kg))
+                                   sizing.mtow_kg, z_cg_m))
 
 
 def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
@@ -133,13 +142,16 @@ def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Seq
                    settings: FabricationSettings) -> list[BoomCase]:
     whole = mp.combine([item for item in masses if item.mass_kg > 0.0])
     x_cg, inertia = whole.cg_m[0], float(whole.inertia_kgm2[1][1])
-    gear = gear_of(sizing, layout, x_cg)
+    gear = gear_of(sizing, layout, x_cg, whole.cg_m[2])
 
     def case(name: str, up_n: float, x_push_m: float) -> BoomCase:
         accel = [abs(up_n / whole.mass_kg + up_n * (x_cg - x_push_m) * (x_cg - x) / inertia) + G0 for _, x in behind]
         return _inertial(name, behind, at_m, accel)
     mains = [c for c in gear.contacts if not c.steerable]
     found = [case(MAIN_WHEELS, LANDING_LOAD_FACTOR_FLOOR * whole.mass_kg * G0, mains[0].x_m)] if mains else []
+    if gear.main_leaf is not None and layout.tail_boom is not None:  # SKID_BASIS
+        each = math.sqrt(0.5) * gear.main_leaf.peak_n
+        found += [BoomCase(SKID, each, each * (layout.tail_boom.x_end_m - at_m), 0.0, each)]
     if mains and layout.pod.has_blunt_nose:
         loads = nose_loads(sizing, layout, components, settings, masses)
         if loads.leg is not None and loads.spring is not None:
@@ -159,7 +171,8 @@ def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[m
                 boom_od_m: float) -> Optional[TailStrike]:
     """None without main wheels or a tail boom."""
     boom, prop = layout.tail_boom, layout.propeller
-    gear = gear_of(sizing, layout, mp.combine([item for item in masses if item.mass_kg > 0.0]).cg_m[0])
+    whole = mp.combine([item for item in masses if item.mass_kg > 0.0])
+    gear = gear_of(sizing, layout, whole.cg_m[0], whole.cg_m[2])
     main = next((c for c in gear.contacts if not c.steerable), None)
     if main is None or boom is None:
         return None

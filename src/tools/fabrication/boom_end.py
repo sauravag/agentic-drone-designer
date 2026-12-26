@@ -354,11 +354,12 @@ def end_checks(at: BoomHold, layout: AircraftLayout, hatches: Sequence[stiff.Spa
 
 
 def strike_check(strike: TailStrike) -> TabCheck:
-    """The nose-up angle the gear is made for over the one at which the tail touches with the main legs bent: endless
-    when it touches level."""
-    ratio = math.inf if strike.bent_deg <= 0.0 else ROTATION_ANGLE_DEG / strike.bent_deg
+    """The take-off rotation the gear is made for over the nose-up angle at which the tail touches standing, the legs
+    at their sag (Task 13f fix round 1: a touch in a landing, with the legs at their give, is the tail skid's,
+    `boom_loads.SKID_BASIS`); endless when it touches level."""
+    ratio = math.inf if strike.angle_deg <= 0.0 else ROTATION_ANGLE_DEG / strike.angle_deg
     return TabCheck(f"the way of {strike.what} to the ground", ratio,
-                    f"{ROTATION_ANGLE_DEG:.0f} degrees nose-up on the main wheels, their legs bent", 0.0)
+                    f"{ROTATION_ANGLE_DEG:.0f} degrees nose-up on the main wheels, standing", 0.0)
 
 
 # ------------------------------------------------------------------------------------------------ the report ---

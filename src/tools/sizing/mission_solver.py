@@ -41,7 +41,7 @@ from src.tools.electrical.avionics_set import avionics_for_pass, generator_share
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
 from src.tools.database.packs import PackLimitError, class_cells, lightest_pack, rounded_packs
-from src.tools.gear import NOSE_LEG_SHARE, GearGeometry, cuts_nose_leg
+from src.tools.gear import GearGeometry, cuts_nose_leg, kit_gear
 from src.tools.gear_drag import sizing_gear_drag_m2
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
                                               PropulsionMatchError)
@@ -234,14 +234,13 @@ def _drag_pod(geom: Geometry, built: Optional[BuiltMass], kit: Optional[KitStruc
 def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass],
                 match: Optional[PropulsionMatch]) -> dict[str, float]:
     """The model breakdown with the built items in place of those keys ("glue_hardware" is added by them). A routed
-    wiring item stands only for the set it was routed for (`BuiltMass.wiring_set`); a design matched to another set
-    keeps its own wiring estimate (gust-flutter diagnosis 2026-12-21). A kit that cuts its nose leg leaves the gear the main
-    legs (`gear.NOSE_LEG_SHARE`)."""
+    wiring item stands only for the set it was routed for (`BuiltMass.wiring_set`); another set keeps its own wiring
+    estimate (gust-flutter diagnosis 2026-12-21). A kit that cuts its nose leg books it (`kit_gear`)."""
     if built is None:
         return breakdown
     other_set = built.wiring_set is not None and match is not None and match.set_key != built.wiring_set
-    legs = {"landing_gear": (1.0 - NOSE_LEG_SHARE) * breakdown["landing_gear"]} if cuts_nose_leg(built.pod) else {}
-    return {**breakdown, **legs,
+    legs = kit_gear(breakdown) if cuts_nose_leg(built.pod) else breakdown
+    return {**legs,
             **{key: mass for key, mass in built.items.items() if not (other_set and key == WIRING_KEY)}}
 
 

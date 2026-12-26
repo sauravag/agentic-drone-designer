@@ -16,23 +16,18 @@ from src.tools.aero_cad.nose_gear import BLOCK_WIDTH_M, CRUISE_ESC_NAME, CRUISE_
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit import BoughtPart
 from src.tools.fabrication.nose_leg_parts import CLEAR_M, FIT_M, PIN_LENGTH_M, leg_solids
-from src.tools.fabrication.nose_leg_strength import (BUSHINGS, COLLAR_M, RING_PREFIX, SEAT_KG_M3, STEEL_KG_M3,
+from src.tools.fabrication.nose_leg_strength import (NOSE_WHEEL_KG, NYLON_KG_M3, STEERING_KG,  # noqa: F401
+                                                     BUSHINGS, COLLAR_M, RING_PREFIX, SEAT_KG_M3, STEEL_KG_M3,
                                                      LegSpring,
                                                      bend_radius_m)
 from src.tools.gear import NOSE_COLLAR_M
 
 COWL_KG_M3: Final[float] = 30.0
 COWL_BASIS: Final[str] = "stand-in: soft foam of 30 kg/m3, solid but for what stands in it, 5 mm of air round the motor"
-NOSE_WHEEL_KG: Final[float] = 0.0043
-NOSE_WHEEL_BASIS: Final[str] = (
-    "stand-in, 2026-12-25: a wheel of 40 x 7 mm sold for small robots weighs 4.3 g (Pololu, its listing at RobotShop); "
-    "no maker's figure for a model aircraft's nose wheel of 40 mm was found")
 SPINNER_M: Final[float] = 0.040
 SPINNER_KG: Final[float] = 0.009
 SPINNER_BASIS: Final[str] = "stand-in: a hollow plastic spinner 40 mm across and 40 mm long, 9 g; no maker's figure"
 BUSHING_KG_M3: Final[float] = 1460.0  # stand-in for iglidur G, not read at the maker's
-NYLON_KG_M3: Final[float] = 1150.0  # stand-in, a textbook figure
-STEERING_KG: Final[float] = 0.008  # stand-in: arm, clamp with its pin, rod, two clevises
 TUBE_KG: Final[float] = 0.003  # stand-in: a thin tube through the cowl
 RING_M: Final[float] = 0.005  # the air round the motor
 SLICES: Final[int] = 60

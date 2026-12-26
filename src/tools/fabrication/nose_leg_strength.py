@@ -27,7 +27,9 @@ from typing import TYPE_CHECKING, Final, Sequence
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.tools.fabrication.load_case_basis import PLY_ROLLING_SHEAR_ALLOW_PA
-from src.tools.gear import NOSE_COLLAR_M, NOSE_LEG_TRAVEL_M, NOSE_SEATS_M, NOSE_SPRING_ROOM_M
+from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS
+from src.tools.gear import (NOSE_COIL_CLEAR_M, NOSE_COLLAR_M, NOSE_LEG_BEHIND_M, NOSE_LEG_TRAVEL_M, NOSE_LOWER_BLOCK_M,
+                            NOSE_SEAT_HALF_M, NOSE_SEATS_M, NOSE_SPRING_ROOM_M, NOSE_TOP_PLATE_M)
 
 if TYPE_CHECKING:  # the CAD kernel stays out of sizing, which counts the spring's drag (`gear_drag`)
     from src.tools.aero_cad.nose_gear import NoseLeg
@@ -314,3 +316,30 @@ def seat_shift_m(leg: NoseLeg, spring: LegSpring, wire_m: float, up_m: float, dr
     bent = drag_share * push * end * span * over / (6.0 * stiff)
     along = push * 4.0 * end**2 / (math.pi**2 * stiff)
     return bent / (1.0 - along) + PLAY_M * (1.0 + 2.0 * over / span) + PLAY_M
+
+
+NOSE_WHEEL_KG: Final[float] = 0.0043
+NOSE_WHEEL_BASIS: Final[str] = (
+    "stand-in, 2026-12-25: a wheel of 40 x 7 mm sold for small robots weighs 4.3 g (Pololu, its listing at RobotShop); "
+    "no maker's figure for a model aircraft's nose wheel of 40 mm was found")
+NYLON_KG_M3: Final[float] = 1150.0  # stand-in, a textbook figure
+STEERING_KG: Final[float] = 0.008  # stand-in: arm, pin, rod, two clevises
+BLOCK_AFT_M: Final[float] = 0.010  # `aero_cad.nose_gear.BLOCK_AFT_M`
+BLOCK_WIDE_M: Final[float] = 0.030  # `aero_cad.nose_gear.BLOCK_WIDTH_M`
+
+
+def nose_leg_kg(moving_kg: float, static_n: float, below_m: float, pod_width_m: float,
+                settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
+    """A flat blunt nose's leg as the kit builds it, before it is packed (`gear._nose_kg`): the spring the kit's rule
+    takes with its seats and rings, its thinnest wire from the axle to the collar, its wheel, the block, the collar, the
+    plate NT-1 and the steering. `below_m`: the gear under the pod."""
+    spring = leg_spring(moving_kg, LANDING_SINK_RATE_FLOOR_MS, static_n, settings)
+    wire = LEG_WIRES_M[0]
+    long_m = below_m + NOSE_LOWER_BLOCK_M + NOSE_COLLAR_M + 2.0 * wheel_beside_m(wire) + AXLE_END_M
+    block = NYLON_KG_M3 * (NOSE_LEG_BEHIND_M + BLOCK_AFT_M) * BLOCK_WIDE_M * NOSE_LOWER_BLOCK_M
+    collar = STEEL_KG_M3 * math.pi * (COLLAR_M**2 - 0.25 * wire**2) * NOSE_COLLAR_M
+    sheet = settings.sheet_for("plate")
+    plate = sheet.density_kg_m3 * (NOSE_LEG_BEHIND_M + NOSE_SEAT_HALF_M + NOSE_COIL_CLEAR_M) * pod_width_m * \
+        NOSE_TOP_PLATE_M
+    return (fitted_kg(spring, settings) + STEEL_KG_M3 * 0.25 * math.pi * wire**2 * long_m + NOSE_WHEEL_KG + block
+            + collar + plate + STEERING_KG)

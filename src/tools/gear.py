@@ -9,7 +9,7 @@ from types import MappingProxyType
 from typing import Final, Literal, Mapping, Optional
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.main_leaf import LINEAR_SHARE, MainLeaf, main_leaf, side_kg, wheel_m
+from src.tools.main_leaf import LINEAR_SHARE, MainLeaf, main_leaf, mains_kg, wheel_m
 from src.tools.sizing.pod_shape import PodShape
 from src.units import G0
 
@@ -52,13 +52,14 @@ OVERTURN_BASIS: Final[str] = (
     "lecture slides '7 Landing Gear' (webpage-a360a5.gitlab.io/pdf/7-LandingGear.pdf, made 2025-08-02, read "
     "2026-12-25), 'Tip-over criteria - 1', item 7, after Schaufele: 'The lateral tip-over or overturn angle psi should "
     "be no more than approx. 55 deg when CG is at its foremost location. This sets the lateral spread of the landing "
-    "gear.' Raymer's 63 deg is quoted second-hand elsewhere (not read); the stricter 55 is taken. psi = atan(h / d), "
-    "d the centre of gravity's distance in plan from the line through the nose and a main wheel, h its height")
+    "gear.' A stand-in on a secondary citation: the primary (Schaufele, Roskam or Raymer) was not read; Raymer's 63 "
+    "deg is quoted second-hand elsewhere; the stricter 55 is taken. psi = atan(h / d), d the centre of gravity's "
+    "distance in plan from the line through the nose and a main wheel, h its height above the ground")
 CG_ABOVE_AXIS_SHARE: Final[float] = 0.25
 CG_HEIGHT_BASIS: Final[str] = (
-    "stand-in, 2026-12-25: the gear knows no height of the centre of gravity, so it is taken a quarter of the pod's "
-    "height above the pod's axis. The packed test designs put it 6 to 8 mm below the axis without the wing, which sits "
-    "on top and raises it by about 10 mm: on the safe side")
+    "the packed centre of gravity's height where the packing is known (`GearInputs.z_cg_m`, Task 13f fix round 1); "
+    "else a stand-in, a quarter of the pod's height above its axis: the packed test designs put it 6 to 8 mm below "
+    "the axis without the wing, which sits on top and raises it by about 10 mm, so on the safe side")
 TRACK_CAP_BASIS: Final[str] = (
     "design choice, 2026-12-25 (Task 13f): the track is narrowed from today's 0.15 of the span a side, never widened "
     "past it. Where 55 degrees needs more, the gear keeps 0.15 and its overturn angle is reported as a fault; near "
@@ -73,7 +74,9 @@ PROP_TIP_CLEARANCE_FRACTION: Final[float] = 0.25  # propeller tip to ground, fra
 LEG_GIVE_M: Final[float] = 0.030
 LEG_GIVE_BASIS: Final[str] = (
     "stand-in, 2026-12-24: how far the main wheels' legs, which the kit does not know, bend up in a firm landing. A "
-    "runway aircraft whose mass is given has its leaves' own give instead (`main_leaf`, Task 13f)")
+    "runway aircraft whose mass is given has leaves (`main_leaf`, Task 13f): its gear's height is set at their "
+    "standing sag (14 CFR 23.481(a)(2): the tail-down landing attitude is the lesser of the stall and the clearance; "
+    "the tail skid takes a tail-first touch, `boom_loads.SKID_BASIS`); their give limits the landing attitude only")
 HEIGHT_STEP_M: Final[float] = 0.002  # the leaved gear's height is searched up in these steps, then halved
 SETTLED_M: Final[float] = 1e-4
 HIGHEST_M: Final[float] = 1.0
@@ -83,8 +86,14 @@ NOSE_LEG_SHARE: Final[float] = 1.0 / 3.0
 NOSE_LEG_SHARE_BASIS: Final[str] = (
     "stand-in, 2026-12-25: GEAR_FRACTION is one figure for three legs of one height, and no split by leg was found, so "
     "each takes a third. A kit with a blunt nose cuts its own nose leg and books its parts (`nose_extras`). Where the "
-    "main legs are leaves of their own mass (`main_leaf`), the nose leg is taken as heavy as one of them, the same "
-    "rule")
+    "main legs are leaves (`main_leaf`), every leg is booked as what it is: the leaves, wheels and cross-beam, and "
+    "the nose leg's own parts (`_nose_kg`)")
+NOSE_MOVING_SHARE: Final[float] = 0.40
+NOSE_STATIC_SHARE: Final[float] = 0.18
+NOSE_SPRING_BASIS: Final[str] = (
+    "stand-in, 2026-12-25: before the kit is packed, the nose leg's spring is the kit's rule at the shares of g1's "
+    "closure of Task 13d (1.472 of 3.650 kg moving with the nose, 6.49 N of its weight on the nose wheel); the kit "
+    "chooses its own on the packed aircraft")
 
 
 @dataclass(frozen=True)
@@ -106,6 +115,8 @@ class GearGeometry:
     base_leg_height_m: float = 0.0
     main_leaf: Optional[MainLeaf] = None  # a runway aircraft's main legs (`main_leaf`); None: LEG_GIVE_M's stand-in
     faults: tuple[str, ...] = ()  # what the leaved gear could not hold (`_leafed`), in words
+    main_kg: Optional[float] = None  # the leaves, wheels and cross-beam (`main_leaf.mains_kg`)
+    nose_kg: Optional[float] = None  # the nose leg's own parts (`_nose_kg`)
 
     @property
     def main_give_m(self) -> float:
@@ -131,6 +142,7 @@ class GearInputs:
     propeller: PropellerDisc
     tail_point: Optional[tuple[float, float]] = None  # (x, z) of the tail boom end's underside; None: not looked at
     mtow_kg: Optional[float] = None  # a runway aircraft's: its main legs become leaves (`main_leaf`); None: stand-ins
+    z_cg_m: Optional[float] = None  # the packed centre of gravity's height; None: CG_HEIGHT_BASIS's stand-in
 
 
 def nose_leg_x_m(pod: PodShape) -> float:
@@ -142,7 +154,8 @@ def nose_leg_x_m(pod: PodShape) -> float:
 
 def _sprung_leg_height_m(inputs: GearInputs, x_main_m: float) -> float:
     """The leg that a blunt nose needs: long enough under the pod for its travel, its crank and its wheel (the spring is
-    inside: NOSE_BELOW_M), and for the tip of a propeller in the nose to stay NOSE_TIP_GROUND_M off the ground with the nose leg all the way in and the
+    inside: NOSE_BELOW_M), and for the tip of a propeller in the nose to stay NOSE_TIP_GROUND_M off the ground with
+    the nose leg all the way in and the
     main wheels, at `x_main_m`, standing; 0 for any other design."""
     pod, prop = inputs.pod, inputs.propeller
     if not pod.has_blunt_nose:
@@ -209,9 +222,14 @@ def _overturn_track_m(x_nose_m: float, x_main_m: float, x_cg_m: float, height_m:
 
 def _overturn_need_m(inputs: GearInputs, x_main_m: float, height_m: float) -> Optional[float]:
     """The narrowest track a side within OVERTURN_DEG; None when none as narrow as today's is (TRACK_CAP_BASIS)."""
-    needed = _overturn_track_m(nose_leg_x_m(inputs.pod), x_main_m, inputs.x_cg_m,
-                               height_m + CG_ABOVE_AXIS_SHARE * inputs.pod.height_m)
+    needed = _overturn_track_m(nose_leg_x_m(inputs.pod), x_main_m, inputs.x_cg_m, _cg_height_m(inputs, height_m))
     return None if needed is None or needed > MAIN_GEAR_TRACK_FRACTION * inputs.wingspan_m else needed
+
+
+def _cg_height_m(inputs: GearInputs, height_m: float) -> float:
+    """The centre of gravity above the ground (CG_HEIGHT_BASIS)."""
+    above = CG_ABOVE_AXIS_SHARE * inputs.pod.height_m if inputs.z_cg_m is None else inputs.z_cg_m
+    return height_m + above
 
 
 def _track_m(inputs: GearInputs, x_main_m: float, height_m: float) -> float:
@@ -248,11 +266,12 @@ def landing_gear(inputs: GearInputs) -> GearGeometry:
     x_main_min: float = inputs.x_cg_m + MAIN_GEAR_AFT_OF_CG_CHORDS * inputs.mean_chord_m
     if inputs.launch == "runway" and inputs.mtow_kg is not None:
         return _leafed(inputs, base, x_main_min)
-    return _tricycle(inputs, _needed_m(inputs, base, x_main_min, LEG_GIVE_M, 0.0), x_main_min)
+    return _tricycle(inputs, _needed_m(inputs, base, x_main_min, LEG_GIVE_M), x_main_min)
 
 
-def _needed_m(inputs: GearInputs, base: float, x_main_min: float, give_m: float, sag_m: float) -> float:
-    """The least leg height for the main legs' landing give `give_m` and standing sag `sag_m`."""
+def _needed_m(inputs: GearInputs, base: float, x_main_min: float, give_m: float, sag_m: float = 0.0) -> float:
+    """The least leg height with the main legs `give_m` down at the tail's check and `sag_m` at the rotation's. The
+    leaved gear passes its standing sag for both (LEG_GIVE_BASIS); the stand-in gear LEG_GIVE_M at the tail."""
     prop = inputs.propeller
     if inputs.launch == "vertical":
         needed: float = (1 + PROP_TIP_CLEARANCE_FRACTION) * prop.diameter_m / 2 - prop.z_m
@@ -276,15 +295,16 @@ def _tricycle(inputs: GearInputs, height: float, x_main_min: float) -> GearGeome
                         radius * (1 + GEAR_CLEARANCE_FRACTION))
     if inputs.launch != "runway" or _overturn_need_m(inputs, x_main, height) is not None:
         return gear
-    angle = overturn_deg(gear.contacts, inputs.x_cg_m, height + CG_ABOVE_AXIS_SHARE * inputs.pod.height_m)
+    angle = overturn_deg(gear.contacts, inputs.x_cg_m, _cg_height_m(inputs, height))
     return dataclasses.replace(gear, faults=(
         f"the gear overturns sideways: {angle:.1f} degrees at its {track * 1e3:.0f} mm track a side, over the "
         f"{OVERTURN_DEG:.0f} the rule allows (OVERTURN_BASIS)",))
 
 
 def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
-    """The lowest gear whose own leaves (`main_leaf`) let every clearance hold: the leaves' give and sag set the height
-    it needs, and the height sets the leaves. Searched up from the least height in HEIGHT_STEP_M to HIGHEST_M, then
+    """The lowest gear whose own leaves (`main_leaf`) let every clearance hold: the leaves' standing sag sets the
+    height it needs (LEG_GIVE_BASIS), their give must stay off the ground, and the height sets the leaves. Searched
+    up from the least height in HEIGHT_STEP_M to HIGHEST_M, then
     halved to SETTLED_M. Where none holds, the one that comes nearest is given, with a fault. An overturning gear says
     so on its own (`_tricycle`)."""
     def tried(height: float) -> tuple[GearGeometry, float]:
@@ -292,9 +312,10 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
         leaf = _leaf(inputs, gear)
         if leaf is None:
             return gear, math.inf
-        short = _needed_m(inputs, base, x_main_min, leaf.give_m, leaf.sag_m) - height
+        short = _needed_m(inputs, base, x_main_min, leaf.sag_m, leaf.sag_m) - height
         over = leaf.give_m - min(height - 0.5 * inputs.pod.height_m, LINEAR_SHARE * leaf.long_m)
-        return dataclasses.replace(gear, main_leaf=leaf), max(short, over)  # keeps the gear's own faults
+        weighed = dataclasses.replace(gear, main_leaf=leaf, main_kg=mains_kg(leaf, inputs.mtow_kg, inputs.pod.width_m))
+        return dataclasses.replace(weighed, nose_kg=_nose_kg(inputs, weighed)), max(short, over)  # its own faults too
     low = _needed_m(inputs, base, x_main_min, 0.0, 0.0)
     nearest, height = tried(low), low
     if nearest[1] <= 0.0:
@@ -313,12 +334,12 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
         nearest = min(nearest, found, key=lambda one: one[1])
     gear, short = nearest
     if gear.main_leaf is None:
-        return dataclasses.replace(gear, faults=(*gear.faults, "no 7075-T6 leaf of the stock list holds the landing"))
+        return dataclasses.replace(gear, faults=(*gear.faults, "no leaf of the stock list holds the landing"))
     leaf = gear.main_leaf
-    tail = _tail_leg_height_m(inputs, x_main_min, leaf.give_m)
+    tail = _tail_leg_height_m(inputs, x_main_min, leaf.sag_m)
     rotation = _rotation_leg_height_m(inputs, x_main_min) + leaf.sag_m
-    what = ("the tail and a pusher's propeller, 12 degrees nose-up with the leaves at their landing give"
-            if tail >= rotation else "the propeller at rotation with the leaves sagging")
+    what = ("the tail and a pusher's propeller, 12 degrees nose-up with the leaves sagging" if tail >= rotation
+            else "the propeller at rotation with the leaves sagging")
     return dataclasses.replace(gear, faults=(*gear.faults,
         f"no main legs hold: the nearest gear, {gear.leg_height_m * 1e3:.0f} mm tall, is {short * 1e3:.0f} mm short "
         f"for {what} (give {leaf.give_m * 1e3:.0f} mm) at any height to {HIGHEST_M * 1e3:.0f} mm",))
@@ -329,16 +350,57 @@ def _leaf(inputs: GearInputs, gear: GearGeometry) -> Optional[MainLeaf]:
     kept off the ground under the belly."""
     assert inputs.mtow_kg is not None
     pod, mass = inputs.pod, inputs.mtow_kg
+    main = next(c for c in gear.contacts if not c.steerable)
+    static = main_static_n(gear, mass, inputs.x_cg_m)
+    below = gear.leg_height_m - 0.5 * pod.height_m
+    return main_leaf(abs(main.y_m) - 0.5 * pod.width_m, below - 0.5 * wheel_m(mass)[0], mass, static, below,
+                     pod.width_m)
+
+
+def main_static_n(gear: GearGeometry, mtow_kg: float, x_cg_m: float) -> float:
+    """What one main wheel carries standing."""
     nose = next(c for c in gear.contacts if c.steerable)
     main = next(c for c in gear.contacts if not c.steerable)
-    static = 0.5 * mass * G0 * (inputs.x_cg_m - nose.x_m) / (main.x_m - nose.x_m)
+    return 0.5 * mtow_kg * G0 * (x_cg_m - nose.x_m) / (main.x_m - nose.x_m)
+
+
+def _nose_kg(inputs: GearInputs, gear: GearGeometry) -> float:
+    """The nose leg as it is: under a flat blunt nose the kit's parts (NOSE_SPRING_BASIS for its spring, its wire from
+    the axle to the collar, its wheel, block, collar, plate and steering, `nose_leg_strength.nose_leg_kg`); under any
+    other nose a plain music wire by the static rule of `gear_drag`, and its wheel."""
+    from src.tools.fabrication import nose_leg_strength as strength  # it reads this module: imported here
+    assert inputs.mtow_kg is not None
+    mass, pod = inputs.mtow_kg, inputs.pod
     below = gear.leg_height_m - 0.5 * pod.height_m
-    return main_leaf(abs(main.y_m) - 0.5 * pod.width_m, below - 0.5 * wheel_m(mass)[0], mass, static, below)
+    if cuts_nose_leg(pod):
+        return strength.nose_leg_kg(NOSE_MOVING_SHARE * mass, NOSE_STATIC_SHARE * mass * G0, below, pod.width_m)
+    from src.tools import gear_drag
+    wire = gear_drag.nose_wire_m(mass * G0, below)
+    return strength.STEEL_KG_M3 * math.pi / 4.0 * wire**2 * below + strength.NOSE_WHEEL_KG
 
 
 def cuts_nose_leg(pod: PodShape) -> bool:
     """A flat pod's blunt nose: its kit cuts the nose leg and books it by its parts."""
     return not pod.is_round and pod.has_blunt_nose
+
+
+NOSE_LEG_KEY: Final[str] = "nose_leg"
+
+
+def gear_items(gear: GearGeometry, airframe_topology: str, mtow_kg: float, kit_cuts_nose: bool) -> dict[str, float]:
+    """Sizing's gear items: under a nose whose kit cuts its leg, the main legs and the nose leg apart (NOSE_LEG_KEY),
+    so that the kit's own nose leg can take its place (`kit_gear`); else one item."""
+    if kit_cuts_nose and gear.main_kg is not None and gear.nose_kg is not None:
+        return {"landing_gear": gear.main_kg, NOSE_LEG_KEY: gear.nose_kg}
+    return {"landing_gear": gear_mass_kg(gear, airframe_topology, mtow_kg)}
+
+
+def kit_gear(breakdown: dict[str, float]) -> dict[str, float]:
+    """`breakdown` with its nose leg left to the kit that cuts it: its own item dropped, or, booked as one gear item,
+    the main legs' share (NOSE_LEG_SHARE_BASIS)."""
+    if NOSE_LEG_KEY in breakdown:
+        return {key: mass for key, mass in breakdown.items() if key != NOSE_LEG_KEY}
+    return {**breakdown, "landing_gear": (1.0 - NOSE_LEG_SHARE) * breakdown["landing_gear"]}
 
 
 def gear_mass_kg(gear: GearGeometry, airframe_topology: str, mtow_kg: float, *, nose_leg_cut: bool = False) -> float:
@@ -352,6 +414,6 @@ def gear_mass_kg(gear: GearGeometry, airframe_topology: str, mtow_kg: float, *, 
     if gear.base_leg_height_m <= 0:
         raise ValueError(f"a {gear.kind!r} gear needs a positive base_leg_height_m, got {gear.base_leg_height_m}")
     share: float = 1.0 - NOSE_LEG_SHARE if nose_leg_cut else 1.0
-    if gear.main_leaf is not None:  # the leaves, wheels, bolts and plates; the nose leg as heavy as one (its basis)
-        return share * 2.0 * side_kg(gear.main_leaf, mtow_kg) / (1.0 - NOSE_LEG_SHARE)
+    if gear.main_kg is not None:  # every leg as what it is (NOSE_LEG_SHARE_BASIS)
+        return gear.main_kg + (0.0 if nose_leg_cut else (gear.nose_kg or 0.0))
     return share * GEAR_FRACTION[airframe_topology] * mtow_kg * gear.leg_height_m / gear.base_leg_height_m

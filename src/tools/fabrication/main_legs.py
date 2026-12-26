@@ -18,24 +18,23 @@ from src.tools.fabrication.kit import BoughtPart, Kit
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.slider_mounts import MountReport
-from src.tools.gear import NOSE_LEG_TRAVEL_M, ROLL_CLEAR_DEG, GearGeometry
-from src.units import G0, MM_PER_M
+from src.tools.gear import NOSE_LEG_TRAVEL_M, ROLL_CLEAR_DEG, GearGeometry, main_static_n
+from src.units import MM_PER_M
 
 LABEL: Final[str] = "main legs"
+SKID_LABEL: Final[str] = "tail skid"
+SKID_KG: Final[float] = 0.002  # stand-in: a strip of the kit's plywood, 40 x 10 x 3 mm, and its glue
+SKID_SIZE_M: Final[tuple[float, float, float]] = (0.040, 0.010, 0.003)
 CAMERA_DOWN: Final[str] = "the camera's underside in a landing, the main legs at their give and the nose leg all in"
 ROLLED: Final[str] = "the wing tip, rolled 5 degrees with the main legs at their give"
 
 
-def _x_cg_m(kit: Kit, components: Sequence[PlacedComponent], settings: FabricationSettings) -> float:
+def _cg_m(kit: Kit, components: Sequence[PlacedComponent], settings: FabricationSettings) -> tuple[float, float]:
+    """(station, height) of the packed aircraft's centre of gravity."""
     items = [*kit_mass_items(kit, settings),
              *(mp.box_item(c.name, c.mass_kg, c.center_m, c.size_m) for c in components if c.mass_kg > 0.0)]
-    return mp.combine([i for i in items if i.mass_kg > 0.0]).cg_m[0]
-
-
-def _static_n(gear: GearGeometry, sizing: SizingOutput, x_cg_m: float) -> float:
-    nose = next(c for c in gear.contacts if c.steerable)
-    main = next(c for c in gear.contacts if not c.steerable)
-    return 0.5 * sizing.mtow_kg * G0 * (x_cg_m - nose.x_m) / (main.x_m - nose.x_m)
+    cg = mp.combine([i for i in items if i.mass_kg > 0.0]).cg_m
+    return cg[0], cg[2]
 
 
 def _camera_drop_ratio(gear: GearGeometry, camera: Optional[PlacedComponent]) -> Optional[float]:
@@ -65,7 +64,8 @@ def main_leg_checks(gear: GearGeometry, sizing: SizingOutput, layout: AircraftLa
     if leaf is None:
         return ()
     worst: dict[str, TabCheck] = {}
-    for name, ratio, case, push in ml.mount_rows(leaf, sizing.mtow_kg, _static_n(gear, sizing, x_cg_m)):
+    static = main_static_n(gear, sizing.mtow_kg, x_cg_m)
+    for name, ratio, case, push in ml.mount_rows(leaf, sizing.mtow_kg, static, layout.pod.width_m):
         found = TabCheck(name, settings.safety_factor * ratio, case, push)
         if name not in worst or found.ratio > worst[name].ratio:
             worst[name] = found
@@ -76,26 +76,31 @@ def main_leg_checks(gear: GearGeometry, sizing: SizingOutput, layout: AircraftLa
     return tuple(checks)
 
 
-def _words(leaf: ml.MainLeaf, mtow_kg: float) -> str:
+def _words(leaf: ml.MainLeaf, mtow_kg: float, pod_width_m: float) -> str:
     across, wide = ml.wheel_m(mtow_kg)
-    return (f"main legs: two leaves of 7075-T6 aluminium sheet {leaf.thick_m / 0.0254:.3f} in "
-            f"({leaf.thick_m * MM_PER_M:.2f} mm) thick, each {leaf.long_m * MM_PER_M:.0f} mm from the bend to the "
-            f"axle's hole with {ml.ROOT_FLAT_M * MM_PER_M:.0f} mm of root flat under the belly, "
-            f"{leaf.root_m * MM_PER_M:.0f} mm wide at the bend, narrowed in a straight line to "
-            f"{leaf.tip_m * MM_PER_M:.0f} mm at the axle; every edge rounded with a file; the bend at a radius of at "
-            f"least five thicknesses. Two wheels about {across * MM_PER_M:.0f} x {wide * MM_PER_M:.0f} mm with 5 mm "
-            f"hubs; six M5 bolts of class 8.8 with nuts and four fender washers {ml.WASHER_M * MM_PER_M:.0f} mm "
-            f"across; two plates of the kit's plywood, {(leaf.root_m + 2.0 * ml.PLATE_M[0]) * MM_PER_M:.0f} x "
-            f"{ml.PLATE_M[1] * MM_PER_M:.0f} mm, glued inside the belly over each root. Booked with the landing gear")
+    thick, strip = ml.STRIPS_IN[leaf.strip]
+    high = ml.beam_high_m(leaf, mtow_kg, pod_width_m)
+    sheets = round(high / 0.003)
+    return (f"main legs: Rock West Composites pultruded unidirectional carbon strip {thick:.3f} x {strip:.3f} in, "
+            f"{leaf.strips} strips glued side by side a leg into a leaf {leaf.wide_m * MM_PER_M:.0f} mm wide and "
+            f"{leaf.thick_m * MM_PER_M:.2f} mm thick, {(leaf.long_m + ml.CLAMP_M) * MM_PER_M:.0f} mm long, straight, "
+            f"no bend and no hole; the edges facing the flight rounded with fine abrasive. A cross-beam of "
+            f"{sheets} of the kit's plate sheets glued up, {pod_width_m * MM_PER_M:.0f} x "
+            f"{(leaf.wide_m + 2.0 * ml.BEAM_MARGIN_M) * MM_PER_M:.0f} mm, slotted at each end to clamp a leaf's root "
+            f"over {ml.CLAMP_M * MM_PER_M:.0f} mm at its angle. Two wheels about {across * MM_PER_M:.0f} x "
+            f"{wide * MM_PER_M:.0f} mm with 5 mm hubs on M5 class 8.8 axle bolts in clamp-on blocks at the tips. "
+            "Booked with the landing gear")
 
 
 def _note(leaf: ml.MainLeaf, gear: GearGeometry) -> str:
-    return (f"Main legs: each leaf is the spring. Bolt its root flat under the belly with two M5 bolts "
-            f"{ml.BOLT_LEVER_M * MM_PER_M:.0f} mm in from the pod's lower edge, side by side along the pod, through "
-            "the plate glued inside, washers under the nuts. Turn the leaf so its width runs along the flight and "
-            f"its {leaf.thick_m * MM_PER_M:.2f} mm edge faces forward. In a firm landing each wheel goes up about "
+    return (f"Main legs: each leaf is the spring. Glue its strips side by side with epoxy, clamp its root in the "
+            "cross-beam's slot with epoxy, and glue the beam inside the belly to both of the pod's sides; the leaves "
+            "leave the pod through slots at its lower corners. Turn each so its width runs along the flight and its "
+            f"{leaf.thick_m * MM_PER_M:.2f} mm edge faces forward. In a firm landing each wheel goes up about "
             f"{gear.main_give_m * MM_PER_M:.0f} mm and comes back; standing, about {leaf.sag_m * MM_PER_M:.0f} mm. "
-            "If a leaf stays bent after a landing, replace it. Not checked: " + "; ".join(ml.MOUNT_NOT_CHECKED))
+            "Glue a strip of the kit's plywood under the end of the tail boom as a tail skid: a landing too far "
+            "nose-up touches on it. If a leaf is cracked, frayed or stays bent, replace it. Not checked: "
+            + "; ".join(ml.MOUNT_NOT_CHECKED))
 
 
 def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
@@ -104,8 +109,8 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
     note; any other kit as it is."""
     if layout.pod.is_round or sizing.launch_method != "runway":
         return kit
-    x_cg = _x_cg_m(kit, components, settings)
-    gear = gear_of(sizing, layout, x_cg)
+    x_cg, z_cg = _cg_m(kit, components, settings)
+    gear = gear_of(sizing, layout, x_cg, z_cg)
     leaf = gear.main_leaf
     if leaf is None:
         return dataclasses.replace(kit, main_legs=MountReport((), (
@@ -118,6 +123,13 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
         f"{c.name}, {c.ratio:.2f} times its limit in {c.case}" for c in failing))] if failing else []
     main = next(c for c in gear.contacts if not c.steerable)
     bought = BoughtPart(LABEL, 0.0, (main.x_m, 0.0, -0.5 * gear.leg_height_m),
-                        (leaf.root_m, 2.0 * abs(main.y_m), gear.leg_height_m), _words(leaf, sizing.mtow_kg))
-    return dataclasses.replace(kit, extras=(*kit.extras, bought), main_legs=MountReport(found, tuple(faults)),
+                        (leaf.wide_m, 2.0 * abs(main.y_m), gear.leg_height_m),
+                        _words(leaf, sizing.mtow_kg, layout.pod.width_m))
+    extras = [bought]
+    boom = layout.tail_boom
+    if boom is not None:  # `boom_loads.SKID_BASIS`
+        under = (boom.x_end_m - 0.5 * SKID_SIZE_M[0], 0.0, boom.z_m - 0.5 * boom.diameter_m - 0.5 * SKID_SIZE_M[2])
+        extras += [BoughtPart(SKID_LABEL, SKID_KG, under, SKID_SIZE_M,
+                              "tail skid: a strip of the kit's 3 mm plywood, 40 x 10 mm, glued under the boom's end")]
+    return dataclasses.replace(kit, extras=(*kit.extras, *extras), main_legs=MountReport(found, tuple(faults)),
                                notes=(_note(leaf, gear), *kit.notes))

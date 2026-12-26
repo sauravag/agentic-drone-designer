@@ -1,5 +1,7 @@
-"""The main wheels' legs as 7075-T6 leaves (Task 13f, Fix 2): each the spring that takes the landing of 14 CFR 23.473
-with the project's factor and no permanent set, edge-on to the flight, its give used by the gear's own clearances."""
+"""The main wheels' legs (Task 13f, Fix 2; fix round 1): unidirectional carbon leaves, each the spring that takes the
+landing of 14 CFR 23 as written, clamped straight in a cross-beam that carries both legs' moments, edge-on to the
+flight; the gear no taller than its standing sag and its take-off rotation need (23.481(a)(2): the tail-down attitude
+is limited by the clearance, and a skid takes a tail-first touch)."""
 import math
 
 import pytest
@@ -10,12 +12,12 @@ from src.tools.gear import GearInputs, PropellerDisc, landing_gear
 from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape
 
 G0 = 9.80665
-POD = PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M)
-VTAIL_POD = PodShape.flat(0.1161, 0.10733, 0.838, NOSE_LENGTH_M)
+POD = PodShape.flat(0.1122, 0.112, 0.771, NOSE_LENGTH_M)
+VTAIL_POD = PodShape.flat(0.1161, 0.112, 0.884, NOSE_LENGTH_M)
 
 
-def _inputs(mtow: float | None = 3.65, launch: str = "runway") -> GearInputs:
-    return GearInputs(launch, POD, 0.157, 1.875, 0.3155, PropellerDisc(0.0, 0.0, 0.2032), None, mtow)
+def _inputs(mtow: float | None = 3.65, launch: str = "runway", z_cg: float | None = None) -> GearInputs:
+    return GearInputs(launch, POD, 0.157, 1.875, 0.3155, PropellerDisc(0.0, 0.0, 0.2032), (0.94, -0.0125), mtow, z_cg)
 
 
 def _vtail(mtow: float | None = 3.81) -> GearInputs:
@@ -23,64 +25,88 @@ def _vtail(mtow: float | None = 3.81) -> GearInputs:
                       mtow)
 
 
-def test_a_leaf_takes_the_landing_elastically_with_the_factor() -> None:
+# --------------------------------------------------------------------------------------------- the criterion ---
+def test_the_landing_is_23_473_with_lift_and_the_leaf_holds_ultimate_over_1_5() -> None:
+    """23.473(d) sink, (e) lift of two-thirds the weight through the impact; 23.303 and 23.305: a brittle leaf carries
+    1.5 x limit below its least strength."""
     leaf = ml.main_leaf(0.16, 0.12, 3.65, 15.0, 0.2)
-    assert leaf.ratio <= 1.0
-    rate = 1.0 / ml._compliance(leaf.thick_m, leaf.root_m, leaf.long_m, leaf.lever_m / leaf.long_m)
-    energy = 0.25 * 3.65 * LANDING_SINK_RATE_FLOOR_MS**2 + 0.5 * 3.65 * G0 * leaf.give_m
+    assert leaf is not None and leaf.ratio <= 1.0
+    rate = 1.0 / ml._compliance(leaf.thick_m, leaf.wide_m, leaf.long_m, leaf.lever_m / leaf.long_m)
+    energy = 0.25 * 3.65 * LANDING_SINK_RATE_FLOOR_MS**2 + 0.5 * 3.65 * G0 * (1.0 - 2.0 / 3.0) * leaf.give_m
     assert 0.5 * rate * leaf.give_m**2 == pytest.approx(energy)
     assert leaf.peak_n == pytest.approx(rate * leaf.give_m)
-    root_pa = 6.0 * leaf.peak_n * leaf.lever_m / (leaf.root_m * leaf.thick_m**2)
-    assert 1.5 * root_pa / ml.LEAF_FTY_PA <= 1.0 + 1e-9
+    root_pa = 6.0 * leaf.peak_n * leaf.lever_m / (leaf.wide_m * leaf.thick_m**2)
+    assert root_pa <= ml.LEAF_ALLOW_PA * (1.0 + 1e-9)
+    assert ml.LEAF_ALLOW_PA == pytest.approx(ml.LEAF_FLEX_MIN_PA * ml.KNOCK_DOWN / 1.5)
+    for words in ("23.473(d)", "23.473(e)", "23.303", "23.305"):
+        assert words in ml.CRITERION_BASIS, words
 
 
-def test_a_leaf_stands_edge_on_and_is_cut_from_stock() -> None:
+def test_the_carbon_is_the_stocked_strip_and_its_least_strength() -> None:
+    assert "Rock West" in ml.LEAF_BASIS and "1.83 GPa" in ml.LEAF_BASIS and "minimum" in ml.LEAF_BASIS
+    assert "reference" in ml.LEAF_BASIS and "stand-in" in ml.KNOCK_DOWN_BASIS
+    assert "Easy Composites" in ml.LEAF_STOCK_BASIS  # what was read there and why it is not used
     leaf = ml.main_leaf(0.16, 0.12, 3.65, 15.0, 0.2)
-    assert leaf.thick_m in ml.LEAF_THICK_M and leaf.root_m > 4.0 * leaf.thick_m and leaf.tip_m > leaf.thick_m
-    assert leaf.give_m <= ml.LINEAR_SHARE * leaf.long_m
+    thick, strip = ml.STRIPS_M[leaf.strip]
+    assert leaf.thick_m == thick and leaf.wide_m == pytest.approx(leaf.strips * strip)
+    assert 1 <= leaf.strips <= ml.MOST_STRIPS and leaf.wide_m > 3.0 * leaf.thick_m  # edge-on
+    assert leaf.mass_kg == pytest.approx(ml.LEAF_KG_M3 * thick * leaf.wide_m * (leaf.long_m + ml.CLAMP_M))
 
 
-def test_the_compliance_of_a_leaf_of_one_width_is_the_textbook_cantilevers() -> None:
-    t, b, long, cos = 0.002, ml.TIP_M, 0.2, 0.8
+def test_the_compliance_of_a_leaf_is_the_textbook_cantilevers() -> None:
+    t, b, long, cos = 0.002, 0.025, 0.2, 0.8
     assert ml._compliance(t, b, long, cos) == pytest.approx(4.0 * cos**2 * long**3 / (ml.LEAF_E_PA * b * t**3))
 
 
-def test_a_thinner_leaf_is_chosen_only_if_its_give_fits() -> None:
+def test_the_side_load_is_23_485s() -> None:
+    """1.33 g vertical shared by the main wheels; 0.5 W inboard at one wheel's ground contact."""
+    assert "23.485" in ml.SIDEWAYS and (ml.SIDE_VERTICAL, ml.SIDE_INBOARD) == (1.33, 0.5)
+    assert "23.483" in ml.ONE_WHEEL
+
+
+def test_the_softest_leaf_that_fits_is_chosen() -> None:
+    """At a fixed gear the least drag is the thinnest edge: the softest leaf whose give still fits."""
     roomy = ml.main_leaf(0.16, 0.12, 3.65, 15.0, 0.5)
     tight = ml.main_leaf(0.16, 0.12, 3.65, 15.0, 0.03)
-    assert tight.thick_m > roomy.thick_m and tight.give_m <= 0.03 + 1e-12
+    assert roomy.give_m > tight.give_m and tight.give_m <= 0.03 + 1e-12 and roomy.peak_n < tight.peak_n
 
 
-def test_the_runway_gear_carries_its_leaves_and_uses_their_give() -> None:
+# ------------------------------------------------------------------------------------------------ the mount ---
+def test_the_cross_beam_carries_both_legs_moments_and_one_wheels_into_the_sides() -> None:
     gear = landing_gear(_inputs())
-    leaf = gear.main_leaf
-    assert leaf is not None and gear.main_give_m == leaf.give_m != g.LEG_GIVE_M and gear.faults == ()
-    assert leaf.lever_m == pytest.approx(gd.main_leg_lever_m(gear, POD))
-    assert leaf.drop_m == pytest.approx(gear.leg_height_m - 0.5 * POD.height_m - 0.5 * ml.wheel_m(3.65)[0])
-    assert ml.is_within_room(leaf, gear.leg_height_m - 0.5 * POD.height_m)
+    leaf, static = gear.main_leaf, 0.5 * 3.65 * G0 * 0.8
+    rows = {name: (ratio, case) for name, ratio, case, _ in ml.mount_rows(leaf, 3.65, static, POD.width_m)}
+    for name in ("the main legs' cross-beam bent", "the main legs pressed in their clamps",
+                 "glue of the main legs' cross-beam to the pod's sides", "the main wheels' axle bolts bent"):
+        assert name in rows, name
+    assert rows["glue of the main legs' cross-beam to the pod's sides"][1] == ml.ONE_WHEEL
+    assert max(1.5 * r for r, _ in rows.values()) <= 1.0
+    clamp = 6.0 * leaf.peak_n * leaf.lever_m / (leaf.wide_m * ml.CLAMP_M**2) + leaf.peak_n / (leaf.wide_m * ml.CLAMP_M)
+    assert rows["the main legs pressed in their clamps"][0] == pytest.approx(clamp / ml.BIRCH_FLAT_CRUSH_PA, rel=1e-6)
+    assert "no bend" in ml.MOUNT_BASIS and "prying" in ml.MOUNT_BASIS
 
 
-def test_a_pusher_with_tall_legs_gets_the_lowest_gear_whose_tail_clears_at_its_leaves_give() -> None:
-    """g1_vtail: its leaves' give raises the gear for the tail. Its track stays 0.15 of the span, where it overturns
-    past 55 degrees (a fault of its own); either a height lets the tail clear or the gear says none does."""
-    gear = landing_gear(_vtail())
+# ------------------------------------------------------------------------------------------------- the gear ---
+def test_the_gear_is_set_by_its_standing_sag_not_its_landing_give() -> None:
+    """23.481(a)(2): the tail-down attitude is the lesser of the stall and the clearance; the skid takes a tail-first
+    touch. The take-off rotation of 12 degrees counts at the standing sag only."""
+    inputs = _inputs()
+    gear = landing_gear(inputs)
     leaf = gear.main_leaf
-    assert leaf is not None and any("overturns sideways" in f for f in gear.faults)
-    inputs = _vtail()
+    assert leaf is not None and gear.faults == ()
     x_main_min = inputs.x_cg_m + g.MAIN_GEAR_AFT_OF_CG_CHORDS * inputs.mean_chord_m
-    tail = g._tail_leg_height_m(inputs, x_main_min, leaf.give_m)
-    held = tail <= gear.leg_height_m + 1e-9 and ml.is_within_room(leaf, gear.leg_height_m - 0.5 * VTAIL_POD.height_m)
-    assert held != any("no main legs hold" in f for f in gear.faults)  # either the tail clears or the gear says not
+    base = max(POD.height_m, 0.2032) / 2.0 * (1.0 + g.GEAR_CLEARANCE_FRACTION)
+    needed = max(base, g._rotation_leg_height_m(inputs, x_main_min) + leaf.sag_m,
+                 g._tail_leg_height_m(inputs, x_main_min, leaf.sag_m), g._sprung_leg_height_m(inputs, x_main_min))
+    assert gear.leg_height_m == pytest.approx(needed, abs=2e-4)
+    assert gear.leg_height_m < g._tail_leg_height_m(inputs, x_main_min, leaf.give_m)  # the give does not raise it
 
 
-def test_the_rotation_clearance_holds_with_the_leaves_sagging() -> None:
-    gear = landing_gear(_inputs())
-    leaf = gear.main_leaf
-    assert leaf is not None and leaf.sag_m > 0.0
-    main = next(c for c in gear.contacts if not c.steerable)
-    theta, radius = math.radians(g.ROTATION_ANGLE_DEG), 0.1016
-    tip = (0.0 - radius - main.z_m - leaf.sag_m) * math.cos(theta) - (0.0 - main.x_m) * math.sin(theta)
-    assert tip >= g.PROP_TIP_CLEARANCE_FRACTION * radius - 1e-9
+def test_the_overturn_reads_the_packed_cg_where_it_is_known() -> None:
+    low, high = landing_gear(_inputs(z_cg=-0.006)), landing_gear(_inputs(z_cg=0.03))
+    track = lambda gear: max(abs(c.y_m) for c in gear.contacts if not c.steerable)  # noqa: E731
+    assert track(low) <= track(high)
+    assert "packed" in g.CG_HEIGHT_BASIS and "primary" in g.OVERTURN_BASIS
 
 
 def test_without_a_mass_or_a_runway_the_gear_is_as_before() -> None:
@@ -89,12 +115,14 @@ def test_without_a_mass_or_a_runway_the_gear_is_as_before() -> None:
         assert gear.main_leaf is None and gear.main_give_m == g.LEG_GIVE_M
 
 
-def test_the_main_legs_mass_is_the_leaves_wheels_bolts_and_plates() -> None:
+def test_the_gear_mass_is_what_it_is() -> None:
+    """The two leaves, wheels, axle and clamp bolts, the cross-beam; the nose leg its own parts (its spring, seats and
+    rings, wire, wheel, block and collar), not a share."""
     gear = landing_gear(_inputs())
-    leaf = gear.main_leaf
-    sides = 2.0 * ml.side_kg(leaf, 3.65)
-    assert g.gear_mass_kg(gear, "fixed_wing", 3.65, nose_leg_cut=True) == pytest.approx(sides)
-    assert g.gear_mass_kg(gear, "fixed_wing", 3.65) == pytest.approx(sides / (1.0 - g.NOSE_LEG_SHARE))
+    mains = ml.mains_kg(gear.main_leaf, 3.65, POD.width_m)
+    assert g.gear_mass_kg(gear, "fixed_wing", 3.65, nose_leg_cut=True) == pytest.approx(mains)
+    assert gear.nose_kg is not None and 0.05 < gear.nose_kg < 0.3
+    assert g.gear_mass_kg(gear, "fixed_wing", 3.65) == pytest.approx(mains + gear.nose_kg)
 
 
 def test_the_leaves_drag_is_the_edge_bound_and_both_faces_friction() -> None:
@@ -104,44 +132,36 @@ def test_the_leaves_drag_is_the_edge_bound_and_both_faces_friction() -> None:
     term = next(t for t in gd.gear_drag(gear, POD, 3.65, speed, rho, mu).terms if t.name == "main legs")
     per_m = rho * speed / mu
     edge = 1.2 * leaf.thick_m * leaf.long_m
-    friction = 2.0 * 1.328 / math.sqrt(per_m * leaf.mean_m) * leaf.mean_m * leaf.long_m
+    friction = 2.0 * 1.328 / math.sqrt(per_m * leaf.wide_m) * leaf.wide_m * leaf.long_m
     assert term.area_m2 == pytest.approx(2.0 * (edge + friction))
-    assert "bound" in ml.EDGE_BASIS and "TN 3038" in ml.EDGE_BASIS and "Blasius" in ml.FRICTION_BASIS
+    assert "bound" in ml.EDGE_BASIS and "TN 3038" in ml.EDGE_BASIS
 
 
-def test_the_mount_holds() -> None:
-    gear = landing_gear(_inputs())
-    static = 0.5 * 3.65 * G0 * 0.8
-    rows = ml.mount_rows(gear.main_leaf, 3.65, static)
-    names = {name for name, *_ in rows}
-    assert {"the main legs' bolts pulled", "the main legs' bolts pulled through their plate",
-            "the main legs' bolts against their plate", "the main wheels' axle bolts bent"} <= names
-    assert max(1.5 * ratio for _, ratio, _, _ in rows) <= 1.0
+def test_a_pusher_with_tall_legs_overturns_and_says_so() -> None:
+    """g1_vtail: its pusher at the boom's end needs a tall gear; it overturns past 55 degrees at the capped track."""
+    gear = landing_gear(_vtail())
+    assert gear.main_leaf is not None and any("overturns sideways" in f for f in gear.faults)
 
 
-def test_both_roots_fit_under_the_belly_side_by_side() -> None:
-    assert ml.ROOT_FLAT_M <= 0.5 * POD.width_m and ml.BOLT_LEVER_M < ml.ROOT_FLAT_M
-
-
-def test_every_figure_says_where_it_comes_from() -> None:
-    assert "503 MPa" in ml.LEAF_BASIS and "NOT FOR" in ml.LEAF_BASIS and "read 2026-12-25" in ml.LEAF_BASIS
-    assert "McMaster" in ml.LEAF_STOCK_BASIS and "ISO 898-1" in ml.BOLT_BASIS and "82 g" in ml.WHEEL_BASIS
-    assert "stand-in" in ml.LINEAR_BASIS
+def test_the_tail_skid_takes_a_tail_first_touch_on_the_boom() -> None:
+    from src.tools.fabrication import boom_loads
+    assert "23.497(a)" in boom_loads.SKID_BASIS and "23.481(a)(2)" in boom_loads.SKID_BASIS
+    assert boom_loads.SKID == "a tail-first touch on the tail skid"
 
 
 def test_the_kit_reports_the_main_legs_and_lists_them() -> None:
-    """The packed g1 of `test_nose_mount`: its main legs' checks hold, the shopping list names the leaves, the build
-    sheet says what is not checked, and the line carries no mass (booked with the gear)."""
+    """The packed g1 of `test_nose_mount`: the legs' and beam's checks hold, the list names the leaves, the sheet says
+    what is not checked, and the line carries no mass (booked with the gear)."""
     pytest.importorskip("build123d")
     from tests.test_nose_mount import packed
     kit = packed("g1").kit
     report = kit.main_legs
     assert report is not None and report.fault is None, report
     names = {c.name for c in report.checks}
-    assert {"the main legs' leaves bent", "the main legs' bolts pulled", "the main legs' bolts pulled through their "
-            "plate", "the camera's underside in a landing, the main legs at their give and the nose leg all in",
+    assert {"the main legs' leaves bent", "the main legs' cross-beam bent", "the main legs pressed in their clamps",
+            "the camera's underside in a landing, the main legs at their give and the nose leg all in",
             "the wing tip, rolled 5 degrees with the main legs at their give"} <= names
-    assert max(c.ratio for c in report.checks) <= 1.0
     bought = next(e for e in kit.extras if e.label == "main legs")
-    assert bought.mass_kg == 0.0 and "7075-T6" in bought.words and "class 8.8" in bought.words
+    assert bought.mass_kg == 0.0 and "Rock West" in bought.words and "no bend" in bought.words
+    assert any(e.label == "tail skid" for e in kit.extras)
     assert any(n.startswith("Main legs: each leaf is the spring") and "Not checked" in n for n in kit.notes)
