@@ -654,8 +654,8 @@ def _close(inputs: _Inputs) -> ClosedDesign:
                                           if s.next_built is not None and s.next_built.is_held])
         if found is not None and held:  # checked afresh: settled, on the same kit; else the tube is chosen each pass
             afresh = _checked_afresh(state, inputs.settings) if found[1] is None else None
-            if afresh is not None and _same_kit(state, afresh):
-                return _with_root(_closed_on(inputs, (_result(afresh, afresh.next_built, passes), None), states,
+            if afresh is not None and _same_kit(state, afresh):  # the ledger it was sized on is the one reported
+                return _with_root(_closed_on(inputs, (_result(afresh, afresh.sized_on, passes), None), states,
                                              pin_note), stepped)
             logger.info("a held tube's state did not hold when checked afresh: the tube is chosen on every pass")
             is_holding, budget, states = False, passes + MAX_BUILT_PASSES, []
