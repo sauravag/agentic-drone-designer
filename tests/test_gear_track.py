@@ -43,15 +43,13 @@ def test_a_runway_track_is_the_narrowest_that_does_not_overturn(name: str) -> No
     assert track == pytest.approx(g.MIN_TRACK_FRACTION * span) or angle == pytest.approx(g.OVERTURN_DEG)
 
 
-def test_g1_narrows_and_g1_vtail_keeps_todays_track_and_says_it_overturns() -> None:
-    """g1's track comes in from 0.15 of the span; g1_vtail's tall legs would need more than 0.15 to stay within 55 deg:
-    it keeps 0.15 (TRACK_CAP_BASIS) and its gear names the overturn."""
-    g1, (_, _, span1, _, _, _) = _gear("g1")
-    vt, (pod, _, span2, x_cg, _, _) = _gear("g1_vtail")
-    assert _track(g1) < g.MAIN_GEAR_TRACK_FRACTION * span1 and g1.faults == ()
-    assert _track(vt) == pytest.approx(g.MAIN_GEAR_TRACK_FRACTION * span2)
-    angle = g.overturn_deg(vt.contacts, x_cg, vt.leg_height_m + g.CG_ABOVE_AXIS_SHARE * pod.height_m)
-    assert angle > g.OVERTURN_DEG and any("overturns sideways" in f for f in vt.faults)
+def test_both_narrow_within_the_overturn_limit() -> None:
+    """With 61.6 deg (R3) both test designs narrow from 0.15 of the span and stand within the limit."""
+    for name in ("g1", "g1_vtail"):
+        gear, (pod, _, span, x_cg, _, _) = _gear(name)
+        angle = g.overturn_deg(gear.contacts, x_cg, gear.leg_height_m + g.CG_ABOVE_AXIS_SHARE * pod.height_m)
+        assert _track(gear) <= g.MAIN_GEAR_TRACK_FRACTION * span + 1e-12
+        assert angle <= g.OVERTURN_DEG + 1e-9 and gear.faults == ()
 
 
 def test_the_track_never_runs_off_to_metres() -> None:
@@ -75,5 +73,21 @@ def test_a_wing_tip_clears_the_ground_rolled_five_degrees(name: str) -> None:
 
 
 def test_the_criteria_say_where_they_come_from() -> None:
-    assert "55" in g.OVERTURN_BASIS and "Schaufele" in g.OVERTURN_BASIS and "read 2026-12-25" in g.OVERTURN_BASIS
+    assert "CR-205551" in g.OVERTURN_BASIS and "read 2026-12-26" in g.OVERTURN_BASIS
     assert "5" in g.ROLL_CLEAR_BASIS and "stand-in" in g.CG_HEIGHT_BASIS
+
+
+def test_the_overturn_limit_is_the_read_rule_of_0_54_cg_heights() -> None:
+    """R3 (coordinator, 2026-12-26): Chai & Mason, NASA CR-205551, 3.3.2: the main wheels' line at least 0.54 h_cg
+    from the CG (Torenbeek), 63 degrees (Currey); the more critical governs."""
+    import math
+    assert g.OVERTURN_DEG == pytest.approx(math.degrees(math.atan(1 / 0.54)), abs=1e-9)
+    assert round(g.OVERTURN_DEG, 1) == 61.6
+    for words in ("CR-205551", "0.54", "Torenbeek", "Currey", "not read", "rough-field"):
+        assert words in g.OVERTURN_BASIS
+
+
+def test_taxi_turns_are_capped_at_a_share_of_the_tipping_side_load() -> None:
+    assert g.tipping_side_g(59.6) == pytest.approx(0.587, abs=1e-3)
+    assert g.taxi_turn_g(59.6) == pytest.approx(g.TAXI_TURN_SHARE * 0.587, abs=1e-3)
+    assert g.TAXI_TURN_SHARE == 0.3 and "stand-in" in g.TAXI_TURN_BASIS

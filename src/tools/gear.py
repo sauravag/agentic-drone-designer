@@ -47,14 +47,32 @@ MAIN_GEAR_AFT_OF_CG_CHORDS: Final[float] = 0.15
 TIP_BACK_ANGLE_DEG: Final[float] = 15.0  # main gear aft of the CG by at least h_cg * tan(15 deg)
 MAIN_GEAR_TRACK_FRACTION: Final[float] = 0.15  # of wingspan, each side (every launch but a runway's)
 MIN_TRACK_FRACTION: Final[float] = 0.10  # the narrowest a runway aircraft's track may go, a side (the user, 13f)
-OVERTURN_DEG: Final[float] = 55.0
+OVERTURN_CG_HEIGHTS: Final[float] = 0.54  # the main wheels' line from the CG, in CG heights (Torenbeek, via Chai)
+OVERTURN_DEG: Final[float] = math.degrees(math.atan(1.0 / OVERTURN_CG_HEIGHTS))  # 61.6
 OVERTURN_BASIS: Final[str] = (
-    "lecture slides '7 Landing Gear' (webpage-a360a5.gitlab.io/pdf/7-LandingGear.pdf, made 2025-08-02, read "
-    "2026-12-25), 'Tip-over criteria - 1', item 7, after Schaufele: 'The lateral tip-over or overturn angle psi should "
-    "be no more than approx. 55 deg when CG is at its foremost location. This sets the lateral spread of the landing "
-    "gear.' A stand-in on a secondary citation: the primary (Schaufele, Roskam or Raymer) was not read; Raymer's 63 "
-    "deg is quoted second-hand elsewhere; the stricter 55 is taken. psi = atan(h / d), d the centre of gravity's "
-    "distance in plan from the line through the nose and a main wheel, h its height above the ground")
+    "coordinator's ruling R3, 2026-12-26, on what was read: Chai, S. T. & Mason, W. H., 'Landing Gear Integration in "
+    "Aircraft Conceptual Design', NASA CR-205551 (March 1997), ch. 3, section 3.3.2, pp. 18-20 (archive.aoe.vt.edu/"
+    "mason/Mason_f/M96SC03.pdf, read 2026-12-26): the main wheels' line at least 0.54 times the CG's height from the "
+    "CG at its foremost position (citing Torenbeek 1982), i.e. at most atan(1/0.54) = 61.6 deg, and a 63 deg maximum "
+    "(citing Currey 1988, p. 38); the more critical governs, here 61.6. Torenbeek and Currey themselves were not read, "
+    "and no read source gives a rough-field figure. psi = atan(h / d), d the CG's distance in plan from the line "
+    "through the nose and a main wheel, h its height above the ground")
+TAXI_TURN_SHARE: Final[float] = 0.3
+TAXI_TURN_BASIS: Final[str] = (
+    "stand-in, coordinator's ruling R3, 2026-12-26: at overturn angle psi the aircraft tips at cot(psi) g of side load; "
+    "autonomous taxi turns are capped at 0.3 of it, an operating limit for the kit's notes, not a sourced figure")
+
+
+def tipping_side_g(angle_deg: float) -> float:
+    """The side load, in g, at which a gear of overturn angle `angle_deg` tips (TAXI_TURN_BASIS)."""
+    return 1.0 / math.tan(math.radians(angle_deg))
+
+
+def taxi_turn_g(angle_deg: float) -> float:
+    """The side load, in g, autonomous taxi turns are held to (TAXI_TURN_BASIS)."""
+    return TAXI_TURN_SHARE * tipping_side_g(angle_deg)
+
+
 CG_ABOVE_AXIS_SHARE: Final[float] = 0.25
 CG_HEIGHT_BASIS: Final[str] = (
     "the packed centre of gravity's height where the packing is known (`GearInputs.z_cg_m`, Task 13f fix round 1); "
@@ -62,7 +80,7 @@ CG_HEIGHT_BASIS: Final[str] = (
     "the axis without the wing, which sits on top and raises it by about 10 mm, so on the safe side")
 TRACK_CAP_BASIS: Final[str] = (
     "design choice, 2026-12-25 (Task 13f): the track is narrowed from today's 0.15 of the span a side, never widened "
-    "past it. Where 55 degrees needs more, the gear keeps 0.15 and its overturn angle is reported as a fault; near "
+    "past it. Where OVERTURN_DEG needs more, the gear keeps 0.15 and its overturn angle is reported as a fault; near "
     "the CG's limit the rule would ask for tracks of metres, which no leg can reach")
 ROLL_CLEAR_DEG: Final[float] = 5.0
 ROLL_CLEAR_BASIS: Final[str] = (
