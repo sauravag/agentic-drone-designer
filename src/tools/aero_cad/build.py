@@ -30,7 +30,7 @@ from src.tools.aero_cad.camera_fit import camera_open_m2
 from src.tools.aero_cad.components import HAND_LAUNCH, payload, required_fuselage_length_m, with_bom_propeller
 from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, WING_STATION_BOUNDS, WING_STATION_SCAN,
                                        AircraftLayout, layout_from_sizing)
-from src.tools.aero_cad.pod_length import kept_note, longer_pod_m
+from src.tools.aero_cad.pod_length import kept_note, pod_length_ask
 from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.build_kit import kit_eligible
@@ -145,6 +145,7 @@ class _Search:
         self.first_balanced_at: int = 0  # evaluations made when it was found
         self.reasons: dict[str, str] = {}  # last infeasibility message per exception type
         self.without_oml: tuple[float, ...] = ()  # stations with no solid OML, the retry beside them included
+        self.no_slot: tuple[float, ...] = ()  # stations with no slot for the battery and the avionics bay
 
     @property
     def budget_left(self) -> bool:
@@ -173,6 +174,8 @@ class _Search:
         logger.info("[Tool] build_aero_cad evaluation %d: wing station %.3f -> %s", n, station, exc)
         self.evaluated[station] = None
         self.reasons[type(exc).__name__] = str(exc)
+        if isinstance(exc, PackingSlotError):
+            self.no_slot = (*self.no_slot, station)
 
     def _layout(self, station: float) -> AircraftLayout:
         """The layout at `station` with the BOM's propeller where the packing puts it (`components.with_bom_propeller`:
@@ -415,11 +418,11 @@ def _on_a_longer_pod(first: _Search, best: BalancedDesign,
     """The search run again on the pod `pod_length.longer_pod_m` asks for (POD_LENGTH_RETRIES: once): its design when
     it does better, else `best`, with the note that says which; (best, its search, evaluations, note). Every
     evaluation of both searches counts; a design of the second is numbered after the first's."""
-    asked = longer_pod_m(tuple(first.evaluated.values()), first.kit_pod)
+    asked = pod_length_ask(tuple(first.evaluated.values()), first.kit_pod, first.no_slot)
     total = len(first.evaluated)
-    if asked is None:
-        return best, first, total, None
-    length_m, reason = asked
+    if asked.length_m is None or asked.reason is None:  # none asked; a reason says why not
+        return best, first, total, asked.reason
+    length_m, reason = asked.length_m, asked.reason
     logger.info("[Tool] build_aero_cad: %s; searching again", reason)
     second = _Search(first.sizing, first.bom, first.analyse, first.settings, length_m=length_m)
     _scan(second, wing_station)
