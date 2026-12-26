@@ -79,6 +79,34 @@ def test_the_battery_stands_as_far_aft_as_the_boom_lets_it_and_balances_inside_t
     assert result.band.target < result.static_margin < result.band.maximum and result.interference_count == 0
 
 
+# On pods 10 % longer than the fixtures' (798 and 922 mm), the battery stands clear of the boom with room both ways
+# (probed 2026-12-26: g1 at 0.36 50 mm behind it, g1_vtail at 0.40 68 mm), so the solver reaches the target.
+LONGER: Final[dict[str, tuple[float, float]]] = {"g1": (1.1, 0.36), "g1_vtail": (1.1, 0.40)}  # (pod length x, station)
+TARGET_TOL: Final[float] = 0.003
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_on_a_longer_pod_the_battery_has_room_both_ways_and_balances_at_the_target(case: str) -> None:
+    """The flat-balance check "target +- 0.003" (renamed in Task 13e, where the fixture pods give the battery one place
+    only), re-hosted on the longer pod a balance search may give (Task 13b)."""
+    # Arrange
+    factor, station = LONGER[case]
+    pod = dataclasses.replace(PODS[case], length_m=factor * PODS[case].length_m)
+    sizing, bom = contents_design(case)
+    design = flat_design(sizing, bom, pod, station)
+    layout = flat_layout(design, bom, station)
+    step = _synthetic_oml(layout, Path(mkdtemp()) / "oml.step")
+    # Act
+    result = cad_packer.pack_layout(design, bom, _synthetic_aero(layout, _np_offset(case, design, layout)), layout,
+                                    step, S)
+    # Assert: at the target, clear of the boom by more than the component gap, nothing in the way
+    battery = next(c for c in result.components if c.name == "battery")
+    boom_m = min(c.x_min for c in boom_obstacles(layout))
+    assert abs(result.static_margin - result.band.target) <= TARGET_TOL, result.static_margin
+    assert boom_m - battery.x_max > COMPONENT_GAP_M + 0.010
+    assert result.interference_count == 0 and result.kit is not None
+
+
 def _solves_weigh(monkeypatch: pytest.MonkeyPatch, case: str) -> list[set[str]]:
     """The airframe's items in each solve of the battery and the bay, in order, for a fresh packing."""
     seen: list[set[str]] = []
