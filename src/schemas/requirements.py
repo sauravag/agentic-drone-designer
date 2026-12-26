@@ -33,7 +33,9 @@ ENABLED_LAYOUTS: Final[frozenset[tuple[str, str]]] = frozenset({
 VTAIL_PUSHER_LAYOUT: Final[str] = "single_boom_vtail_pusher"
 # The V-tail pusher has no wheels (user decision 2026-12-26, "No wheels"): its propeller, at the end of the tail
 # boom, must clear the ground at take-off, and gear that tall tips the aircraft over (the retired g1_vtail reference
-# on wheels: 68.5 degrees against a 61.6 degree limit; Task 13g brief). It is launched by hand or vertically, never from a runway.
+# on wheels: 68.5 degrees against a 61.6 degree limit; Task 13g brief). It is launched by hand or vertically, never
+# from a runway: a stated runway launch is refused, and `auto` resolves to a hand launch on a fixed-wing
+# (`topology.resolved_launch_method`, the ruling of Task 13g fix round 1).
 VTAIL_PUSHER_NO_RUNWAY: Final[str] = "a single-boom V-tail pusher cannot take off from a runway"
 # Layouts whose laser-cut kit parts exist, so the only ones an EPP wing can be built for (build_kit.py's
 # BUILT_LAYOUT_PARTS holds the same two; requirements cannot import it).
@@ -108,11 +110,9 @@ def _layout_is_built(v: Mapping[str, Any]) -> Optional[str]:
 
 
 def takes_off_from_a_runway(v: Mapping[str, Any]) -> bool:
-    """Whether the launch asked for is a runway take-off (as `topology.resolved_launch_method` resolves it). A stated
-    runway launch counts without a runway too: `_launch` refuses the missing runway on its own."""
-    if v["airframe_topology"] == "quadplane_vtol" or v["launch_method"] == "hand":
-        return False
-    return v["launch_method"] == "runway" or bool(v["runway_available"])
+    """Whether the requirements state a runway launch for a fixed-wing (a quadplane's is `_launch`'s to refuse). It
+    counts without a runway too: `_launch` refuses the missing runway on its own."""
+    return v["launch_method"] == "runway" and v["airframe_topology"] != "quadplane_vtol"
 
 
 def _vtail_pusher_launch(v: Mapping[str, Any]) -> Optional[str]:
@@ -153,7 +153,7 @@ REQUIREMENT_RULES: Final[tuple[FieldRule, ...]] = (
     FieldRule(("takeoff_altitude_m", "service_ceiling_m"), _takeoff_altitude),
     FieldRule(("airframe_topology", "launch_method", "runway_available"), _launch),
     FieldRule(("airframe_layout", "airframe_topology", "launch_method"), _layout_is_built),
-    FieldRule(("airframe_layout", "airframe_topology", "launch_method", "runway_available"), _vtail_pusher_launch),
+    FieldRule(("airframe_layout", "airframe_topology", "launch_method"), _vtail_pusher_launch),
     FieldRule(("wing_material", "launch_method"), _epp_launch),
     FieldRule(("wing_material", "airframe_layout"), _epp_layout),
 )

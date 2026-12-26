@@ -20,7 +20,7 @@ export const SHEET_RULES: readonly SheetRule[] = [
   { field: "launch_method", says: "takes off vertically", reads: LAUNCH_READS },
   { field: "launch_method", says: "without a runway", reads: LAUNCH_READS },
   { field: "launch_method", says: "cannot take off from a runway",
-    reads: ["airframe_layout", "airframe_topology", "launch_method", "runway_available"] },
+    reads: ["airframe_layout", "airframe_topology", "launch_method"] },
   { field: "airframe_layout", says: "is not available yet for",
     reads: ["airframe_layout", "airframe_topology", "launch_method"] },
   { field: "wing_material", says: "is for hand-launched", reads: ["launch_method", "wing_material"] },

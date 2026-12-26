@@ -61,7 +61,7 @@ from src.tools.sizing.mission_solver import SizingDivergenceError
 from src.tools.sizing.pod_contents import NoPackArrangementError
 from src.tools.sizing.pod_record import cad_pod
 from src.tools.sizing.pod_shape import PodShape
-from src.tools.sizing.topology import GroupClassificationError
+from src.tools.sizing.topology import GroupClassificationError, launch_note
 from src.tools.structures.gust_basis import AEP83_EDITION
 from src.tools.structures.gust_loads import rating_warning
 from src.viewer.build import viewer_warning
@@ -278,6 +278,12 @@ def _pod_growth_warnings(req: OperationalRequirements, bom: SelectedBOM, sizing:
     if growth is None or not growth.past_cap:
         return []
     return [growth_text(growth, sizing)]
+
+
+def launch_warnings(req: OperationalRequirements) -> tuple[str, ...]:
+    """How `auto` resolved the launch, where the run should say so (`topology.launch_note`)."""
+    note = launch_note(req)
+    return () if note is None else (note,)
 
 
 def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM], *,
@@ -501,7 +507,7 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
     progress("Estimating the BOM cost from the price list")
     cost, cost_warning = price_run(out_dir, req, sizing, bom, cad)  # last: after CAD wrote the kit and wiring table
     warnings = design_warnings(sizing, aero, cad, fcs, closed.warning_notes, req=req, bom=bom)
-    warnings = warnings + payload_warnings(req, bom, sizing=sizing)
+    warnings = warnings + payload_warnings(req, bom, sizing=sizing) + launch_warnings(req)
     warnings = warnings + ((cost_warning,) if cost_warning else ())
     viewer_error: Optional[str] = (viewer_warning(out_dir)
                                    if cad is not None and cad.viewer_model_path is not None else None)

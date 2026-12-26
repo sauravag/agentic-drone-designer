@@ -11,6 +11,7 @@ from src.schemas.requirements import (
     ARK_JETSON_PAB, BUILT_UP_WING, CUSTOM_PAYLOAD, EPP_LAYOUTS, LAYOUT_LABELS, VTAIL_PUSHER_LAYOUT,
     WING_MATERIAL_LABELS, takes_off_from_a_runway)
 from src.ui import form_sync, payload_form, presenters
+from src.tools.sizing.topology import VTAIL_AUTO_HAND_NOTE
 from src.ui.field_help import FIELD_HELP, VTAIL_RUNWAY_CAPTION
 from src.ui.form_choices import AIRFRAMES, GROUPS, LAUNCHES, LAYOUTS, PROPULSION, SENSOR_TYPES  # noqa: F401 (re-exported)
 from src.ui.review_widgets import choice_label
@@ -63,9 +64,21 @@ def _configuration_inputs() -> None:
     g.selectbox(presenters.FIELD_LABELS["group_constraint"], GROUPS, key="group_constraint",
                 format_func=lambda v: choice_label("group_constraint", v), help=FIELD_HELP["group_constraint"])
     r.checkbox(presenters.FIELD_LABELS["runway_available"], key="runway_available")
-    if st.session_state["airframe_layout"] == VTAIL_PUSHER_LAYOUT and takes_off_from_a_runway(st.session_state):
-        st.caption(VTAIL_RUNWAY_CAPTION)
+    _vtail_launch_caption()
     _hand_launch_inputs()
+
+
+def _vtail_launch_caption() -> None:
+    """A V-tail pusher's launch in words: refused off a runway, thrown on `auto` (as sizing resolves it)."""
+    if st.session_state["airframe_layout"] != VTAIL_PUSHER_LAYOUT:
+        return
+    if takes_off_from_a_runway(st.session_state):
+        st.caption(VTAIL_RUNWAY_CAPTION)
+        return
+    is_fixed_wing = (st.session_state["airframe_topology"] == "fixed_wing"
+                     or (st.session_state["airframe_topology"] == "auto" and st.session_state["runway_available"]))
+    if st.session_state["launch_method"] == "auto" and is_fixed_wing:
+        st.caption(VTAIL_AUTO_HAND_NOTE)
 
 
 def _hand_launch_inputs() -> None:

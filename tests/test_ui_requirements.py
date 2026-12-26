@@ -167,12 +167,17 @@ def test_a_vtail_pusher_set_to_take_off_from_a_runway_is_told_it_never_does(tmp_
                                                                            monkeypatch: pytest.MonkeyPatch) -> None:
     from src.ui.field_help import VTAIL_RUNWAY_CAPTION
 
-    at = _app(tmp_path, monkeypatch)  # the first example is a runway fixed-wing
-    assert not any(c.value == VTAIL_RUNWAY_CAPTION for c in at.caption)
+    from src.tools.sizing.topology import VTAIL_AUTO_HAND_NOTE
+
+    at = _app(tmp_path, monkeypatch)  # the first example is a runway fixed-wing on auto
+    said = lambda: {c.value for c in at.caption} & {VTAIL_RUNWAY_CAPTION, VTAIL_AUTO_HAND_NOTE}  # noqa: E731
+    assert said() == set()
     _set(at, "airframe_layout", VTAIL)
-    assert any(c.value == VTAIL_RUNWAY_CAPTION for c in at.caption)
+    assert said() == {VTAIL_AUTO_HAND_NOTE}  # fix round 1: auto throws it, beside the runway too
+    _set(at, "launch_method", "runway")
+    assert said() == {VTAIL_RUNWAY_CAPTION}
     _set(at, "launch_method", "hand")
-    assert not any(c.value == VTAIL_RUNWAY_CAPTION for c in at.caption)
+    assert said() == set()
 
 
 def _set(at: Any, key: str, value: Any) -> None:

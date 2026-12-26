@@ -11,6 +11,7 @@ from src.agent.parsing import _airframe_fields
 from src.api.errors import ApiError
 from src.api.run_service import RunRequest, build_spec
 from src.schemas.requirements import OperationalRequirements, broken_rules
+from src.tools.sizing.topology import launch_note, resolved_launch_method, select_airframe
 from src.ui.examples import EXAMPLE_MISSIONS, G1_ELECTRIC_FW
 from src.ui.field_help import FIELD_HELP
 from src.ui.presenters import form_defaults
@@ -29,15 +30,33 @@ def _with(**changes: object) -> OperationalRequirements:
     return OperationalRequirements(**{**G1_ELECTRIC_FW.model_dump(), **changes})
 
 
-# (topology, launch, runway): every way a fixed-wing is asked to take off from a runway
-RUNWAY_TAKE_OFFS: Final[list[tuple[str, str, bool]]] = [
-    ("auto", "auto", True), ("fixed_wing", "auto", True), ("fixed_wing", "runway", True), ("auto", "runway", True)]
+# (topology, launch, runway): a stated runway launch, which a V-tail pusher is refused
+STATED_RUNWAY: Final[list[tuple[str, str, bool]]] = [("fixed_wing", "runway", True), ("auto", "runway", True)]
+# ... and auto with a runway: a tractor takes off from it, a V-tail pusher is thrown (the ruling of fix round 1)
+AUTO_WITH_A_RUNWAY: Final[list[tuple[str, str, bool]]] = [("auto", "auto", True), ("fixed_wing", "auto", True)]
+RUNWAY_TAKE_OFFS: Final[list[tuple[str, str, bool]]] = [*STATED_RUNWAY, *AUTO_WITH_A_RUNWAY]
 
 
-@pytest.mark.parametrize("topology, launch, runway", RUNWAY_TAKE_OFFS)
+@pytest.mark.parametrize("topology, launch, runway", STATED_RUNWAY)
 def test_a_vtail_pusher_is_refused_a_runway_take_off(topology: str, launch: str, runway: bool) -> None:
     with pytest.raises(ValidationError, match=REFUSED):
         _with(airframe_layout=VTAIL, airframe_topology=topology, launch_method=launch, runway_available=runway)
+
+
+@pytest.mark.parametrize("topology, launch, runway", AUTO_WITH_A_RUNWAY)
+def test_auto_launches_a_vtail_pusher_by_hand_even_beside_a_runway(topology: str, launch: str, runway: bool) -> None:
+    req = _with(airframe_layout=VTAIL, airframe_topology=topology, launch_method=launch, runway_available=runway)
+    assert resolved_launch_method(req) == "hand" and select_airframe(req) == "fixed_wing"
+    note = launch_note(req)
+    assert note is not None and "hand launch" in note
+    assert "too heavy to throw, choose VTOL or the tractor layout" in note
+
+
+def test_only_auto_on_a_vtail_pusher_gets_the_note() -> None:
+    assert launch_note(G1_ELECTRIC_FW) is None  # the tractor takes off from its runway
+    assert launch_note(_with(airframe_layout=VTAIL, launch_method="hand", runway_available=False)) is None
+    assert launch_note(_with(airframe_layout=VTAIL, runway_available=False)) is None  # a vertical quadplane
+    assert resolved_launch_method(_with(airframe_layout=VTAIL, runway_available=False)) == "vertical"
 
 
 @pytest.mark.parametrize("topology, launch, runway", RUNWAY_TAKE_OFFS)
@@ -57,7 +76,7 @@ def test_a_vtail_pusher_launched_by_hand_or_vertically_is_accepted(changes: dict
 
 
 def test_the_refusal_says_why_and_what_to_choose() -> None:
-    values = {**G1_ELECTRIC_FW.model_dump(), "airframe_layout": VTAIL}
+    values = {**G1_ELECTRIC_FW.model_dump(), "airframe_layout": VTAIL, "launch_method": "runway"}
     message, = [m for m in broken_rules(values) if REFUSED in m]
     assert "tip over" in message and "launch_method='hand'" in message
     assert "quadplane" in message and TRACTOR in message
@@ -72,14 +91,14 @@ def test_a_runway_launch_without_a_runway_is_one_refusal_not_two() -> None:
 
 def test_the_web_puts_it_on_the_launch_in_the_sheets_words() -> None:
     with pytest.raises(ApiError) as refused:
-        build_spec(RunRequest(requirements={**SHEET, "airframe_layout": VTAIL}, depth="quick"), False, False)
+        on_a_runway = {**SHEET, "airframe_layout": VTAIL, "launch_method": "runway"}
+        build_spec(RunRequest(requirements=on_a_runway, depth="quick"), False, False)
     assert list(refused.value.field_errors) == [SHEET_WORDS]
 
 
 def test_no_example_is_a_vtail_pusher_on_wheels() -> None:
     for name, req in EXAMPLE_MISSIONS.items():
-        assert not (req.airframe_layout == VTAIL and req.launch_method != "hand"
-                    and req.airframe_topology != "quadplane_vtol" and req.runway_available), name
+        assert not (req.airframe_layout == VTAIL and resolved_launch_method(req) == "runway"), name
 
 
 def test_the_form_help_says_a_vtail_pusher_never_takes_off_from_a_runway() -> None:
@@ -109,3 +128,11 @@ def test_the_parser_is_told_a_vtail_pusher_never_takes_off_from_a_runway() -> No
 
     layout = RequirementsDraft.model_fields["airframe_layout"].description or ""
     assert "never from a runway" in layout and "never from a runway" in PARSER_SYSTEM
+
+
+def test_the_run_says_the_auto_launch_was_planned_as_a_hand_launch() -> None:
+    from src import pipeline
+
+    auto = _with(airframe_layout=VTAIL)  # auto, with a runway
+    assert launch_note(auto) in pipeline.launch_warnings(auto)
+    assert pipeline.launch_warnings(G1_ELECTRIC_FW) == ()

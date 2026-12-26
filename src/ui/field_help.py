@@ -61,7 +61,7 @@ FIELD_HELP: Final[dict[str, str]] = {
                        "propeller at the boom end behind a V-tail, launched by hand or vertically (quadplane), "
                        "never from a runway: wheels tall enough to keep its propeller off the ground tip it over.",
     "launch_method": "auto: off a runway if there is one, else VTOL. hand: a hand-launched fixed-wing "
-                     "(Group 1, no runway). A V-tail pusher never takes off from a runway.",
+                     "(Group 1, no runway). A V-tail pusher never takes off from a runway: on auto it is thrown.",
     "propulsion_type": "auto: battery-electric, falling back to series-hybrid when electric cannot close or its "
                        f"design is outside the electric envelope (over {ELECTRIC_MAX_MTOW_KG:g} kg or over "
                        f"{ELECTRIC_MAX_ENDURANCE_H:g} h).",
