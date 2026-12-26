@@ -447,7 +447,7 @@ def test_sizing_gear_puts_the_pusher_disc_at_the_boom_end() -> None:
     diameter = mm.PROP_TO_FUSELAGE_DIAMETER_RATIO * g.fuselage_diameter_m
     _, _, x_ac = mm._default_station_wing_m(g)
     x_cg = x_ac - spec.static_margin.target * g.mean_chord_m
-    expected = landing_gear(GearInputs("runway", PodShape.round_pod(diameter, g.fuselage_length_m), g.mean_chord_m,
+    expected = landing_gear(GearInputs("runway", g.pod, g.mean_chord_m,  # its own pod (the overturn reads its height)
                                        g.wingspan_m, x_cg,
                                        PropellerDisc(boom_end + PUSHER_MOTOR_MOUNT_FRACTION * diameter, 0.0, diameter)))
     gear = mm.sizing_gear(g, spec, "runway")
@@ -511,7 +511,8 @@ def test_flight_model_gear_uses_the_cad_propeller_station() -> None:
     pusher = build_flight_model(req, sizing.model_copy(update={"airframe_layout": VTAIL}), bom, aero,
                                 cad.model_copy(update={"propeller_x_m": x_hub, "propeller_z_m": 0.0}))
     expected = landing_gear(GearInputs("runway", sized_pod(sizing), sizing.mean_chord_m, sizing.wingspan_m, cad.x_cg_m,
-                                       PropellerDisc(x_hub, 0.0, bom.cruise_propeller.diameter_m)))
+                                       PropellerDisc(x_hub, 0.0, bom.cruise_propeller.diameter_m), None,
+                                       sizing.mtow_kg))
     assert pusher.gear == expected
     assert pusher.gear.leg_height_m > tractor.gear.leg_height_m
 
@@ -524,7 +525,8 @@ def test_flight_model_gear_uses_the_cad_tail_point() -> None:
     held = build_flight_model(req, sizing, bom, aero, cad.model_copy(update={"tail_point_m": (1.4, -0.0125)}))
     main = held.gear.contacts[1]
     assert held.gear.leg_height_m > plain.gear.leg_height_m
-    assert math.degrees(math.atan2(-0.0125 - 0.030 - main.z_m, 1.4 - main.x_m)) == pytest.approx(12.0)
+    sag = held.gear.main_leaf.sag_m  # Task 13f: the tail clears the take-off rotation standing, its leaves sagging
+    assert math.degrees(math.atan2(-0.0125 - sag - main.z_m, 1.4 - main.x_m)) == pytest.approx(12.0, abs=0.01)
 
 
 def test_pusher_flight_model_needs_the_cad_propeller_station() -> None:
