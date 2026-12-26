@@ -115,18 +115,27 @@ MOUNT_TAB_MIN_HEIGHT_M: Final[float] = 0.004
 TRAY_FORMERS: Final[int] = 2  # a flat pod's trays stand on this many formers at least
 TRAY_LOOK_M: Final[float] = 0.001
 BOOM_MOUNT_MIN_SPACING_M: Final[float] = 0.030
+TENTHS: Final[float] = 10.0  # a move is said to a tenth of a millimetre
+CLEAR_HAIR: Final[float] = 1e-4  # of a tenth: past the float noise at the edge
+
+
+def _clearing_mm(move_m: float) -> float:
+    """A move in mm, rounded up to the tenth said, a hair past the edge so that the move said does clear it."""
+    return math.ceil(move_m * MM_PER_M * TENTHS + CLEAR_HAIR) / TENTHS
 
 
 def _assert_clear(frame: Frame, label: str, x_m: float, outline: bd.Face, grows: PodSide = "width") -> None:
-    """Solid yz parts (firewall, boom mounts) take no openings: no component may cross them."""
+    """Solid yz parts (firewall, boom mounts) take no openings: no component may cross them. The refusal says the
+    overlap and how far the part must move to clear the check, which keeps half the component gap (`crossing`)."""
     x1_m = x_m + frame.bulkhead_t_m
     for c in crossing(frame, x_m, x1_m):
         if shape_area(common(outline, yz_opening(c))) > AREA_EPS_M2:
             over_mm = (min(c.x_max, x1_m) - max(c.x_min, x_m)) * MM_PER_M  # how far the part and the bulkhead overlap
+            half_gap_m = 0.5 * COMPONENT_GAP_M
             raise KitUnavailable(f"{label}: the {c.name} crosses this bulkhead (x {x_m * MM_PER_M:.1f} to "
                                  f"{x1_m * MM_PER_M:.1f} mm) over {over_mm:.1f} mm: it clears it "
-                                 f"{(c.x_max - x_m) * MM_PER_M:.1f} mm further forward or "
-                                 f"{(x1_m - c.x_min) * MM_PER_M:.1f} mm further aft", grows=grows)
+                                 f"{_clearing_mm(c.x_max + half_gap_m - x_m):.1f} mm further forward or "
+                                 f"{_clearing_mm(x1_m + half_gap_m - c.x_min):.1f} mm further aft", grows=grows)
 
 
 # ------------------------------------------------------------------------------------- stations ---
