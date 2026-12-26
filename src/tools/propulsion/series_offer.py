@@ -18,7 +18,9 @@ SERIES_BY_WEIGHT_BASIS: Final[str] = (
     "the user's decision of 2026-12-25 on the battery survey of the same day (studies worktree, battery-survey.md): "
     "real aircraft of 2 to 5 kg fly 4S or 6S (X-UAV Talon, Volantex Ranger, 3DR X8 on 4S; HeeWing T2 Cruza on 6S), "
     "5 to 10 kg mostly 6S (MFE Striver, Foxtech Nimbus 6S5P, Foxtech Loong), the one above 10 kg 12S (MFE Fighter); "
-    "none uses 2S, 5S or 7S. A weight on a line is in the lighter class (\"up to 5 kg\")")
+    "none uses 2S, 5S or 7S. A weight on a line is in the lighter class (\"up to 5 kg\"). Battery aircraft only: a "
+    "series hybrid's bus is set by its generator and its pack is a buffer, so it is offered every count (ruling R1, "
+    "2026-12-26)")
 
 
 def offered_series(take_off_kg: float) -> tuple[int, ...]:

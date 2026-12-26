@@ -535,7 +535,8 @@ def _match_context(ev: _Evaluation) -> MatchContext:
     )
     pin = design.pack_pin
     if design.pod_pass is not None:
-        context = replace(context, storage_as_bought=True, offered_series=offered_for(design.params, pin, ev.mtow_out),
+        offered = offered_for(design.params, pin, ev.mtow_out, design.propulsion == "series_hybrid")
+        context = replace(context, storage_as_bought=True, offered_series=offered,
                           wiring_kg=lambda match: _wiring_kg(replace(design, match=match), ev.wiring, strict=False))
     return context if pin is None else replace(context, offered_series=(pin[1],), pinned_cell=pin[0])
 

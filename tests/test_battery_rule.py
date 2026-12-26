@@ -152,3 +152,20 @@ def test_a_match_context_offers_every_count_unless_told() -> None:
     context = _context()
     assert context.offered_series is None
     assert replace(context, offered_series=(4, 6)).offered_series == (4, 6)
+
+
+def test_a_hybrid_is_offered_every_count() -> None:
+    """Ruling R1 (2026-12-26): the user's rule came from battery aircraft; a hybrid's bus is set by its generator and its
+    pack is a buffer, so a series hybrid is offered every count."""
+    params = {ALL_SERIES_COUNTS_KEY: 0.0, BATTERY_CLASS_KG_KEY: 0.0}
+    assert offered_for(params, None, 9.0, is_hybrid=True) is None
+    assert offered_for(params, None, 9.0, is_hybrid=False) == (6, 12)
+
+
+def test_the_flat_four_hour_hybrid_g1_is_offered_every_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    hybrid = CASES["g1"].model_copy(update={"endurance_hours": 4.0, "propulsion_type": "series_hybrid"})
+    seen: list[MatchContext] = []
+    real = mission_solver._match_context
+    monkeypatch.setattr(mission_solver, "_match_context", lambda ev: seen.append(real(ev)) or seen[-1])
+    sizing = mission_solver.size_aircraft(hybrid)
+    assert not sizing.pod is None and seen and all(context.offered_series is None for context in seen)

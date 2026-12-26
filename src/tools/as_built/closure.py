@@ -492,7 +492,8 @@ def _held_class(inputs: _Inputs, first_kg: float, state: ClosureState, number: i
     as a design past Group 1 stays round. None while it has not, or for a round pod, a class already held or every
     count switched on."""
     over = inputs.overrides
-    if (sized_pod(state.sizing).is_round or over.get(ALL_SERIES_COUNTS_KEY, 0.0) > 0.0
+    if (sized_pod(state.sizing).is_round or state.sizing.propulsion_type == "series_hybrid"
+            or over.get(ALL_SERIES_COUNTS_KEY, 0.0) > 0.0
             or over.get(BATTERY_CLASS_KG_KEY, 0.0) > 0.0):
         return None
     was, now = offered_series(first_kg), offered_series(state.sizing.mtow_kg)
