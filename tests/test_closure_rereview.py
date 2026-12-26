@@ -113,3 +113,21 @@ def test_the_pin_takes_the_lightest_pack_that_holds(monkeypatch: pytest.MonkeyPa
     closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
     assert closed.bom.battery.name == dense.name
     assert any("pinned" in note and dense.name in note and "lightest that holds" in note for note in closed.notes)
+
+
+def test_a_ready_pass_after_a_not_ready_one_has_not_settled(monkeypatch: pytest.MonkeyPatch,
+                                                           g1_first: tuple[Any, Any, Path]) -> None:
+    """Review I1 (fix round 1 of Task 13e): two passes the same in kit, pack, pod and mass but not in their verdict
+    have not settled; the closure settles when the verdict repeats too, and reports that state's kit and verdict."""
+    s, bom, db = g1_first
+    refusals = iter(["Do not build this kit as drawn: a made-up fault", None, None, None])
+    calls: list[int] = []
+
+    def scripted(_inputs: Any, sized_on: Optional[BuiltMass], _anchor: Optional[float]) -> ClosureState:
+        calls.append(1)
+        return ClosureState(s, bom, sized_on, BuiltMass({"fuselage": 0.6}, FLAT, 0.11), 0.11, next(refusals))
+    monkeypatch.setattr(closure, "_pass", scripted)
+    monkeypatch.setattr(closure, "_with_overwrap_growth", lambda closed, _inputs: closed)
+    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, db))
+    assert len(calls) == 3 and closed.passes == 3
+    assert not any("not ready" in note for note in closed.notes)

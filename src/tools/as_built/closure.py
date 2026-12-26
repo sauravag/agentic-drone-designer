@@ -398,7 +398,8 @@ def _outcome(states: Sequence[ClosureState],
     current = states[-1]
     if current.sized_on is None and current.next_built is None:  # no kit, sized without one: a re-size repeats it
         return _result(current, None, passes), None
-    if len(states) > 1 and _repeats(states[-2], current):  # settled: the previous pass repeats
+    if len(states) > 1 and _repeats(states[-2], current) and states[-2].refusal == current.refusal:
+        # settled: the previous pass repeats, its verdict and reasons too (review I1): its kit, with that verdict
         return _result(current, current.sized_on, passes), None
     cycle = _cycle(states)
     return None if cycle is None else (resolve_cycle(cycle, passes), cycle)
