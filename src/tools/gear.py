@@ -110,15 +110,13 @@ def _rotation_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
 
 
 def _tail_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
-    """Smallest leg height at which nothing at the back touches ROTATION_ANGLE_DEG nose-up while the main legs bend by
-    LEG_GIVE_M: the end of the tail boom and, behind it, the tip of a pusher's propeller. To just clear is enough: no
-    rule for more was found. 0 without a tail point."""
+    """Smallest leg height at which the end of the tail boom does not touch ROTATION_ANGLE_DEG nose-up while the main
+    legs bend by LEG_GIVE_M. To just clear is enough: no rule for more was found. 0 without a tail point. (A pusher's
+    propeller behind the boom's end was a point too, until Task 13g: a V-tail pusher has no wheels.)"""
     if inputs.tail_point is None:
         return 0.0
-    prop = inputs.propeller
-    points = [inputs.tail_point]
-    points += [(prop.x_m, prop.z_m - prop.diameter_m / 2)] if prop.x_m > inputs.tail_point[0] else []
-    return max(_clearing_height_m(inputs, x_main_min_m, (x, z - LEG_GIVE_M), 0.0) for x, z in points)
+    x, z = inputs.tail_point
+    return _clearing_height_m(inputs, x_main_min_m, (x, z - LEG_GIVE_M), 0.0)
 
 
 def _clearing_height_m(inputs: GearInputs, x_main_min_m: float, point: tuple[float, float], gap_m: float) -> float:

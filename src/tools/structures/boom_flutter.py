@@ -26,7 +26,6 @@ from scipy.linalg import eigh
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.aero_cad.mass_properties import MassItem
-from src.tools.fabrication.boom_loads import WIRES_KG_M
 from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.sizing.aero_model import helmbold_lift_slope
 
@@ -85,14 +84,14 @@ class BoomFlutter:
 
 def flexible_boom(layout: AircraftLayout, tube: TubeStock, root: RootStiffness,
                   settings: FabricationSettings) -> FlexibleBoom:
-    """The free boom of a kit, a pusher's motor wires in it."""
+    """The free boom of a kit."""
     boom = layout.tail_boom
     if boom is None:
         raise ValueError("no tail boom to swing")
-    second, wires = tube.second_moment_m4, WIRES_KG_M if layout.propeller.is_pusher else 0.0
+    second = tube.second_moment_m4
     return FlexibleBoom(root.at_m, boom.x_end_m, settings.carbon_modulus_pa * second,
                         settings.carbon_shear_modulus_pa * 2.0 * second,
-                        tube.area_m2 * settings.carbon_density_kg_m3 + wires, root.bending_nm_rad, root.twist_nm_rad)
+                        tube.area_m2 * settings.carbon_density_kg_m3, root.bending_nm_rad, root.twist_nm_rad)
 
 
 def tail_panels_of(surfaces: Sequence[PlacedTailSurface], boom_z_m: float) -> tuple[TailPanel, ...]:
