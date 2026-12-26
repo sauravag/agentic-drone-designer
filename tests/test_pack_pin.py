@@ -166,3 +166,38 @@ def test_the_pin_is_the_lightest_pack_that_holds_at_the_heaviest_mass(g1_first: 
     assert _pick([small, weak, heavy], 200.0 * 3600.0, 50.0) == (weak, True)  # weak: 110 W at 0.5 C, enough
     assert _pick([small, weak, heavy], 200.0 * 3600.0, 500.0) == (heavy, True)
     assert _pick([small, light], 400.0 * 3600.0, 50.0) == (light, False)
+
+
+def test_a_pin_whose_pass_gains_a_string_is_raised_and_never_comes_back_down(
+        monkeypatch: pytest.MonkeyPatch, g1_first: tuple[Any, Any, Path]) -> None:
+    """Task 13e fix round 2: under the pin the pack may only gain a string. g1_vtail at root 1.06 took turns between
+    6S5P and 6S6P under its pin; once a pinned pass needs a string more, the pin is raised to it."""
+    # Arrange: 6S4P and 4S8P take turns (the pin goes to 4S8P); under the pin every other pass needs 4S9P
+    six, four = _packs(g1_first)
+    nine = _pack(g1_first[1].battery, 4, 9, 1.55, 324.0)
+    s, bom, _ = g1_first
+    asked: list[Any] = []
+
+    def scripted(inputs: Any, sized_on: Optional[BuiltMass], _anchor: Optional[float]) -> ClosureState:
+        asked.append(inputs)
+        pin = inputs.pack_pin
+        if pin is None:
+            pack = (six, four)[(len(asked) - 1) % 2]
+        else:  # what `packs.held_pack` gives: the pin's strings, or more where the mass needs them
+            pack = nine if pin[2] == 9 or len(asked) % 2 == 0 else four
+        sizing = s.model_copy(update={"battery_pack_name": pack.name, "battery_energy_j": 250.0 * 3600.0,
+                                      "battery_peak_power_w": 100.0})
+        built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11)
+        return ClosureState(sizing, bom.model_copy(update={"battery": pack}), sized_on, built, 0.11, None)
+    monkeypatch.setattr(closure, "_pass", scripted)
+    monkeypatch.setattr(closure, "_with_overwrap_growth", lambda closed, _inputs: closed)
+    # Act
+    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
+    # Assert: raised at the first pinned pass that gained a string, and held there
+    pins = [inputs.pack_pin for inputs in asked if inputs.pack_pin is not None]
+    assert (CELL, 4, 9) in pins, pins
+    raised = pins.index((CELL, 4, 9))
+    assert pins[:raised] and all(pin == (CELL, 4, 8) for pin in pins[:raised])
+    assert all(pin == (CELL, 4, 9) for pin in pins[raised:])
+    assert closed.pack_pin == (CELL, 4, 9) and closed.bom.battery.name == nine.name
+    assert closed.sizing.structure_source == "kit"

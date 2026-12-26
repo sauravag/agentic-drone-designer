@@ -51,6 +51,18 @@ def _pack_pin(cycle: Sequence[ClosureState]) -> Optional[tuple[ClosureState, Pac
     return heavy, (pack.cell_name, pack.series, pack.parallel), note
 
 
+def raised_pin(pin: Optional[PackPin], state: ClosureState) -> Optional[PackPin]:
+    """The pin raised to the strings a pinned pass of a flat closure needed (`packs.held_pack` adds them where the pin's
+    no longer hold the energy or peak power), so the pack only gains strings and never takes turns back down (Task 13e
+    fix round 2: g1_vtail at root 1.06 went 6S5P / 6S6P under its pin). None when nothing is raised."""
+    pack = state.bom.battery
+    if pin is None or pack is None or not _is_flat([state]):
+        return None
+    cell, series, parallel = pin
+    is_more = pack.cell_name == cell and pack.series == series and pack.parallel > parallel
+    return (cell, series, pack.parallel) if is_more else None
+
+
 def _alternates(cycle: Sequence[ClosureState]) -> str:
     """What still takes turns in a cycle under a pinned pack, in words."""
     built = [s.next_built for s in cycle if s.next_built is not None]

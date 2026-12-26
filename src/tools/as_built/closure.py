@@ -56,7 +56,7 @@ from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL
                                              _cad_result, _cap_result, cad_moved, cap_reason, needs_rerun,
                                              rerun_skipped)
 from src.tools.as_built.ledger import kit_ledger
-from src.tools.as_built.pack_pin import _pack_pin, _pinned_note  # noqa: F401
+from src.tools.as_built.pack_pin import _pack_pin, _pinned_note, raised_pin  # noqa: F401
 from src.tools.as_built.root_step import root_note, stepped_root, wing_tube_refused
 from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
@@ -617,6 +617,11 @@ def _close(inputs: _Inputs) -> ClosedDesign:
         if restarted is not None:
             return _with_root(restarted, stepped)
         states.append(state)
+        raised = raised_pin(inputs.pack_pin, state)
+        if raised is not None:  # the pack only gains strings (fix round 2)
+            pin_note = f"{pin_note}; raised to {raised[1]}S{raised[2]}P where a pinned pass needed a string more"
+            logger.warning("%s", pin_note)
+            inputs = replace(inputs, pack_pin=raised)
         cycle = _cycle(states)
         pinned = None if cycle is None or inputs.pack_pin is not None else _pack_pin(cycle)
         if pinned is not None:
