@@ -57,7 +57,8 @@ def no_bay_note(bay_m: Sequence[float], behind_m: float, ahead_m: float, gap_m: 
     return (f"{NO_BAY_NOTE} ({bay_m[0] * 1e3:.0f} x {bay_m[1] * 1e3:.0f} "
             f"x {bay_m[2] * 1e3:.0f} mm) beside the battery with the wing at its default station: "
             f"{max(behind_m, 0.0) * 1e3:.0f} mm free behind the battery and {max(ahead_m, 0.0) * 1e3:.0f} mm ahead of "
-            f"it; it needs {need * 1e3:.0f} mm. The kit was weighed without it; the pod branch's CAD step must place it")
+            f"it; it needs {need * 1e3:.0f} mm. The kit was weighed without it; the pod branch's CAD step must "
+            "place it")
 
 
 def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, parts: Sequence[PlacedComponent],
