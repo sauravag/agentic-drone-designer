@@ -2,30 +2,52 @@
 what still takes turns under it. Moved out of `as_built.closure` to keep that module under its line limit."""
 
 import logging
-from typing import Optional, Sequence
+from typing import Final, Optional, Sequence
 
 from src.tools.as_built.closed_design import ClosureState, describe_states
+from src.schemas.components import Battery
 from src.tools.database.packs import PackPin
 from src.tools.sizing.pod_record import sized_pod
+from src.units import WH_TO_J
 
 logger = logging.getLogger(__name__)
+HOLD_EPS: Final[float] = 1e-9  # a pack built for exactly this energy holds it (float noise)
+
+
+def _holds(pack: Battery, energy_j: float, peak_w: float) -> bool:
+    """The pack holds this energy and supplies this peak power (its capacity, and its rated C-rate on it)."""
+    return pack.capacity_wh * WH_TO_J >= energy_j * (1.0 - HOLD_EPS) and pack.max_c_rate * pack.capacity_wh >= peak_w
+
+
+def _pick(packs: Sequence[Battery], energy_j: float, peak_w: float) -> tuple[Battery, bool]:
+    """The lightest pack that holds the energy and peak power (then by name), and True; when none holds them, the one
+    with the most energy, and False (the pin then gains strings, `packs.held_pack`)."""
+    holding = [pack for pack in packs if _holds(pack, energy_j, peak_w)]
+    if holding:
+        return min(holding, key=lambda b: (b.mass_kg, b.name)), True
+    return max(packs, key=lambda b: (b.capacity_wh, b.mass_kg, b.name)), False
 
 
 def _pack_pin(cycle: Sequence[ClosureState]) -> Optional[tuple[ClosureState, PackPin, str]]:
-    """A cycle whose passes took turns between packs (another cell, series count or strings): the pack that holds the
-    most energy (then the heavier) is pinned whole, as the pack loop inside one sizing keeps the heavier pack
-    (`pack_loop._cycle_choice`): it holds the energy at every mass of the cycle. Returns its pass (one with a ready kit,
-    else with a kit, where that pack has one), the pin and the note; None when the pack never changed."""
-    packs = {s.bom.battery.name: s.bom.battery for s in cycle if s.bom.battery is not None}
+    """A cycle whose passes took turns between packs (another cell, series count or strings): the lightest of its packs
+    that holds the energy and peak power the cycle's heaviest pass needs is pinned whole (the user's rule: the lighter
+    pack; it holds them at every mass of the cycle). Returns its pass (one with a ready kit, else with a kit, where that
+    pack has one), the pin and the note; None when the pack never changed."""
+    packs: dict[str, Battery] = {s.bom.battery.name: s.bom.battery for s in cycle if s.bom.battery is not None}
     if len(packs) < 2 or not (_is_flat(cycle) or _is_pack_only(cycle, packs)):
         return None
-    pack = max(packs.values(), key=lambda b: (b.capacity_wh, b.mass_kg, b.name))
+    heaviest = max(cycle, key=lambda s: s.sizing.mtow_kg).sizing
+    energy_j, peak_w = heaviest.battery_energy_j or 0.0, heaviest.battery_peak_power_w or 0.0
+    pack, holds = _pick(list(packs.values()), energy_j, peak_w)
     heavy = min((s for s in cycle if s.bom.battery is not None and s.bom.battery.name == pack.name),
                 key=lambda s: (s.next_built is None, s.refusal is not None))
     names = " / ".join(sorted(packs))
-    note = (f"battery packs took turns between closure passes ({names}); pinned the pack that holds the most energy, "
-            f"{pack.name} ({pack.capacity_wh:.0f} Wh, {pack.mass_kg:.3f} kg), which holds it at every mass of the "
-            "cycle: its cell, series count and strings, a string more only where it no longer holds; sized on it")
+    why = (f"the lightest that holds the {energy_j / WH_TO_J:.0f} Wh and {peak_w:.0f} W the cycle's heaviest pass "
+           f"({heaviest.mtow_kg:.3f} kg) needs" if holds else
+           f"none holds the {energy_j / WH_TO_J:.0f} Wh and {peak_w:.0f} W the cycle's heaviest pass needs, so the one "
+           "with the most energy, which gains strings where it must")
+    note = (f"battery packs took turns between closure passes ({names}); pinned {pack.name} ({pack.capacity_wh:.0f} "
+            f"Wh, {pack.mass_kg:.3f} kg), {why}: its cell, series count and strings; sized on it")
     return heavy, (pack.cell_name, pack.series, pack.parallel), note
 
 
@@ -52,8 +74,8 @@ def _is_flat(cycle: Sequence[ClosureState]) -> bool:
     return not sized_pod(cycle[0].sizing).is_round
 
 
-def _is_pack_only(cycle: Sequence[ClosureState], packs: dict[str, object]) -> bool:
+def _is_pack_only(cycle: Sequence[ClosureState], packs: dict[str, Battery]) -> bool:
     """Task 13a's pin for a round closure, kept until the re-baseline (Task 17): a kit-only cycle of packs at one series
     count whose kits are ready or not alike."""
-    return (all(s.next_built is not None for s in cycle) and len({getattr(p, "series") for p in packs.values()}) == 1
+    return (all(s.next_built is not None for s in cycle) and len({p.series for p in packs.values()}) == 1
             and len({s.refusal is None for s in cycle}) == 1)

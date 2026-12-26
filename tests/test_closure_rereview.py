@@ -76,13 +76,15 @@ def _pack(base: Any, cell: str, parallel: int, mass_kg: float, wh: float) -> Any
 def _script(monkeypatch: pytest.MonkeyPatch, g1_first: tuple[Any, Any, Path], light: Any, heavy: Any,
             settle_on: Any) -> list[int]:
     s, bom, _ = g1_first
+    base_wh = bom.battery.capacity_wh
     calls: list[int] = []
 
     def scripted(inputs: Any, sized_on: Optional[BuiltMass], _anchor: Optional[float]) -> ClosureState:
         calls.append(1)
         pinned = inputs.pack_pin is not None
         pack = settle_on if pinned else (light if len(calls) % 2 else heavy)
-        sizing = s.model_copy(update={"battery_pack_name": pack.name})
+        sizing = s.model_copy(update={"battery_pack_name": pack.name, "battery_energy_j": base_wh * 1.1 * 3600.0,
+                                      "battery_peak_power_w": 1.0})  # 10 % over the base pack's energy
         return ClosureState(sizing, bom.model_copy(update={"battery": pack}), sized_on,
                             BuiltMass({"fuselage": 0.6}, FLAT, 0.11), 0.11)
     monkeypatch.setattr(closure, "_pass", scripted)
@@ -100,13 +102,14 @@ def test_a_design_settled_after_its_pin_counts_every_pass(monkeypatch: pytest.Mo
     assert closed.passes == len(calls) and closed.sizing.built_mass_passes == len(calls)
 
 
-def test_the_pin_takes_the_pack_with_the_most_energy(monkeypatch: pytest.MonkeyPatch,
-                                                     g1_first: tuple[Any, Any, Path]) -> None:
-    """Of packs of different cells the heavier need not hold more: the pin takes the one that holds the most."""
+def test_the_pin_takes_the_lightest_pack_that_holds(monkeypatch: pytest.MonkeyPatch,
+                                                    g1_first: tuple[Any, Any, Path]) -> None:
+    """Of packs of different cells the heavier need not hold more: the pin takes the lightest one that holds the energy
+    (review M1, after the re-review's point: rank by what the note claims)."""
     base = g1_first[1].battery
     dense = _pack(base, base.cell_name, base.parallel + 1, base.mass_kg, base.capacity_wh * 1.3)
     heavy = _pack(base, "Li-ion 18650 high-drain 2.5Ah", base.parallel, base.mass_kg + 0.1, base.capacity_wh)
     _script(monkeypatch, g1_first, dense, heavy, dense)
     closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
     assert closed.bom.battery.name == dense.name
-    assert any("pinned" in note and dense.name in note and "most energy" in note for note in closed.notes)
+    assert any("pinned" in note and dense.name in note and "lightest that holds" in note for note in closed.notes)

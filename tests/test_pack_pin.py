@@ -89,7 +89,8 @@ def _script(monkeypatch: pytest.MonkeyPatch, g1_first: tuple[Any, Any, Path], tu
         pack = turns[(len(asked) - 1) % len(turns)] if pin is None else pinned
         no_kit = pin is not None and kit_turns and len(asked) % 2 == 1
         built = None if no_kit else BuiltMass({"fuselage": 0.6}, FLAT, 0.11)
-        sizing = s.model_copy(update={"battery_pack_name": pack.name})
+        sizing = s.model_copy(update={"battery_pack_name": pack.name, "battery_energy_j": 250.0 * 3600.0,
+                                      "battery_peak_power_w": 100.0})  # only the 288 Wh pack holds 250 Wh
         return ClosureState(sizing, bom.model_copy(update={"battery": pack}), sized_on, built, 0.11,
                             "a refusal" if no_kit else None)
     monkeypatch.setattr(closure, "_pass", scripted)
@@ -104,8 +105,8 @@ def _packs(g1_first: tuple[Any, Any, Path]) -> tuple[Any, Any]:
 
 def test_packs_of_two_series_taking_turns_pin_the_whole_pack_and_settle(monkeypatch: pytest.MonkeyPatch,
                                                                        g1_first: tuple[Any, Any, Path]) -> None:
-    """The made-up case: 6S4P and 4S8P take turns (the series changes under the old pin); the pin holds the pack that
-    holds the most energy, with its series, and the run settles on it."""
+    """The made-up case: 6S4P and 4S8P take turns (the series changes under the old pin); the pin holds the lightest
+    pack that holds the energy at the cycle's heaviest mass, with its series, and the run settles on it."""
     six, four = _packs(g1_first)
     asked = _script(monkeypatch, g1_first, [six, four], four)
     closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
@@ -149,3 +150,19 @@ def test_a_round_closure_keeps_task_13as_pin(g1_first: tuple[Any, Any, Path]) ->
     assert _pack_pin([state(six, True), state(four, True)]) is None  # two series counts
     assert _pack_pin([state(six, True), state(other, True)]) is not None  # Task 13a's own case
     assert _pack_pin([state(six, True, s), state(four, False, s)]) is not None  # a flat closure: the whole pack
+
+
+def test_the_pin_is_the_lightest_pack_that_holds_at_the_heaviest_mass(g1_first: tuple[Any, Any, Path]) -> None:
+    """Review M1: under "pick the lighter" the pin is the lightest pack of the cycle that holds the energy and peak
+    power the cycle's heaviest pass needs; when none holds, the one with the most energy (it gains strings)."""
+    from src.tools.as_built.pack_pin import _pick
+
+    base = g1_first[1].battery
+    small = _pack(base, 6, 3, 1.00, 160.0)
+    light = _pack(base, 6, 4, 1.20, 220.0)
+    heavy = _pack(base, 4, 8, 1.40, 300.0)
+    weak = light.model_copy(update={"name": "weak", "max_c_rate": 0.5})
+    assert _pick([small, light, heavy], 200.0 * 3600.0, 50.0) == (light, True)
+    assert _pick([small, weak, heavy], 200.0 * 3600.0, 50.0) == (weak, True)  # weak: 110 W at 0.5 C, enough
+    assert _pick([small, weak, heavy], 200.0 * 3600.0, 500.0) == (heavy, True)
+    assert _pick([small, light], 400.0 * 3600.0, 50.0) == (light, False)

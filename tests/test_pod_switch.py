@@ -2,6 +2,7 @@
 their belly keep the round one."""
 
 import dataclasses
+import inspect
 import json
 import re
 from functools import lru_cache
@@ -112,7 +113,7 @@ def test_a_design_that_closes_only_with_a_round_pod_keeps_it_and_says_so(monkeyp
     real = mission_solver._size_on
 
     def only_round(*args: object) -> object:
-        if args[7]:  # is_flat (`_size_on`'s eighth argument; the pack pin follows it)
+        if inspect.signature(real).bind(*args).arguments["is_flat"]:
             raise mission_solver.SizingDivergenceError("no box holds the pack")
         return real(*args)
     monkeypatch.setattr(mission_solver, "_size_on", only_round)
@@ -469,11 +470,13 @@ def test_a_closure_whose_packs_take_turns_pins_the_heavier_pack_and_settles(monk
     bom = select_bom(db, component_needs(s, CASES["g1"]), A)
     light = bom.battery
     heavy = light.model_copy(update={"name": f"{light.cell_name} {light.series}S{light.parallel + 1}P",
-                                     "parallel": light.parallel + 1, "mass_kg": light.mass_kg + 0.05})
+                                     "parallel": light.parallel + 1, "mass_kg": light.mass_kg + 0.05,
+                                     "capacity_wh": light.capacity_wh * 1.25})
     seen: list[Any] = []
 
     def state(pack: Any, sized_on: Optional[BuiltMass]) -> ClosureState:  # a sizing keeps its own masses (validated)
-        sizing = s.model_copy(update={"battery_pack_name": pack.name})
+        sizing = s.model_copy(update={"battery_pack_name": pack.name, "battery_peak_power_w": 1.0,
+                                      "battery_energy_j": light.capacity_wh * 1.1 * 3600.0})  # the heavy one holds
         return ClosureState(sizing, bom.model_copy(update={"battery": pack}), sized_on,
                             BuiltMass({"fuselage": 0.6}, FLAT, 0.11), 0.11)
 
