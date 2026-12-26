@@ -94,7 +94,8 @@ LEG_GIVE_BASIS: Final[str] = (
     "stand-in, 2026-12-24: how far the main wheels' legs, which the kit does not know, bend up in a firm landing. A "
     "runway aircraft whose mass is given has leaves (`main_leaf`, Task 13f): its gear's height is set at their "
     "standing sag (14 CFR 23.481(a)(2): the tail-down landing attitude is the lesser of the stall and the clearance; "
-    "the tail skid takes a tail-first touch, `boom_loads.SKID_BASIS`); their give limits the landing attitude only")
+    "a tail-first touch past it is told to the user, `tail_contact.tail_touch_note`); their give limits the landing "
+    "attitude only")
 HEIGHT_STEP_M: Final[float] = 0.002  # the leaved gear's height is searched up in these steps, then halved
 SETTLED_M: Final[float] = 1e-4
 HIGHEST_M: Final[float] = 1.0
@@ -195,7 +196,7 @@ def _rotation_leg_height_m(inputs: GearInputs, x_main_min_m: float) -> float:
 
 def _tail_leg_height_m(inputs: GearInputs, x_main_min_m: float, give_m: float = LEG_GIVE_M) -> float:
     """Smallest leg height at which nothing at the back touches ROTATION_ANGLE_DEG nose-up while the main legs bend by
-    `give_m`: the tail's ground point (`tail_contact`: a runway aircraft's tail skid) and, behind it, the tip of a
+    `give_m`: the tail's ground point (`tail_contact`: a runway aircraft's wear strip) and, behind it, the tip of a
     pusher's propeller. To just clear is enough: no
     rule for more was found. 0 without a tail point."""
     if inputs.tail_point is None:

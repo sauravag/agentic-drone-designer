@@ -1,7 +1,7 @@
 """The main wheels' legs (Task 13f, Fix 2; fix round 1): unidirectional carbon leaves, each the spring that takes the
 landing of 14 CFR 23 as written, clamped straight in a cross-beam that carries both legs' moments, edge-on to the
 flight; the gear no taller than its standing sag and its take-off rotation need (23.481(a)(2): the tail-down attitude
-is limited by the clearance, and a skid takes a tail-first touch)."""
+is limited by the clearance; a flush wear strip takes a light tail-first touch, and the angle of one is told)."""
 import math
 
 import pytest
@@ -88,8 +88,8 @@ def test_the_cross_beam_carries_both_legs_moments_and_one_wheels_into_the_sides(
 
 # ------------------------------------------------------------------------------------------------- the gear ---
 def test_the_gear_is_set_by_its_standing_sag_not_its_landing_give() -> None:
-    """23.481(a)(2): the tail-down attitude is the lesser of the stall and the clearance; the skid takes a tail-first
-    touch. The take-off rotation of 12 degrees counts at the standing sag only."""
+    """23.481(a)(2): the tail-down attitude is the lesser of the stall and the clearance; a tail-first touch is told to
+    the user (fix round 5). The take-off rotation of 12 degrees counts at the standing sag only."""
     inputs = _inputs()
     gear = landing_gear(inputs)
     leaf = gear.main_leaf
@@ -143,12 +143,6 @@ def test_a_pusher_with_tall_legs_stands_within_the_overturn_limit() -> None:
     assert gear.main_leaf is not None and gear.faults == ()
 
 
-def test_the_tail_skid_takes_a_tail_first_touch_on_the_boom() -> None:
-    from src.tools.fabrication import boom_loads
-    assert "23.497(c)" in boom_loads.SKID_BASIS and "23.481(a)(2)" in boom_loads.SKID_BASIS
-    assert boom_loads.SKID == "a tail-first touch on the tail skid"
-
-
 def test_the_kit_reports_the_main_legs_and_lists_them() -> None:
     """The packed g1 of `test_nose_mount`: the legs' and beam's checks hold, the list names the leaves, the sheet says
     what is not checked, and the line carries no mass (booked with the gear)."""
@@ -163,10 +157,11 @@ def test_the_kit_reports_the_main_legs_and_lists_them() -> None:
             "the wing tip, rolled 5 degrees with the main legs at their give"} <= names
     bought = next(e for e in kit.extras if e.label == "main legs")
     assert bought.mass_kg == 0.0 and "Rock West" in bought.words and "no bend" in bought.words
-    skid = next(e for e in kit.extras if e.label == "tail skid")
-    assert "carbon strip" in skid.words and skid.mass_kg > 0.003
-    assert {"the tail skid bent", "the tail skid pressed in its block",
-            "glue of the tail skid's block to the boom"} <= names
+    strips = [e for e in kit.extras if e.label == "tail wear strip"]
+    assert len(strips) == 1
+    strip = strips[0]
+    assert "rounded" in strip.words and "flat" in strip.words and 0.0 < strip.mass_kg < 0.002
+    assert not any("skid" in c.name for c in (*report.checks, *kit.boom.checks))
     assert any(e.label == "spare leaf" for e in kit.extras)
     note = next(n for n in kit.notes if n.startswith("Main legs: each leaf is the spring"))
     assert "Not checked" in note and "snaps" in note and "taxi turns under" in note and "a stone" in note
@@ -181,13 +176,18 @@ def test_the_propeller_clears_at_the_leaves_1_5_g_deflection() -> None:
     assert g._needed_m(_inputs(), 0.0, gear.contacts[1].x_m, leaf.clear_sag_m, leaf.clear_sag_m) <= gear.leg_height_m
 
 
-def test_a_pusher_at_the_boom_end_carries_no_skid_and_says_why() -> None:
-    """Fix round 4, B: g1_vtail's propeller sits behind the boom's end and hangs below where a skid would touch."""
+def test_the_tail_touch_is_a_note_and_never_a_fault() -> None:
+    """Fix round 5: the angle at which the tail touches first in a landing is told on the sheet, from the packed gear
+    at the main legs' landing give; it is in no fault, so it never makes a kit not ready."""
     pytest.importorskip("build123d")
     from src.tools.fabrication import boom_loads
+    from src.tools.tail_contact import landing_touch_deg, tail_point_of, tail_touch_note
     from tests.test_nose_mount import packed
-    kit = packed("g1_vtail").kit
-    assert not any(e.label == "tail skid" for e in kit.extras)
-    assert not any(c.case == boom_loads.SKID for c in (*kit.main_legs.checks, *kit.boom.checks))
-    (note,) = [n for n in kit.notes if n.startswith("Tail skid: none")]
-    assert "propeller" in note
+    p = packed("g1")
+    kit = p.kit
+    gear = boom_loads.gear_of(p.sizing, p.layout, p.result.mass.cg_m[0], p.result.mass.cg_m[2])
+    angle = landing_touch_deg(gear, tail_point_of(p.layout, p.sizing.launch_method))
+    assert tail_touch_note(angle) in kit.notes
+    assert 5.0 < angle < 12.0
+    faults = (*kit.main_legs.faults, *kit.boom.faults)
+    assert not any("tail boom touches" in f or "wear strip" in f for f in faults)

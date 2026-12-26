@@ -211,7 +211,7 @@ class AircraftLayout:
     @property
     def boom_end_point(self) -> Optional[tuple[float, float]]:
         """(x, z) of the underside of the centre boom's end; None on a round pod, whose gear does not look at it. What
-        the gear keeps off the ground is `tail_contact.tail_point_of`: on a runway aircraft, the tail skid under it."""
+        the gear keeps off the ground is `tail_contact.tail_point_of`: on a runway aircraft, the wear strip under it."""
         boom = self.tail_boom
         return None if boom is None or self.pod.is_round else (boom.x_end_m, boom.z_m - 0.5 * boom.diameter_m)
 

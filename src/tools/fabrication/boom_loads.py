@@ -12,7 +12,8 @@ In a landing each mass counts with the size of its own acceleration and its weig
 the safe side. A push along the wheels is left out: it turns the nose down, which takes something off.
 
 **A tail strike.** The aircraft turns nose-up about its main wheels until something at the back touches (`tail_strike`):
-the tail's ground point (`tail_contact`: on a runway aircraft its tail skid) or a pusher's propeller."""
+the tail's ground point (`tail_contact`: on a runway aircraft its wear strip) or a pusher's propeller. It is not a load
+case: a touch past the design landing is told to the user (`tail_contact.tail_touch_note`)."""
 
 import dataclasses
 import math
@@ -29,16 +30,13 @@ from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR
 from src.tools.fabrication.nose_loads import MotorLoads, motor_loads, nose_loads
 from src.tools.fabrication.tail_boom import tail_boom_loads, tail_boom_push_n, tail_panel_count
 from src.tools.sizing.layouts import layout_spec
-from src.tools.fabrication.tail_skid import SKID_LOAD_BASIS, TailSkid, tail_skid as skid_of
 from src.tools.gear import LEG_GIVE_M, GearGeometry, GearInputs, PropellerDisc, landing_gear
-from src.tools.tail_contact import tail_point_of
+from src.tools.tail_contact import has_wear_strip, tail_point_of
 from src.units import G0
 
 TAIL: Final[str] = "the tail's greatest load"
 SLAP: Final[str] = "the nose slapping down"
 MAIN_WHEELS: Final[str] = "a landing on the main wheels"
-SKID: Final[str] = "a tail-first touch on the tail skid"
-SKID_BASIS: Final[str] = SKID_LOAD_BASIS
 STRIKE: Final[str] = "nose-up on the main wheels"
 HANDLING_PUSH_N: Final[float] = 40.0
 HANDLING_BASIS: Final[str] = (
@@ -148,32 +146,11 @@ def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Seq
         return _inertial(name, behind, at_m, accel)
     mains = [c for c in gear.contacts if not c.steerable]
     found = [case(MAIN_WHEELS, LANDING_LOAD_FACTOR_FLOOR * whole.mass_kg * G0, mains[0].x_m)] if mains else []
-    contact = skid_contact_of(sizing, layout)
-    if gear.main_leaf is not None and contact is not None and layout.tail_boom is not None:  # SKID_BASIS
-        skid = skid_of(whole.mass_kg, inertia, contact[0] - x_cg)
-        down = layout.tail_boom.z_m - contact[1]  # the drag along the ground acts this far under the boom's axis
-        found += [BoomCase(SKID, skid.push_n, skid.push_n * (contact[0] - at_m) + skid.along_n * down, 0.0,
-                           skid.along_n)]
     if mains and layout.pod.has_blunt_nose:
         loads = nose_loads(sizing, layout, components, settings, masses)
         if loads.leg is not None and loads.spring is not None:
             found += [case(SLAP, loads.spring.peak_n, loads.leg.x_m)]
     return found
-
-
-def skid_contact_of(sizing: SizingOutput, layout: AircraftLayout) -> Optional[tuple[float, float]]:
-    """Where the tail skid touches (`tail_contact`); None on an aircraft that carries none."""
-    point, end = tail_point_of(layout, sizing.launch_method), layout.boom_end_point
-    return None if point is None or point == end else point
-
-
-def skid_at(layout: AircraftLayout, masses: Sequence[mp.MassItem], give_m: float) -> TailSkid:
-    """The tail skid of the packed runway aircraft `masses` with `give_m` of give (`tail_skid`), its lever to the
-    skid's contact."""
-    contact = tail_point_of(layout, "runway")
-    assert contact is not None
-    whole = mp.combine([item for item in masses if item.mass_kg > 0.0])
-    return skid_of(whole.mass_kg, float(whole.inertia_kgm2[1][1]), contact[0] - whole.cg_m[0], give_m)
 
 
 def boom_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
@@ -187,7 +164,7 @@ def boom_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequenc
 def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[mp.MassItem],
                 boom_od_m: float) -> Optional[TailStrike]:
     """None without main wheels or a tail boom. The tail touches at its ground point (`tail_contact`): on a runway
-    aircraft its skid; `boom_od_m`, the kit's tube, places the boom's end."""
+    aircraft its wear strip; else the boom's end, placed by `boom_od_m`, the kit's tube."""
     boom, prop = layout.tail_boom, layout.propeller
     whole = mp.combine([item for item in masses if item.mass_kg > 0.0])
     gear = gear_of(sizing, layout, whole.cg_m[0], whole.cg_m[2])
@@ -195,8 +172,8 @@ def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[m
     if main is None or boom is None:
         return None
     end = ("the end of the tail boom", boom.x_end_m, boom.z_m - 0.5 * boom_od_m)
-    skid = skid_contact_of(sizing, layout)
-    points = [end] if skid is None else [("the tail skid", *skid)]
+    strip = tail_point_of(layout, sizing.launch_method) if has_wear_strip(layout, sizing.launch_method) else None
+    points = [end] if strip is None else [(end[0], *strip)]
     points += [("the propeller", prop.x_m, prop.z_m - 0.5 * prop.diameter_m)] if prop.is_pusher else []
 
     def angles(give_m: float, near: Sequence[tuple[str, float, float]]) -> list[tuple[float, str]]:

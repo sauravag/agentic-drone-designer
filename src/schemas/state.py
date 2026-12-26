@@ -372,7 +372,7 @@ class CADArtifacts(_Frozen):
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None
     propeller_z_m: Optional[Finite] = None
-    # (x, z) of the tail's ground point (`tail_contact`: a runway aircraft's tail skid under the boom's end, else the
+    # (x, z) of the tail's ground point (`tail_contact`: a runway aircraft's wear strip under the boom's end, else the
     # underside of the boom's end), for the landing gear's height (`gear.GearInputs.tail_point`).
     # None, and left out of the record, for a round pod, whose gear does not look at it.
     tail_point_m: Optional[tuple[Finite, Finite]] = Field(None, exclude_if=lambda value: value is None)
