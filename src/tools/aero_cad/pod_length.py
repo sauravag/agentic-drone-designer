@@ -8,12 +8,12 @@ runs again. The arm is not touched. How much (`longer_pod_m`):
   (`flat_box.WingBoxOffSection`), the length at which the box ends where the full section ends, at the foremost such
   station: the box's end behind the root's leading edge / (FULL_SECTION_END - station), the wing's leading edge standing
   at the station's share of the pod's length;
-- else, where the centre of gravity stands behind the static margin's band at some station, the length that brings it to
-  the band's target at the station nearest the band: that CG shortfall x the total mass / the battery's mass, the battery
-  moving forward by that much relative to the wing;
-at most POD_LENGTH_RETRY_CAP x the kit pod search's own length. A pod as long as that already, or a design whose centre
-of gravity is ahead of the band wherever it was searched, gets none: a longer pod moves the wing aft of the nose's parts,
-which cures a centre of gravity too far aft only.
+- else, where the centre of gravity stands behind the static margin's band at some station, the length that brings it
+  to the band's target at the station nearest the band: that CG shortfall x the total mass / the battery's mass, the
+  battery moving forward by that much relative to the wing;
+at most POD_LENGTH_RETRY_CAP x the kit pod search's own length. A pod as long as that already, or a design whose
+centre of gravity is ahead of the band wherever it was searched, gets none: a longer pod moves the wing aft of the
+nose's parts, which cures a centre of gravity too far aft only.
 """
 
 import math
@@ -31,8 +31,8 @@ if TYPE_CHECKING:  # the search's designs (`build` imports this module)
 POD_LENGTH_RETRIES: Final[int] = 1
 POD_LENGTH_RETRY_CAP: Final[float] = 1.25
 POD_LENGTH_RETRY_BASIS: Final[str] = (
-    "controller's call, 2026-12-22 (pod and boom plan Task 13b, ruling 15): a design that does not balance gets a longer "
-    "pod, at most 25 % longer, once; Task 17 compares the shorter arm for the user")
+    "controller's call, 2026-12-22 (pod and boom plan Task 13b, ruling 15): a design that does not balance gets a "
+    "longer pod, at most 25 % longer, once; Task 17 compares the shorter arm for the user")
 FULL_SECTION_END: Final[float] = POD_PROFILE[2][0]  # 0.80: where a pod's full section ends, as a share of its length
 
 
@@ -56,9 +56,9 @@ def _for_the_wing_box(designs: Sequence["BalancedDesign"]) -> Optional[tuple[flo
     station, box = design.layout.wing_station, _off_section(design)
     assert box is not None
     behind_m = box.aft_m - design.layout.wing.x_le_root_m
-    why = (f"the long tail puts the wing where its side plates would run into the tail cone: at station {station:.3f}, "
-           f"where it balances, the wing box ends {behind_m * MM_PER_M:.0f} mm behind the root's leading edge, past the "
-           f"full section's end at {FULL_SECTION_END:.2f} of the pod")
+    why = (f"the long tail puts the wing where its side plates would run into the tail cone: at station "
+           f"{station:.3f}, where it balances, the wing box ends {behind_m * MM_PER_M:.0f} mm behind the root's "
+           f"leading edge, past the full section's end at {FULL_SECTION_END:.2f} of the pod")
     return behind_m / (FULL_SECTION_END - station), why
 
 

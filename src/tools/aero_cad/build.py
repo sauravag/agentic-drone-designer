@@ -3,10 +3,10 @@ static margin lands inside the layout's static-margin band (the `build_aero_cad`
 
 Static margin has two levers. The packer slides the battery and avionics bay (moves the CG). When
 the fuselage runs out of room for that, this loop slides the wing+tail group (moves the neutral
-point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. A flat pod on which
-no station balances with its kit is lengthened once and searched again (`pod_length`); a flat pod is never shorter than
-the one sizing flew (a CAD re-run's, after such a retry). The aero analyser is injected so the loop is testable without
-OpenVSP.
+point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. A flat pod on
+which no station balances with its kit is lengthened once and searched again (`pod_length`); a flat pod is never
+shorter than the one sizing flew (a CAD re-run's, after such a retry). The aero analyser is injected so the loop is
+testable without OpenVSP.
 """
 
 import logging
