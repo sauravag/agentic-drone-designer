@@ -50,6 +50,22 @@ def boxes_meet(a: bd.BoundBox, b: bd.BoundBox, by: Vec3 = (0.0, 0.0, 0.0)) -> bo
                for lo_a, hi_a, lo_b, hi_b, d in zip(a.min, a.max, b.min, b.max, by))
 
 
+# Task 13e, fix round 1: two solids share no more volume than their bounding boxes, so a pair whose boxes overlap by at
+# most CLASH_M3 cannot clash and the boolean is skipped. Exact: the verdicts are the same without it (a test).
+BOX_PREFILTER: bool = True
+
+
+def overlap_m3(a: bd.BoundBox, b: bd.BoundBox, by: Vec3 = (0.0, 0.0, 0.0)) -> float:
+    """The volume two boxes share, `a` moved by `by`."""
+    return math.prod(max(0.0, min(hi_a + d, hi_b) - max(lo_a + d, lo_b))
+                     for lo_a, hi_a, lo_b, hi_b, d in zip(a.min, a.max, b.min, b.max, by))
+
+
+def may_clash(a: bd.BoundBox, b: bd.BoundBox, by: Vec3 = (0.0, 0.0, 0.0)) -> bool:
+    """Whether the solids in these boxes can share more than CLASH_M3 (`BOX_PREFILTER`), else whether the boxes meet."""
+    return overlap_m3(a, b, by) > CLASH_M3 if BOX_PREFILTER else boxes_meet(a, b, by)
+
+
 def common_m3(a: bd.Shape, b: bd.Shape) -> float:
     found = a.intersect(b)
     pieces = found if isinstance(found, list) else ([] if found is None else [found])
@@ -83,7 +99,7 @@ class Scene:
             moved = None
             for other in others:
                 for obstacle, obstacle_box in self.solids[other]:
-                    if not boxes_meet(box, obstacle_box, by_m):
+                    if not may_clash(box, obstacle_box, by_m):
                         continue
                     moved = moved or solid.moved(bd.Location(by_m))
                     if common_m3(moved, obstacle) > CLASH_M3:
@@ -94,4 +110,4 @@ class Scene:
         """The labels of everything that stands in `body`; labels that start with one of `but_not` are left out."""
         box = body.bounding_box()
         return tuple(label for label, found in self.solids.items() if not label.startswith(tuple(but_not))
-                     and any(boxes_meet(box, b) and common_m3(body, s) > CLASH_M3 for s, b in found))
+                     and any(may_clash(box, b) and common_m3(body, s) > CLASH_M3 for s, b in found))

@@ -25,7 +25,7 @@ from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
 from src.tools.fabrication.flat_box import CLEAT_PREFIXES, FORE_SHEET_LABELS
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.joint_access import SIDE_NAMES
-from src.tools.fabrication.joint_scene import CLASH_M3, Scene, common_m3, scaled, way_in
+from src.tools.fabrication.joint_scene import CLASH_M3, Scene, common_m3, may_clash, scaled, way_in
 from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt
 from src.tools.fabrication.motor_mount import crutch_gap_m
 from src.tools.fabrication.nose_mount import (BOX_LABELS, CAMERA_PLATE, CHEEK_PREFIX, FIREWALL_LABELS, SHELF,
@@ -278,5 +278,7 @@ def blocked(moves: Sequence[Move], scene: Scene, tubes: Sequence[TubePart],
         there += [label for label in move.labels if label not in there]
     wing = tuple(t.label for t in tubes if t.label.startswith(("SP-", "PN-")))
     inside = [(c.name, c.solid()) for c in components if c.is_internal]
-    return (*faults, *(f"{label} runs into the {name}" for label in wing for solid, _ in scene.solids[label]
-                       for name, item in inside if common_m3(solid, item) > CLASH_M3))
+    inside = [(name, item, item.bounding_box()) for name, item in inside]
+    return (*faults, *(f"{label} runs into the {name}" for label in wing for solid, box in scene.solids[label]
+                       for name, item, item_box in inside
+                       if may_clash(box, item_box) and common_m3(solid, item) > CLASH_M3))

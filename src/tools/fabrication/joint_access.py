@@ -24,7 +24,7 @@ from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.electrical.placement import BATTERY_NAME, EXTERNAL_NAMES
 from src.tools.fabrication.bolt_stock import BoltSize
 from src.tools.fabrication.formers import Mount
-from src.tools.fabrication.joint_scene import CLASH_M3, Scene, box_solid, common_m3, scaled
+from src.tools.fabrication.joint_scene import CLASH_M3, Scene, box_solid, common_m3, may_clash, scaled
 from src.tools.fabrication.kit import TubePart, Vec3, WingBolt
 from src.tools.fabrication.refusals import PodSide
 from src.tools.fabrication.wing_retention import BOLT_HEAD_STACK_M
@@ -82,11 +82,12 @@ def _within(opening: Opening, x_m: Span, y_m: Span) -> bool:
             and max(abs(y_m[0]), abs(y_m[1])) <= opening.half_width_m)
 
 
-def _items(components: Sequence[PlacedComponent]) -> list[tuple[str, bd.Shape]]:
-    """The components that stay in the pod or on it when the battery is out. Without a mass of its own only the GPS mast
-    is a real one: the others are spaces to keep free."""
-    return [(c.name, c.solid()) for c in components
-            if not c.name.startswith(BATTERY_NAME) and (c.mass_kg > 0.0 or c.name in EXTERNAL_NAMES)]
+def _items(components: Sequence[PlacedComponent]) -> list[tuple[str, bd.Shape, bd.BoundBox]]:
+    """The components that stay in the pod or on it when the battery is out, with their boxes. Without a mass of its own
+    only the GPS mast is a real one: the others are spaces to keep free."""
+    solids = [(c.name, c.solid()) for c in components
+              if not c.name.startswith(BATTERY_NAME) and (c.mass_kg > 0.0 or c.name in EXTERNAL_NAMES)]
+    return [(name, solid, solid.bounding_box()) for name, solid in solids]
 
 
 class _Pod:
@@ -98,8 +99,10 @@ class _Pod:
         self.top_m, self.lids = 0.5 * pod_height_m, lids
 
     def in_the_way(self, body: bd.Shape, but_not: Sequence[str] = ()) -> list[str]:
+        box = body.bounding_box()
         return [*self.scene.hits(body, (*self.lids, *but_not)),
-                *(name for name, solid in self.items if common_m3(body, solid) > CLASH_M3)]
+                *(name for name, solid, own in self.items
+                  if may_clash(box, own) and common_m3(body, solid) > CLASH_M3)]
 
     def over(self, x_m: float) -> Optional[Opening]:
         return next((o for o in self.openings if o.x0_m <= x_m <= o.x1_m), None)
@@ -118,8 +121,9 @@ def _battery_fault(pod: _Pod, battery: PlacedComponent) -> Optional[str]:
 
 def _lid_fault(pod: _Pod, opening: Opening) -> Optional[str]:
     (x0, x1), half = opening.lid_m, opening.lid_half_width_m
-    found = [name for name, solid in pod.items
-             if common_m3(box_solid((x0, -half, pod.top_m), (x1, half, pod.top_m + HAND_M[1])), solid) > CLASH_M3]
+    lid = box_solid((x0, -half, pod.top_m), (x1, half, pod.top_m + HAND_M[1]))
+    found = [name for name, solid, own in pod.items
+             if may_clash(lid.bounding_box(), own) and common_m3(lid, solid) > CLASH_M3]
     return (f"the lid {opening.label} cannot be taken off: {', '.join(found)} {'are' if len(found) > 1 else 'is'} "
             "in the way") if found else None
 

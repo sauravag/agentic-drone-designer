@@ -42,7 +42,7 @@ from src.tools.electrical.placement import BATTERY_NAME
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication import tray_floor
 from src.tools.fabrication.formers import plane_location
-from src.tools.fabrication.joint_scene import CLASH_M3, box_solid, boxes_meet, common_m3
+from src.tools.fabrication.joint_scene import CLASH_M3, box_solid, common_m3, may_clash
 from src.tools.fabrication.kit import Kit, KitPart, Strap, part_solid
 from src.tools.fabrication.load_case_basis import PLY_TENSILE_ALLOW_PA
 from src.tools.fabrication.rib_outline import common, rect_face, shape_area, single_face
@@ -179,7 +179,7 @@ def _strap_place(item: PlacedComponent, tray: KitPart, kit: Kit, settings: Fabri
     places = sorted((s * k * PLACE_STEP_M for k in steps for s in (1.0, -1.0)), key=lambda v: (abs(v), v))
 
     def is_free(at_m: float) -> bool:
-        return not any(boxes_meet(body.bounding_box(), box) and common_m3(body, solid) > CLASH_M3
+        return not any(may_clash(body.bounding_box(), box) and common_m3(body, solid) > CLASH_M3
                        for body in _strap_boxes(item, at_m, sheet_m) for solid, box in boxed)
     room_m = (tray_floor.MOST_SHEETS - 1) * settings.sheet_for("former").thickness_m
     formers = [p.location.position.X for p in kit.parts if p.family == "former"]
