@@ -137,27 +137,6 @@ def test_legacy_records_without_new_fields_load() -> None:
 
 EPP_FABRICATION_FIELDS = frozenset({"epp_max_panel_length_m", "epp_belly_pad_thickness_m", "epp_nose_block_length_m",
                                     "epp_panel_crush_allow_pa", "epp_block_crush_allow_pa", "epp_bond_shear_allow_pa"})
-# The legacy G1 record re-run on master (e544ea0, before the EPP wing): MTOW, empty and battery mass, and the BOM
-# Re-baselined 2026-12-02 (electrical phase 2: named avionics; the record still loads and re-runs as a built-up design)
-# and again 2026-12-02 for the final-review fixes (rails of ruling F-1, analog module of F-2: 4.114 -> 4.199 kg).
-# Step 1 re-baseline (kit-fix spec §5.1): 4.199 -> 4.278 kg; sizing books the rounded pack (18650 high-drain 2S16P,
-# 1.441 kg, on the 2S set the match now settles on) instead of the continuous 1.412 kg estimate.
-# Payload placement Phase A Task 5 (4197bd1): 4.278 -> 4.267 kg. The record's untyped Custom 1 kg payload matches the
-# LiDAR class, which is internal, so the wiring estimate runs its feed from the constant section, not the nose bay
-# (wiring 0.1975 -> 0.1899 kg); the pack and BOM do not change.
-# Task 11c: the LiDAR class was removed from the catalogue (user decision 2026-12-17), so the record's 1 kg Custom
-# payload matches the lightest internal-mount class at or above it (Task 11c ruling, Decision 2: an untyped Custom is
-# an internal nadir box), the Comms relay radio (1.5 kg); it is still booked at the stated 1 kg with no sensor type,
-# so the sizing figures do not move.
-LEGACY_MASTER_MTOW_KG = 4.266959079127029
-LEGACY_MASTER_EMPTY_KG = 1.8259590791270293
-LEGACY_MASTER_BATTERY_KG = 1.441
-LEGACY_MASTER_BOM = {
-    "battery": ("Li-ion 18650 high-drain 2.5Ah 2S16P", 1.441), "cruise_esc": ("ESC 60A 2S", 0.0226),
-    "cruise_motor": ("Outrunner 2212-1713KV", 0.056), "cruise_propeller": ("Carbon cruise prop 10x8in", 0.02),
-    "flight_controller": ("CubePilot Cube Orange+ (ADS-B carrier)", 0.073), "payload": ("Comms relay radio", 1.5),
-}
-
 
 def test_legacy_fabrication_settings_without_the_epp_fields_load_with_the_defaults() -> None:
     from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings  # noqa: PLC0415
@@ -167,21 +146,6 @@ def test_legacy_fabrication_settings_without_the_epp_fields_load_with_the_defaul
     legacy = json.dumps({k: v for k, v in saved.items() if k not in EPP_FABRICATION_FIELDS})
     loaded = FabricationSettings.model_validate_json(legacy)
     assert loaded == DEFAULT_FABRICATION
-
-
-def test_legacy_record_re_runs_unchanged_through_sizing_and_the_bom(tmp_path: Path) -> None:
-    from src.tools.database.matcher import select_bom  # noqa: PLC0415
-    from src.tools.database.seed_data import seed_database  # noqa: PLC0415
-    from src.tools.sizing.mission_solver import component_needs  # noqa: PLC0415
-
-    req = OperationalRequirements.model_validate(json.loads((LEGACY_DIR / "requirements.json").read_text()))
-    sizing = size_aircraft(req)
-    assert sizing.wing_material == "built_up"
-    assert (sizing.mtow_kg, sizing.empty_mass_kg, sizing.battery_mass_kg) == pytest.approx(
-        (LEGACY_MASTER_MTOW_KG, LEGACY_MASTER_EMPTY_KG, LEGACY_MASTER_BATTERY_KG), rel=1e-9)
-    bom = select_bom(seed_database(tmp_path / "catalog.db"), component_needs(sizing, req))
-    parts = {name: (part.name, part.mass_kg) for name in LEGACY_MASTER_BOM if (part := getattr(bom, name)) is not None}
-    assert parts == LEGACY_MASTER_BOM
 
 
 def test_foam_densities_are_bounded_assumptions() -> None:

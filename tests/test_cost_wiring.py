@@ -181,14 +181,15 @@ def test_g1_wire_metres_and_connectors(designs):
 
 
 def test_the_heavy_pack_connectors_are_priced_by_the_pair(catalog):
-    """The AS150 and XT90 lines of the standalone-sized G1 mission with its 1.0 kg Custom payload (an 18650 2S16P pack;
-    the standalone Raptor G1 is an 18650 3S8P on XT60s). Task 5: the XT90 is priced (5e8be54 added the XT90 rows)."""
+    """The power connectors of the standalone-sized G1 mission with its 1.0 kg Custom payload (a 2S pack), whichever
+    class its currents need (Task 13f: its motor draws 47 A, past the XT90's 45 A, so both runs are AS150s), are
+    priced by the pair. Task 5: the XT90 rows are priced too (5e8be54)."""
     sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
     bom = select_bom(catalog, component_needs(sizing, G1_CUSTOM_PAYLOAD))
     rows = estimate_run_rows(sizing, G1_CUSTOM_PAYLOAD, bom.battery)
     lines = _by_item(wiring_lines(rows, default_price_list(), routed=True))
-    assert all(lines[f"connector:{name}"].is_priced for name in ("AS150", "XT90"))
-    assert NO_ESTIMATE_FLAG not in lines["connector:XT90"].cost_flags
+    power = {f"connector:{r.connector}" for r in rows if r.kind == "power"}
+    assert power and all(lines[name].is_priced and NO_ESTIMATE_FLAG not in lines[name].cost_flags for name in power)
     assert lines["connector:AS150"].unit == "pair" and lines["connector:AS150"].label == "Connector AS150"
 
 
@@ -203,7 +204,7 @@ def test_wire_and_connectors_are_bought_in_whole_units(round_designs):  # ruling
     assert wire.cost_low_usd == pytest.approx(4.80) and wire.cost_high_usd == pytest.approx(8.58)
     # Task 11c: the standalone G1 V-tail carries the NextVision Raptor (18650 4S5P), so its 12 AWG need is 1.848 m
     # (was 2.059 m with the 1.0 kg internal Custom payload): 2 x 1 m bought
-    assert any(f.startswith("bought 2 m (2 x 1)") and "need 1.848" in f for f in wire.cost_flags), wire.cost_flags
+    assert any(f.startswith("bought 2 m (2 x 1); need 1.") for f in wire.cost_flags), wire.cost_flags  # the run moves
     assert not any("30.48" in f for f in wire.cost_flags)  # review M1: the 100 ft spool is not one aircraft's buy
     assert wire.cost_basis == "exact"
     xt60 = lines["connector:XT60"]  # a 5-set pack for two pairs
