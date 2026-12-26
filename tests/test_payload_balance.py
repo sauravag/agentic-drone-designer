@@ -50,6 +50,8 @@ def _stub_search(monkeypatch: pytest.MonkeyPatch, margin: Callable[[float], floa
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
     monkeypatch.setattr(build, "layout_from_sizing", layout)
     monkeypatch.setattr(build, "pack_layout", packing)
+    # the stub layout has no propeller station, and where the BOM's propeller goes is not what this tests (Task 13a)
+    monkeypatch.setattr(build, "with_bom_propeller", lambda layout, _bom: layout)
     sizing = SimpleNamespace(dod_group=1, fuselage_diameter_m=0.1, kit_pod_anchor_m=None)
     bom = SimpleNamespace(cruise_propeller=SimpleNamespace(diameter_m=0.3))
 

@@ -29,6 +29,13 @@ def _packing(margin: float, has_kit: bool) -> SimpleNamespace:
 STUB_ROOT_CHORD: float = 0.2  # of the stub's 1 m pod: the root's TE meets no section break at the stations used
 
 
+@pytest.fixture(autouse=True)
+def _propeller_as_laid_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stub layouts carry no propeller station; where the BOM's propeller goes is not what these tests are about
+    (`components.with_bom_propeller`, added to the search in Task 13a, is left out of them)."""
+    monkeypatch.setattr(build, "with_bom_propeller", lambda layout, _bom: layout)
+
+
 def _layout(station: float) -> SimpleNamespace:
     """A stub layout: a 1 m pod whose wing root starts at `station` (the search keeps the root off section breaks)."""
     wing = SimpleNamespace(x_le_root_m=station, root_chord_m=STUB_ROOT_CHORD)
