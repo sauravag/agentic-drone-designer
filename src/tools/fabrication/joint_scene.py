@@ -64,6 +64,10 @@ def may_clash(a: bd.BoundBox, b: bd.BoundBox, by: Vec3 = (0.0, 0.0, 0.0)) -> boo
 
 
 def common_m3(a: bd.Shape, b: bd.Shape) -> float:
+    """The volume the two solids share. Pinned to hand values for crossing and parallel cylinders, a cylinder and a box,
+    and a swept wire and a box (`tests/test_curved_booleans.py`, host and Docker). OCC returns a wrong common volume for
+    two partly overlapping SPHERES, on build123d 0.13 and 0.14 alike (the whole of one sphere, more than the other's
+    volume: Task 13e fix round 2); no kit solid is a sphere, and a kit part that is would be misjudged here."""
     found = a.intersect(b)
     pieces = found if isinstance(found, list) else ([] if found is None else [found])
     return sum(piece.volume for piece in pieces)
