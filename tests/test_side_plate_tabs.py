@@ -293,8 +293,7 @@ def _cure_of(kit: RoundKit) -> Optional[tuple[int, int]]:
 # By hand (task-7b-report.md): V = lift/2 + roll/span, F = (V x (gap - socket) + torque/2) / gap, F / 9 mm2 / 10 MPa.
 # The spar's axis is taken where it crosses the plate, not at the centreline, 1 to 2 mm further from the fore former
 # than in the plan's table, which is why these are 0.02 to 0.04 above its 1.70, 1.98 and 2.87.
-@pytest.mark.parametrize(("case", "today", "cure"), [("g1", 1.72, (2, 2)), ("g1_vtail", 2.02, (2, 2)),
-                                                     ("g1_epp_hand", 2.90, (2, 2))])
+@pytest.mark.parametrize(("case", "today", "cure"), [("g1", 1.72, (2, 2)), ("g1_epp_hand", 2.90, (2, 2))])
 def test_todays_round_kits_are_over_the_limit(round_kits: Any, case: str, today: float, cure: tuple[int, int]) -> None:
     kit = round_kits(case)
     ratios = _ratios(tab_checks(kit.geometry, kit.cases, S))
@@ -314,8 +313,7 @@ def test_the_round_hand_launched_g1_has_no_cure_from_stock(round_kits: Any) -> N
     assert "No number of sheets" in note and "Do not fly this kit" in note
 
 
-@pytest.mark.parametrize(("case", "over"), [("g1", 0.84), ("g1_vtail", 1.10), ("g1_epp_hand", 1.33),
-                                              ("g1_hand", 1.98)])
+@pytest.mark.parametrize(("case", "over"), [("g1", 0.84), ("g1_epp_hand", 1.33), ("g1_hand", 1.98)])
 def test_the_wood_over_the_sleeve_is_checked_too(round_kits: Any, case: str, over: float) -> None:
     """The kit checks the wood under the sleeve (R32), for a load down. The lift pushes up, on the heavier side by
     177, 218, 276 and 419 N, and the torque's pair with the pin adds 10, 29, 21 and 24 N; against two planes of
@@ -412,7 +410,6 @@ def test_what_is_not_checked_covers_the_rest_of_the_load_path() -> None:
 # Before the check (71c724a0): sheet parts, tubes; m2 of sheet, m of tube, kg of kit, and notes.
 BEFORE: Final[dict[str, tuple[int, int, float, float, float, int]]] = {
     "g1": (49, 22, 0.206684531, 3.226285297, 0.872484194, 2),
-    "g1_vtail": (55, 21, 0.227093943, 3.369745647, 0.938843184, 3),
     "g1_epp_hand": (34, 17, 0.244041791, 5.000396509, 2.038323111, 4)}
 
 

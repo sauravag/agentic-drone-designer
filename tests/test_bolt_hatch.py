@@ -1,6 +1,6 @@
 """The wing bolt stands where its own hatch reaches it (ruling R2 of Task 13e, fix round 1).
 
-g1_vtail's settled kit was not ready: with the battery behind the wing box the bolts get an opening of their own, which
+The retired g1_vtail's settled kit was not ready: with the battery behind the wing box the bolts get an opening of their own, which
 starts LEAST_LAP_M (the nut strip's lap) behind the aft socket former F-03; the bolt stood 4.1 mm behind F-03's aft face
 (its washer from 316.6 mm), the opening from 324.5 mm. The wing box now places the bolt at least F-03's aft face +
 LEAST_LAP_M + the washer's radius + HATCH_CLEARANCE_M aft: a station closer is refused, and the station search (K-45),
@@ -47,7 +47,7 @@ def test_the_least_place_is_the_former_face_the_lap_the_washer_and_the_clearance
         0.313 + FORMER_T + LEAST_LAP_M + 0.5 * WASHER + HATCH_CLEARANCE_M)
 
 
-def test_g1_vtails_bolt_4_mm_behind_f03_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_bolt_4_mm_behind_f03_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     _place(monkeypatch, 0.3201)
     reason = bolt_hatch_reason(_layout(), _spar(), _settings())
     assert reason is not None and "37.5 % chord" in reason and "4.1 mm" in reason and "14.0 mm" in reason

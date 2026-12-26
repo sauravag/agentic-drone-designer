@@ -114,8 +114,7 @@ def test_a_record_refuses_a_nose_its_section_cannot_hold() -> None:
 
 
 # ------------------------------------------------------------------------------------------------- who gets it ---
-@pytest.mark.parametrize("case, is_blunt", [("g1", True), ("g1_vtail", True), ("g1_hand", False),
-                                            ("g1_epp_hand", False)])
+@pytest.mark.parametrize("case, is_blunt", [("g1", True), ("g1_hand", False), ("g1_epp_hand", False)])
 def test_a_flat_pod_on_wheels_with_a_nose_camera_is_blunt(case: str, is_blunt: bool) -> None:
     sizing, bom = contents_design(case)
     assert pod_for(components.pod_contents(sizing, bom), True).has_blunt_nose is is_blunt

@@ -15,8 +15,7 @@ from tests.pod_fixtures import S, closed_design, contents_design, on_pod
 
 SEED: Final[int] = 113
 RANDOM_CASES: Final[int] = 300
-ON_WHEELS: Final[dict[str, PodShape]] = {"g1": PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M),
-                                         "g1_vtail": PodShape.flat(0.1161, 0.10732, 0.838, NOSE_LENGTH_M)}
+ON_WHEELS: Final[dict[str, PodShape]] = {"g1": PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M)}
 
 
 def _layout(case: str) -> AircraftLayout:
@@ -41,7 +40,7 @@ def test_a_flat_pods_boom_starts_just_inside_the_full_section() -> None:
         assert tail_cone_mount_m(pod) == pytest.approx(0.90 * pod.length_m)
 
 
-@pytest.mark.parametrize(("case", "root_mm", "deeper_mm"), [("g1", 563.0, 89.5), ("g1_vtail", 653.4, 100.8)])
+@pytest.mark.parametrize(("case", "root_mm", "deeper_mm"), [("g1", 563.0, 89.5)])
 def test_only_the_front_end_of_the_boom_moves(monkeypatch: pytest.MonkeyPatch, case: str, root_mm: float,
                                               deeper_mm: float) -> None:
     """By hand for g1: 0.8 x 725 less 17 mm, against 0.9 x 725. The tail, the boom's end and the propeller stay."""
@@ -55,7 +54,7 @@ def test_only_the_front_end_of_the_boom_moves(monkeypatch: pytest.MonkeyPatch, c
     assert now.propeller.x_m == pytest.approx(before.propeller.x_m, abs=1e-12)
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_sizing_and_the_layout_read_the_same_root(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     sizing, _ = closed_design(case)
     pod, spec = ON_WHEELS[case], layout_spec(sizing.airframe_layout)
@@ -83,7 +82,7 @@ def test_a_round_pods_boom_is_as_thick_as_it_was() -> None:
         assert pod_boom_diameter_m(pod) == tail_boom_diameter_m(pod.equivalent_diameter_m) == max(0.02, 0.25 * pod.width_m)
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_a_flat_pods_boom_is_the_25_mm_tube(case: str) -> None:
     """By hand: 0.22 of the 121 and 125 mm of a circle of the pod's section, 26.5 and 27.5 mm: the largest stock tube
     within is 25 x 23, 121 g a metre, where 0.25 took 28 x 24 with 261."""
@@ -91,7 +90,7 @@ def test_a_flat_pods_boom_is_the_25_mm_tube(case: str) -> None:
 
     diameter = _layout(case).tail_boom.diameter_m
     assert diameter == pod_boom_diameter_m(ON_WHEELS[case])
-    assert diameter * 1e3 == pytest.approx({"g1": 26.55, "g1_vtail": 27.54}[case], abs=0.01)
+    assert diameter * 1e3 == pytest.approx({"g1": 26.55}[case], abs=0.01)
     tubes = [boom_tube(d, S) for d in (diameter, tail_boom_diameter_m(ON_WHEELS[case].equivalent_diameter_m))]
     assert [(round(1e3 * t.od_m), round(1e3 * t.id_m)) for t in tubes] == [(25, 23), (28, 24)]
     assert [t.area_m2 * S.carbon_density_kg_m3 for t in tubes] == pytest.approx([0.1206, 0.2614], abs=1e-4)

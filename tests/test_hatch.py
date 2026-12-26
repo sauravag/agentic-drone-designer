@@ -42,10 +42,10 @@ IN_POD: Final[tuple[str, ...]] = ("WM-", "CD-", "F-", "C-1", "SK-", "SP-", "PN-"
                                   "HN-", "TM-")
 # off the drawn parts, mm: the openings' length and width, and the formers open to the top
 OPENINGS: Final[dict[str, list[tuple[float, float]]]] = {
-    "g1": [(177.8, 80.3)], "g1_vtail": [(188.7, 85.1)], "g1_epp_hand": [(153.6, 79.1), (104.0, 68.1)],
+    "g1": [(177.8, 80.3)], "g1_epp_hand": [(153.6, 79.1), (104.0, 68.1)],
     "g1_hand": [(177.7, 90.9), (112.4, 80.8)]}
 OPEN_FORMERS: Final[dict[str, set[str]]] = {
-    "g1": {"F-03U", "F-04U", "F-05U"}, "g1_vtail": {"F-04U", "F-05U", "F-06U"}, "g1_epp_hand": {"F-01U", "F-02U"},
+    "g1": {"F-03U", "F-04U", "F-05U"}, "g1_epp_hand": {"F-01U", "F-02U"},
     "g1_hand": {"F-01U", "F-02U"}}
 
 
@@ -167,7 +167,7 @@ def test_what_is_left_of_the_pin_former_carries_its_tab(case: str) -> None:
     checks = {c.name: c for c in flat_checks(built.kit.tabs, cases, S)}
     row, tabs = checks["pin former bent beside an opening"], built.kit.tabs
     assert row.ratio <= 1.0
-    if case in ("g1", "g1_vtail"):  # its battery stands in the pin former
+    if case == "g1":  # its battery stands in the pin former
         pod, half = built.layout.pod, _battery(built).size_m[1] / 2 + 0.005
         plate = part_solid(_parts(built)["WM-R"], S).bounding_box()
         posts = (plate.min.Y - half) + (pod.width_m / 2 - COVER_M - plate.max.Y)
@@ -180,7 +180,7 @@ def test_what_is_left_of_the_pin_former_carries_its_tab(case: str) -> None:
 # --------------------------------------------------------------------------------------------- the wing bolts ---
 def test_the_wing_bolts_get_their_own_hatch_only_when_the_batterys_misses_them() -> None:
     over = {case: [h.over for h in flat_kit(case, None, True).kit.hatches] for case in CASES}
-    assert over["g1"] == over["g1_vtail"] == [("battery", "wing bolts")]
+    assert over["g1"] == [("battery", "wing bolts")]
     assert over["g1_epp_hand"] == over["g1_hand"] == [("battery",), ("wing bolts",)]
 
 
@@ -424,7 +424,7 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
                   "Wet the 1.5 mm balsa cover to bend it round the pod's corners",
                   f"To take the wings off, take off {lids}, take the battery out, undo the two bolts and pull"):
         assert words in text, words
-    assert ("can hit the tail or the propeller behind it" in text) == (case in ("g1_vtail", "g1_epp_hand"))  # pushers
+    assert ("can hit the tail or the propeller behind it" in text) == (case == "g1_epp_hand")  # the pusher
     count = 4 * len(built.kit.hatches)
     assert f"- {count} nylon bolts M3 × 10 mm and {count} M3 nuts for LID-1" in text.split("## Hardware")[1]
     for former in OPEN_FORMERS[case]:

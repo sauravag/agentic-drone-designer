@@ -122,7 +122,7 @@ def test_the_longer_sheet_takes_the_worst_spot_under_the_limit() -> None:
     assert sheet.min.Z == pytest.approx(-sheet.max.Z) and strip.max.Y == pytest.approx(sheet.min.Y, abs=1e-9)
     assert checks[SPOT].ratio < 1.0
     assert 1.5 / 1.16 * checks[SPOT].ratio > 1.0  # with the strip alone
-    for case in ("g1", "g1_vtail", "g1_epp_hand"):
+    for case in ("g1", "g1_epp_hand"):
         assert not LONGER & set(_parts(flat_kit(case)))
         assert _checks(flat_kit(case))[SPOT].ratio < 1.0
     for name in ("ST-1", "ST-4", "ST-5", "ST-8"):

@@ -126,7 +126,7 @@ def test_a_tube_that_left_the_stock_is_refused_not_swapped() -> None:
 
 def test_a_record_without_a_tube_keeps_todays_boom() -> None:
     """Old runs; and Group 3, whose boom of a quarter of the pod is thicker than any stock tube."""
-    for case in ("g1", "g1_vtail"):
+    for case in ("g1",):
         sizing, _ = closed_design(case)
         layout = layout_from_sizing(sizing)
         text = sizing.model_dump_json()
@@ -213,7 +213,7 @@ def test_what_no_tube_cures_does_not_drive_the_choice() -> None:
     assert _named(choice.tube) == (20, 18) and choice.ratio == 0.3
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_every_check_of_a_real_kit_says_whether_the_tube_enters_it(case: str) -> None:
     """By a flag on the check, not by the words of its name."""
     kit = flat_kit(case).kit
@@ -318,7 +318,7 @@ def _passes(kit: Kit) -> bool:
     return max(c.ratio for c in rows) <= 1.0 + 1e-9 and held >= 40.0
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_few_kits_find_what_building_every_one_would(case: str) -> None:
     """The first kit, on the tube the layout has, tells how the others would do; only what it can't rule out is built."""
     seen: list[TubeStock] = []
@@ -332,7 +332,7 @@ def test_few_kits_find_what_building_every_one_would(case: str) -> None:
     assert [tube for tube, _ in choice.failed] == [t for t in boom_tubes(S) if t.area_m2 < choice.tube.area_m2]
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_the_figures_worked_out_for_another_tube_rule_none_out_wrongly(case: str) -> None:
     kits = {t: _real(case)(boom_choice.on_tube(flat_kit(case).layout, t)) for t in (_of(25, 23), _of(22, 20), _of(24, 20))}
     start = _of(25, 23)
@@ -346,7 +346,7 @@ def test_the_figures_worked_out_for_another_tube_rule_none_out_wrongly(case: str
 
 
 # --------------------------------------------------------------------------------------------- how far it bends ---
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_the_tips_way_by_hand(case: str) -> None:
     """The tail's push at its own place and the motor at the end, on a boom held at its root."""
     built, tube = flat_kit(case), _of(25, 23)

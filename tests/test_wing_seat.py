@@ -35,7 +35,7 @@ RANDOM_CASES: Final[int] = 300
 G1_POD: Final[PodShape] = PodShape.flat(0.1113, 0.1032, 0.687)
 # The pods from the contents, W x H x L, g1_hand's as wide as its joint's wrap needs; g3's is a shell pod
 FLAT_PODS: Final[dict[str, PodShape]] = {
-    "g1": G1_POD, "g1_vtail": PodShape.flat(0.1161, 0.1073, 0.707), "g1_hand": PodShape.flat(0.1228, 0.1145, 0.687),
+    "g1": G1_POD, "g1_hand": PodShape.flat(0.1228, 0.1145, 0.687),
     "g1_epp_hand": PodShape.flat(0.1101, 0.1021, 0.643), "g2": PodShape.flat(0.167, 0.2125, 1.494),
     "g2_vtail": PodShape.flat(0.167, 0.2165, 1.581), "g3": PodShape.flat(0.422, 0.683, 4.751)}
 COVER_M, WEB_M, PLATE_M = 0.0015, 0.002, 0.003  # the kit's cover, web of wood and plywood sheet

@@ -38,7 +38,7 @@ from tests.reference_designs import CASES as REQUIREMENTS  # noqa: E402
 
 CASES: Final[tuple[str, ...]] = tuple(FLAT_CASES)
 POINTED_WITH_A_MOTOR: Final[tuple[str, ...]] = ("g1_hand",)
-RUNWAY: Final[tuple[str, ...]] = ("g1", "g1_vtail")  # a camera under the nose and wheels: a blunt nose
+RUNWAY: Final[tuple[str, ...]] = ("g1",)  # a camera under the nose and wheels: a blunt nose
 SEED: Final[int] = 9
 RANDOM_CASES: Final[int] = 300
 JOINT: Final[WingJoint] = WingJoint(socket_od_m=0.014, wrap_length_m=0.080, boss_m=0.003, wood_over_m=0.011)
@@ -83,7 +83,7 @@ def _refused(grows: Optional[str], text: str = "a check") -> Any:
 # ------------------------------------------------------------------------------------------- the four designs ---
 @pytest.mark.parametrize("case", CASES)
 def test_every_kit_found_is_ready_but_for_what_no_pod_cures(found: dict[str, Found], case: str) -> None:
-    """The two on wheels are ready. On the hand-launched pair the tail boom's mounts do not hold; g1_hand's motor also
+    """The one on wheels (g1) is ready. On the hand-launched pair the tail boom's mounts do not hold; g1_hand's motor also
     stands ahead of a firewall too small for it, and nothing checks the foam aircraft's boom in a belly landing. They
     pass every other check and say why they are not ready; the search carries the reason with the pod and builds no more
     kits for it. The GPS mast, whose place follows the lids, is the packer's question."""
@@ -101,14 +101,6 @@ def test_every_kit_found_is_ready_but_for_what_no_pod_cures(found: dict[str, Fou
     assert "the nose wheel" not in report.fault and "its nose is too weak" not in report.fault
     assert "what holds its tail boom is too weak or loose" in report.fault
     assert ("its nose does not hold the motor" in report.fault) is (case in POINTED_WITH_A_MOTOR)
-
-
-@pytest.mark.parametrize("case", ["g1_vtail"])
-def test_the_search_keeps_the_contents_pod_when_the_kit_builds(found: dict[str, Found], case: str) -> None:
-    f = found[case]
-    assert f.kit_pod.pod == f.start
-    assert (f.start.width_m, f.start.height_m) == (pytest.approx(0.1161, abs=1e-4), pytest.approx(0.1073, abs=1e-4))
-    assert f.kit_pod.joint.socket_od_m == pytest.approx(0.016)
 
 
 @pytest.mark.parametrize(("case", "contents_mm", "width_mm"), [("g1", 111.3, 112.2), ("g1_hand", 121.9, 123.8)])
@@ -232,7 +224,7 @@ def test_a_battery_that_fits_its_pod_exactly_is_not_refused_for_a_rounding(monke
                                                                            seed: int) -> None:
     """Sizing's pod is smaller than the contents, whose own pod then holds the battery to the last digit."""
     rng = random.Random(SEED + seed)
-    sizing, bom = contents_design("g1_vtail")
+    sizing, bom = contents_design("g1")  # Task 13g: g1, for the retired g1_vtail
     small = on_pod(sizing, PodShape.flat(0.09, 0.08, 0.5))
     sizes = {side: getattr(bom.battery, side) + rng.uniform(-0.003, 0.003)
              for side in ("length_m", "width_m", "height_m")}
@@ -397,9 +389,6 @@ def test_the_growth_for_the_wrap_is_a_flat_pods_width_and_costs_skin(found: dict
     assert (growth.pod_without_m, growth.pod_m) == (f.start.width_m, pod.width_m)
     assert growth.mass_kg == pytest.approx(2 * (pod.width_m - f.start.width_m) * pod.length_m * 0.75 * 1.54, rel=0.01)
     assert 0.0 < growth.cd0_delta < 5e-4
-    v = found["g1_vtail"]
-    built = BuiltMass({}, v.kit_pod.pod, v.kit_pod.pod.width_m)
-    assert pod_growth.overwrap_pod_growth(v.sizing, v.bom, REQUIREMENTS["g1_vtail"], S, built) is None
 
 
 @pytest.mark.parametrize("fit", [True, False])
@@ -411,11 +400,11 @@ def test_a_pod_as_the_contents_leave_it_fits_the_kit_unless_the_wrap_does_not(fi
 
 
 def test_the_closure_books_a_flat_kit_with_its_joint(found: dict[str, Found]) -> None:
-    f = found["g1_vtail"]
-    built, refusal = closure._kit_built(f.sizing, f.bom, f.start.width_m, S)
+    f = found["g1"]  # Task 13g: g1, for the retired g1_vtail (which kept its contents' width; g1 widens for its wrap)
+    built, refusal = closure._kit_built(f.sizing, f.bom, f.kit_pod.pod.width_m, S)
     assert refusal is None and built is not None
     assert (built.pod, built.wing_joint) == (f.kit_pod.pod, f.kit_pod.joint)
-    booked = closure_kit.flat_closure_kit(f.sizing, f.bom, S, f.start.width_m).kit  # with its avionics bay's tray
+    booked = closure_kit.flat_closure_kit(f.sizing, f.bom, S, f.kit_pod.pod.width_m).kit  # with its bay's tray
     ledger, bare = kit_ledger(booked, 0.0, 0.0, S), kit_ledger(f.kit, 0.0, 0.0, S)
     assert built.items["fuselage"] == pytest.approx(ledger["fuselage"], abs=1e-9)
     assert ledger["fuselage"] > bare["fuselage"]
@@ -654,7 +643,7 @@ def test_a_flat_kit_that_is_not_ready_counts_as_refused(monkeypatch: pytest.Monk
 
 
 # ----------------------------------------------------------------------- the servo, the camera and a slim pod ---
-@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g1_hand"])
+@pytest.mark.parametrize("case", ["g1", "g1_hand"])
 def test_no_rib_of_a_flat_kit_stands_in_the_ailerons_servo(found: dict[str, Found], case: str) -> None:
     """Closed g1's servo stood on rib WR-04, which then needed a hole for its lead and is too thin for one."""
     f = found[case]
@@ -708,7 +697,7 @@ def test_only_the_crutchs_front_end_may_be_dropped() -> None:
         crutch_rails.plan_rails("battery", inside, OUTLINE, 0.008, 0.005, may_start_behind=True)
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_the_crutch_as_cut_starts_right_behind_the_camera(found: dict[str, Found], case: str) -> None:
     f = found[case]
     layout = kit_gate.default_station_layout(f.sizing, f.bom, f.kit_pod.pod, S)
@@ -720,7 +709,7 @@ def test_the_crutch_as_cut_starts_right_behind_the_camera(found: dict[str, Found
 
 # ------------------------------------------------------------------------------------------------- round pods ---
 # `kit_fuselage_diameter_m` of the closed designs at 07f2ada9 (task9-logs/round_base.log)
-ROUND_M: Final[dict[str, float]] = {"g1": 0.16241021341621567, "g1_vtail": 0.16512392025611705}
+ROUND_M: Final[dict[str, float]] = {"g1": 0.16241021341621567}
 
 
 @pytest.mark.parametrize("case", sorted(ROUND_M))

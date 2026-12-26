@@ -39,9 +39,9 @@ from tests.pod_fixtures import (FLAT_CASES, S, FlatKit, contents_design, flat_de
 
 SEED: Final[int] = 11
 RANDOM_CASES: Final[int] = 300
-STATIONS: Final[dict[str, float]] = {"g1": 0.40, "g1_vtail": 0.44, "g1_epp_hand": 0.30, "g1_hand": 0.38}
+STATIONS: Final[dict[str, float]] = {"g1": 0.40, "g1_epp_hand": 0.30, "g1_hand": 0.38}
 CASES: Final[tuple[str, ...]] = tuple(STATIONS)
-RUNWAY: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+RUNWAY: Final[tuple[str, ...]] = ("g1",)
 WITH_THE_BOOM_M: Final[dict[str, float]] = {"g1": 0.725, "g1_epp_hand": 0.670}
 LEG_FAULT: Final[str] = "the nose wheel's leg, "
 
@@ -104,7 +104,7 @@ def test_a_flat_reference_packs_without_collisions(case: str) -> None:
     report = result.kit.side_plates
     assert report is not None and report.worst is not None and report.worst.ratio <= 1.0
     assert report.fault == report.mount_fault and result.kit.mounts is not None
-    expected = {"g1": LEG_FAULT, "g1_vtail": LEG_FAULT, "g1_epp_hand": "floor of F-", "g1_hand": None}[case]
+    expected = {"g1": LEG_FAULT, "g1_epp_hand": "floor of F-", "g1_hand": None}[case]
     if expected is None:
         assert result.kit.mounts.fault is None, result.kit.mounts.fault
         return

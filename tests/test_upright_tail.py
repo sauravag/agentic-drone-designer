@@ -20,7 +20,7 @@ from src.tools.sizing.layouts import BOOM_PAST_TAIL_BASIS, DEFAULT_WING_STATION,
 from tests.pod_fixtures import FLAT_CASES, S, closed_design, flat_kit  # noqa: E402
 from tests.test_nose_mount import CASES, packed  # noqa: E402
 
-TURNED: Final[dict[str, tuple[str, ...]]] = {"g1": ("vtail",), "g1_vtail": ("vtail_pair",)}
+TURNED: Final[dict[str, tuple[str, ...]]] = {"g1": ("vtail",)}
 E_M: Final[float] = 1e-4
 
 
@@ -65,7 +65,7 @@ def test_a_round_pod_s_tail_is_the_same_to_the_last_bit(case: str) -> None:
 
 @pytest.mark.parametrize("case", CASES)
 def test_sizing_and_layout_end_the_boom_at_the_same_place(case: str) -> None:
-    """It ends where the fin's upright edge meets it: 36 mm (g1) and 35 mm (g1_vtail) sooner."""
+    """It ends where the fin's upright edge meets it: 36 mm (g1) sooner."""
     p = packed(case)
     layout = layout_from_sizing(p.sizing, DEFAULT_WING_STATION, None, p.bom.cruise_propeller.diameter_m)
     x_ac = layout.wing.x_ac_m
@@ -73,7 +73,7 @@ def test_sizing_and_layout_end_the_boom_at_the_same_place(case: str) -> None:
     assert max(ends) == pytest.approx(tail_trailing_edge_m(layout.tail_surfaces), abs=1e-12)
     was = [mass_model._surface_trailing_edge_m(t, x_ac, layout_from_sizing(closed_design(case)[0], 0.36).pod)
            for t in p.sizing.tail_surfaces]
-    assert max(was) - max(ends) == pytest.approx({"g1": 0.0359, "g1_vtail": 0.0347}[case], abs=5e-4)
+    assert max(was) - max(ends) == pytest.approx({"g1": 0.0359}[case], abs=5e-4)
     if layout_spec(p.sizing.airframe_layout).propeller == "tractor_nose":
         assert layout.tail_boom.x_end_m == pytest.approx(max(ends) + 0.003, abs=1e-12)
         assert "loses the whole tail" in BOOM_PAST_TAIL_BASIS
@@ -119,7 +119,7 @@ def test_the_hinge_is_one_straight_line_that_leans_back_a_little(case: str) -> N
     slopes = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(at, at[1:])]
     want = 0.35 * (plan.root_chord_m - plan.tip_chord_m) / plan.semi_span_m
     assert len(slopes) >= 1 and slopes == pytest.approx([want] * len(slopes), abs=0.012)
-    assert math.degrees(math.atan(want)) == pytest.approx({"g1": 6.7, "g1_vtail": 5.0}[case], abs=0.2)
+    assert math.degrees(math.atan(want)) == pytest.approx({"g1": 6.7}[case], abs=0.2)
 
 
 # --------------------------------------------------------------------------------------------------------- the joint ---

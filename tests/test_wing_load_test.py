@@ -177,7 +177,7 @@ def test_the_pod_rests_on_whole_formers_clear_of_every_hatch(case: str) -> None:
     assert "Take the battery out" in said
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_the_formers_under_the_boards_can_be_found_from_outside(case: str) -> None:
     """The cover hides them, so the note gives the middle of each from the tip of the nose, off the solids."""
     built = flat_kit(case, None, True)
@@ -398,7 +398,7 @@ def test_the_note_warns_of_what_overloads_the_joint() -> None:
         assert ("the fore tab is not shown to its limit" in text) == ("block" in text)
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_the_boards_do_not_overload_the_cover(case: str) -> None:
     """The boards take the load at the pod's two ends of the wing box. By their levers the cover ahead of the fore
     former gets more than half of it; on the hardest step it stays under what balsa holds, the factor of 1.5

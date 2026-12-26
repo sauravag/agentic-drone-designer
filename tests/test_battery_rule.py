@@ -83,7 +83,7 @@ def _contexts(monkeypatch: pytest.MonkeyPatch, case: str, knobs: dict[str, float
     return mission_solver.size_aircraft(CASES[case], knobs), seen
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_a_flat_design_is_offered_four_and_six_cells(monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     sizing, seen = _contexts(monkeypatch, case, {})
     assert seen and all(context.offered_series == (4, 6) for context in seen)

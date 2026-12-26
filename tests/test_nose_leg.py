@@ -266,7 +266,6 @@ def test_the_cooling_air_has_as_wide_a_way_out_as_in() -> None:
 def test_the_sheet_puts_the_motor_on_before_the_leg() -> None:
     said = _sheet("g1")
     assert "Screw the motor on before the leg goes in" in said and "take the leg out first" in said
-    assert "before the leg goes in" not in _sheet("g1_vtail")
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -371,7 +370,7 @@ def test_a_camera_too_near_the_coil_is_named() -> None:
 
 
 @pytest.mark.parametrize("case, code, outside_mm, long_mm", [
-    ("g1", "GFM-0507-05", 7, 5), ("g1_vtail", "GFM-0608-06", 8, 6)])
+    ("g1", "GFM-0507-05", 7, 5)])
 def test_the_wire_runs_in_two_bushings(case: str, code: str, outside_mm: int, long_mm: int) -> None:
     from src.tools.fabrication import nose_leg_strength as strength
     parts, item, wire_m = _parts(case), _bought(case)["nose leg bushings"], _loads(case).wire.wire_m
@@ -425,24 +424,13 @@ def test_the_sheet_says_what_the_builder_must_not_do(case: str) -> None:
 THICK = 0.007
 
 
-def test_seven_millimetres_only_where_six_do_not_hold() -> None:
-    from src.tools.fabrication import nose_leg_strength as strength
-    assert {case: _loads(case).wire.wire_m for case in CASES} == {"g1": 0.005, "g1_vtail": 0.006}
-    loads = _loads("g1_vtail")
-    up = 1.35 * loads.spring.peak_n * strength.friction_rise(loads.leg, 0.25)[0]
-    tried = {d: strength._wire(d, loads.leg, up, 0.25 * up, S).bent for d in (0.005, 0.006, THICK)}
-    assert tried[0.006] > 1.0 > tried[THICK]
-    assert strength.leg_wire(loads.leg, up, 0.25 * up, S).wire_m == THICK
-    assert "igus.co.uk/product/87" in strength.BUSHING_BASIS and "2026-12-25" in strength.BUSHING_BASIS
-
-
 def test_a_seven_millimetre_wire_s_leg_fits_as_drawn() -> None:
     """Crank, seats, rings, collar, bushings and pin, all the way in and out and steered to both sides. The flange of the
     maker's bushing is 15 mm wide and reaches 0.5 mm into the steering pin's way: it is cut off flush with the slot."""
     from src.tools.fabrication import nose_leg_parts as drawn
     from src.tools.fabrication import nose_leg_strength as strength
     from src.tools.fabrication.nose_checks import _around
-    p, loads = packed("g1_vtail"), _loads("g1_vtail")
+    p, loads = packed("g1"), _loads("g1")  # Task 13g: g1's leg, for the retired g1_vtail's
     layout = components.with_bom_propeller(p.layout, p.bom)
     assert drawn.leg_faults(loads.leg, loads.spring, THICK, 0.25, _around(p.kit, layout, p.result.components, S)) == []
     parts = drawn.leg_solids(loads.leg, loads.spring, THICK)
@@ -454,10 +442,10 @@ def test_a_seven_millimetre_wire_s_leg_fits_as_drawn() -> None:
 
 def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> None:
     from src.tools.fabrication import nose_extras, nose_leg_words
-    loads = _loads("g1_vtail")
+    loads = _loads("g1")  # Task 13g: g1's leg, for the retired g1_vtail's
     said = nose_leg_words.leg_words(loads.leg, loads.spring, THICK, 0.25)
     assert "GFM-0709-06" in said and "9 mm" in said and "15 mm" in said and "cut the flange" in said
-    assert "cut the flange" not in _sheet("g1_vtail")
+    assert "cut the flange" not in _sheet("g1")
     thick, thin = ({item.label: item for item in nose_extras._leg_parts(loads.leg, loads.spring, d)}
                    for d in (THICK, 0.006))
     more_g = 1e3 * (sum(i.mass_kg for i in thick.values()) - sum(i.mass_kg for i in thin.values()))

@@ -26,7 +26,7 @@ from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape  # noqa: E402
 from tests.pod_fixtures import S, contents_design, on_pod  # noqa: E402
 from tests.test_nose_mount import packed  # noqa: E402
 
-CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+CASES: Final[tuple[str, ...]] = ("g1",)
 SEED: Final[int] = 113
 RANDOM_CASES: Final[int] = 300
 LABELS: Final[tuple[str, ...]] = ("BM-1", "BM-2", *(f"BM-C{n}" for n in range(1, 5)), *(f"BM-S{n}" for n in range(1, 5)))
@@ -51,7 +51,7 @@ def _places(layout: AircraftLayout) -> BoomPlaces:
     return at
 
 
-@pytest.mark.parametrize(("case", "full_mm", "cone_mm"), [("g1", 580.0, 655.5), ("g1_vtail", 670.4, 757.2)])
+@pytest.mark.parametrize(("case", "full_mm", "cone_mm"), [("g1", 580.0, 655.5)])
 def test_the_mounts_stand_where_the_full_section_and_the_cone_hold_the_boom(case: str, full_mm: float,
                                                                             cone_mm: float) -> None:
     """By hand: `BM-2` ends at 0.8 of the pod's length, four 3 mm rings stand on its front, 2 mm of boom ahead of them;
@@ -224,4 +224,3 @@ def test_the_motor_goes_on_its_box_before_the_wheel_s_leg() -> None:
     texts = [move.text for move in _moves("g1")]
     (at,) = [k for k, text in enumerate(texts) if "screw the motor on MB-F now, before the nose wheel's leg" in text]
     assert "MB-F" in texts[at - 1] and texts[at - 1].endswith("glue them")
-    assert not any("screw the motor on MB-F" in move.text for move in _moves("g1_vtail"))

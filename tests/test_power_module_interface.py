@@ -58,7 +58,7 @@ def test_selection_only_picks_a_compatible_module() -> None:
         choose_power_module([_module("ARK PAB")], SIX_S_CHARGED_V, LIGHT_CURRENT_A, cube)
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_cube_references_no_longer_pair_with_the_i2c_ark_module(case: str) -> None:
     avionics = size_aircraft(CASES[case]).avionics_set
     assert avionics is not None and avionics.flight_controller_id == CUBE_ORANGE_PLUS

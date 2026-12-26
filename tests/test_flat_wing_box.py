@@ -49,7 +49,7 @@ CLASH_M3: Final[float] = 1e-10
 SEED: Final[int] = 82
 RANDOM_CASES: Final[int] = 300
 SIDES: Final[tuple[tuple[str, float], ...]] = (("R", 1.0), ("L", -1.0))
-FORE_SHEETS: Final[dict[str, int]] = {"g1": 1, "g1_vtail": 1, "g1_epp_hand": 2, "g1_hand": 3}
+FORE_SHEETS: Final[dict[str, int]] = {"g1": 1, "g1_epp_hand": 2, "g1_hand": 3}
 EVERY_STATION: Final[list[tuple[str, float]]] = [(case, station) for case, flat in FLAT_CASES.items()
                                                  for station in flat.stations]
 BOX_PREFIXES: Final[tuple[str, ...]] = ("WM-", "CD-", "F-", "C-1", "SK-", "SP-", "PN-", "OW-", "ST-", "FW-", "BM-",

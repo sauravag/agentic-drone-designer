@@ -25,7 +25,7 @@ from tests.pod_fixtures import S, closed_design, contents_design, flat_design, f
 from tests.test_nose_mount import PODS, Packed, _np_offset, packed  # noqa: E402
 from tests.test_nose_mount import STATIONS as NOSE_STATIONS  # noqa: E402
 
-CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+CASES: Final[tuple[str, ...]] = ("g1",)  # Task 13g: the wheeled g1_vtail is retired
 FINISHED_PREFIXES: Final[tuple[str, ...]] = ("TR-", "P-")  # the trays and straps that only the finished kit has
 SERVO_KG: Final[float] = 0.012
 
@@ -46,7 +46,7 @@ def test_each_control_servo_weighs_where_it_sits_and_nothing_is_added(case: str)
     booked = p.sizing.empty_mass_breakdown["systems"]
     assert items["systems"].mass_kg + SERVO_KG * len(stations) == pytest.approx(booked)
     tail = min(t.planform.x_le_root_m for t in p.layout.tail_surfaces)
-    assert sum(at[0] > tail for at in stations.values()) == {"g1": 3, "g1_vtail": 2}[case]
+    assert sum(at[0] > tail for at in stations.values()) == {"g1": 3}[case]
 
 
 def test_a_round_design_books_its_servos_as_before() -> None:
@@ -67,9 +67,9 @@ def test_more_servos_than_the_systems_weigh_are_not_made_up() -> None:
 # ----------------------------------------------------------------------------------------------- the battery's place ---
 @pytest.mark.parametrize("case", CASES)
 def test_the_battery_stands_as_far_aft_as_the_boom_lets_it_and_balances_inside_the_band(case: str) -> None:
-    """On these fixture pods (687 and 780 mm, the tail at 4.0 chords since Task 12) the battery has one free place
-    only, between the wing box and the tail boom's start, so the margin cannot reach the band's target (g1 0.129,
-    g1_vtail 0.121; Task 13e fix round 1 measured the solver's best at 0.019 and 0.0105 off it): the battery stands as
+    """On this fixture pod (687 mm, the tail at 4.0 chords since Task 12) the battery has one free place only,
+    between the wing box and the tail boom's start, so the margin cannot reach the band's target (g1 0.129; Task 13e
+    fix round 1 measured the solver's best 0.019 off it): the battery stands as
     far aft as the boom lets it, and the aircraft balances inside the band, nose-heavy of the target. (What the kit's
     weights do to it: the next test.)"""
     p = packed(case)
@@ -79,9 +79,9 @@ def test_the_battery_stands_as_far_aft_as_the_boom_lets_it_and_balances_inside_t
     assert result.band.target < result.static_margin < result.band.maximum and result.interference_count == 0
 
 
-# On pods 10 % longer than the fixtures' (798 and 922 mm), the battery stands clear of the boom with room both ways
-# (probed 2026-12-26: g1 at 0.36 50 mm behind it, g1_vtail at 0.40 68 mm), so the solver reaches the target.
-LONGER: Final[dict[str, tuple[float, float]]] = {"g1": (1.1, 0.36), "g1_vtail": (1.1, 0.40)}  # (pod length x, station)
+# On a pod 10 % longer than the fixture's (798 mm), the battery stands clear of the boom with room both ways (probed
+# 2026-12-26: g1 at 0.36 50 mm behind it), so the solver reaches the target.
+LONGER: Final[dict[str, tuple[float, float]]] = {"g1": (1.1, 0.36)}  # (pod length x, station)
 TARGET_TOL: Final[float] = 0.003
 
 

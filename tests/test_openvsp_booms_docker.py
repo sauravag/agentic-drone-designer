@@ -128,7 +128,7 @@ def test_the_design_loops_layouts_give_a_whole_solid(name: str, tmp_path: Path) 
 
 # Where master's spindle booms left a solid with two invalid faces beside the V-tail roots (2026-12-23), which the loader
 # took without a word: the plainly sized pod, aft wing stations.
-SPINDLE_FACE_FAULTS: Final[tuple[tuple[str, float], ...]] = (("g1_vtail", 0.55), ("g2_vtail", 0.65))
+SPINDLE_FACE_FAULTS: Final[tuple[tuple[str, float], ...]] = (("g2_vtail", 0.65),)
 
 
 @pytest.mark.parametrize(("case", "station"), SPINDLE_FACE_FAULTS)
@@ -204,7 +204,7 @@ def test_a_fused_solid_with_a_hollow_boom_is_not_accepted(tmp_path: Path, monkey
 
 # A boom left out of the trimmed STEP for real, where the rest of the aircraft still gives one valid solid.
 LEFT_OUT: Final[tuple[tuple[str, float, str], ...]] = (
-    ("g1_final", 0.35, "TailBoom"), ("g1_vtail_final", 0.35, "TailBoom"), ("g1_hand_final", 0.20, "TailBoom"),
+    ("g1_final", 0.35, "TailBoom"), ("g1_hand_final", 0.20, "TailBoom"),
     ("g2_vtail_final", 0.35, "TailBoom"), ("g2_vtail_final", 0.35, "VtolBoom1"))
 
 

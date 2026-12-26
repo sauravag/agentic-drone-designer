@@ -185,7 +185,7 @@ def test_a_gust_no_stock_tube_carries_refuses_with_the_existing_message(g1):
 
 
 # The real lever paths under these gust cases (task6-logs/lever-walk-*.log, the critic's own decision code):
-# g1 is refused at the default knobs and builds at root x1.06 (two root steps); g1_vtail builds at the defaults.
+# g1 is refused at the default knobs and builds at root x1.06 (two root steps).
 G1_ROOT_AT_THE_LEVERS_END = 1.06
 
 
@@ -219,24 +219,20 @@ def _mm(tube) -> tuple[int, int]:
 
 
 # The computed kits (task6-logs/final-kits.log). g1 at x1.06: the thicker root admitted a plain 16x14 root tube (spec
-# addendum, lever 2 probe), so no member needed an insert; g1_vtail at the default knobs: its plain 16x14 root no
-# longer carried the V_C gust and took a 14x12 insert, and its 14x12 member a 12x10 insert. Master merge: on the
-# NextVision Raptor (payload placement Task 11c, lighter) g1 at x1.06 closes cycle-resolved on a 12x10 root with a
-# 10x8 insert and a 10x8 member with an 8x6 insert; g1_vtail on a plain 14x12 root with a 10x8 insert in its 12x10
-# member (merge-logs/expected-kits-probe.log)
+# addendum, lever 2 probe), so no member needed an insert. Master merge: on the NextVision Raptor (payload placement
+# Task 11c, lighter) g1 at x1.06 closes cycle-resolved on a 12x10 root with a 10x8 insert and a 10x8 member with an
+# 8x6 insert (merge-logs/expected-kits-probe.log). Task 13g: the wheeled g1_vtail's row went with it.
 EXPECTED_KITS = {
     "g1": ([((12, 10), ((10, 8),)), ((10, 8), ((8, 6),)), ((8, 6), ()), ((6, 4), ()), ((4, 0), ())], (14, 12),
            ("spar root 12 mm with a bonded 10x8 mm insert: insertion ",
             "spar member 2 (10x8 mm, y = 202-348 mm) with a bonded 8x6 mm insert from y = ")),
-    "g1_vtail": ([((14, 12), ()), ((12, 10), ((10, 8),)), ((10, 8), ()), ((8, 6), ()), ((6, 4), ()), ((4, 0), ())],
-                 (16, 14), ("spar member 2 (12x10 mm, y = 108-305 mm) with a bonded 10x8 mm insert from y = ",)),
 }
 
 
 @pytest.mark.parametrize("case, overrides", [
     pytest.param(case, knobs, marks=pytest.mark.xfail(strict=True, reason=(
         "Task 17: EXPECTED_KITS are the round aircraft's spar tubes; on flat pods the wings hold with others")))
-    for case, knobs in (("g1", {ROOT_THICKNESS_SCALE_KEY: G1_ROOT_AT_THE_LEVERS_END}), ("g1_vtail", None))])
+    for case, knobs in (("g1", {ROOT_THICKNESS_SCALE_KEY: G1_ROOT_AT_THE_LEVERS_END}),)])
 def test_reference_wings_build_under_the_gust_cases(case, overrides, db_path):
     closed, layout, spar = _closed_kit(case, db_path, overrides)
     assert closed.built is not None, closed.notes

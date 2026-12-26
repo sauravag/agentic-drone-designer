@@ -22,7 +22,7 @@ from src.tools.aero_cad import camera_fit, components, stability  # noqa: E402
 from src.tools.aero_cad.cad_packer import PackingResult, pack_layout  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.aero_cad.nose_gear import (NoseLeg, camera_ground_m, leg_clashes, nose_fittings,  # noqa: E402
-                                          nose_leg, pitot_tube, tip_ground_m)  # noqa: E402
+                                          nose_leg, tip_ground_m)  # noqa: E402
 from src.tools.aero_cad.placed import PlacedComponent, chin_payload, hung_camera_top_m  # noqa: E402
 from src.tools.fabrication import nose_checks, nose_loads, nose_mount  # noqa: E402
 from src.tools.gear import NOSE_LEG_SHARE  # noqa: E402
@@ -42,15 +42,14 @@ from tests.pod_fixtures import S, contents_design, flat_design, flat_layout, on_
 
 SEED: Final[int] = 112
 RANDOM_CASES: Final[int] = 300
-CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
-PODS: Final[dict[str, PodShape]] = {
-    "g1": PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M),
-    "g1_vtail": PodShape.flat(0.1161, 0.10733, 0.838, NOSE_LENGTH_M)}
-STATIONS: Final[dict[str, float]] = {"g1": 0.385, "g1_vtail": 0.44}
+# Task 13g: g1 alone; the wheeled g1_vtail (a blunt nose with no motor in it) is retired.
+CASES: Final[tuple[str, ...]] = ("g1",)
+PODS: Final[dict[str, PodShape]] = {"g1": PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M)}
+STATIONS: Final[dict[str, float]] = {"g1": 0.385}
 # (the wing's and tail's neutral point behind the wing's quarter chord, in chords; the lift slope per radian): VSPAERO,
 # OpenVSP 3.56, 2026-12-24, with the upright tails (Task 11d; before them 0.206, 5.70 and 0.237, 5.86). They depend on
 # the tail alone, not on the pod or the wing's place on it.
-VSPAERO: Final[dict[str, tuple[float, float]]] = {"g1": (0.2055, 5.70), "g1_vtail": (0.226, 5.83)}
+VSPAERO: Final[dict[str, tuple[float, float]]] = {"g1": (0.2055, 5.70)}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -128,7 +127,7 @@ def test_nothing_in_the_nose_keeps_the_kit_from_being_ready(case: str) -> None:
 
 
 # Task 13a review: 0.110 and 0.111 before the nose leg's wire and wheel were booked at the nose (each leg once)
-@pytest.mark.parametrize("case, margin", [("g1", 0.129), ("g1_vtail", 0.120)])
+@pytest.mark.parametrize("case, margin", [("g1", 0.129)])
 def test_it_balances_by_the_codes_own_neutral_point(case: str, margin: float) -> None:
     result = packed(case).result
     assert result.is_balanced and result.static_margin == pytest.approx(margin, abs=0.006)
@@ -262,7 +261,7 @@ def test_the_leg_stands_on_the_firewall_clear_of_everything(case: str) -> None:
     assert p.leg.top_m < wall.max.Z and p.leg.foot_m + 0.011 > wall.min.Z + 0.006
 
 
-@pytest.mark.parametrize("case, least_mm", [("g1", 70), ("g1_vtail", 200)])
+@pytest.mark.parametrize("case, least_mm", [("g1", 70)])
 def test_the_camera_stays_40_mm_off_the_ground(case: str, least_mm: float) -> None:
     p = packed(case)
     camera = p.part("payload")
@@ -372,7 +371,7 @@ def test_the_wheels_loads_follow_the_regulation(case: str) -> None:
     assert (dragged.along_n, sideways.across_n) == pytest.approx((0.8 * dragged.up_n, 0.7 * sideways.up_n))
     assert loads.spring.peak_n < slap.up_n < 1.35 * loads.spring.peak_n
     assert slap.along_n == pytest.approx(0.25 * slap.up_n)
-    assert (loads.motor is None) == (case == "g1_vtail")
+    assert loads.motor is not None  # a tractor's motor is in the nose
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -394,7 +393,7 @@ def test_the_springs_peak_is_that_of_a_plain_spring_in_the_legs_travel(case: str
     assert (spring.turns + 1.5) * spring.wire_m + travel < spring.free_m - 0.001 <= 0.062
 
 
-@pytest.mark.parametrize("case, wire_mm", [("g1", 5), ("g1_vtail", 6)])
+@pytest.mark.parametrize("case, wire_mm", [("g1", 5)])
 def test_the_kit_sizes_the_legs_wire(case: str, wire_mm: int) -> None:
     """By hand for the leg all the way in, a pole held at one end; its bending is in `test_nose_leg`."""
     loads, leg = _loads(case), _loads(case).leg
@@ -407,7 +406,7 @@ def test_the_kit_sizes_the_legs_wire(case: str, wire_mm: int) -> None:
 
 def test_a_wire_or_a_spring_that_does_not_hold_leaves_the_kit_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.tools.fabrication import nose_leg_strength as strength
-    p, loads = packed("g1_vtail"), _loads("g1_vtail")
+    p, loads = packed("g1"), _loads("g1")  # Task 13g: on g1, for the retired g1_vtail
     slap = loads.wheel[2]
     thin = strength.leg_wire(loads.leg, slap.up_n, slap.along_n, S, (0.004,))
     assert max(thin.bent, thin.buckled) > 1.0
@@ -434,20 +433,6 @@ def test_the_wheel_is_steered_by_its_own_servo(case: str) -> None:
     check = next(c for c in p.kit.nose.checks if c.name == "the steering servo")
     assert 1.5 * 0.8 * _loads(case).static_n * 0.010 / 0.157 * 0.95 <= check.ratio < 1.0
     assert any(e.label == "nose steering" and e.mass_kg > 0.0 for e in p.kit.extras)
-
-
-def test_the_pitot_goes_through_the_cowl_beside_the_leg() -> None:
-    p = packed("g1_vtail")
-    tube = pitot_tube(p.result.components, p.layout)
-    assert tube is not None and tube[1][0] > 0.066
-    assert leg_clashes(p.leg, p.layout, p.result.components) == ()
-    probe = p.part("pitot")
-    middle = dataclasses.replace(probe, center_m=(probe.center_m[0], 0.0, 0.0))
-    assert "stands in the pitot tube" in " ".join(leg_clashes(p.leg, p.layout, [middle]))
-    hole = [w.bounding_box() for w in p.ply("FW-1a").outline.inner_wires() if w.bounding_box().size.X < 0.006
-            and w.bounding_box().size.Y > 0.0035]
-    assert any(h.center().X == pytest.approx(-0.025, abs=1e-4) for h in hole)
-    assert "The pitot: its tube goes through the cowl" in next(n for n in p.kit.notes if n.startswith("The nose"))
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -672,7 +657,7 @@ def test_the_search_ends_on_a_blunt_pod_whose_kit_is_ready(case: str) -> None:
     sizing, bom = contents_design(case)
     found = kit_pod(sizing, bom, S)
     assert found.pod.has_blunt_nose
-    assert found.pod.length_m == pytest.approx({"g1": 0.725, "g1_vtail": 0.745}[case], abs=1e-3)
+    assert found.pod.length_m == pytest.approx({"g1": 0.725}[case], abs=1e-3)
     assert (found.pod.width_m, found.pod.height_m) == pytest.approx((PODS[case].width_m, PODS[case].height_m), abs=2e-4)
     assert found.refusal is None
     layout = default_station_layout(on_pod(sizing, found.pod), bom, found.pod, S)

@@ -43,7 +43,7 @@ def g1_built(g1_base: SizingOutput) -> SizingOutput:
 
 # --------------------------------------------------------------------------------------------- ledger ---
 # Task 13: the brief's "g2" builds no kit (the live g2 is Group 3, above the kit cap, K-54); g1_hand builds one.
-@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g1_epp_hand", "g1_hand"])
+@pytest.mark.parametrize("case", ["g1", "g1_epp_hand", "g1_hand"])
 def test_every_kit_item_maps_once_and_sums_to_kit_mass(case, round_lever_end_designs):
     kit = build_matched_kit(round_lever_end_designs, case)
     ledger = kit_ledger(kit, gear_kg=0.0, wiring_kg=0.0, settings=S)

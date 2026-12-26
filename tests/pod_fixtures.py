@@ -1,4 +1,4 @@
-"""Flat-sided pods for the kit's tests: the four Group 1 references as closed on 2026-12-23
+"""Flat-sided pods for the kit's tests: three Group 1 references as closed on 2026-12-23
 (tests/data/closed_designs/README.txt), each on the flat pod its contents need, with the joint its kit settles. The app
 itself designs round pods until the plan's Task 13."""
 
@@ -49,12 +49,11 @@ class FlatCase:
 
 # The contents' own pods (Task 8a's table) but for: g1 114 mm wide, not 111.3, for the wiring hole of its rib WR-04;
 # g1_epp_hand 102.3 mm high, not 102.1, for the avionics under its box; g1_hand 115.7 mm high, not 114.5, for the wood
-# under its sleeve; g1_vtail and g1_hand 780 mm long, not 707 and 687, for their balance (the plan's table).
+# under its sleeve; g1_hand 780 mm long, not 687, for its balance (the plan's table). Task 13g: g1_vtail's flat pod went
+# with it (a V-tail pusher has no wheels, and the flat pod is the wheeled one).
 BAY_M: Final[Box] = (0.172, 0.051, 0.040)
 FLAT_CASES: Final[dict[str, FlatCase]] = {
     "g1": FlatCase(PodShape.flat(0.1140, 0.1032, 0.687), (0.22, 0.40, 0.50), 0.36, (0.1738, 0.0763, 0.0802), False),
-    "g1_vtail": FlatCase(PodShape.flat(0.1161, 0.1073, 0.780), (0.26, 0.39, 0.54), 0.43, (0.1847, 0.0811, 0.0842),
-                         False),
     "g1_epp_hand": FlatCase(PodShape.flat(0.1101, 0.1023, 0.643), (0.17, 0.30, 0.40), 0.40, (0.1496, 0.0751, 0.0791),
                             True),
     "g1_hand": FlatCase(PodShape.flat(0.1228, 0.1157, 0.780), (0.20, 0.30, 0.39), 0.38, (0.1737, 0.0869, 0.0913), True)}

@@ -19,7 +19,7 @@ from src.tools.fabrication.rib_outline import rect_face  # noqa: E402
 from src.tools.fabrication.tray_floor import Floor, floor_of, ratio  # noqa: E402
 from tests.pod_fixtures import FLAT_CASES, S, common_m3, flat_kit, solids  # noqa: E402
 
-RUNWAY_AND_HAND: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g1_hand")
+RUNWAY_AND_HAND: Final[tuple[str, ...]] = ("g1", "g1_hand")
 
 
 def _even(depth_m: float, post_m: float, span_m: float = 0.090, height_m: float = 0.045) -> Floor:

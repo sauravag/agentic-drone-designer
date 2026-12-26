@@ -30,12 +30,10 @@ from tests.pod_fixtures import (FLAT_CASES, S, closed_design, contents_design, f
 from tests.test_flight_control import load_design  # noqa: E402
 from tests.test_nose_mount import PODS, packed  # noqa: E402
 
-CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+CASES: Final[tuple[str, ...]] = ("g1",)
 FOAM: Final[tuple[Any, ...]] = tuple(SimpleNamespace(label=f"FC-{half}") for half in ("WR1", "WR2", "WL1", "VR", "VL2"))
-HALVES: Final[dict[str, tuple[str, ...]]] = {"g1": ("WR", "WL", "HR", "HL", "V"), "g1_vtail": ("WR", "WL", "VR", "VL")}
-OUTPUTS: Final[dict[str, dict[str, int]]] = {
-    "g1": {"WR": 1, "WL": 5, "HR": 2, "HL": 6, "V": 4, "nose": 7},
-    "g1_vtail": {"WR": 1, "WL": 6, "VL": 2, "VR": 4, "nose": 5}}
+HALVES: Final[dict[str, tuple[str, ...]]] = {"g1": ("WR", "WL", "HR", "HL", "V")}
+OUTPUTS: Final[dict[str, dict[str, int]]] = {"g1": {"WR": 1, "WL": 5, "HR": 2, "HL": 6, "V": 4, "nose": 7}}
 
 
 def test_an_elevator_has_a_servo_for_each_half_on_a_flat_pod_only() -> None:
@@ -67,9 +65,8 @@ def test_the_flight_controller_has_an_output_for_every_servo(case: str) -> None:
     p = packed(case)
     as_round = build_flight_model(*load_design(case))
     functions = pg.fw_servo_functions(dataclasses.replace(as_round, pod=p.layout.pod))
-    assert len(pg.fw_servo_functions(as_round)) == {"g1": 4, "g1_vtail": 5}[case]  # as before
-    want = {"g1": {1: 4, 2: 19, 3: 70, 4: 21, 5: 4, 6: 19, 7: 26},
-            "g1_vtail": {1: 4, 2: 79, 3: 70, 4: 80, 5: 26, 6: 4}}[case]
+    assert len(pg.fw_servo_functions(as_round)) == {"g1": 4}[case]  # as before
+    want = {"g1": {1: 4, 2: 19, 3: 70, 4: 21, 5: 4, 6: 19, 7: 26}}[case]
     assert functions == {f"SERVO{n}_FUNCTION": f for n, f in want.items()}
     leads = sum(run.note.startswith("output ") for run in p.result.wiring)
     assert leads == len(want) - 1  # all but the motor's
@@ -93,7 +90,7 @@ def test_every_moving_half_of_a_flat_kit_has_its_servo(case: str) -> None:
 
 
 @pytest.mark.parametrize("case,half,what", [("g1", "HL", "elevator"), ("g1", "V", "rudder"), ("g1", "WR", "aileron"),
-                                            ("g1_vtail", "VR", "ruddervator"), ("g1_epp_hand", "WL", "aileron")])
+                                            ("g1_epp_hand", "VR", "ruddervator"), ("g1_epp_hand", "WL", "aileron")])
 def test_a_half_that_nothing_moves_makes_the_kit_not_ready(case: str, half: str, what: str) -> None:
     built = flat_kit(case)
     bare = dataclasses.replace(built.kit, extras=tuple(e for e in built.kit.extras if e.label != f"servo {half}"),
@@ -198,27 +195,12 @@ def test_the_ground_check_finds_a_reversed_or_swapped_tail(case: str) -> None:
 
 
 def test_the_v_tail_s_ground_check_by_forces() -> None:
-    layout = packed("g1_vtail").layout
+    layout = flat_kit("g1_epp_hand").layout  # Task 13g: a V-tail of the kits' fixtures (the wheeled G1 V-tail is retired)
     (tail,) = layout.tail_surfaces
     g = math.radians(tail.planform.dihedral_deg)
     normals = {1.0: (-math.sin(g), math.cos(g)), -1.0: (math.sin(g), math.cos(g))}  # (y to the right, z up) of more lift
     push = {side: -1.0 * n[0] for side, n in normals.items()}  # what each gives to the left with its edge down
     assert push[1.0] > 0.0 > push[-1.0]  # to push the tail left: the right edge down, the left one up
-
-
-def test_the_sheet_and_the_parameter_file_number_a_pointed_pod_alike() -> None:
-    """A pointed V-tail pod on wheels has no servo of the kit's at its nose wheel, but the controller steers one."""
-    built = flat_kit("g1_vtail")
-    assert not built.layout.pod.has_blunt_nose
-    note = next(n for n in built.kit.notes if n.startswith("Servos:"))
-    model = dataclasses.replace(build_flight_model(*load_design("g1_vtail")), pod=built.layout.pod)
-    functions = pg.fw_servo_functions(model)
-    left = int(re.search(r"WL \(output (\d+)\)", note).group(1))
-    assert functions[f"SERVO{left}_FUNCTION"] == 4 and left == 6 and functions["SERVO5_FUNCTION"] == 26
-    runs = wiring.output_numbers(built.layout, tuple(wiring.servo_stations(built.layout)), False, True)
-    assert runs["aileron_servo_left"] == left
-    by_hand = flat_kit("g1_epp_hand")
-    assert "WL (output 5)" in next(n for n in by_hand.kit.notes if n.startswith("Servos:"))  # no wheels at all
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -245,7 +227,7 @@ def _is_there(name: str, labels: set[str]) -> bool:
 
 
 @pytest.mark.parametrize("case,contents", [(case, full) for case in FLAT_CASES for full in (False, True)]
-                         + [("packed g1", True), ("packed g1_vtail", True)])
+                         + [("packed g1", True)])
 def test_every_part_a_sheet_names_is_in_its_kit(case: str, contents: bool) -> None:
     """`TR-batteryF` was not."""
     if case.startswith("packed "):

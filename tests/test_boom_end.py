@@ -1,5 +1,6 @@
 """What holds a flat pod's tail boom, checked on the kit as cut (pod and boom plan, Task 11c): the loads, each check by
-hand, a mount that is missing or loose, the root's stiffness, and that both aircraft with wheels are ready to build."""
+hand, a mount that is missing or loose, the root's stiffness, and that the aircraft with wheels is ready to build.
+Task 13g: g1 alone (the wheeled g1_vtail is retired: a V-tail pusher has no wheels)."""
 
 import dataclasses
 import math
@@ -33,7 +34,7 @@ from src.tools.sizing.pod_shape import PodSection, PodShape  # noqa: E402
 from tests.pod_fixtures import FLAT_CASES, S, contents_design, flat_kit  # noqa: E402
 from tests.test_nose_mount import Packed, packed  # noqa: E402
 
-CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")
+CASES: Final[tuple[str, ...]] = ("g1",)
 SEED: Final[int] = 113
 RANDOM_CASES: Final[int] = 300
 G: Final[float] = 9.80665
@@ -125,16 +126,12 @@ def test_the_tail_s_load_takes_pitch_yaw_twist_and_four_g_together(case: str) ->
     boom, tail_x = p.layout.tail_boom, max(s.planform.x_ac_m for s in surfaces)
     lead = 2 * 0.02 * (tail_x - boom.x_start_m)
     held += [(2 * 0.009, tail_x), (lead, 0.5 * (tail_x + boom.x_start_m))]  # two servos and their leads on either tail
-    held += [(0.09 * boom.length_m, boom.x_start_m + 0.5 * boom.length_m)] if case == "g1_vtail" else []
     held = [(kg, x) for kg, x in held if x > at]
-    layout = components.with_bom_propeller(p.layout, p.bom)
-    motor = boom_loads._pusher(p.sizing, layout, p.result.components)
-    turning = 0.0 if motor is None else motor.gyro_nm
-    moment = pushed * (tail_x - at) + 4.0 * G * sum(kg * (x - at) for kg, x in held) + turning
+    moment = pushed * (tail_x - at) + 4.0 * G * sum(kg * (x - at) for kg, x in held)
     assert load.push_n == pytest.approx(pushed + 4.0 * G * sum(kg for kg, _ in held), rel=1e-6)
-    assert load.moment_nm == pytest.approx(moment, rel=1e-6) and turning < 1.0
-    assert load.torque_nm == pytest.approx(twist, rel=0.12 if case == "g1_vtail" else 1e-3)
-    assert (load.along_n > 25.0 and load.torque_nm > twist) if case == "g1_vtail" else load.along_n == 0.0
+    assert load.moment_nm == pytest.approx(moment, rel=1e-6)
+    assert load.torque_nm == pytest.approx(twist, rel=1e-3)
+    assert load.along_n == 0.0
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -157,22 +154,15 @@ def test_the_nose_slapping_down_throws_the_tail_down(case: str) -> None:
     assert slap.moment_nm < tail.moment_nm  # so the tail's load sets every mount
 
 
-def test_a_motor_behind_the_tail_pulls_with_what_one_in_the_nose_would() -> None:
-    """g1's motor: 21 N bounded, 0.2 N m. On the boom's end of g1_vtail the same rule gives its pull and torque."""
-    load = _cases("g1_vtail")[TAIL]
-    assert 25.0 < load.along_n < 45.0
-    assert _cases("g1_vtail")[SLAP].along_n == 0.0
-
-
 # ------------------------------------------------------------------------------------------------- the tail strike ---
-@pytest.mark.parametrize(("case", "what"), [("g1", "the end of the tail boom"), ("g1_vtail", "the propeller")])
+@pytest.mark.parametrize(("case", "what"), [("g1", "the end of the tail boom")])
 def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
     """The kit places the main wheels by its own balance point, without the wires and the servos: 2 to 3 mm further back
     or forward, a quarter of a degree."""
     p = packed(case)
     main = next(c for c in p.result.gear.contacts if not c.steerable)
-    boom, prop = p.layout.tail_boom, p.result.propeller
-    x, z = (boom.x_end_m, -0.0125) if case == "g1" else (prop.x_m, -0.5 * prop.diameter_m)
+    boom = p.layout.tail_boom
+    x, z = boom.x_end_m, -0.0125
     by_hand = math.degrees(math.atan((z - main.z_m) / (x - main.x_m)))
     strike = p.kit.boom.strike  # the check counts the bent legs
     assert strike.what == what and strike.angle_deg == pytest.approx(by_hand, abs=0.25)
@@ -326,8 +316,8 @@ def test_the_tube_by_hand() -> None:
 
 
 def test_every_check_but_the_tube_grows_with_the_load() -> None:
-    rng, at = random.Random(SEED), _hold("g1_vtail")
-    p = packed("g1_vtail")
+    rng, at = random.Random(SEED), _hold("g1")  # Task 13g: g1, for the retired g1_vtail
+    p = packed("g1")
     share = 0.5
     for _ in range(RANDOM_CASES):
         load = BoomCase("", *(rng.uniform(0.1, 50.0) for _ in range(4)))
@@ -444,8 +434,8 @@ def test_a_closed_tube_by_the_textbook() -> None:
 
 
 def test_the_pod_twists_two_to_three_times_more_easily_over_the_open_hatch() -> None:
-    """The review of Task 8c had about 2.5, by its own sums."""
-    p = packed("g1_vtail")
+    """The review of Task 8c had about 2.5, by its own sums (on g1_vtail; Task 13g: g1)."""
+    p = packed("g1")
     (front, back), = _openings(p)
     full, long = p.layout.pod.full_section, back - front
     opened = boom_stiffness.open_twist_rad_nm(full, 0.0015, long, S)
@@ -484,10 +474,9 @@ def test_the_sheet_says_how_to_glue_it_set_it_square_and_wire_it(case: str) -> N
                   "2.1 m/s on the nose wheel and one at 2.67 g on the main wheels"):
         assert words in note, words
     assert "the tail's own hold" not in note  # `tail_hold` checks it
-    assert ("both tips of the V-tail" in note) is (case == "g1_vtail")
-    assert ("the motor at full thrust" in note) is (case == "g1_vtail")
+    assert "both tips of the V-tail" not in note and "the motor at full thrust" not in note
     assert f"touches the ground at {p.kit.boom.strike.angle_deg:.1f} degrees nose-up" in note
-    assert ("and breaks first; the boom itself would touch only at 26" in note) is (case == "g1_vtail")
+    assert "and breaks first; the boom itself would touch only at 26" not in note
     assert f"{p.kit.boom.stiffness.twist_nm_rad:.0f} twisted" in note
 
 
@@ -505,8 +494,7 @@ def test_the_sheet_says_plainly_how_to_land(case: str) -> None:
     layout = components.with_bom_propeller(p.layout, p.bom)
     gear = boom_loads.gear_of(p.sizing, layout, p.result.mass.cg_m[0])
     main = next(c for c in gear.contacts if not c.steerable)
-    prop, end = layout.propeller, layout.tail_boom.x_end_m
-    x, z = (prop.x_m, prop.z_m - prop.diameter_m / 2) if case == "g1_vtail" else (end, -0.0125)
+    x, z = layout.tail_boom.x_end_m, -0.0125
     assert strike.bent_deg == pytest.approx(math.degrees(math.atan2(z - main.z_m - 0.030, x - main.x_m)), abs=0.3)
 
 

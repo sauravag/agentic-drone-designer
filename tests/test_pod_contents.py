@@ -297,11 +297,10 @@ def test_the_lightest_arrangement_no_wider_than_the_default_packs_is_chosen(drag
     assert _weight_kg(pod, drag_kg_per_m2) < _weight_kg(pods[0], drag_kg_per_m2)
 
 
-# The closed kit designs of the four G1s: cell, S, P, the pack's default box, drag's cost (kg/m2), today's preview (mm).
+# The closed kit designs of the three G1s: cell, S, P, the pack's default box, drag's cost (kg/m2), today's preview (mm).
 G1_BAYS: Final[tuple[Box, Box]] = ((0.172, 0.051, 0.040), (0.095, 0.106, 0.040))  # in one lane, in two
 G1_KITS: Final[dict[str, tuple[str, int, int, Box, float, tuple[int, int, int]]]] = {
     "g1": ("18650 high-drain", 3, 8, (0.1731, 0.0865, 0.0577), 83.5, (111, 103, 687)),
-    "g1_vtail": ("18650 power", 4, 6, (0.1839, 0.0920, 0.0613), 84.1, (116, 107, 707)),
     "g1_hand": ("18650 high-drain", 4, 8, (0.1905, 0.0952, 0.0635), 38.9, (122, 115, 687)),
     "g1_epp_hand": ("18650 high-drain", 4, 5, (0.1629, 0.0814, 0.0543), 29.1, (110, 102, 643)),
 }

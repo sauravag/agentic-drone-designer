@@ -87,9 +87,9 @@ REFERENCE_ROOTS: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
     # 16x14 -> 18x16) and saved g1_hand's 20x16 -> 28x24 (socket 22x20 -> 32x28; its 24x20 overwrap does not fit the
     # plates, task17-logs/d/two-roots-probe.log); measured, task17-logs/full2/shard_ar.log. Master's Task 11c: the G1
     # references carry the NextVision Raptor (lighter), each root one tube down. Master merge, both together (measured,
-    # merge-logs/rerun1): g1 (saved, at root x1.06) 12x10 / 14x12; g1_vtail 14x12 / 16x14; saved g1_hand 24x20 / 28x24
+    # merge-logs/rerun1): g1 (saved, at root x1.06) 12x10 / 14x12; g1_vtail 14x12 / 16x14 (retired, Task 13g); saved
+    # g1_hand 24x20 / 28x24
     "g1": ((0.012, 0.010), (0.014, 0.012)),
-    "g1_vtail": ((0.014, 0.012), (0.016, 0.014)),
     "g1_hand": ((0.024, 0.020), (0.028, 0.024)),
 }
 NARROW_ROOT = TubeStock(od_m=0.010, id_m=0.008)

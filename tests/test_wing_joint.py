@@ -29,7 +29,7 @@ from tests.test_wing_seat import FLAT_PODS  # noqa: E402
 
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
 CLOSED_DIR: Final[Path] = Path(__file__).parent / "data" / "closed_designs"
-STATIONS: Final[dict[str, float]] = {"g1": 0.36, "g1_vtail": 0.43, "g1_epp_hand": 0.30, "g1_hand": 0.30}
+STATIONS: Final[dict[str, float]] = {"g1": 0.36, "g1_epp_hand": 0.30, "g1_hand": 0.30}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -58,8 +58,8 @@ def _kits_spar(flat: Flat, layout: AircraftLayout, settings: FabricationSettings
 
 
 # ---------------------------------------------------------------------------------------------- the loop ---
-@pytest.mark.parametrize(("case", "sleeve_mm", "width_mm"), [("g1", 14, 112.2), ("g1_vtail", 16, 111.35),
-                                                              ("g1_epp_hand", 20, 110.7), ("g1_hand", 24, 123.8)])
+@pytest.mark.parametrize(("case", "sleeve_mm", "width_mm"), [("g1", 14, 112.2), ("g1_epp_hand", 20, 110.7),
+                                                              ("g1_hand", 24, 123.8)])
 def test_the_joint_settles_and_only_ever_grows(case: str, sleeve_mm: float, width_mm: float,
                                                monkeypatch: pytest.MonkeyPatch) -> None:
     """Sleeves and widths as found by hand-set wing heights on 2026-12-23 (the plan's table for option B),
@@ -141,7 +141,7 @@ def test_the_wood_over_the_sleeve_moves_the_tubes_down() -> None:
             joint = settled_joint(flat.sizing, flat.layout, S)
             own = tube_depth_m(pod, joint.socket_od_m, 3.0, joint.wood_over_m, joint.boss_m)
             lower[case] = 1e3 * (own - tube_depth_m(pod, joint.socket_od_m, 3.0))
-    assert lower == pytest.approx({"g1": 0.14, "g1_vtail": 0.82, "g1_epp_hand": 3.94, "g1_hand": 8.59}, abs=0.02)
+    assert lower == pytest.approx({"g1": 0.14, "g1_epp_hand": 3.94, "g1_hand": 8.59}, abs=0.02)
 
 
 # ----------------------------------------------------------------------------------------------- other stock ---

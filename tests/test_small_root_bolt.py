@@ -24,10 +24,10 @@ from src.tools.fabrication.pin_station import bolt_candidates, bolt_stations  # 
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES  # noqa: E402
 from tests.reference_designs import CASES, LEVER_END_KNOBS  # noqa: E402
 
-RAPTOR_G1_CASES: tuple[str, ...] = ("g1", "g1_vtail")  # refused at WR-01 before the fallback ("model estimate")
+RAPTOR_G1_CASES: tuple[str, ...] = ("g1",)  # refused at WR-01 before the fallback ("model estimate")
 # Master merge: under the V_C wing gust (gust-flutter Task 6) the Raptor g1 builds no kit at the default knobs (its wing
 # spar is refused first); at its levers' end (root x1.06) it closes on its kit, cycle-resolved, with the M2.5 fallback
-# bolt (merge-logs/probe-refs.log, g1-kits-probe.log). g1_vtail settles on its kit at the defaults.
+# bolt (merge-logs/probe-refs.log, g1-kits-probe.log).
 RAPTOR_G1_KNOBS: dict[str, dict[str, float]] = {"g1": LEVER_END_KNOBS["g1"]}
 
 
