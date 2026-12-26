@@ -26,7 +26,7 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, SERVO_NAME, pitot_tube
+from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, SERVO_NAME
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
 from src.tools.clearances import COMPONENT_GAP_M, MIN_WEB_M
 from src.tools.fabrication.formers import Frame, overlaps, plane_location, station_location
@@ -156,10 +156,6 @@ def _firewall_cuts(frame: Frame) -> tuple[list[bd.Face], list[Hole]]:
     if servo is not None:
         foot = _shelf_foot_m(servo)
         slots += [rect_face(y0, foot, y1, foot + sheet) for y0, y1 in SHELF_TABS_Y_M]
-    tube = pitot_tube(frame.components, frame.layout)
-    if tube is not None:
-        (_, y0, z0), (_, y1, z1) = tube
-        holes += [Hole(0.5 * (y0 + y1), 0.5 * (z0 + z1), y1 - y0 + frame.settings.fit_clearance_m)]
     return slots, holes
 
 

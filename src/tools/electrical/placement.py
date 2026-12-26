@@ -62,7 +62,6 @@ GPS_MAST_HEIGHT_M: Final[float] = 0.10  # estimate: a typical fixed GNSS mast, p
 GPS_MAST_SIDE_M: Final[float] = 0.012  # square envelope of the mast tube (estimate); its mass is in systems (mounts)
 # The mast foot's mount pad: the kit cuts former openings round a part's box grown by half the gap, so a foot this
 # far above the skin keeps the mast's openings outside the formers (no notch in the rim).
-PITOT_BESIDE_LEG_M: Final[tuple[float, float]] = (-0.025, 0.020)  # (y, z) ahead of a blunt nose
 GPS_MAST_FOOT_M: Final[float] = COMPONENT_GAP_M / 2.0
 # GPS kept clear of the propeller disc (fore/aft of its plane, or above its tip) by a quarter of the diameter, at
 # least 0.10 m (estimate): outside the blade-passage pressure field and tip vortices, and away from the motor's
@@ -334,9 +333,7 @@ def pitot(bom: SelectedBOM, layout: AircraftLayout) -> Optional[PlacedComponent]
     diameter: float = sensor.pitot_diameter_m or PITOT_DIAMETER_ESTIMATE_M
     mass: float = sensor.mass_kg + airspeed_allowance_kg(sensor)
     size: Size3 = (length, diameter, diameter)
-    if layout.propeller.is_pusher:
-        if layout.pod.has_blunt_nose:  # beside the leg, on a tube through the cowl (`nose_gear.pitot_tube`)
-            return PlacedComponent("pitot", "cylinder", mass, size, (-length / 2.0, *PITOT_BESIDE_LEG_M), False)
+    if layout.propeller.is_pusher:  # a pusher has no blunt nose: it has no wheels (Task 13g)
         return PlacedComponent("pitot", "cylinder", mass, size, (-length / 2.0, 0.0, 0.0), False)
     wing = layout.wing
     y: float = _pitot_span_y(layout)

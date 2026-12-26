@@ -21,7 +21,6 @@ from dataclasses import dataclass
 from typing import Final, Optional, Sequence
 
 from src.schemas.components import SelectedBOM
-from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
 from src.tools.gear import (NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_SEATS_M, NOSE_SPRING_ROOM_M,
@@ -33,7 +32,6 @@ Point = tuple[float, float, float]
 Box = tuple[Point, Point]
 CRUISE_MOTOR_NAME: Final[str] = "cruise_motor"
 CRUISE_ESC_NAME: Final[str] = "cruise_esc"
-HOSE_END_M: Final[float] = 0.004  # behind the firewall, for the elbow of a pitot's hose
 SERVO_NAME: Final[str] = "nose_servo"
 PITOT_NAME: Final[str] = "pitot"
 BLOCK_WIDTH_M: Final[float] = 0.030
@@ -144,22 +142,11 @@ def nose_fittings(bom: SelectedBOM, layout: AircraftLayout) -> tuple[PlacedCompo
     servo = PlacedComponent(SERVO_NAME, "box", SERVO_KG, SERVO_SIZE_M,
                             (front - 0.5 * deep, 0.5 * sum(SERVO_Y_M), up), False)
     esc = bom.cruise_esc
-    if layout.propeller.is_pusher or esc is None:
+    if esc is None:  # a blunt nose is a wheeled one, and a wheeled aircraft has its motor in the nose (Task 13g)
         return (servo,)
     size = (esc.height_m, esc.width_m, esc.length_m)
     centre = (front - 0.5 * size[0], -ESC_Y_M - 0.5 * size[1], ESC_Z_M)
     return servo, PlacedComponent(CRUISE_ESC_NAME, "box", esc.mass_kg, size, centre, False)
-
-
-def pitot_tube(components: Sequence[PlacedComponent], layout: AircraftLayout) -> Optional[Box]:
-    """The tube that carries a pitot ahead of a blunt nose: from its probe through the cowl and a hole in the firewall.
-    None where the pitot stands on the wing."""
-    probe = next((c for c in components if c.name == PITOT_NAME), None)
-    if probe is None or not layout.pod.has_blunt_nose or not layout.propeller.is_pusher:
-        return None
-    (_, y, z), half = probe.center_m, 0.5 * probe.size_m[1]
-    back = layout.pod.nose_length_m + 2.0 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + HOSE_END_M
-    return (probe.x_min, y - half, z - half), (back, y + half, z + half)
 
 
 def _gap_m(a: Box, b: Box) -> float:
@@ -185,10 +172,8 @@ WORDS: Final[dict[str, str]] = {PAYLOAD_NAME: "camera", CRUISE_MOTOR_NAME: "moto
 def leg_clashes(leg: NoseLeg, layout: AircraftLayout, components: Sequence[PlacedComponent]) -> tuple[str, ...]:
     """What the leg or its wheel comes too near to anywhere on its way, in words; none when all is clear. The wheel
     keeps `gear.NOSE_WHEEL_GAP_M`; the wire and its blocks only must not touch anything."""
-    tube = pitot_tube(components, layout)
-    others = [(WORDS.get(c.name, c.name), tube if c.name == PITOT_NAME and tube is not None else _box(c))
-              for c in components]
-    others += [("propeller", _disc(layout))] if not layout.propeller.is_pusher else []
+    others = [(WORDS.get(c.name, c.name), _box(c)) for c in components]
+    others += [("propeller", _disc(layout))]  # a nose wheel's aircraft has its propeller in the nose (Task 13g)
     said = [f"the nose wheel comes within {max(_gap_m(leg.wheel, box), 0.0) * MM_PER_M:.0f} mm of the {name}"
             for name, box in others if _gap_m(leg.wheel, box) < NOSE_WHEEL_GAP_M - 1e-9]
     said += [f"the nose wheel's leg or its block stands in the {name}" for name, box in others

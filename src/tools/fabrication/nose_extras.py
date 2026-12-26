@@ -1,5 +1,6 @@
 """What a blunt nose holds that is not cut from the kit's sheets (SI, aircraft frame): the foam cowl, the spinner, the
-leg's spring with its seats and collar, its blocks and steering, and the tube of a pitot that stands ahead of the pod.
+leg's spring with its seats and collar, its blocks and steering. (The tube of a pusher's pitot through the cowl went in
+Task 13g: a blunt nose is a wheeled one, and no pusher has wheels.)
 Each has its mass and its place, so that they count in the balance. They are booked with the fuselage (`kit_mass`,
 `as_built.ledger`). The steering servo and the motor's speed controller are placed parts
 (`aero_cad.nose_gear.nose_fittings`)."""
@@ -33,7 +34,6 @@ SPINNER_BASIS: Final[str] = "stand-in: a hollow plastic spinner 40 mm across and
 BUSHING_KG_M3: Final[float] = 1460.0  # stand-in for iglidur G, not read at the maker's
 NYLON_KG_M3: Final[float] = 1150.0  # stand-in, a textbook figure
 STEERING_KG: Final[float] = 0.008  # stand-in: arm, clamp with its pin, rod, two clevises
-TUBE_KG: Final[float] = 0.003  # stand-in: a thin tube through the cowl
 RING_M: Final[float] = 0.005  # the air round the motor
 SLICES: Final[int] = 60
 
@@ -141,10 +141,4 @@ def extras(layout: AircraftLayout, components: Sequence[PlacedComponent], leg: O
                              "1 hollow plastic spinner, 40 mm across and at least 40 mm long")]
     if leg is not None and spring is not None and wire_m is not None:
         found += _leg_parts(leg, spring, wire_m)
-    tube = nose_gear.pitot_tube(components, layout)
-    if tube is not None:
-        low, high = tube
-        found += [BoughtPart("pitot tube", TUBE_KG, tuple(0.5 * (a + b) for a, b in zip(low, high)),
-                             tuple(b - a for a, b in zip(low, high)),
-                             f"1 thin tube the pitot fits in, {high[0] * 1e3:.0f} mm, for the way through the cowl")]
     return tuple(found)

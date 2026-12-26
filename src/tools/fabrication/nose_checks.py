@@ -22,7 +22,7 @@ from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.camera_fit import low_camera_fault
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, SEAT_M, SERVO_TORQUE_NM,
-                                          UPPER_SEAT_M, WORDS, Box, NoseLeg, leg_clashes, pitot_tube)
+                                          UPPER_SEAT_M, WORDS, NoseLeg, leg_clashes)
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import MIN_WEB_M
 from src.tools.fabrication import nose_leg_parts, nose_leg_strength as strength
@@ -488,15 +488,6 @@ def _motor_words(loads: NoseLoads) -> str:
             "upper block. To change the motor take the leg out first")
 
 
-def _pitot_words(tube: Optional[Box]) -> str:
-    if tube is None:
-        return ""
-    (_, y, z), (_, y1, z1) = tube
-    return (f" The pitot: its tube goes through the cowl and its own hole in the firewall, {abs(y + y1) * 500:.0f} "
-            f"mm left of the middle and {(z + z1) * 500:.0f} mm above the axis, clear of the leg, and is glued in "
-            "both. Lead the hose behind the firewall to the left and back over the cheek NC-L, beside the camera")
-
-
 def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
     """How much has to be crushed for the parts to hold when the nose runs into something: their push goes with one over
     it."""
@@ -507,11 +498,11 @@ def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
 
 
 def note(found: Sequence[TabCheck], layout: AircraftLayout, loads: NoseLoads, camera: Optional[PlacedComponent],
-         free_m: float, tube: Optional[Box]) -> str:
+         free_m: float) -> str:
     worst, long_mm = max(found, key=lambda c: c.ratio), layout.pod.nose_length_m * MM_PER_M
     thrust = "full thrust, " if loads.motor else ""
     result = "every check passes" if tabs.passes(found) else "not every check passes"
-    said = [_motor_words(loads), _leg_words(loads), _pitot_words(tube)]
+    said = [_motor_words(loads), _leg_words(loads)]
     return (f"The nose: ahead of the firewall it is a cowl of soft foam, about {COWL_KG_M3:.0f} kg/m³, {long_mm:.0f} "
             "mm long, its outline an ellipse seen from the side and from above: at 2, 11, 26, 46 and 71 % of its "
             "length it is 21, 45, 67, 84 and 96 % as wide and high as the pod. A blunter one with an edge costs up "
@@ -589,5 +580,5 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     low = None if camera is None or loads.leg is None else low_camera_fault(camera, -loads.leg.ground_z_m)
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
-    said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m, pitot_tube(components, layout))
+    said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m)
     return dataclasses.replace(kit, nose=MountReport(found, tuple(faults)), extras=bought, notes=(said, *kit.notes))
