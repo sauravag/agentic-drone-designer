@@ -29,6 +29,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import COMPONENT_GAP_M, PlacedComponent
 from src.tools.electrical.placement import BATTERY_NAME
 from src.tools.fabrication.belly_window import BellyWindow
+from src.tools.fabrication.bolt_hatch import HATCH_CLEARANCE_M, LEAST_LAP_M  # noqa: F401 (the hatch's own)
 from src.tools.fabrication.bolt_stock import M3
 from src.tools.fabrication.flat_box_checks import FORMER_OPTIONS
 from src.tools.fabrication.formers import Mount, plane_location
@@ -41,9 +42,7 @@ from src.tools.fabrication.wing_retention import BOLT_HEAD_STACK_M
 from src.tools.sizing.pod_shape import PodSection, PodShape
 from src.units import MM_PER_M
 
-HATCH_CLEARANCE_M: Final[float] = 0.002
 HATCH_LAP_M: Final[float] = 0.010
-LEAST_LAP_M: Final[float] = 0.0085  # an M3 clearance hole with 2.5 mm of plywood on either side
 BOLT_HATCH_SIDE_LAP_M: Final[float] = 0.005
 HATCH_BASIS: Final[str] = (
     "stand-ins, 2026-12-23: 2 mm round the battery, a lap of 10 mm at the ends (8.5 mm where a former leaves no more), "

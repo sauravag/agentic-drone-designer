@@ -25,6 +25,7 @@ from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
+from src.tools.fabrication.bolt_hatch import bolt_hatch_reason
 from src.tools.fabrication.bolt_stock import BOLT_CHORD_FRACTION, BOLT_SIZES, FALLBACK_BOLT_SIZES, BoltPlan
 from src.tools.fabrication.fuselage_parts import fuselage_parts, mount_stations, wing_box_mount
 from src.tools.fabrication.tubes import (FALLBACK_PIN_RODS_M, MIN_WEB_M, NO_PLATE_LOADS, PIN_CHORD_FRACTION,
@@ -355,8 +356,9 @@ def _searched(spar: SparPlan, torque_nm: float, layout: AircraftLayout, airfoil:
     outlines: tuple[bd.Face, bd.Face] = root_spar_outlines(layout, airfoil, spar, settings)
 
     def bolt_check(bolt: BoltPlan) -> StationCheck:
-        e_over_d, reason = root_bolt_check(layout, airfoil, dataclasses.replace(spar, bolt=bolt), settings, outlines[1])
-        return StationCheck(e_over_d=e_over_d, reason=reason)
+        candidate = dataclasses.replace(spar, bolt=bolt)
+        e_over_d, reason = root_bolt_check(layout, airfoil, candidate, settings, outlines[1])
+        return StationCheck(e_over_d=e_over_d, reason=reason or bolt_hatch_reason(layout, candidate, settings))
 
     def pin_search(bolt: BoltPlan, rods_m: Optional[Sequence[float]] = None) -> StationSearch:
         return _pin_search(dataclasses.replace(spar, bolt=bolt), torque_nm, layout, airfoil, settings, outlines, rods_m)

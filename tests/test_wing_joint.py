@@ -163,7 +163,8 @@ def test_a_fatter_sleeve_lowers_the_tubes_or_is_refused_by_the_crutch() -> None:
     pod = FLAT_PODS["g1"]
     low = closed_on("g1", PodShape.flat(pod.width_m, 0.073, pod.length_m), STATIONS["g1"])
     assert settled_joint(low.sizing, low.layout, S).socket_od_m == pytest.approx(0.014)
-    with pytest.raises(KitUnavailable, match="reach down to the crutch: .* 20 mm sleeve"):
+    # Task 13e, fix round 1 (ruling R2): the bolt's station search now meets the crutch first, in its own words
+    with pytest.raises(KitUnavailable, match="reach down to the crutch"):
         settled_joint(low.sizing, low.layout, fat)
 
 
