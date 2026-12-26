@@ -20,7 +20,6 @@ REFERENCE_IMAGES: Final[dict[str, str]] = {
     "G1 electric fixed-wing (reference)": "g1_tractor.png",
     "G2 electric quadplane (reference)": "g2_quad.png",
     "G3 hybrid quadplane (reference, experimental)": "g3_hybrid.png",
-    "G1 V-tail pusher fixed-wing (reference)": "g1_vtail.png",
     "G2 V-tail pusher quadplane (reference)": "g2_vtail_quad.png",
     "G1 hand-launched fixed-wing (reference)": "g1_hand.png",
     "G1 hand-launched EPP fixed-wing (reference)": "g1_epp.png",

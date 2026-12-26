@@ -9,7 +9,7 @@ from src.schemas.fpv_catalog.references import OSCAR_LIANG_MOTORS_URL
 from src.schemas.fpv_requirements import FpvRequirements
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
-from src.ui.examples import (FPV7_SCOUT, G1_ELECTRIC_FW, G1_EPP_HAND, G1_HAND_LAUNCH, G1_VTAIL_PUSHER_FW, G2_ELECTRIC_VTOL,
+from src.ui.examples import (FPV7_SCOUT, G1_ELECTRIC_FW, G1_EPP_HAND, G1_HAND_LAUNCH, G2_ELECTRIC_VTOL,
                              G2_VTAIL_PUSHER_VTOL, G3_HYBRID_VTOL)
 
 # Electric quadplane VTOL that fails to close at defaults (copy of the failing g1 run's requirements). A test fixture,
@@ -24,7 +24,7 @@ REQ_FAILED: OperationalRequirements = OperationalRequirements(
 
 CASES: dict[str, OperationalRequirements] = {
     "g1": G1_ELECTRIC_FW, "g2": G2_ELECTRIC_VTOL, "g3": G3_HYBRID_VTOL,
-    "g1_vtail": G1_VTAIL_PUSHER_FW, "g2_vtail": G2_VTAIL_PUSHER_VTOL, "g1_hand": G1_HAND_LAUNCH,
+    "g2_vtail": G2_VTAIL_PUSHER_VTOL, "g1_hand": G1_HAND_LAUNCH,
     "g1_epp_hand": G1_EPP_HAND,
 }
 
@@ -44,9 +44,6 @@ RAPTOR_EPP_HAND: OperationalRequirements = G1_EPP_HAND.model_copy(
 # the tests whose subject is a Custom payload, or an internal payload in a G1 pod, run on it.
 G1_CUSTOM_PAYLOAD: OperationalRequirements = OperationalRequirements.model_validate(
     {**G1_ELECTRIC_FW.model_dump(), "payload_model": "custom", "payload_mass_kg": 1.0, "payload_power_w": 15.0})
-G1_VTAIL_CUSTOM_PAYLOAD: OperationalRequirements = OperationalRequirements.model_validate(
-    {**G1_CUSTOM_PAYLOAD.model_dump(), "mission_name": G1_VTAIL_PUSHER_FW.mission_name,
-     "airframe_layout": G1_VTAIL_PUSHER_FW.airframe_layout})
 
 # A live design whose kit refuses (Tasks 12-13 review, failure 2): since later-queue Task 7 (K-36, 5fea6f6) g1_kit
 # builds a full kit, so the "a kit refusal is no kit, not an exception" tests need another input. G1 at 1 h sizes to
@@ -158,10 +155,10 @@ FPV_REFERENCE_BASIS: dict[str, dict[str, str]] = {
         "flight_time_min": CONTROLLER_CHOSEN_BASIS},
 }
 
-__all__ = ["CASES", "KIT_VARIANTS", "G1_CUSTOM_PAYLOAD", "G1_VTAIL_CUSTOM_PAYLOAD", "KIT_DESIGN_CASES",
+__all__ = ["CASES", "KIT_VARIANTS", "G1_CUSTOM_PAYLOAD", "KIT_DESIGN_CASES",
            "KIT_DESIGN_DIR", "saved_kit_design", "saved_g1_at_its_lever_end", "saved_g1_at_root_scale", "SAVED_G1_PLAIN_ROOT_SCALE", "REQ_FAILED",
            "FPV_CASES", "FPV_REFERENCE_BASIS", "FPV7_SCOUT", "G1_ELECTRIC_FW", "G2_ELECTRIC_VTOL", "G3_HYBRID_VTOL",
-           "G1_VTAIL_PUSHER_FW", "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND", "G1_KIT_REFUSED",
+           "G2_VTAIL_PUSHER_VTOL", "G1_HAND_LAUNCH", "G1_EPP_HAND", "G1_KIT_REFUSED",
            "RAPTOR_EPP_PUSHER_RATING_MS", "RAPTOR_EPP_LIGHT_PUSHER_RATING_MS", "RAPTOR_EPP_TRACTOR_RATING_MS",
            "G1_EPP_HAND_GUST_RATING_MS", "rated",
            "DESIGN_KNOBS", "LEVER_END_KNOBS", "KIT_VARIANT_KNOBS"]

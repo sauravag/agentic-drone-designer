@@ -30,6 +30,11 @@ ENABLED_LAYOUTS: Final[frozenset[tuple[str, str]]] = frozenset({
     ("pod_boom_tractor", "fixed_wing"), ("pod_boom_tractor", "quadplane_vtol"),
     ("single_boom_vtail_pusher", "fixed_wing"), ("single_boom_vtail_pusher", "quadplane_vtol"),
 })
+VTAIL_PUSHER_LAYOUT: Final[str] = "single_boom_vtail_pusher"
+# The V-tail pusher has no wheels (user decision 2026-12-26, "No wheels"): its propeller, at the end of the tail
+# boom, must clear the ground at take-off, and gear that tall tips the aircraft over (the retired g1_vtail reference
+# on wheels: 68.5 degrees against a 61.6 degree limit; Task 13g brief). It is launched by hand or vertically, never from a runway.
+VTAIL_PUSHER_NO_RUNWAY: Final[str] = "a single-boom V-tail pusher cannot take off from a runway"
 # Layouts whose laser-cut kit parts exist, so the only ones an EPP wing can be built for (build_kit.py's
 # BUILT_LAYOUT_PARTS holds the same two; requirements cannot import it).
 EPP_LAYOUTS: Final[tuple[str, ...]] = ("pod_boom_tractor", "single_boom_vtail_pusher")
@@ -102,6 +107,23 @@ def _layout_is_built(v: Mapping[str, Any]) -> Optional[str]:
             f"{', '.join(available)}")
 
 
+def takes_off_from_a_runway(v: Mapping[str, Any]) -> bool:
+    """Whether the launch asked for is a runway take-off (as `topology.resolved_launch_method` resolves it). A stated
+    runway launch counts without a runway too: `_launch` refuses the missing runway on its own."""
+    if v["airframe_topology"] == "quadplane_vtol" or v["launch_method"] == "hand":
+        return False
+    return v["launch_method"] == "runway" or bool(v["runway_available"])
+
+
+def _vtail_pusher_launch(v: Mapping[str, Any]) -> Optional[str]:
+    """A V-tail pusher is launched by hand or vertically, never from a runway (VTAIL_PUSHER_NO_RUNWAY)."""
+    if v["airframe_layout"] != VTAIL_PUSHER_LAYOUT or not takes_off_from_a_runway(v):
+        return None
+    return (f"{VTAIL_PUSHER_NO_RUNWAY}: its propeller, at the end of the tail boom, would need landing gear so tall "
+            "to clear the ground that the aircraft would tip over; set launch_method='hand', choose a VTOL quadplane, "
+            "or take the pod_boom_tractor layout for a runway")
+
+
 def _epp_launch(v: Mapping[str, Any]) -> Optional[str]:
     """An EPP wing needs a hand-launched fixed-wing (quadplanes force launch_method='auto'). Group 1 follows from the
     hand-launch mass limit, which never exceeds the Group 1 ceiling."""
@@ -131,6 +153,7 @@ REQUIREMENT_RULES: Final[tuple[FieldRule, ...]] = (
     FieldRule(("takeoff_altitude_m", "service_ceiling_m"), _takeoff_altitude),
     FieldRule(("airframe_topology", "launch_method", "runway_available"), _launch),
     FieldRule(("airframe_layout", "airframe_topology", "launch_method"), _layout_is_built),
+    FieldRule(("airframe_layout", "airframe_topology", "launch_method", "runway_available"), _vtail_pusher_launch),
     FieldRule(("wing_material", "launch_method"), _epp_launch),
     FieldRule(("wing_material", "airframe_layout"), _epp_layout),
 )
