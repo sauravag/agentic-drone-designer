@@ -110,6 +110,16 @@ def test_closed_design_books_the_reported_ledger(vtail_closed: ClosedDesign) -> 
     assert built_pod(vtail_closed.sizing) == vtail_closed.built.pod
 
 
+def test_g1_books_the_ledger_it_was_sized_on(g1_closed: ClosedDesign) -> None:
+    """Task 13b fix round 1, item 5: g1 settles through a held tube's check afresh (`closure._close`); the closed design
+    reports the ledger its sizing booked, not the afresh kit's (225ac0d8). The guard of g1_vtail's test, on a design
+    that stays."""
+    assert g1_closed.built is not None and g1_closed.sizing.structure_source == "kit"
+    breakdown = g1_closed.sizing.empty_mass_breakdown
+    assert all(breakdown[key] == pytest.approx(mass, rel=1e-12) for key, mass in g1_closed.built.items.items())
+    assert built_pod(g1_closed.sizing) == g1_closed.built.pod
+
+
 def test_closed_design_is_a_fixed_point(vtail_closed: ClosedDesign) -> None:
     """Sized again on its own ledger, the closed design moves less than BUILT_LOOP_TOL."""
     assert vtail_closed.built is not None
