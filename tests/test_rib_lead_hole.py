@@ -53,6 +53,8 @@ def test_a_kit_without_room_for_its_avionics_bay_says_what_room_it_lacks() -> No
     """Round 3, item 5: a plain finding naming the bay, its size and the room found beside the battery."""
     from src.tools.fabrication import closure_kit
     words = closure_kit.no_bay_note((0.080, 0.060, 0.040), 0.031, 0.012, 0.004)
-    for said in ("Not ready to build", "avionics bay", "80 x 60 x 40 mm", "31 mm free behind the battery",
-                 "12 mm ahead of it", "needs 88 mm", "pod branch"):
+    for said in ("Not ready to build", "avionics bay", "80 x 60 x 40 mm", "31 mm behind the battery",
+                 "12 mm ahead of it to the next packed component (structure not counted)", "needs 88 mm",
+                 "no place passed the kit's fit", "pod branch"):
         assert said in words
+    assert "free" not in words  # fix round 4: the room counts packed components only

@@ -438,7 +438,7 @@ def test_a_kit_built_without_its_avionics_bay_says_so(monkeypatch: pytest.Monkey
     monkeypatch.setattr(closure_kit, "fits_kit", lambda *_: False)
     with caplog.at_level("WARNING", logger=closure_kit.logger.name):
         kept, note = closure_kit.with_avionics(s, bom, layout, parts, S)
-    assert len(kept) == len(parts) and note.startswith(closure_kit.NO_BAY_NOTE) and "mm free behind" in note
+    assert len(kept) == len(parts) and note.startswith(closure_kit.NO_BAY_NOTE) and "mm behind the battery" in note
     assert any(closure_kit.NO_BAY_NOTE in r.getMessage() for r in caplog.records)
     built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11, kit_note=note)
     state = ClosureState(s, bom, None, built, 0.11)
