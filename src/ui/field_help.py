@@ -2,7 +2,7 @@
 source constant (src/schemas/requirements.py); none is invented here."""
 from typing import Final
 
-from src.schemas.requirements import HAND_LAUNCH_DEFAULTS, OperationalRequirements
+from src.schemas.requirements import HAND_LAUNCH_DEFAULTS, LAYOUT_LABELS, VTAIL_PUSHER_LAYOUT, OperationalRequirements
 from src.tools.sizing.topology import (ELECTRIC_MAX_ENDURANCE_H, ELECTRIC_MAX_MTOW_KG, GROUP1_UPPER_KG, GROUP2_UPPER_KG,
                                        GROUP3_UPPER_KG)
 from src.units import LB_TO_KG
@@ -22,6 +22,10 @@ SELECT_FIELDS: Final[tuple[str, ...]] = (
 
 _HAND_MTOW_KG: Final[float] = HAND_LAUNCH_DEFAULTS["hand_launch_max_mtow_kg"]
 _HAND_STALL_MS: Final[float] = HAND_LAUNCH_DEFAULTS["hand_launch_max_stall_speed_ms"]
+
+# Under the configuration selects while a V-tail pusher is set to take off from a runway, which the schema refuses.
+VTAIL_RUNWAY_CAPTION: Final[str] = (f"A {LAYOUT_LABELS[VTAIL_PUSHER_LAYOUT]} never takes off from a runway: choose a "
+                                    "hand launch, a quadplane, or the Pod-and-boom tractor.")
 
 FIELD_HELP: Final[dict[str, str]] = {
     "payload_model": "A catalogue camera or sensor fills in its datasheet mass and power. Custom keeps the numbers "
@@ -54,9 +58,10 @@ FIELD_HELP: Final[dict[str, str]] = {
                                       f"is sized to the lower of the two. Default {_HAND_STALL_MS:.2f} m/s.",
     "airframe_topology": "auto: fixed-wing with a runway or a hand launch, VTOL quadplane without.",
     "airframe_layout": "Pod-and-boom tractor: nose propeller, conventional tail. Single-boom V-tail pusher: "
-                       "propeller at the boom end behind a V-tail (fixed-wing or quadplane).",
+                       "propeller at the boom end behind a V-tail, launched by hand or vertically (quadplane), "
+                       "never from a runway: wheels tall enough to keep its propeller off the ground tip it over.",
     "launch_method": "auto: off a runway if there is one, else VTOL. hand: a hand-launched fixed-wing "
-                     "(Group 1, no runway).",
+                     "(Group 1, no runway). A V-tail pusher never takes off from a runway.",
     "propulsion_type": "auto: battery-electric, falling back to series-hybrid when electric cannot close or its "
                        f"design is outside the electric envelope (over {ELECTRIC_MAX_MTOW_KG:g} kg or over "
                        f"{ELECTRIC_MAX_ENDURANCE_H:g} h).",

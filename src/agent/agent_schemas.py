@@ -98,7 +98,8 @@ class RequirementsDraft(BaseModel):
         default=None, description="epp if the user asks for an EPP, foam or foam-core wing; otherwise null")
     airframe_layout: Optional[AirframeLayout] = Field(
         default=None, description="Only if the user names an airframe layout: pod_boom_tractor (conventional pod "
-        "and boom), single_boom_vtail_pusher ('V-tail pusher', 'V tail pusher'), twin_boom_htail_pusher, "
+        "and boom), single_boom_vtail_pusher ('V-tail pusher', 'V tail pusher'; launched by hand or vertically, "
+        "never from a runway), twin_boom_htail_pusher, "
         "twin_boom_inverted_v_pusher, flying_wing (tailless); otherwise null")
     flight_controller: Optional[FlightControllerId] = Field(
         default=None, description="ark_jetson_pab if the user names ARK / PAB / a Jetson carrier with autopilot; "

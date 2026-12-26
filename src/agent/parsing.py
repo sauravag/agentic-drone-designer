@@ -16,7 +16,7 @@ from src.schemas.components import Payload
 from src.schemas.payload_catalog import SENSOR_LABELS, is_custom_name, payload_spec, resolve_payload_name
 from src.schemas.retired_payloads import LIDAR_REMOVED_NOTE, names_retired_payload
 from src.schemas.requirements import (ARK_JETSON_PAB, CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, LAYOUT_LABELS,
-                                      OperationalRequirements)
+                                      VTAIL_PUSHER_LAYOUT, OperationalRequirements)
 from src.tools.database.matcher import ComponentNotFoundError, match_payload
 from src.tools.database.seed_data import ensure_catalog
 from src.units import (DAY_TO_S, FT_TO_M, G_TO_KG, HOUR_TO_S, KM_TO_M, KMH_TO_MS, KNOT_TO_MS, KW_TO_W, LB_TO_KG,
@@ -165,6 +165,11 @@ def _topology_fields(draft: RequirementsDraft, notes: list[str]) -> dict[str, ob
 def _runway_fields(draft: RequirementsDraft, notes: list[str]) -> dict[str, object]:
     if draft.vtol_required:
         return {"airframe_topology": "quadplane_vtol", "runway_available": False}
+    is_vtail_pusher: bool = draft.airframe_layout == VTAIL_PUSHER_LAYOUT
+    if draft.vtol_required is False and draft.runway_available is None and is_vtail_pusher:
+        notes.append("VTOL not required and runway availability not stated: assumed a hand launch (a V-tail pusher "
+                     "never takes off from a runway).")
+        return {"launch_method": "hand", "runway_available": False}
     if draft.vtol_required is False and draft.runway_available is None:
         notes.append("VTOL not required and runway availability not stated: assumed a runway (fixed-wing).")
         return {"airframe_topology": "fixed_wing", "runway_available": True}

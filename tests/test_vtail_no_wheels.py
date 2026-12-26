@@ -6,10 +6,13 @@ from typing import Any, Final
 import pytest
 from pydantic import ValidationError
 
+from src.agent.agent_schemas import RequirementsDraft
+from src.agent.parsing import _airframe_fields
 from src.api.errors import ApiError
 from src.api.run_service import RunRequest, build_spec
 from src.schemas.requirements import OperationalRequirements, broken_rules
 from src.ui.examples import EXAMPLE_MISSIONS, G1_ELECTRIC_FW
+from src.ui.field_help import FIELD_HELP
 from src.ui.presenters import form_defaults
 
 VTAIL: Final[str] = "single_boom_vtail_pusher"
@@ -77,3 +80,32 @@ def test_no_example_is_a_vtail_pusher_on_wheels() -> None:
     for name, req in EXAMPLE_MISSIONS.items():
         assert not (req.airframe_layout == VTAIL and req.launch_method != "hand"
                     and req.airframe_topology != "quadplane_vtol" and req.runway_available), name
+
+
+def test_the_form_help_says_a_vtail_pusher_never_takes_off_from_a_runway() -> None:
+    assert "never from a runway" in FIELD_HELP["airframe_layout"]
+    assert "V-tail pusher" in FIELD_HELP["launch_method"]
+
+
+def test_the_parser_throws_a_vtail_pusher_that_need_not_take_off_vertically() -> None:
+    """Without a runway stated and VTOL not wanted, a tractor is assumed to take off from a runway; a V-tail pusher
+    is assumed hand-launched, and the note says why."""
+    notes: list[str] = []
+    draft = RequirementsDraft(mission_name="V", airframe_layout=VTAIL, vtol_required=False)
+    fields = _airframe_fields(draft, notes)
+    assert fields["launch_method"] == "hand" and fields["runway_available"] is False
+    assert any("hand launch" in note and "runway" in note for note in notes)
+    assert _with(**fields).airframe_layout == VTAIL
+
+
+def test_the_parser_refuses_a_vtail_pusher_the_user_puts_on_a_runway() -> None:
+    draft = RequirementsDraft(mission_name="V", airframe_layout=VTAIL, launch_method="runway")
+    with pytest.raises(ValidationError, match=REFUSED):
+        _with(**_airframe_fields(draft, []))
+
+
+def test_the_parser_is_told_a_vtail_pusher_never_takes_off_from_a_runway() -> None:
+    from src.agent.prompts import PARSER_SYSTEM
+
+    layout = RequirementsDraft.model_fields["airframe_layout"].description or ""
+    assert "never from a runway" in layout and "never from a runway" in PARSER_SYSTEM
