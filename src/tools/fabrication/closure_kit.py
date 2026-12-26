@@ -34,8 +34,7 @@ from src.tools.sizing.wing_seat import WingJoint
 
 logger = logging.getLogger(__name__)
 CLEAR_M: Final[float] = COMPONENT_GAP_M - 1e-9
-NO_BAY_NOTE: Final[str] = ("The kit was weighed without its avionics bay: there is no place for it beside the battery "
-                           "with the wing at its default station. The CAD step must find one")
+NO_BAY_NOTE: Final[str] = "Not ready to build: there is no place for the avionics bay"  # how `no_bay_note` begins
 
 
 @dataclass(frozen=True)
@@ -49,6 +48,16 @@ class ClosureKit:
     kit: Optional[Kit] = None
     refusal: Optional[str] = None
     note: Optional[str] = None  # what the kit was weighed without (NO_BAY_NOTE)
+
+
+def no_bay_note(bay_m: Sequence[float], behind_m: float, ahead_m: float, gap_m: float) -> str:
+    """The finding for a kit weighed without its avionics bay (round 3, item 5): the bay, its size and the room found
+    beside the battery, for the pod branch's CAD step to place it."""
+    need = bay_m[0] + 2.0 * gap_m
+    return (f"{NO_BAY_NOTE} ({bay_m[0] * 1e3:.0f} x {bay_m[1] * 1e3:.0f} "
+            f"x {bay_m[2] * 1e3:.0f} mm) beside the battery with the wing at its default station: "
+            f"{max(behind_m, 0.0) * 1e3:.0f} mm free behind the battery and {max(ahead_m, 0.0) * 1e3:.0f} mm ahead of "
+            f"it; it needs {need * 1e3:.0f} mm. The kit was weighed without it; the pod branch's CAD step must place it")
 
 
 def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, parts: Sequence[PlacedComponent],
@@ -65,8 +74,11 @@ def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout
         is_clear = all(part.x_max + CLEAR_M <= placed.x_min or placed.x_max + CLEAR_M <= part.x_min for part in parts)
         if is_clear and fits_kit(placed, layout, settings):
             return (*parts, placed), None
-    logger.warning("%s", NO_BAY_NOTE)
-    return tuple(parts), NO_BAY_NOTE
+    behind = min((p.x_min for p in parts if p.x_min >= battery.x_max), default=layout.pod.length_m) - battery.x_max
+    before = battery.x_min - max((p.x_max for p in ahead), default=0.0)
+    said = no_bay_note(bay.size_m, behind, before, COMPONENT_GAP_M)
+    logger.warning("%s", said)
+    return tuple(parts), said
 
 
 def _choice(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,

@@ -47,3 +47,12 @@ def test_the_pod_search_does_not_grow_for_a_fault_no_pod_cures(monkeypatch) -> N
 def test_the_sheet_says_how_to_thread_bare_wires() -> None:
     words = control_servos.thin_rib_words(["WR-04", "WL-04"])
     assert "4 mm hole in WR-04, WL-04" in words and "take the pins out of its plug" in words
+
+
+def test_a_kit_without_room_for_its_avionics_bay_says_what_room_it_lacks() -> None:
+    """Round 3, item 5: a plain finding naming the bay, its size and the room found beside the battery."""
+    from src.tools.fabrication import closure_kit
+    words = closure_kit.no_bay_note((0.080, 0.060, 0.040), 0.031, 0.012, 0.004)
+    for said in ("Not ready to build", "avionics bay", "80 x 60 x 40 mm", "31 mm free behind the battery",
+                 "12 mm ahead of it", "needs 88 mm", "pod branch"):
+        assert said in words
