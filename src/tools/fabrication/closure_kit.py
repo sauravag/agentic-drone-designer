@@ -233,15 +233,17 @@ def flat_closure_kit(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricati
     the tube an earlier pass of the closure chose, kept while it holds (`TubeHold`, `_chosen`). `refused_before`: why
     the previous pass's kit was not ready after its search, whose width cap was `cap_before_m`; a kit refused here for
     the same check (`refusal_kind`) is booked as it is, not ready, without searching again (Task 13e fix round 2: the
-    search cures it no better now), unless this pass's search may reach a wider pod (review minor 1 of Task 13e)."""
+    search cures it no better now), unless this pass's search may reach a wider pod (review minor 1 of Task 13e). A
+    fault that no pod cures (`PodRefusal.grows` None: a mount, an arrangement) is booked as it is on any pass, without
+    the search's kits (Task 13b fix round 1: g1's second pass spent about 30 s on them)."""
     quick = pod_before_kit(sizing, bom, settings, anchor_m)
     if quick.refusal is not None:
         return _refused(quick, "")
     try:
         choice, note, chose, is_held = _choice(sizing, bom, quick.pod, settings, hold)
         refused = not_ready(choice.kit)
-        if refused is None or _searched_before(refused, refused_before, cap_before_m,
-                                               lambda: flat_width_cap_m(sizing, bom, settings, anchor_m)):
+        if refused is None or refused.grows is None or _searched_before(
+                refused, refused_before, cap_before_m, lambda: flat_width_cap_m(sizing, bom, settings, anchor_m)):
             text = None if refused is None else refused.text
             return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit, text, note=note, hold=chose,
                               is_held=is_held, search_cap_m=None if refused is None else cap_before_m)

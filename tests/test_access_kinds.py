@@ -114,3 +114,22 @@ def test_a_fault_with_no_cap_on_record_is_searched_again(monkeypatch) -> None:
     found = closure_kit.flat_closure_kit(None, None, FabricationSettings(), 0.1, None,
                                          refused_before=f"{REACH_FAULT} 11.4 mm", cap_before_m=None)
     assert searched == ["searched"] and found == "the search's"
+
+
+# --------------------------------------------------------------------------- Task 13b fix round 1, item 1 ---
+MOUNT_FAULT = "Do not build or fly this kit: the nose leg's clamp touches MB-F"
+
+
+def test_a_first_pass_fault_no_pod_cures_is_not_searched(monkeypatch) -> None:
+    # Arrange: the first pass (nothing refused before) whose contents-pod kit has a mount fault: no pod cures it
+    searched = _quick(monkeypatch, PodRefusal(MOUNT_FAULT, None))
+    # Act
+    found = closure_kit.flat_closure_kit(None, None, FabricationSettings(), 0.1, None)
+    # Assert: booked as it is, not ready, without the pod search's kits
+    assert searched == [] and found.kit == "the kit" and found.refusal == MOUNT_FAULT
+
+
+def test_a_first_pass_fault_a_pod_may_cure_is_still_searched(monkeypatch) -> None:
+    searched = _quick(monkeypatch, PodRefusal(f"{REACH_FAULT} 12.0 mm", "width"))
+    assert closure_kit.flat_closure_kit(None, None, FabricationSettings(), 0.1, None) == "the search's"
+    assert searched == ["searched"]
