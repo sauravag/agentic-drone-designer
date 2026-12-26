@@ -4,7 +4,7 @@ hole passes edge distance, net section and bearing, with the pin load re-sized f
 torque-reacting wing bolt (torque / arm)."""
 
 import dataclasses
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 import pytest
 
@@ -148,7 +148,33 @@ def test_a_station_on_the_spar_has_no_lever_and_bears_no_load():
     assert pin.chord_fraction != pytest.approx(0.25)  # a zero lever overloads every rod: never chosen
 
 
+def _clear_station_memo_after() -> Iterator[None]:
+    """After the test, whatever it passed or patched: no patched pin search stays in the station memo."""
+    from src.tools.fabrication import pin_station
+
+    try:
+        yield
+    finally:
+        pin_station.clear_station_cache()
+
+
+@pytest.fixture(autouse=True)
+def _station_memo_cleared_after_each_test() -> Iterator[None]:
+    yield from _clear_station_memo_after()
+
+
 # ------------------------------------------------------------------------------ cache (K-43) ---
+def test_the_station_memo_is_cleared_when_a_test_ends_even_if_it_failed():
+    from src.tools.fabrication import pin_station
+
+    teardown = _clear_station_memo_after()
+    next(teardown)
+    pin_station._STATION_CACHE["patched search"] = object()
+    with pytest.raises(StopIteration):
+        next(teardown)
+    assert not pin_station._STATION_CACHE
+
+
 def test_the_station_search_is_cached_and_strict_applies_after_the_lookup(g1_kit_inputs, monkeypatch):
     """K-43: the pod search asks leniently, the kit build strictly; both share one search per (layout, airfoil, spar,
     torque, settings), so the second ask never re-runs the checks."""
