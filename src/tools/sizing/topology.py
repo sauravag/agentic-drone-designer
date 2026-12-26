@@ -77,8 +77,13 @@ VTAIL_AUTO_HAND_NOTE: Final[str] = (
     "a runway; if it is too heavy to throw, choose VTOL or the tractor layout.")
 
 
+def throws_a_vtail_pusher(airframe_layout: str, launch_method: str) -> bool:
+    """`auto` on a V-tail pusher: a fixed-wing one is thrown (the form reads it as well as sizing)."""
+    return airframe_layout == VTAIL_PUSHER_LAYOUT and launch_method == "auto"
+
+
 def _throws_a_vtail_pusher(req: OperationalRequirements) -> bool:
-    return req.airframe_layout == VTAIL_PUSHER_LAYOUT and req.launch_method == "auto"
+    return throws_a_vtail_pusher(req.airframe_layout, req.launch_method)
 
 
 def resolved_launch_method(req: OperationalRequirements) -> LaunchMethod:

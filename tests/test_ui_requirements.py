@@ -204,6 +204,20 @@ def test_wing_material_select_disabled_unless_hand_and_built_layout(tmp_path: Pa
     assert at.selectbox(key="wing_material").disabled and at.selectbox(key="wing_material").value == "built_up"
 
 
+def test_a_vtail_pusher_thrown_on_auto_gets_the_hand_launch_limits_but_no_foam_wing(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 13g fix round 2: on auto a fixed-wing V-tail pusher is thrown (`topology.resolved_launch_method`), so its
+    hand-launch limits are live; an EPP wing still needs the launch stated as hand (the schema's rule)."""
+    at = _app(tmp_path, monkeypatch)  # the first example: a runway fixed-wing on auto
+    boxes = ("hand_launch_max_mtow_kg", "hand_launch_max_stall_speed_ms")
+    assert all(at.number_input(key=key).disabled for key in boxes)
+    _set(at, "airframe_layout", VTAIL)
+    assert not any(at.number_input(key=key).disabled for key in boxes)
+    assert at.selectbox(key="wing_material").disabled
+    _set(at, "airframe_topology", "quadplane_vtol")  # vertical: no throw
+    assert all(at.number_input(key=key).disabled for key in boxes)
+
+
 def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_path: Path,
                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
     from src.ui import presenters

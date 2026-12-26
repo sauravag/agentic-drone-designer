@@ -11,7 +11,7 @@ from src.schemas.requirements import (
     ARK_JETSON_PAB, BUILT_UP_WING, CUSTOM_PAYLOAD, EPP_LAYOUTS, LAYOUT_LABELS, VTAIL_PUSHER_LAYOUT,
     WING_MATERIAL_LABELS, takes_off_from_a_runway)
 from src.ui import form_sync, payload_form, presenters
-from src.tools.sizing.topology import VTAIL_AUTO_HAND_NOTE
+from src.tools.sizing.topology import VTAIL_AUTO_HAND_NOTE, throws_a_vtail_pusher
 from src.ui.field_help import FIELD_HELP, VTAIL_RUNWAY_CAPTION
 from src.ui.form_choices import AIRFRAMES, GROUPS, LAUNCHES, LAYOUTS, PROPULSION, SENSOR_TYPES  # noqa: F401 (re-exported)
 from src.ui.review_widgets import choice_label
@@ -82,11 +82,16 @@ def _vtail_launch_caption() -> None:
 
 
 def _hand_launch_inputs() -> None:
-    """Wing material and the hand-launch limits. They stay on screen but grey out unless the launch is by hand (an
-    EPP wing also needs a layout with kit parts); a greyed Wing material select is reset to built-up."""
-    is_hand: bool = (st.session_state["launch_method"] == "hand"
-                     and st.session_state["airframe_topology"] != "quadplane_vtol")
-    can_be_epp: bool = is_hand and st.session_state["airframe_layout"] in EPP_LAYOUTS
+    """Wing material and the hand-launch limits. They stay on screen but grey out unless the launch resolves to a hand
+    launch (stated, or auto on a fixed-wing V-tail pusher: `topology.throws_a_vtail_pusher`); an EPP wing needs the
+    launch stated as hand and a layout with kit parts; a greyed Wing material select is reset to built-up."""
+    state = st.session_state
+    is_fixed_wing: bool = state["airframe_topology"] == "fixed_wing" or (
+        state["airframe_topology"] == "auto" and (state["runway_available"] or state["launch_method"] == "hand"))
+    is_stated_hand: bool = state["launch_method"] == "hand" and state["airframe_topology"] != "quadplane_vtol"
+    is_hand: bool = is_stated_hand or (
+        is_fixed_wing and throws_a_vtail_pusher(state["airframe_layout"], state["launch_method"]))
+    can_be_epp: bool = is_stated_hand and state["airframe_layout"] in EPP_LAYOUTS
     if not can_be_epp:
         st.session_state["wing_material"] = BUILT_UP_WING
     material, limits, _ = st.columns((1, 2, 3))
