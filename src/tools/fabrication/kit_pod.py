@@ -192,6 +192,10 @@ def refusal_kind(refusal: str) -> str:
     return NUMBER_PATTERN.sub("#", lead)
 
 
+class _NoPodCures(Exception):
+    """A refusal no pod cures (`PodRefusal.grows` None), met in the round pod's search."""
+
+
 def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float, cap_m: float,
                          settings: FabricationSettings, fit_overwrap: bool = True) -> float:
     """The smallest pod from `start_m` (stepping by POD_GROWTH_STEP up to `cap_m`, then the cap itself when the last
@@ -200,13 +204,21 @@ def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float,
     refuses at the last step: pod growth cured the rest, so the kit's refusal is the honest, pod-independent one
     (logged); `start_m` when that check refuses from the start (e.g. a wing-pin overload)."""
     def refusal_at(m: float) -> Optional[str]:
-        return kit_refusal(sizing, bom, round_pod_for(sizing, bom, m), settings, fit_overwrap=fit_overwrap)
+        refused = pod_refusal(sizing, bom, round_pod_for(sizing, bom, m), settings, fit_overwrap=fit_overwrap)
+        if refused is not None and refused.grows is None:
+            raise _NoPodCures(refused.text)
+        return None if refused is None else refused.text
 
     def builds(m: float) -> bool:
         return refusal_at(m) is None
 
     trail: list[tuple[float, str]] = []
     previous, d = start_m, start_m
+    try:
+        refusal_at(start_m)
+    except _NoPodCures as exc:  # a fault of a part the pod does not change: the kit says it, the pod stays
+        logger.warning("the kit is refused by what no pod cures: %s", exc)
+        return start_m
     while d <= cap_m:
         refusal: Optional[str] = refusal_at(d)
         if refusal is None:

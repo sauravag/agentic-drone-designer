@@ -292,16 +292,24 @@ def _wing_rib_profile(airfoil: AirfoilShape, chord: float, member: TubeStock, sp
                            inset_end_x_m=dbox_web_x_m(chord, member.od_m, settings))
 
 
-def _lead_hole(profile: bd.Face, section: AirfoilShape, chord: float, others: Sequence[Hole], label: str,
-               is_flat: bool) -> Hole:
-    """The hole for the aileron servo's lead with its plug on; in a flat pod's kit, where a thin rib has no room for that,
-    one for its bare wires (`control_servos` says so on the sheet) rather than a pod that is widened for a rib."""
+class WingRibRefusal(KitUnavailable):
+    """A rib out in the wing with no room for a hole: no pod cures it (`kit_pod` does not grow the pod for it)."""
+
+    grows = None
+
+
+def _lead_hole(profile: bd.Face, section: AirfoilShape, chord: float, others: Sequence[Hole], label: str) -> Hole:
+    """The hole for the aileron servo's lead with its plug on; where a thin rib has no room for that, one for its bare
+    wires (`control_servos` says so on the sheet), on any pod: the pod does not change a rib out in the wing. A rib with
+    no room even for that is a fault of the wing, which no pod cures."""
     try:
         return placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M, others, label)
     except KitUnavailable:
-        if not is_flat:
-            raise
-    return placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, LEAD_HOLE_M, others, label)
+        pass
+    try:
+        return placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, LEAD_HOLE_M, others, label)
+    except KitUnavailable as exc:
+        raise WingRibRefusal(f"{exc} (a wing rib: no pod cures it)") from exc
 
 
 def _wing_rib(
@@ -320,7 +328,7 @@ def _wing_rib(
     holes = [checked_hole(profile, oblique_hole(wing, airfoil, SPAR_CHORD_STATION, y, mid, member.od_m, t, settings), [], label)]
     keep_out = _root_holes(profile, layout, airfoil, spar, settings, holes, label) if is_root else []
     if y < servo_y:  # aileron servo leads run inboard from the servo bay, clear of the nut plate
-        holes.append(_lead_hole(profile, section, chord, [*holes, *keep_out], label, is_flat=not layout.pod.is_round))
+        holes.append(_lead_hole(profile, section, chord, [*holes, *keep_out], label))
     hinge = AILERON_HINGE_FRACTION * chord if _in_span(y / wing.semi_span_m, AILERON_ETA) else None
     location = _rib_location(wing.x_le_root_m, y, wing.z_at(y), t, is_root)
     pieces = _rib_pieces(label, family, profile, chord, holes, hinge, section, location, keep_out)
