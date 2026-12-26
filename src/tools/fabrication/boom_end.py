@@ -28,8 +28,9 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication import boom_stiffness as stiff
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.boom_loads import (BoomCase, TailStrike, boom_cases, tail_servos,
+from src.tools.fabrication.boom_loads import (SKID, BoomCase, TailStrike, boom_cases, skid_at, tail_servos,
                                                 tail_strike)
+from src.tools.fabrication.tail_skid import SKID_GIVE_M, holds, searched_give_m, skid_note
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, STRIP_PREFIX, WIRE_HOLE_M, labelled
 from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.fabrication.boom_words import boom_note
@@ -104,6 +105,7 @@ class BoomReport:
     end_checks: tuple[TabCheck, ...] = ()  # of a push of 1 N there, which `end_push_n` comes from
     flutter: Optional[BoomFlutter] = None  # a rough estimate, no check
     has_motor_plate: bool = False  # on the boom's end
+    skid_give_m: Optional[float] = None  # the searched give of the tail skid, when the default's does not hold
 
     @property
     def fault(self) -> Optional[str]:
@@ -362,6 +364,25 @@ def strike_check(strike: TailStrike) -> TabCheck:
                     f"{ROTATION_ANGLE_DEG:.0f} degrees nose-up on the main wheels, standing", 0.0)
 
 
+def _settled_skid(found: tuple[TabCheck, ...], layout: AircraftLayout, masses: Sequence[mp.MassItem],
+                  strike: Optional[TailStrike]) -> tuple[tuple[TabCheck, ...], Optional[float], Optional[str]]:
+    """The skid's case at the least give that clears it (`tail_skid.searched_give_m`), with that give; where none
+    fits, its checks leave the faults for a note to the user (`tail_skid.SKID_NOTE_BASIS`)."""
+    rows = [check for check in found if check.case == SKID]
+    worst = max((check.ratio for check in rows), default=0.0)
+    if worst <= 1.0:
+        return found, None, None
+    give = searched_give_m(worst, lambda m: holds(skid_at(layout, masses, m)))
+    rest = tuple(check for check in found if check.case != SKID)
+    if give is not None:
+        scale = SKID_GIVE_M / give
+        return (*rest, *(dataclasses.replace(c, ratio=c.ratio * scale, load_n=c.load_n * scale) for c in rows)), \
+            give, None
+    over = [(check.name, check.ratio) for check in rows if check.ratio > 1.0]
+    angle = math.nan if strike is None else strike.bent_deg
+    return rest, None, skid_note(angle, skid_at(layout, masses, SKID_GIVE_M).push_n, over)
+
+
 # ------------------------------------------------------------------------------------------------ the report ---
 def fault(found: Sequence[TabCheck], loose: Sequence[str] = ()) -> Optional[str]:
     """Why the kit does not hold its tail boom, in words for its build sheet; None when it does."""
@@ -388,6 +409,7 @@ def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     openings = [(h.x0_m, h.x1_m) for h in kit.hatches]
     found = checks(at, boom_cases(sizing, layout, components, masses, at.cone_m, settings), layout, openings, settings)
     strike = tail_strike(sizing, layout, masses, at.tube.od_m)
+    found, skid_give, skid_words = _settled_skid(found, layout, masses, strike)
     if strike is not None:
         found = (*found, strike_check(strike))
     said = fault(found)
@@ -400,5 +422,6 @@ def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     report = BoomReport(found, (said,) if said is not None else (), root, strike,
                         1.0 / max(check.ratio for check in pushed), pushed,
                         flutter,
-                        any(part.label == "MP-B" for part in kit.parts))
-    return dataclasses.replace(kit, boom=report, notes=(boom_note(report, at, sizing, layout, settings), *kit.notes))
+                        any(part.label == "MP-B" for part in kit.parts), skid_give)
+    notes = (boom_note(report, at, sizing, layout, settings), *([] if skid_words is None else [skid_words]))
+    return dataclasses.replace(kit, boom=report, notes=(*notes, *kit.notes))

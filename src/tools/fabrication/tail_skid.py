@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Final
+from typing import Callable, Final, Optional, Sequence
 
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS, PLY_ROLLING_SHEAR_ALLOW_PA
 from src.tools.main_leaf import LEAF_ALLOW_PA, LEAF_E_PA, LEAF_KG_M3, STRIPS_M
@@ -71,18 +71,18 @@ def tail_kg(mass_kg: float, iyy_kgm2: float, arm_m: float) -> float:
     return mass_kg * k2 / (k2 + arm_m**2)
 
 
-def _bow(energy_j: float, strip: int) -> TailSkid:
-    """A cantilever of strip `strip` that stops `energy_j` in SKID_GIVE_M."""
+def _bow(energy_j: float, strip: int, give_m: float = SKID_GIVE_M) -> TailSkid:
+    """A cantilever of strip `strip` that stops `energy_j` in `give_m`."""
     thick, wide = STRIPS_M[strip]
-    push = 2.0 * energy_j / SKID_GIVE_M
+    push = 2.0 * energy_j / give_m
     second = wide * thick**3 / 12.0
-    long_m = (3.0 * LEAF_E_PA * second * SKID_GIVE_M / push) ** (1.0 / 3.0)
+    long_m = (3.0 * LEAF_E_PA * second * give_m / push) ** (1.0 / 3.0)
     ratio = push * long_m * 0.5 * thick / second / LEAF_ALLOW_PA
-    return TailSkid(strip, long_m, SKID_GIVE_M, push, energy_j, ratio)
+    return TailSkid(strip, long_m, give_m, push, energy_j, ratio)
 
 
-def _bows(energy_j: float) -> list[TailSkid]:
-    return [_bow(energy_j, strip) for strip in range(len(STRIPS_M))]
+def _bows(energy_j: float, give_m: float = SKID_GIVE_M) -> list[TailSkid]:
+    return [_bow(energy_j, strip, give_m) for strip in range(len(STRIPS_M))]
 
 
 def _pressed(skid: TailSkid) -> float:
@@ -92,15 +92,15 @@ def _pressed(skid: TailSkid) -> float:
         / BIRCH_FLAT_CRUSH_PA
 
 
-def _holds(skid: TailSkid, factor: float = 1.5) -> bool:
+def holds(skid: TailSkid, factor: float = 1.5) -> bool:
     return skid.ratio <= 1.0 and skid.long_m <= SKID_MOST_LONG_M and factor * _pressed(skid) <= 1.0
 
 
-def tail_skid(mass_kg: float, iyy_kgm2: float, arm_m: float) -> TailSkid:
-    """The lightest strip that stops the tail and holds (`_holds`); else the one nearest to holding."""
+def tail_skid(mass_kg: float, iyy_kgm2: float, arm_m: float, give_m: float = SKID_GIVE_M) -> TailSkid:
+    """The lightest strip that stops the tail in `give_m` and holds (`holds`); else the one nearest to holding."""
     energy = 0.5 * tail_kg(mass_kg, iyy_kgm2, arm_m) * SKID_SINK_MS**2
-    bows = _bows(energy)
-    holding = [b for b in bows if _holds(b)]
+    bows = _bows(energy, give_m)
+    holding = [b for b in bows if holds(b)]
     return min(holding, key=lambda b: b.mass_kg) if holding else min(bows, key=lambda b: max(b.ratio, _pressed(b)))
 
 
@@ -113,3 +113,26 @@ def skid_rows(skid: TailSkid, boom_m: float, factor: float = 1.5) -> list[tuple[
     return [("the tail skid bent", skid.ratio, case, skid.push_n),
             ("the tail skid pressed in its block", factor * _pressed(skid), case, skid.push_n),
             ("glue of the tail skid's block to the boom", factor * glued, case, skid.push_n)]
+
+
+def searched_give_m(worst_ratio: float, fits: Callable[[float], bool]) -> Optional[float]:
+    """The least give at which the skid's case passes the boom's and the tail cone's checks (round 3, item 1): they go
+    as the push, so as 1 / give, and the least is SKID_GIVE_M times the worst ratio at SKID_GIVE_M; None when the strip
+    does not fit at it (`fits`: within SKID_MOST_LONG_M and holding)."""
+    give = SKID_GIVE_M * max(worst_ratio, 1.0)
+    return give if fits(give) else None
+
+
+SKID_NOTE_BASIS: Final[str] = (
+    "coordinator's ruling, round 3, 2026-12-26: per 14 CFR 23.481(a)(2) nothing touches in the design tail-down "
+    "landing, so a skid touch is off-design; where no give clears what holds the boom, the calculation is kept and the "
+    "user is told (the user's principle: 'inform the user instead of trying to optimize this minor issue')")
+
+
+def skid_note(angle_deg: float, push_n: float, overloaded: Sequence[tuple[str, float]]) -> str:
+    """The kit's note for a skid touch that what holds the boom does not take (SKID_NOTE_BASIS)."""
+    said = "; ".join(f"{what}, {ratio:.2f} times its limit" for what, ratio in overloaded)
+    return (f"Tail skid: landed more than about {angle_deg:.0f} degrees nose-up, the tail touches the ground first, on "
+            f"its skid, pushing about {push_n:.0f} N; that is more than what holds the tail boom takes ({said}), so "
+            "the boom's mount or the tail cone may be damaged: look at them after such a landing. This is past the design "
+            "landing (14 CFR 23.481(a)(2)), in which nothing touches, and it is not checked further")

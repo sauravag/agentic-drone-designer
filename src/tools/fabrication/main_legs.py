@@ -17,7 +17,7 @@ from src.tools.fabrication.boom_loads import gear_of
 from src.tools.fabrication.kit import BoughtPart, Kit
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.side_plate_tabs import TabCheck
-from src.tools.fabrication.tail_skid import SKID_GROOVE_M, TailSkid, skid_rows, tail_skid
+from src.tools.fabrication.tail_skid import SKID_GIVE_M, SKID_GROOVE_M, TailSkid, skid_rows, tail_skid
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.sizing.layouts import layout_spec
 from src.tools.gear import (NOSE_LEG_TRAVEL_M, ROLL_CLEAR_DEG, TAXI_TURN_SHARE, GearGeometry, main_static_n,
@@ -130,7 +130,9 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
             "Do not build or fly this kit: " + ("; ".join(gear.faults) or "its main legs could not be sized"),)))
     camera = next((c for c in components if c.name == PAYLOAD_NAME), None)
     boom = layout.tail_boom
-    skid = None if boom is None else tail_skid(whole.mass_kg, float(whole.inertia_kgm2[1][1]), boom.x_end_m - x_cg)
+    give = (kit.boom.skid_give_m if kit.boom is not None else None) or SKID_GIVE_M  # `boom_end._settled_skid`
+    skid = None if boom is None else tail_skid(whole.mass_kg, float(whole.inertia_kgm2[1][1]), boom.x_end_m - x_cg,
+                                               give)
     found = main_leg_checks(gear, sizing, layout, x_cg, camera, settings)
     found += () if skid is None or boom is None else tuple(
         TabCheck(*row) for row in skid_rows(skid, boom.diameter_m, settings.safety_factor))

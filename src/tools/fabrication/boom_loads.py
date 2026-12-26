@@ -28,7 +28,7 @@ from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR
 from src.tools.fabrication.nose_loads import MotorLoads, motor_loads, nose_loads
 from src.tools.fabrication.tail_boom import tail_boom_loads, tail_boom_push_n, tail_panel_count
 from src.tools.sizing.layouts import layout_spec
-from src.tools.fabrication.tail_skid import SKID_LOAD_BASIS, tail_skid as skid_of
+from src.tools.fabrication.tail_skid import SKID_LOAD_BASIS, TailSkid, tail_skid as skid_of
 from src.tools.gear import LEG_GIVE_M, GearGeometry, GearInputs, PropellerDisc, landing_gear
 from src.units import G0
 
@@ -153,6 +153,13 @@ def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Seq
         if loads.leg is not None and loads.spring is not None:
             found += [case(SLAP, loads.spring.peak_n, loads.leg.x_m)]
     return found
+
+
+def skid_at(layout: AircraftLayout, masses: Sequence[mp.MassItem], give_m: float) -> TailSkid:
+    """The tail skid of the packed aircraft `masses` with `give_m` of give (`tail_skid`)."""
+    assert layout.tail_boom is not None
+    whole = mp.combine([item for item in masses if item.mass_kg > 0.0])
+    return skid_of(whole.mass_kg, float(whole.inertia_kgm2[1][1]), layout.tail_boom.x_end_m - whole.cg_m[0], give_m)
 
 
 def boom_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
