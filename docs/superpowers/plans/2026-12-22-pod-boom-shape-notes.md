@@ -286,3 +286,12 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
   result to the last digit. `test_ui.py::test_app_runs_a_sizing_only_design_headlessly` then took 113 s alone against
   its 120 s, no margin on a shared machine, so its limit is 300 s like the other UI tests that run a closure: the
   default form runs g1's full flat-kit closure (Task 13e: root step and kit), 113 s alone, inside the 200 s picker aim.
+- **What covers the jump-bisection change (703d308c):** not the round designs' byte-identical dumps (they compare
+  closures, which never call the CAD balance search) nor g2_vtail's OpenVSP run (it balanced with no jump). It is
+  covered by the stub searches: `test_pod_length_retry::test_a_jump_whose_midpoint_has_no_slot_is_searched_between_it_and_the_ends`
+  and `test_aero_cad_kit::test_refine_stops_when_the_jump_midpoint_cannot_be_packed`, and on real geometry only by
+  g1_vtail's OpenVSP run (0.425 found on 866 mm).
+- **test_pipeline's "+27.0 % (tolerance +-3 %)" for g1:** the sizing-only run's g1 is kit-built ("kit"), so its
+  warning is the as-built agreement gate's; the test hands it a stand-in CAD record whose as-built mass is 1.27 x the
+  sized MTOW and that has no CAD ledger, so the gate compares the totals (the gear not separable without a ledger):
+  sized 3.607 kg against built 4.581 kg, +27.0 %, outside the 3 % tolerance.
