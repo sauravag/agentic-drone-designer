@@ -23,12 +23,17 @@ def wing_tube_refused(refusal: Optional[str]) -> bool:
 
 
 def stepped_root(start: float, first_pass_at: Callable[[float], State],
-                 refusal_of: Callable[[State], Optional[str]]) -> Optional[tuple[float, State]]:
+                 refusal_of: Callable[[State], Optional[str]],
+                 probe: Optional[Callable[[float], Optional[str]]] = None) -> Optional[tuple[float, State]]:
     """The first root thickness above `start`, by ROOT_THICKNESS_STEP up to ROOT_THICKNESS_CAP, whose first pass
-    (`first_pass_at`) is no longer refused for the wing's tube, with that pass; None when none is."""
+    (`first_pass_at`) is no longer refused for the wing's tube, with that pass; None when none is. `probe` (the spar
+    plan alone at a root, seconds where a pass takes most of a minute: review minor 3 of Task 13e) passes over the
+    roots it refuses for the wing's tube without a pass; a root it lets through gets the full pass, which decides."""
     root = start
     while root + ROOT_THICKNESS_STEP <= ROOT_THICKNESS_CAP + 10.0 ** -ROOT_DECIMALS:
         root = round(root + ROOT_THICKNESS_STEP, ROOT_DECIMALS)
+        if probe is not None and wing_tube_refused(probe(root)):
+            continue
         state = first_pass_at(root)
         if not wing_tube_refused(refusal_of(state)):
             return root, state

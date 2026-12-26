@@ -95,3 +95,51 @@ def test_a_round_design_keeps_its_root(monkeypatch: pytest.MonkeyPatch, g1_first
     roots = _script(monkeypatch, g1_first, 1.03, is_round=True)
     closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
     assert set(roots) == {1.0}
+
+
+# ------------------------------------------------------------------ review minor 3 of Task 13e: the probe ---
+def test_roots_the_spar_plan_refuses_cost_no_full_pass() -> None:
+    # Arrange: the spar plan alone refuses roots below 1.09; the full pass agrees with it
+    probed: list[float] = []
+    passed: list[float] = []
+
+    def probe(root: float) -> Optional[str]:
+        probed.append(root)
+        return REFUSED if root < 1.08 else None
+
+    def first_pass_at(root: float) -> Optional[str]:
+        passed.append(root)
+        return REFUSED if root < 1.08 else None
+    # Act
+    found = stepped_root(1.0, first_pass_at, lambda refusal: refusal, probe=probe)
+    # Assert: one full pass, at the root found
+    assert found == (1.09, None)
+    assert probed == [1.03, 1.06, 1.09] and passed == [1.09]
+
+
+def test_a_full_pass_the_probe_let_through_that_still_refuses_steps_on() -> None:
+    passed: list[float] = []
+
+    def first_pass_at(root: float) -> Optional[str]:
+        passed.append(root)
+        return REFUSED if root < 1.05 else None
+    found = stepped_root(1.0, first_pass_at, lambda refusal: refusal, probe=lambda root: None)
+    assert found == (1.06, None) and passed == [1.03, 1.06]
+
+
+def test_the_closure_probes_each_root_with_the_spar_plan_only(monkeypatch: pytest.MonkeyPatch,
+                                                              g1_first: tuple[Any, Any, Path]) -> None:
+    # Arrange: full passes fit from 1.06; the spar plan refuses 1.03 too
+    roots = _script(monkeypatch, g1_first, 1.06)
+    probed: list[float] = []
+
+    def spar_refusal(inputs: Any) -> Optional[str]:
+        root = inputs.overrides.get(ROOT_THICKNESS_SCALE_KEY, 1.0)
+        probed.append(root)
+        return REFUSED if root < 1.05 else None
+    monkeypatch.setattr(closure, "_spar_refusal", spar_refusal)
+    # Act
+    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
+    # Assert: no full pass at 1.03; the closure goes on at 1.06
+    assert probed == [1.03, 1.06] and roots[:2] == [1.0, 1.06] and 1.03 not in roots
+    assert closed.sizing.root_thickness_scale == 1.06

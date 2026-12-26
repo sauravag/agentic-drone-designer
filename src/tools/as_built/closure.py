@@ -62,7 +62,8 @@ from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
 from src.tools.database.packs import PackPin
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, ensure_catalog
-from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
+from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL, stiffened_spar_plan
 from src.tools.fabrication.closure_kit import flat_closure_kit, forget_kits
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_gate import (default_station_kit, default_station_layout,
@@ -551,6 +552,18 @@ def _closed_on(inputs: _Inputs, found: tuple[ClosedDesign, Optional[Sequence[Clo
     return _fly_needed_pod(inputs, outcome, states[-1].refusal) if no_kit_on_model else outcome
 
 
+def _spar_refusal(inputs: _Inputs) -> Optional[str]:
+    """The wing spar's refusal at the inputs' root, from the spar plan alone (`stiffened_spar_plan` on sizing's own pod
+    at the default station), without the pod search and the kit: what the root step probes each root with."""
+    sizing, bom = _sized(inputs, None)
+    try:
+        layout = default_station_layout(sizing, bom, sized_pod(sizing), inputs.settings)
+        stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), inputs.settings)
+    except (KitUnavailable, PusherBoomClearanceError) as exc:
+        return str(exc)
+    return None
+
+
 def _root_stepped(inputs: _Inputs, state: ClosureState) -> Optional[tuple[_Inputs, ClosureState, str]]:
     """A flat design's first pass refused for its wing's tube, passed again at the first root thickness where that
     refusal is gone (`root_step`): the inputs with that root, its pass and the note; None otherwise."""
@@ -560,7 +573,8 @@ def _root_stepped(inputs: _Inputs, state: ClosureState) -> Optional[tuple[_Input
 
     def at(root: float) -> _Inputs:
         return replace(inputs, overrides={**inputs.overrides, ROOT_THICKNESS_SCALE_KEY: root})
-    found = stepped_root(was, lambda root: _pass(at(root), None, None), lambda s: s.refusal)
+    found = stepped_root(was, lambda root: _pass(at(root), None, None), lambda s: s.refusal,
+                         probe=lambda root: _spar_refusal(at(root)))
     if found is None:
         return None
     root, first = found
