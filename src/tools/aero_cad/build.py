@@ -3,8 +3,10 @@ static margin lands inside the layout's static-margin band (the `build_aero_cad`
 
 Static margin has two levers. The packer slides the battery and avionics bay (moves the CG). When
 the fuselage runs out of room for that, this loop slides the wing+tail group (moves the neutral
-point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. The aero analyser
-is injected so the loop is testable without OpenVSP.
+point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. A flat pod on which
+no station balances with its kit is lengthened once and searched again (`pod_length`); a flat pod is never shorter than
+the one sizing flew (a CAD re-run's, after such a retry). The aero analyser is injected so the loop is testable without
+OpenVSP.
 """
 
 import logging
@@ -28,11 +30,13 @@ from src.tools.aero_cad.camera_fit import camera_open_m2
 from src.tools.aero_cad.components import HAND_LAUNCH, payload, required_fuselage_length_m, with_bom_propeller
 from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, WING_STATION_BOUNDS, WING_STATION_SCAN,
                                        AircraftLayout, layout_from_sizing)
+from src.tools.aero_cad.pod_length import kept_note, longer_pod_m
 from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.build_kit import kit_eligible
 from src.tools.fabrication.kit_pod import kit_pod
 from src.tools.sizing.layouts import PusherBoomClearanceError
+from src.tools.sizing.pod_record import built_pod
 from src.tools.sizing.pod_shape import PodShape
 
 logger = logging.getLogger(__name__)
@@ -86,6 +90,7 @@ class BalancedDesign:
     total_iterations: int
     pod_refusal: Optional[str] = None  # why the pod found can't hold a kit at any station (`kit_pod.KitPod.refusal`)
     stations_without_oml: tuple[float, ...] = ()  # searched, but OpenVSP gave no solid there nor at the retry beside
+    pod_length_note: Optional[str] = None  # the pod lengthened, or kept after a longer one did no better (`pod_length`)
 
     def score(self, kit_first: bool = False) -> tuple[float, ...]:
         """Lexicographic: fewest interferences first, then smallest static-margin error. With `kit_first` (a
@@ -105,20 +110,33 @@ class BalancedDesign:
 Analyser = Callable[[AircraftLayout], OmlAnalysis]
 
 
+def _flown_length_m(sizing: SizingOutput) -> float:
+    """The length of the flat pod sizing flew (its built pod: a CAD re-run's is the CAD's); 0 without one."""
+    flown = built_pod(sizing)
+    return 0.0 if flown is None or flown.is_round else flown.length_m
+
+
+def _at_least(pod: PodShape, length_m: float) -> PodShape:
+    """`pod`, at least `length_m` long; its section as it is."""
+    return pod if length_m <= pod.length_m else replace(pod, length_m=length_m)
+
+
 class _Search:
     """Evaluates wing stations (each = one OpenVSP + packing run) and keeps the best design."""
 
     def __init__(self, sizing: SizingOutput, bom: SelectedBOM, analyse: Analyser,
-                 settings: FabricationSettings = DEFAULT_FABRICATION) -> None:
+                 settings: FabricationSettings = DEFAULT_FABRICATION, length_m: Optional[float] = None) -> None:
         self.sizing, self.bom, self.analyse, self.settings = sizing, bom, analyse, settings
         # R23: one pod for aero and kit; its growth cap anchored where the host kit/mass closure froze it (Task 15)
         search = kit_pod(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
         found: PodShape = search.pod
+        self.kit_pod: PodShape = found  # before any floor on its length: what a longer pod's cap is a multiple of
         # what the pod itself fails, wherever the wing stands; a refusal of the whole kit is the default station's alone
         self.pod_refusal: Optional[str] = (None if search.refusal is None or search.refusal.of_whole_kit
                                            else search.refusal.text)
         self.min_pod: PodShape = PodShape.round_pod(found.width_m, required_fuselage_length_m(
-            sizing, bom, max(found.width_m, sizing.fuselage_diameter_m))) if found.is_round else found
+            sizing, bom, max(found.width_m, sizing.fuselage_diameter_m))) if found.is_round else _at_least(
+            found, max(length_m or 0.0, _flown_length_m(sizing)))
         self.evaluated: dict[float, BalancedDesign | None] = {}
         self.retried: dict[float, BalancedDesign | None] = {}  # a section-break station's answer: its retry design
         self.best: BalancedDesign | None = None
@@ -367,12 +385,51 @@ def balance_design(sizing: SizingOutput, bom: SelectedBOM, analyse: Analyser,
     if best is None:
         raise CADPackingError(f"no wing station produced a packable layout: {_infeasibility(search)}")
     total: int = len(search.evaluated)
+    note: Optional[str] = None
+    if _wants_longer_pod(search, best):
+        best, search, total, note = _on_a_longer_pod(search, best, wing_station)
     log_strike(best.packing.clearance, logging.WARNING)
     if not best.packing.is_balanced:
         logger.warning("design not balanced after %d evaluation(s): SM %.3f, %d interferences at wing station %.3f",
                        total, best.packing.static_margin, best.packing.interference_count, best.layout.wing_station)
     return replace(best, total_iterations=total, pod_refusal=search.pod_refusal,
-                   stations_without_oml=tuple(sorted(search.without_oml)))
+                   stations_without_oml=tuple(sorted(search.without_oml)), pod_length_note=note)
+
+
+def _wants_longer_pod(search: _Search, best: BalancedDesign) -> bool:
+    """A flat pod whose best station does not balance, or, for a design the kit covers, builds no kit there."""
+    if search.min_pod.is_round:
+        return False
+    return not best.packing.is_balanced or (search.kit_eligible and best.packing.kit is None)
+
+
+def _does_better(found: Optional[BalancedDesign], best: BalancedDesign, kit_eligible: bool) -> bool:
+    """`found` balances where `best` does not, or builds the kit `best` lacks."""
+    if found is None or not found.packing.is_balanced:
+        return False
+    return not best.packing.is_balanced or (kit_eligible and best.packing.kit is None and found.packing.kit is not None)
+
+
+def _on_a_longer_pod(first: _Search, best: BalancedDesign,
+                     wing_station: float) -> tuple[BalancedDesign, _Search, int, Optional[str]]:
+    """The search run again on the pod `pod_length.longer_pod_m` asks for (POD_LENGTH_RETRIES: once): its design when
+    it does better, else `best`, with the note that says which; (best, its search, evaluations, note). Every
+    evaluation of both searches counts; a design of the second is numbered after the first's."""
+    asked = longer_pod_m(tuple(first.evaluated.values()), first.kit_pod)
+    total = len(first.evaluated)
+    if asked is None:
+        return best, first, total, None
+    length_m, reason = asked
+    logger.info("[Tool] build_aero_cad: %s; searching again", reason)
+    second = _Search(first.sizing, first.bom, first.analyse, first.settings, length_m=length_m)
+    _scan(second, wing_station)
+    found = second.result()
+    if _does_better(found, best, first.kit_eligible):
+        assert found is not None
+        return replace(found, iterations=total + found.iterations), second, total + len(second.evaluated), reason
+    kept = kept_note(best.layout.fuselage_length_m, length_m, reason, first.kit_eligible)
+    logger.warning("%s", kept)
+    return best, first, total + len(second.evaluated), kept
 
 
 def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: float, out_dir: Path,
@@ -395,4 +452,5 @@ def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: fl
     said = [text for text in (artifacts.kit_warning, refused) if text]
     return design.analysis.aero, artifacts.model_copy(update={"kit_warning": "; ".join(said) or None,
                                                               "stations_without_oml": design.stations_without_oml,
-                                                              "oml_fused_booms": design.analysis.fused_booms or None})
+                                                              "oml_fused_booms": design.analysis.fused_booms or None,
+                                                              "pod_length_note": design.pod_length_note})

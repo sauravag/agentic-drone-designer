@@ -234,6 +234,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                          f"enlarged pod differ from the sizing estimate).")
         if cad.stations_without_oml:
             notes.append(f"{stations_without_oml_text(cad.stations_without_oml)}.")
+        if cad.pod_length_note:
+            notes.append(f"Pod length: {cad.pod_length_note}")
         if cad.kit_warning:
             notes.append(f"Laser-cut kit: {cad.kit_warning}")
         fault = kit_fault(cad)
@@ -432,6 +434,7 @@ def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir:
     outcome: AeroCad = (closed, aero, cad)
     reruns, flag = 0, None
     unjudged: set[float] = set() if cad is None else set(cad.stations_without_oml)
+    lengthened: Optional[str] = None if cad is None else cad.pod_length_note  # the re-run starts on that pod
     while reruns < MAX_CAD_RERUNS and flag is None and cad_moved(outcome[0], outcome[2]):
         if rerun_skipped(outcome[0]):
             flag = CYCLE_SKIP_FLAG
@@ -442,6 +445,7 @@ def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir:
     update = {"cad_reruns": reruns, "cad_rerun_flag": flag}
     if cad is not None:  # the first CAD's unjudged stations shaped the re-run's sizing too
         update["stations_without_oml"] = tuple(sorted(unjudged | set(cad.stations_without_oml)))
+        update["pod_length_note"] = cad.pod_length_note or lengthened
     return closed, aero, None if cad is None else cad.model_copy(update=update)
 
 

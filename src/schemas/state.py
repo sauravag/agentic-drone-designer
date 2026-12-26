@@ -346,6 +346,9 @@ class CADArtifacts(_Frozen):
     stations_without_oml: tuple[float, ...] = ()
     # The booms OpenVSP could not trim into the OML, fused on by the CAD kernel instead; None: OpenVSP trimmed it all
     oml_fused_booms: Optional[str] = None
+    # The balance search lengthened the flat pod (and why), or kept it after a longer one did no better
+    # (`aero_cad.pod_length`); None when it tried none.
+    pod_length_note: Optional[str] = None
     # The connection table (electrical/connections.csv, written for every packed design with routed wiring, kit or
     # not) and the routed wiring mass the packer booked (ruling A2; sizing's estimate is SizingOutput's). None in
     # records saved before them and for designs without named avionics or a matched set.

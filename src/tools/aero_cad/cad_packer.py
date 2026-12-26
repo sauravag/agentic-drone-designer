@@ -117,6 +117,7 @@ class PackingResult:
     wiring: tuple[WireRun, ...] = ()  # the routed runs booked in `mass_items` (none: the estimate stays booked)
     as_built_ledger: Optional[Mapping[str, float]] = None  # `mass_items` under sizing's keys (None: shell model)
     capacity: Optional[CapacityRecord] = None  # the wing spar refusal that left it without a kit (Task 6g's gate)
+    kit_refusal: Optional[KitUnavailable] = None  # why there is no kit, as raised (`pod_length` reads its kind)
     camera: Optional[CameraFit] = None  # how far a camera outside a flat pod stands out
     tail_point: Optional[tuple[float, float]] = None  # what the gear keeps off the ground (`AircraftLayout.tail_point`)
 
@@ -179,6 +180,7 @@ class _Airframe:
     kit_items: tuple[mp.MassItem, ...] = ()  # the kit's own items (in `items`, without the residual gear)
     kit_entries: tuple[KitMassEntry, ...] = ()  # `kit_items` with what each was cut from (the ledger maps them)
     capacity: Optional[CapacityRecord] = None  # the wing spar refusal behind the shell fallback (Task 6g's gate)
+    kit_refusal: Optional[KitUnavailable] = None  # why the kit was refused (the shell model then stands in)
 
 
 def _shell_airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, oml: bd.Shape,
@@ -216,7 +218,9 @@ def _airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         warning = f"{NO_KIT_PREFIX}{exc}"
         expected: bool = not kit_eligible(sizing)
         logger.log(logging.INFO if expected else logging.WARNING, "%s - using the shell mass model", warning)
-        return replace(_shell_airframe(sizing, layout, airfoil, oml, warning), capacity=refusal_capacity(exc))
+        exc.__traceback__, exc.__context__ = None, None  # kept with the design, without the frames it was raised in
+        return replace(_shell_airframe(sizing, layout, airfoil, oml, warning), capacity=refusal_capacity(exc),
+                       kit_refusal=exc)
     except Exception as exc:  # noqa: BLE001 - geometry-kernel errors must not fail the run either
         warning = f"{NO_KIT_PREFIX}unexpected error building the kit ({type(exc).__name__}: {exc})"
         logger.exception("%s - using the shell mass model", warning)
@@ -564,7 +568,8 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         kit=_noted_kit(final.kit, clearance, camera_note(camera)), kit_warning=final.kit_warning,
         mass_items=mass_items, settings=settings,
         kit_items=final.kit_items, wiring=runs, pod=layout.pod,
-        as_built_ledger=_as_built_ledger(final, mass_items), capacity=final.capacity, camera=camera,
+        as_built_ledger=_as_built_ledger(final, mass_items), capacity=final.capacity, kit_refusal=final.kit_refusal,
+        camera=camera,
         tail_point=layout.tail_point,
     )
     result = with_balance_note(result, layout.wing.x_le_root_m, layout.wing.mac_m)
