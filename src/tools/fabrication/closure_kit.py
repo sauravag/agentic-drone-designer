@@ -28,7 +28,8 @@ from src.tools.fabrication.build_kit import boom_tip_mass, build_kit
 from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.fabrication.kit_gate import (PodRefusal, default_station_kit, default_station_layout,
                                             default_station_parts, not_ready)
-from src.tools.fabrication.kit_pod import KitPod, kit_pod, pod_before_kit, refusal_kind
+from src.tools.fabrication.kit_pod import (POD_DIAMETER_TOLERANCE_M, KitPod, flat_width_cap_m, kit_pod,
+                                          pod_before_kit, refusal_kind)
 from src.tools.fabrication.slider_fit import fits_kit, seat_low
 from src.tools.fabrication.tail_boom import tail_boom_loads
 from src.tools.sizing.layouts import PusherBoomClearanceError
@@ -83,6 +84,7 @@ class ClosureKit:
     note: Optional[str] = None  # what the kit was weighed without (NO_BAY_NOTE)
     hold: Optional[TubeHold] = None  # the tube the closure chose, and on what (None: none was chosen)
     is_held: bool = False  # the tube was held from an earlier pass, not chosen afresh
+    search_cap_m: Optional[float] = None  # the width cap of the last pod search behind this kit (None: none ran)
 
 
 def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, parts: Sequence[PlacedComponent],
@@ -226,34 +228,43 @@ def _on_its_own_tube(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricati
 
 def flat_closure_kit(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
                      anchor_m: Optional[float], hold: Optional[TubeHold] = None,
-                     refused_before: Optional[str] = None) -> ClosureKit:
+                     refused_before: Optional[str] = None, cap_before_m: Optional[float] = None) -> ClosureKit:
     """The kit on the pod that passes the search's cheap checks, when it is ready there; else the whole search. `hold`:
     the tube an earlier pass of the closure chose, kept while it holds (`TubeHold`, `_chosen`). `refused_before`: why
-    the previous pass's kit was not ready after its search; a kit refused here for the same check (`refusal_kind`) is
-    booked as it is, not ready, without searching again (Task 13e fix round 2: the search cures it no better now)."""
+    the previous pass's kit was not ready after its search, whose width cap was `cap_before_m`; a kit refused here for
+    the same check (`refusal_kind`) is booked as it is, not ready, without searching again (Task 13e fix round 2: the
+    search cures it no better now), unless this pass's search may reach a wider pod (review minor 1 of Task 13e)."""
     quick = pod_before_kit(sizing, bom, settings, anchor_m)
     if quick.refusal is not None:
         return _refused(quick, "")
     try:
         choice, note, chose, is_held = _choice(sizing, bom, quick.pod, settings, hold)
         refused = not_ready(choice.kit)
-        if refused is None or _searched_before(refused, refused_before):
-            return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit, None if refused is None else refused.text,
-                              note=note, hold=chose, is_held=is_held)
+        if refused is None or _searched_before(refused, refused_before, cap_before_m,
+                                               lambda: flat_width_cap_m(sizing, bom, settings, anchor_m)):
+            text = None if refused is None else refused.text
+            return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit, text, note=note, hold=chose,
+                              is_held=is_held, search_cap_m=None if refused is None else cap_before_m)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         logger.info("the closure's kit is not ready on the contents' own pod: %s", exc)
     return _searched(sizing, bom, settings, anchor_m, hold)
 
 
-def _searched_before(refused: PodRefusal, refused_before: Optional[str]) -> bool:
-    return refused_before is not None and refusal_kind(refused.text) == refusal_kind(refused_before)
+def _searched_before(refused: PodRefusal, refused_before: Optional[str], cap_before_m: Optional[float],
+                     cap_now_m: Callable[[], float]) -> bool:
+    """The last search refused the kit for the same check, and this pass's search could widen the pod no further
+    (its width cap within POD_DIAMETER_TOLERANCE_M of the last one's)."""
+    if refused_before is None or cap_before_m is None or refusal_kind(refused.text) != refusal_kind(refused_before):
+        return False
+    return cap_now_m() <= cap_before_m + POD_DIAMETER_TOLERANCE_M
 
 
 def _searched(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
               anchor_m: Optional[float], hold: Optional[TubeHold]) -> ClosureKit:
     found = kit_pod(sizing, bom, settings, anchor_m=anchor_m)
+    cap_m = flat_width_cap_m(sizing, bom, settings, anchor_m)
     if found.refusal is not None and not found.refusal.of_whole_kit:
-        return _refused(found, "")
+        return dataclasses.replace(_refused(found, ""), search_cap_m=cap_m)
     try:
         choice, note, chose, is_held = _choice(sizing, bom, found.pod, settings, hold)
         if found.refusal is not None and _tube_m(choice.tube) != sizing.tail_boom_tube_m:
@@ -262,11 +273,12 @@ def _searched(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSetti
             if found.refusal is None:
                 choice, note, chose, is_held = _choice(sizing, bom, found.pod, settings, hold)
     except TailBoomRefusal as exc:  # every tube is too weak: the kit is cut with the one it has, and is not ready
-        return _on_its_own_tube(sizing, bom, settings, found, str(exc))
+        return dataclasses.replace(_on_its_own_tube(sizing, bom, settings, found, str(exc)), search_cap_m=cap_m)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
-        return _refused(found, str(exc))
+        return dataclasses.replace(_refused(found, str(exc)), search_cap_m=cap_m)
     fault: Optional[PodRefusal] = found.refusal or not_ready(choice.kit)
-    built = ClosureKit(found.pod, found.joint, choice.tube, choice.kit, note=note, hold=chose, is_held=is_held)
+    built = ClosureKit(found.pod, found.joint, choice.tube, choice.kit, note=note, hold=chose, is_held=is_held,
+                       search_cap_m=cap_m)
     return built if fault is None else dataclasses.replace(built, refusal=fault.text)
 
 

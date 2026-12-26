@@ -63,9 +63,10 @@ def test_a_mount_fault_beside_a_stuck_part_stops_the_width_search() -> None:
     assert cured_by([AccessFault("no opening over the bolt", None)], None) is None
 
 
-def _quick(monkeypatch, refusal: PodRefusal) -> list[str]:
+def _quick(monkeypatch, refusal: PodRefusal, cap_m: float = 0.15) -> list[str]:
     searched: list[str] = []
     monkeypatch.setattr(closure_kit, "pod_before_kit", lambda *a: KitPod(SimpleNamespace()))
+    monkeypatch.setattr(closure_kit, "flat_width_cap_m", lambda *a: cap_m)
     monkeypatch.setattr(closure_kit, "_choice", lambda *a: (SimpleNamespace(kit="the kit", tube="the tube"), None,
                                                            None, False))
     monkeypatch.setattr(closure_kit, "not_ready", lambda kit: refusal)
@@ -79,12 +80,37 @@ def test_a_fault_the_last_pass_could_not_cure_is_not_searched_again(monkeypatch)
     searched = _quick(monkeypatch, PodRefusal(now, "width"))
     # Act
     found = closure_kit.flat_closure_kit(None, None, FabricationSettings(), 0.1, None,
-                                         refused_before=f"{REACH_FAULT} 11.4 mm")
-    # Assert: no search; the kit is booked, not ready, with its reason
-    assert searched == [] and found.kit == "the kit" and found.refusal == now
+                                         refused_before=f"{REACH_FAULT} 11.4 mm", cap_before_m=0.15)
+    # Assert: no search; the kit is booked, not ready, with its reason, and the last search's cap carried on
+    assert searched == [] and found.kit == "the kit" and found.refusal == now and found.search_cap_m == 0.15
 
 
 def test_another_fault_is_searched(monkeypatch) -> None:
     searched = _quick(monkeypatch, PodRefusal(f"{REACH_FAULT} 12.0 mm", "width"))
-    found = closure_kit.flat_closure_kit(None, None, FabricationSettings(), 0.1, None, refused_before=ORDER_FAULT)
+    found = closure_kit.flat_closure_kit(None, None, FabricationSettings(), 0.1, None, refused_before=ORDER_FAULT,
+                                         cap_before_m=0.15)
+    assert searched == ["searched"] and found == "the search's"
+
+
+def test_the_same_fault_is_searched_again_where_this_passs_width_cap_is_larger(monkeypatch) -> None:
+    # Arrange: the same check refuses, but this pass's search may widen the pod further than the last one could
+    searched = _quick(monkeypatch, PodRefusal(f"{REACH_FAULT} 12.0 mm", "width"), cap_m=0.16)
+    # Act
+    found = closure_kit.flat_closure_kit(None, None, FabricationSettings(), 0.1, None,
+                                         refused_before=f"{REACH_FAULT} 11.4 mm", cap_before_m=0.15)
+    # Assert: searched again (a cap 10 mm larger is past POD_DIAMETER_TOLERANCE_M)
+    assert searched == ["searched"] and found == "the search's"
+
+
+def test_the_same_fault_within_the_tolerance_of_the_last_cap_is_not_searched_again(monkeypatch) -> None:
+    searched = _quick(monkeypatch, PodRefusal(f"{REACH_FAULT} 12.0 mm", "width"), cap_m=0.1503)
+    found = closure_kit.flat_closure_kit(None, None, FabricationSettings(), 0.1, None,
+                                         refused_before=f"{REACH_FAULT} 11.4 mm", cap_before_m=0.15)
+    assert searched == [] and found.refusal == f"{REACH_FAULT} 12.0 mm"
+
+
+def test_a_fault_with_no_cap_on_record_is_searched_again(monkeypatch) -> None:
+    searched = _quick(monkeypatch, PodRefusal(f"{REACH_FAULT} 12.0 mm", "width"))
+    found = closure_kit.flat_closure_kit(None, None, FabricationSettings(), 0.1, None,
+                                         refused_before=f"{REACH_FAULT} 11.4 mm", cap_before_m=None)
     assert searched == ["searched"] and found == "the search's"

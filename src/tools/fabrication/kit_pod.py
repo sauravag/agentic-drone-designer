@@ -375,12 +375,26 @@ def _cured(design: _FlatDesign, pod: PodShape, asked: tuple[float, float], check
     return None if needed_m is None or needed_m > cap_m else sizes(needed_m)
 
 
+def _width_cap_m(design: _FlatDesign, anchor_m: Optional[float], pod: PodShape) -> float:
+    """The widest pod the search of `design` may reach from `pod`: MAX_POD_GROWTH x max(the contents' width, `anchor_m`
+    or the pod's own width)."""
+    contents_m = pod_for(components.pod_contents(design.sizing, design.bom), True).width_m
+    return MAX_POD_GROWTH * max(contents_m, anchor_m or pod.width_m)
+
+
+def flat_width_cap_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
+                     anchor_m: Optional[float]) -> float:
+    """The width cap of a flat pod's search (`_smallest_flat_pod`) for this design: a pass whose cap is larger may cure
+    a refusal that the last pass's search could not (`closure_kit.flat_closure_kit`)."""
+    design = _FlatDesign(sizing, bom, settings, True)
+    return _width_cap_m(design, anchor_m, design.pod_at())
+
+
 def _smallest_flat_pod(design: _FlatDesign, anchor_m: Optional[float],
                        checks: Sequence[_Check]) -> tuple[PodShape, Optional[PodRefusal]]:
     """The search of a flat pod (module docstring), and what still refuses the pod it ends on."""
     asked, pod = (0.0, 0.0), design.pod_at()
-    contents_m = pod_for(components.pod_contents(design.sizing, design.bom), True).width_m
-    caps = MAX_POD_GROWTH * max(contents_m, anchor_m or pod.width_m), MAX_POD_GROWTH * pod.height_m
+    caps = _width_cap_m(design, anchor_m, pod), MAX_POD_GROWTH * pod.height_m
     found, cures = _first_refusal(design, pod, checks), 0
     while found is not None:
         following = _cured(design, pod, asked, *found, caps) if cures < MAX_CURES else None

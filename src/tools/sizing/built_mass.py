@@ -47,6 +47,8 @@ class BuiltMass:
     # Why a flat closure's kit was not ready after its pod search (None: it was ready), which the next pass does not
     # search again for (`closure_kit.flat_closure_kit`).
     kit_refusal: Optional[str] = field(default=None, compare=False)
+    # The width cap of the pod search behind that refusal: a pass whose search may reach wider searches again.
+    kit_search_cap_m: Optional[float] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.items) - set(BUILT_KEYS))
