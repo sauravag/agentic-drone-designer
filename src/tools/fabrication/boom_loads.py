@@ -28,6 +28,7 @@ from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR
 from src.tools.fabrication.nose_loads import MotorLoads, motor_loads, nose_loads
 from src.tools.fabrication.tail_boom import tail_boom_loads, tail_boom_push_n, tail_panel_count
 from src.tools.sizing.layouts import layout_spec
+from src.tools.fabrication.tail_skid import SKID_LOAD_BASIS, tail_skid as skid_of
 from src.tools.gear import LEG_GIVE_M, GearGeometry, GearInputs, PropellerDisc, landing_gear
 from src.units import G0
 
@@ -35,13 +36,7 @@ TAIL: Final[str] = "the tail's greatest load"
 SLAP: Final[str] = "the nose slapping down"
 MAIN_WHEELS: Final[str] = "a landing on the main wheels"
 SKID: Final[str] = "a tail-first touch on the tail skid"
-SKID_BASIS: Final[str] = (
-    "Task 13f fix round 1: 14 CFR 23.481(a)(2), 1-1-11 edition (read 2026-12-26, govinfo.gov), takes a nose-wheel "
-    "aircraft's tail-down landing at 'a stalling attitude, or the maximum angle allowing ground clearance by each part "
-    "of the airplane, whichever is less'; a wear strip under the end of the boom, the tail skid, takes a touch past "
-    "that. Its load: 23.497(a)'s pattern for a tail wheel, 'the limit ground reaction obtained in the tail down "
-    "landing condition ... up and aft through the axle at 45 degrees', with that reaction taken as one main wheel's "
-    "limit in the landing (a stand-in: no tail-down reaction is worked out)")
+SKID_BASIS: Final[str] = SKID_LOAD_BASIS
 STRIKE: Final[str] = "nose-up on the main wheels"
 HANDLING_PUSH_N: Final[float] = 40.0
 HANDLING_BASIS: Final[str] = (
@@ -151,8 +146,8 @@ def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Seq
     mains = [c for c in gear.contacts if not c.steerable]
     found = [case(MAIN_WHEELS, LANDING_LOAD_FACTOR_FLOOR * whole.mass_kg * G0, mains[0].x_m)] if mains else []
     if gear.main_leaf is not None and layout.tail_boom is not None:  # SKID_BASIS
-        each = math.sqrt(0.5) * gear.main_leaf.peak_n
-        found += [BoomCase(SKID, each, each * (layout.tail_boom.x_end_m - at_m), 0.0, each)]
+        skid = skid_of(whole.mass_kg, inertia, layout.tail_boom.x_end_m - x_cg)
+        found += [BoomCase(SKID, skid.push_n, skid.push_n * (layout.tail_boom.x_end_m - at_m), 0.0, skid.along_n)]
     if mains and layout.pod.has_blunt_nose:
         loads = nose_loads(sizing, layout, components, settings, masses)
         if loads.leg is not None and loads.spring is not None:

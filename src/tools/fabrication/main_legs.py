@@ -17,9 +17,11 @@ from src.tools.fabrication.boom_loads import gear_of
 from src.tools.fabrication.kit import BoughtPart, Kit
 from src.tools.fabrication.kit_mass import kit_mass_items
 from src.tools.fabrication.side_plate_tabs import TabCheck
+from src.tools.fabrication.tail_skid import SKID_GROOVE_M, TailSkid, skid_rows, tail_skid
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.sizing.layouts import layout_spec
-from src.tools.gear import NOSE_LEG_TRAVEL_M, ROLL_CLEAR_DEG, GearGeometry, main_static_n
+from src.tools.gear import (NOSE_LEG_TRAVEL_M, ROLL_CLEAR_DEG, TAXI_TURN_SHARE, GearGeometry, main_static_n,
+                            overturn_deg, taxi_turn_g, tipping_side_g)
 from src.units import MM_PER_M
 
 LABEL: Final[str] = "main legs"
@@ -29,18 +31,17 @@ VTAIL_PROP_NOTE: Final[str] = (
     "Propeller: on this V-tail it is a folding propeller, and in a landing it may touch the ground and break: the "
     "propeller is a consumable, so keep the two spares on the parts list. At take-off it is running and must not "
     "touch: do not rotate further than the sheet says")
-SKID_KG: Final[float] = 0.002  # stand-in: a strip of the kit's plywood, 40 x 10 x 3 mm, and its glue
-SKID_SIZE_M: Final[tuple[float, float, float]] = (0.040, 0.010, 0.003)
+SPARE_LEAF_LABEL: Final[str] = "spare leaf"
+SKID_BLOCK_KG: Final[float] = 0.003  # stand-in: the plywood block under the boom's end, 60 x 12 x 6 mm, and its glue
 CAMERA_DOWN: Final[str] = "the camera's underside in a landing, the main legs at their give and the nose leg all in"
 ROLLED: Final[str] = "the wing tip, rolled 5 degrees with the main legs at their give"
 
 
-def _cg_m(kit: Kit, components: Sequence[PlacedComponent], settings: FabricationSettings) -> tuple[float, float]:
-    """(station, height) of the packed aircraft's centre of gravity."""
+def _whole(kit: Kit, components: Sequence[PlacedComponent], settings: FabricationSettings) -> mp.MassProperties:
+    """The packed aircraft's mass, centre of gravity and inertia."""
     items = [*kit_mass_items(kit, settings),
              *(mp.box_item(c.name, c.mass_kg, c.center_m, c.size_m) for c in components if c.mass_kg > 0.0)]
-    cg = mp.combine([i for i in items if i.mass_kg > 0.0]).cg_m
-    return cg[0], cg[2]
+    return mp.combine([i for i in items if i.mass_kg > 0.0])
 
 
 def _camera_drop_ratio(gear: GearGeometry, camera: Optional[PlacedComponent]) -> Optional[float]:
@@ -98,15 +99,20 @@ def _words(leaf: ml.MainLeaf, mtow_kg: float, pod_width_m: float) -> str:
             "Booked with the landing gear")
 
 
-def _note(leaf: ml.MainLeaf, gear: GearGeometry) -> str:
+def _note(leaf: ml.MainLeaf, gear: GearGeometry, skid: Optional[TailSkid], angle_deg: float) -> str:
+    skid_words = "" if skid is None else (
+        f"The tail skid is a {skid.wire_m * MM_PER_M:.1f} mm music wire trailing behind the boom's end: a landing too "
+        f"far nose-up touches on it and it springs up about {skid.give_m * MM_PER_M:.0f} mm. ")
     return (f"Main legs: each leaf is the spring. Glue its strips side by side with epoxy, clamp its root in the "
             "cross-beam's slot with epoxy, and glue the beam inside the belly to both of the pod's sides; the leaves "
             "leave the pod through slots at its lower corners. Turn each so its width runs along the flight and its "
             f"{leaf.thick_m * MM_PER_M:.2f} mm edge faces forward. In a firm landing each wheel goes up about "
             f"{gear.main_give_m * MM_PER_M:.0f} mm and comes back; standing, about {leaf.sag_m * MM_PER_M:.0f} mm. "
-            "Glue a strip of the kit's plywood under the end of the tail boom as a tail skid: a landing too far "
-            "nose-up touches on it. If a leaf is cracked, frayed or stays bent, replace it. Not checked: "
-            + "; ".join(ml.MOUNT_NOT_CHECKED))
+            + skid_words + "A carbon leaf does not bend and stay bent: it snaps. If one is cracked or frayed, fit the "
+            "spare leaf on the parts list. Taxiing: the aircraft tips over sideways at about "
+            f"{tipping_side_g(angle_deg):.2f} g in a turn; keep autonomous taxi turns under "
+            f"{taxi_turn_g(angle_deg):.2f} "
+            f"g ({TAXI_TURN_SHARE:.0%} of it, a stand-in). Not checked: " + "; ".join(ml.MOUNT_NOT_CHECKED))
 
 
 def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
@@ -115,14 +121,19 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
     note; any other kit as it is."""
     if layout.pod.is_round or sizing.launch_method != "runway":
         return kit
-    x_cg, z_cg = _cg_m(kit, components, settings)
+    whole = _whole(kit, components, settings)
+    x_cg, z_cg = whole.cg_m[0], whole.cg_m[2]
     gear = gear_of(sizing, layout, x_cg, z_cg)
     leaf = gear.main_leaf
     if leaf is None:
         return dataclasses.replace(kit, main_legs=MountReport((), (
             "Do not build or fly this kit: " + ("; ".join(gear.faults) or "its main legs could not be sized"),)))
     camera = next((c for c in components if c.name == PAYLOAD_NAME), None)
+    boom = layout.tail_boom
+    skid = None if boom is None else tail_skid(whole.mass_kg, float(whole.inertia_kgm2[1][1]), boom.x_end_m - x_cg)
     found = main_leg_checks(gear, sizing, layout, x_cg, camera, settings)
+    found += () if skid is None or boom is None else tuple(
+        TabCheck(*row) for row in skid_rows(skid, boom.diameter_m, settings.safety_factor))
     failing = sorted((c for c in found if c.ratio > 1.0), key=lambda c: -c.ratio)
     faults = [f"Do not build or fly this kit: {fault}" for fault in gear.faults]
     faults += [("Do not build or fly this kit: its main legs are too weak or too near the ground: " + "; ".join(
@@ -132,12 +143,18 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
                         (leaf.wide_m, 2.0 * abs(main.y_m), gear.leg_height_m),
                         _words(leaf, sizing.mtow_kg, layout.pod.width_m))
     extras = [bought]
-    boom = layout.tail_boom
-    if boom is not None:  # `boom_loads.SKID_BASIS`
-        under = (boom.x_end_m - 0.5 * SKID_SIZE_M[0], 0.0, boom.z_m - 0.5 * boom.diameter_m - 0.5 * SKID_SIZE_M[2])
-        extras += [BoughtPart(SKID_LABEL, SKID_KG, under, SKID_SIZE_M,
-                              "tail skid: a strip of the kit's 3 mm plywood, 40 x 10 mm, glued under the boom's end")]
-    notes = [_note(leaf, gear)]
+    if boom is not None and skid is not None:  # `tail_skid.SKID_LOAD_BASIS`
+        size = (skid.long_m + SKID_GROOVE_M, skid.wire_m, skid.wire_m)
+        under = (boom.x_end_m, 0.0, boom.z_m - 0.5 * boom.diameter_m - skid.wire_m)
+        extras += [BoughtPart(SKID_LABEL, skid.mass_kg + SKID_BLOCK_KG, under, size, (
+            f"tail skid: {skid.wire_m * MM_PER_M:.1f} mm music wire, "
+            f"{(skid.long_m + SKID_GROOVE_M) * MM_PER_M:.0f} mm, "
+            f"its first {SKID_GROOVE_M * MM_PER_M:.0f} mm epoxied in a groove of a block of the kit's plywood glued "
+            f"under the boom's end, the rest trailing straight back, {skid.long_m * MM_PER_M:.0f} mm"))]
+    angle = overturn_deg(gear.contacts, x_cg, gear.leg_height_m + z_cg)  # `gear._cg_height_m`
+    notes = [_note(leaf, gear, skid, angle)]
+    extras += [BoughtPart(SPARE_LEAF_LABEL, 0.0, (main.x_m, 0.0, 0.0), (0.0, 0.0, 0.0),
+                          "spare leaf: one more of the main legs' leaves, its strips glued as the others")]
     if layout_spec(sizing.airframe_layout).tail in ("v", "inverted_v"):  # `propulsion_loop.VTAIL_FOLDING_BASIS`
         extras += [BoughtPart(SPARES_LABEL, 0.0, (layout.propeller.x_m, 0.0, layout.propeller.z_m), (0.0, 0.0, 0.0),
                               "spare propellers: two more of the folding propeller on this list")]

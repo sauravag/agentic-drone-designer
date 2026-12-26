@@ -106,7 +106,7 @@ def test_the_overturn_reads_the_packed_cg_where_it_is_known() -> None:
     low, high = landing_gear(_inputs(z_cg=-0.006)), landing_gear(_inputs(z_cg=0.03))
     track = lambda gear: max(abs(c.y_m) for c in gear.contacts if not c.steerable)  # noqa: E731
     assert track(low) <= track(high)
-    assert "packed" in g.CG_HEIGHT_BASIS and "primary" in g.OVERTURN_BASIS
+    assert "packed" in g.CG_HEIGHT_BASIS and "foremost" in g.OVERTURN_BASIS
 
 
 def test_without_a_mass_or_a_runway_the_gear_is_as_before() -> None:
@@ -137,15 +137,15 @@ def test_the_leaves_drag_is_the_edge_bound_and_both_faces_friction() -> None:
     assert "bound" in ml.EDGE_BASIS and "TN 3038" in ml.EDGE_BASIS
 
 
-def test_a_pusher_with_tall_legs_overturns_and_says_so() -> None:
-    """g1_vtail: its pusher at the boom's end needs a tall gear; it overturns past 55 degrees at the capped track."""
+def test_a_pusher_with_tall_legs_stands_within_the_overturn_limit() -> None:
+    """g1_vtail: its pusher at the boom's end needs a tall gear; within R3's 61.6 degrees it does not overturn."""
     gear = landing_gear(_vtail())
-    assert gear.main_leaf is not None and any("overturns sideways" in f for f in gear.faults)
+    assert gear.main_leaf is not None and gear.faults == ()
 
 
 def test_the_tail_skid_takes_a_tail_first_touch_on_the_boom() -> None:
     from src.tools.fabrication import boom_loads
-    assert "23.497(a)" in boom_loads.SKID_BASIS and "23.481(a)(2)" in boom_loads.SKID_BASIS
+    assert "23.497(c)" in boom_loads.SKID_BASIS and "23.481(a)(2)" in boom_loads.SKID_BASIS
     assert boom_loads.SKID == "a tail-first touch on the tail skid"
 
 
@@ -163,5 +163,10 @@ def test_the_kit_reports_the_main_legs_and_lists_them() -> None:
             "the wing tip, rolled 5 degrees with the main legs at their give"} <= names
     bought = next(e for e in kit.extras if e.label == "main legs")
     assert bought.mass_kg == 0.0 and "Rock West" in bought.words and "no bend" in bought.words
-    assert any(e.label == "tail skid" for e in kit.extras)
-    assert any(n.startswith("Main legs: each leaf is the spring") and "Not checked" in n for n in kit.notes)
+    skid = next(e for e in kit.extras if e.label == "tail skid")
+    assert "music wire" in skid.words and skid.mass_kg > 0.003
+    assert {"the tail skid's wire bent", "the tail skid's wire pressed in its block",
+            "glue of the tail skid's block to the boom"} <= names
+    assert any(e.label == "spare leaf" for e in kit.extras)
+    note = next(n for n in kit.notes if n.startswith("Main legs: each leaf is the spring"))
+    assert "Not checked" in note and "snaps" in note and "taxi turns under" in note and "a stone" in note
