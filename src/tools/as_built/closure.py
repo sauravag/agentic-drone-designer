@@ -196,7 +196,8 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
     contents' is kept from pass to pass (`sized_on`): it follows the joint and the avionics, not the battery, so sizing
     can choose the battery's box by it. A width that the kit added is not handed on: a wider pod is heavier, asks the kit
     for more, and the two would climb together."""
-    found = flat_closure_kit(sizing, bom, settings, anchor_m, None if sized_on is None else sized_on.tube_hold)
+    found = flat_closure_kit(sizing, bom, settings, anchor_m, None if sized_on is None else sized_on.tube_hold,
+                             None if sized_on is None else sized_on.kit_refusal)
     if found.kit is None or found.tube is None:
         return None, found.refusal or "no kit was built"
     gear_kg = sizing.empty_mass_breakdown["landing_gear"]  # sized on a kit: the main legs already (`_with_built`)
@@ -206,7 +207,7 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
     least_m = found.pod.height_m if has_grown else 0.0 if sized_on is None else sized_on.least_pod_height_m
     return BuiltMass(ledger, found.pod, anchor_m, wing_joint=found.joint, least_pod_height_m=least_m,
                      tail_boom_tube_m=(found.tube.od_m, found.tube.id_m), kit_note=found.note, tube_hold=found.hold,
-                     is_held=found.is_held), found.refusal
+                     is_held=found.is_held, kit_refusal=found.refusal), found.refusal
 
 
 def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],

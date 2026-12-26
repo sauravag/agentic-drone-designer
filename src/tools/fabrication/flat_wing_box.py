@@ -9,7 +9,7 @@ import dataclasses
 import logging
 import re
 from dataclasses import dataclass
-from typing import Final, Sequence
+from typing import Final, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
@@ -169,6 +169,16 @@ def _load_test_notes(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geomet
     return load_test_notes(load_test(loads, kit.spar, layout, geometry, chosen.cases, held, chosen.wings_kg), blocks)
 
 
+def cured_by(stuck: Sequence[str], mount_reason: Optional[str]) -> Optional[str]:
+    """The side of the pod that may cure what is stuck (`TabReport.cured_by`): "width" when every stuck part may get
+    room in a wider pod; None when one of them cannot (an arrangement fault: `AccessFault.grows` None) or a mount is
+    wrong, e.g. the nose leg's clamp against the firewall: no pod gives a part the mount it lacks (`kit_gate.not_ready`),
+    so searching wider pods for it only builds the same refused kit again (Task 13e fix round 2)."""
+    if mount_reason or any(getattr(fault, "grows", "width") is None for fault in stuck):
+        return None
+    return "width"
+
+
 def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],
              loads: PlateLoads, settings: FabricationSettings) -> tuple[TabReport, TabGeometry, tuple[str, ...]]:
     """Every check once more, on the kit's own parts, whether they can be put together, whether the finished pod
@@ -197,8 +207,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
               *(kit.landing.faults if kit.landing is not None else ())]
     mount_reason = ". ".join(reason for reason in mounts if reason) or None
     faults += [mount_reason] if mount_reason else []
-    cured_by = None if any(getattr(fault, "grows", "width") is None for fault in stuck) else "width"
-    report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None, mount_reason, cured_by)
+    report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None, mount_reason, cured_by(stuck, mount_reason))
     return report, geometry, (joint_assembly.order_note(moves),
                               *_load_test_notes(kit, layout, chosen, geometry, mount, loads, settings, components))
 

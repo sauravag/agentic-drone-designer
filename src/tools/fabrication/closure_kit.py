@@ -28,7 +28,7 @@ from src.tools.fabrication.build_kit import boom_tip_mass, build_kit
 from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.fabrication.kit_gate import (PodRefusal, default_station_kit, default_station_layout,
                                             default_station_parts, not_ready)
-from src.tools.fabrication.kit_pod import KitPod, kit_pod, pod_before_kit
+from src.tools.fabrication.kit_pod import KitPod, kit_pod, pod_before_kit, refusal_kind
 from src.tools.fabrication.slider_fit import fits_kit, seat_low
 from src.tools.fabrication.tail_boom import tail_boom_loads
 from src.tools.sizing.layouts import PusherBoomClearanceError
@@ -225,19 +225,28 @@ def _on_its_own_tube(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricati
 
 
 def flat_closure_kit(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
-                     anchor_m: Optional[float], hold: Optional[TubeHold] = None) -> ClosureKit:
+                     anchor_m: Optional[float], hold: Optional[TubeHold] = None,
+                     refused_before: Optional[str] = None) -> ClosureKit:
     """The kit on the pod that passes the search's cheap checks, when it is ready there; else the whole search. `hold`:
-    the tube an earlier pass of the closure chose, kept while it holds (`TubeHold`, `_chosen`)."""
+    the tube an earlier pass of the closure chose, kept while it holds (`TubeHold`, `_chosen`). `refused_before`: why
+    the previous pass's kit was not ready after its search; a kit refused here for the same check (`refusal_kind`) is
+    booked as it is, not ready, without searching again (Task 13e fix round 2: the search cures it no better now)."""
     quick = pod_before_kit(sizing, bom, settings, anchor_m)
     if quick.refusal is not None:
         return _refused(quick, "")
     try:
         choice, note, chose, is_held = _choice(sizing, bom, quick.pod, settings, hold)
-        if not_ready(choice.kit) is None:
-            return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit, note=note, hold=chose, is_held=is_held)
+        refused = not_ready(choice.kit)
+        if refused is None or _searched_before(refused, refused_before):
+            return ClosureKit(quick.pod, quick.joint, choice.tube, choice.kit, None if refused is None else refused.text,
+                              note=note, hold=chose, is_held=is_held)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         logger.info("the closure's kit is not ready on the contents' own pod: %s", exc)
     return _searched(sizing, bom, settings, anchor_m, hold)
+
+
+def _searched_before(refused: PodRefusal, refused_before: Optional[str]) -> bool:
+    return refused_before is not None and refusal_kind(refused.text) == refusal_kind(refused_before)
 
 
 def _searched(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,

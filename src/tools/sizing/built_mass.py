@@ -44,6 +44,9 @@ class BuiltMass:
     # and whether this kit kept it rather than choosing afresh (the closure then checks the state it settles on).
     tube_hold: Optional[object] = field(default=None, compare=False)
     is_held: bool = field(default=False, compare=False)
+    # Why a flat closure's kit was not ready after its pod search (None: it was ready), which the next pass does not
+    # search again for (`closure_kit.flat_closure_kit`).
+    kit_refusal: Optional[str] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.items) - set(BUILT_KEYS))

@@ -24,7 +24,7 @@ from src.tools.fabrication.belly_backing import BOARD_PREFIX, CORNER_PREFIX, PAN
 from src.tools.fabrication.cover_doublers import PREFIXES as COVER_PREFIXES
 from src.tools.fabrication.flat_box import CLEAT_PREFIXES, FORE_SHEET_LABELS
 from src.tools.fabrication.formers import Mount
-from src.tools.fabrication.joint_access import SIDE_NAMES
+from src.tools.fabrication.joint_access import SIDE_NAMES, AccessFault
 from src.tools.fabrication.joint_scene import CLASH_M3, Scene, common_m3, may_clash, scaled, way_in
 from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt
 from src.tools.fabrication.motor_mount import crutch_gap_m
@@ -258,7 +258,7 @@ def order_note(moves: Sequence[Move]) -> str:
 def blocked(moves: Sequence[Move], scene: Scene, tubes: Sequence[TubePart],
             components: Sequence[PlacedComponent]) -> tuple[str, ...]:
     """A sentence for each part that cannot get to its place in this order, or whose place is taken; none when all
-    can."""
+    can. Each is an arrangement fault (`AccessFault` cured by no pod): a wider pod leaves the parts where they are."""
     bench: list[str] = []
     in_pod: list[str] = []
     faults: list[str] = []
@@ -273,12 +273,12 @@ def blocked(moves: Sequence[Move], scene: Scene, tubes: Sequence[TubePart],
             hits = ((label, scene.in_the_way(label, by, others)) for label in move.labels)
             found = next(((label, other) for label, other in hits if other is not None), None)
             if found is not None:
-                faults.append(f"{found[0]} cannot get to its place: {found[1]} is in the way")
+                faults.append(AccessFault(f"{found[0]} cannot get to its place: {found[1]} is in the way", None))
                 break
         there += [label for label in move.labels if label not in there]
     wing = tuple(t.label for t in tubes if t.label.startswith(("SP-", "PN-")))
     inside = [(c.name, c.solid()) for c in components if c.is_internal]
     inside = [(name, item, item.bounding_box()) for name, item in inside]
-    return (*faults, *(f"{label} runs into the {name}" for label in wing for solid, box in scene.solids[label]
+    return (*faults, *(AccessFault(f"{label} runs into the {name}", None) for label in wing for solid, box in scene.solids[label]
                        for name, item, item_box in inside
                        if may_clash(box, item_box) and common_m3(solid, item) > CLASH_M3))
