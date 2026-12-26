@@ -369,7 +369,11 @@ def test_refine_stops_when_the_jump_midpoint_cannot_be_packed() -> None:
     for station in (0.40, 0.45):
         search.evaluate(station)
     build._refine(search, is_final=True)  # must return (no endless re-evaluation of the cached midpoint)
-    assert not search.done and len(search.evaluated) == 3
+    # Task 13b: beside a midpoint with no slot the search halves again towards the end nearer the target, at most
+    # MAX_JUMP_BISECTIONS times and no narrower than JUMP_MIN_WIDTH: 0.425, 0.4125 and one more, then it stops
+    tried = sorted(s for s in search.evaluated if s not in (0.40, 0.45))
+    assert not search.done and len(tried) == build.MAX_JUMP_BISECTIONS and tried[-1] == 0.425
+    assert all(search.evaluated[s] is None for s in tried)
 
 
 class _JumpWithoutBalancedSide(_FakeSearch):
