@@ -316,3 +316,23 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
   `needs_folding_prop` / `needs_folding_cruise_propeller`; that merge must also drop their wheeled-V-tail code (the
   pusher's take-off propeller clearance in `gear.py`, the runway clause of `needs_folding_prop`, `VTAIL_PROP_NOTE` /
   `SPARES_LABEL`, `tests/test_vtail_folding.py`).
+
+### Task 13g fix round 1 (2026-12-27)
+
+- **Ruling on the launch:** for a V-tail pusher, `launch_method` auto resolves to a hand launch on a fixed-wing, a
+  runway beside it or not (`topology.resolved_launch_method`), and the run says so (`topology.VTAIL_AUTO_HAND_NOTE`:
+  "... if it is too heavy to throw, choose VTOL or the tractor layout"). Only a stated runway launch is refused.
+- **Not every non-round pod is a wheeled one:** the foam pod (feat/foam-pod) carries the hand-launched V-tail pusher
+  g1_epp_hand and reads `boom_loads.boom_cases` and `boom_flutter.flexible_boom`. So the boom-end motor's loads and
+  its wires stay in both (restored, with `tests/test_boom_end_motor.py`), and the V-panel and leads code of
+  `tail_hold` / `tail_joint` / `tail_words`, the `not is_pusher` blunt-nose branches and the boom-end motor plate stay.
+  Removed for good: the pusher's propeller as a tail-strike point (`gear._tail_leg_height_m`, `boom_loads.tail_strike`)
+  and the pusher's pitot through a blunt nose's cowl (`nose_gear.pitot_tube` and its callers): wheels only.
+- **A wheeled pusher layout to come (the twin-boom pushers)** needs its own propeller tail-strike point again in
+  `gear._tail_leg_height_m` (and in `boom_loads.tail_strike`).
+- **Owed at the foam merge:** the tail_hold V-tail tests on the foam g1_epp_hand (the V-tail's root by hand, a panel's
+  twist at its control's stop, a pusher's leads behind the tail, the repair test's 7.2 mm against
+  `tail_hold.ONE_PLACE_BASIS`; they were g1_vtail's flat-kit tests and need a V-tail on a non-round pod); a probe of a
+  built-up V-tail on the foam pod; and a re-check of the GPS mast at station 0.35 on g1_epp_hand (pinned as a strict
+  xfail in test_aero_cad_pusher). The built-up V-tail's panels are tested on saved g2_vtail's tail parts meanwhile
+  (`tests/test_fabrication_vtail_panels.py`).
