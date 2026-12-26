@@ -208,3 +208,9 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
   than F-03's aft face + the lap + the washer's radius + the hatch's clearance (14.0 mm) and takes the next that passes
   every station check. g1_vtail settles READY at the default root, 4.027 kg on 6S5P; g1 does not move. On the short
   flat hand fixtures (round in production) the box reaches further aft: their back stations move to 0.40 and 0.39.
+  **What the rule costs (fix round 2):** a wing box up to about 10 mm longer (the bolt and the pin former behind it move
+  aft by up to the 14.0 mm less the 4.1 mm the bolt stood), and plates that sit deeper: on the 73 mm "low" pod of
+  `test_wing_joint` even the slim joint is refused for the crutch now. It stays unconditional on flat pods (ruling 3(a)).
+  Hand launch on a flat balsa pod is no product path: the g1_hand / g1_epp_hand flat-pod cases it put off the full
+  section were taken out of this lane's tests; the belly and foam-block mechanics are product on the foam-pod branch.
+- **Old saved runs are of no interest (the user):** no compatibility code or tests for old records.
