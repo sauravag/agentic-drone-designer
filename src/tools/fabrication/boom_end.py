@@ -28,8 +28,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication import boom_stiffness as stiff
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication.boom_loads import (BoomCase, TailStrike, boom_cases, tail_servos,
-                                                tail_strike)
+from src.tools.fabrication.boom_loads import BoomCase, TailStrike, boom_cases, tail_servos, tail_strike
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFIX, STRIP_PREFIX, WIRE_HOLE_M, labelled
 from src.tools.fabrication.boom_stiffness import RootStiffness
 from src.tools.fabrication.boom_words import boom_note
@@ -354,11 +353,12 @@ def end_checks(at: BoomHold, layout: AircraftLayout, hatches: Sequence[stiff.Spa
 
 
 def strike_check(strike: TailStrike) -> TabCheck:
-    """The nose-up angle the gear is made for over the one at which the tail touches with the main legs bent: endless
-    when it touches level."""
-    ratio = math.inf if strike.bent_deg <= 0.0 else ROTATION_ANGLE_DEG / strike.bent_deg
+    """The take-off rotation the gear is made for over the nose-up angle at which the tail touches standing, the legs
+    at their sag (Task 13f fix round 1; a touch in a landing, with the legs at their give, is told to the user:
+    `tail_contact.tail_touch_note`); endless when it touches level."""
+    ratio = math.inf if strike.angle_deg <= 0.0 else ROTATION_ANGLE_DEG / strike.angle_deg
     return TabCheck(f"the way of {strike.what} to the ground", ratio,
-                    f"{ROTATION_ANGLE_DEG:.0f} degrees nose-up on the main wheels, their legs bent", 0.0)
+                    f"{ROTATION_ANGLE_DEG:.0f} degrees nose-up on the main wheels, standing", 0.0)
 
 
 # ------------------------------------------------------------------------------------------------ the report ---
@@ -400,4 +400,5 @@ def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
                         1.0 / max(check.ratio for check in pushed), pushed,
                         flutter,
                         any(part.label == "MP-B" for part in kit.parts))
-    return dataclasses.replace(kit, boom=report, notes=(boom_note(report, at, sizing, layout, settings), *kit.notes))
+    notes = (boom_note(report, at, sizing, layout, settings),)
+    return dataclasses.replace(kit, boom=report, notes=(*notes, *kit.notes))

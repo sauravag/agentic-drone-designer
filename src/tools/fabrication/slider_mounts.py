@@ -40,7 +40,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.electrical.placement import BATTERY_NAME
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication import tray_floor
+from src.tools.fabrication import tray_floor, tray_holes
 from src.tools.fabrication.formers import plane_location
 from src.tools.fabrication.joint_scene import CLASH_M3, box_solid, common_m3, may_clash
 from src.tools.fabrication.kit import Kit, KitPart, Strap, part_solid
@@ -440,7 +440,8 @@ def _camera_line(items: Sequence[PlacedComponent], is_belly_lander: bool, has_no
 
 
 def _note(checks: Sequence[TabCheck], straps: Sequence[Strap], rails: Sequence[str], sheets: Sequence[str],
-          unchecked: Sequence[str], is_belly_lander: bool, settings: FabricationSettings) -> str:
+          unchecked: Sequence[str], is_belly_lander: bool, settings: FabricationSettings,
+          holed: Sequence[str] = ()) -> str:
     worst = max(checks, key=lambda c: c.ratio, default=None)
     result = "" if worst is None else (f" {'Every check passes' if tabs.passes(checks) else 'Not every check passes'}, "
                                        f"the worst at {worst.ratio:.2f} of its limit ({worst.name}, {worst.case}).")
@@ -449,6 +450,9 @@ def _note(checks: Sequence[TabCheck], straps: Sequence[Strap], rails: Sequence[s
     glued = "" if not sides else f" Glue {', '.join(sides)} on the trays before that, flush with their edges."
     glued += "" if not stops else (f" Leave {' and '.join(stops)}, which stop the battery fore and aft, until the aircraft "
                                    "is balanced: the battery's place is found first, and then they are glued against it.")
+    glued += "" if not holed else (f" {' and '.join(holed)} have lightening holes, cut with them: they keep off the "
+                                   "formers' edges, the rails, the strap and the battery's stops; keep the glue out "
+                                   "of them.")
     doubled = "" if not sheets else f" Before the lower formers go in, glue {', '.join(sheets)}, their edges in line."
     held = "".join(
         f" Thread the strap {s.label}, {s.length_m * MM_PER_M:.0f} x {s.width_m * MM_PER_M:.0f} mm and self-gripping, "
@@ -469,6 +473,7 @@ class _Mounted:
     checks: tuple[TabCheck, ...]
     strap: Optional[Strap] = None
     sheets: tuple[str, ...] = ()  # which sheet goes on which former, in words
+    holed: bool = False  # its tray has lightening holes (`tray_holes`)
 
 
 def _with_rails(tray: Tray, plate: KitPart, tries: Sequence[float], checks_at: Callable[[Tray], list[TabCheck]],
@@ -482,6 +487,32 @@ def _with_rails(tray: Tray, plate: KitPart, tries: Sequence[float], checks_at: C
             break
     _, high, checks = found[-1] if tabs.passes(found[-1][2]) else min(found, key=lambda one: one[0])
     return (_rails(tray.item, plate, high, tray.thickness_m) if high > 0.0 else []), checks
+
+
+def _wood_m2(plate: KitPart, rails: Sequence[KitPart]) -> float:
+    return plate.outline.area + sum(rail.outline.area for rail in rails)
+
+
+def _lightest(plate: KitPart, tray: Tray, tries: Sequence[float], keep_m: Sequence[Span],
+              checks_at: Callable[[Tray], list[TabCheck]], settings: FabricationSettings
+              ) -> tuple[KitPart, Tray, list[KitPart], list[TabCheck], bool]:
+    """The tray with the lightening holes (`tray_holes`) that leave it lightest, its rails counted, of those with which
+    every check passes; the whole tray where it does not pass whole, or has a window. (plate, tray, rails, checks,
+    whether it has holes)."""
+    rails, checks = _with_rails(tray, plate, tries, checks_at)
+    if not tabs.passes(checks) or tray.item.has_window:
+        return plate, tray, rails, checks, False
+    long = tray.item.size_m[0] if is_battery(tray.item) else tray.span_m[1] - tray.span_m[0]
+    bays = tray_holes.bays([at for at, _ in tray.seats], settings.sheet_for("former").thickness_m,
+                           (-0.5 * long, 0.5 * long) if is_battery(tray.item) else tray.span_m, keep_m)
+    best = (_wood_m2(plate, rails), plate, tray, rails, checks, False)
+    for share in tray_holes.HOLE_SHARES:
+        cut = tray_holes.lightened(plate, bays, tray.thickness_m, share)
+        holed = dataclasses.replace(tray, outline=cut.outline)
+        railed, found = _with_rails(holed, cut, tries, checks_at)
+        if cut is not plate and tabs.passes(found) and _wood_m2(cut, railed) < best[0]:
+            best = (_wood_m2(cut, railed), cut, holed, railed, found, True)
+    return best[1:]
 
 
 def _mounted(item: PlacedComponent, plate: KitPart, kit: Kit, inside: Sequence[bd.Shape], is_belly_lander: bool,
@@ -503,11 +534,14 @@ def _mounted(item: PlacedComponent, plate: KitPart, kit: Kit, inside: Sequence[b
     cases = _cases(item, None if strap is None else at_m, weight_n, item.mass_kg * down_g * G0, down_case)
     heights = [h for h in RAIL_HEIGHTS_M if h <= item.size_m[2]]
     tries = heights if is_battery(item) else [0.0, *heights]
-    rails, checks = _with_rails(tray, plate, tries, lambda railed: _tray_checks(railed, cases, weight_n, settings))
+    strap_m = 0.5 * STRAP_WIDTH_M + SLOT_SPARE_M
+    keep = [] if strap is None else [(at_m - strap_m, at_m + strap_m)]
+    plate, tray, rails, checks, holed = _lightest(plate, tray, tries, keep, lambda t: _tray_checks(t, cases, weight_n,
+                                                                                                 settings), settings)
     held = _strap_checks(item, tray, ends, at_m, weight_n, settings) if strap is not None else []
     keep_off = [*inside, *(_strap_boxes(item, at_m, sheet_m) if strap is not None else [])]
     sheets, floors, words = _floors(tray, plate, kit, cases, keep_off, not is_belly_lander, settings)
-    return _Mounted((plate, *rails, *ends, *sheets), (*held, *checks, *floors), strap, tuple(words)), []
+    return _Mounted((plate, *rails, *ends, *sheets), (*held, *checks, *floors), strap, tuple(words), holed), []
 
 
 def with_mounts(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
@@ -533,7 +567,8 @@ def with_mounts(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, componen
     rails = [label for label in parts if label.startswith(RAIL_PREFIX)]
     unchecked = [*_camera_line(components, is_belly_lander, layout.pod.has_blunt_nose, settings), *NOT_CHECKED]
     sheets = [words for mounted in found for words in mounted.sheets]
-    note = _note(checks, straps, rails, sheets, unchecked, is_belly_lander, settings)
+    holed = [mounted.parts[0].label for mounted in found if mounted.holed]
+    note = _note(checks, straps, rails, sheets, unchecked, is_belly_lander, settings, holed)
     held = _fault([c for c in checks if not tabs.passes((c,))], missing)
     report = MountReport(checks, tuple(fault for fault in (held, leg) if fault is not None))
     return dataclasses.replace(kit, parts=tuple(parts.values()), straps=straps, mounts=report,

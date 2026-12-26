@@ -49,8 +49,7 @@ TUBE_HOLD_TOL_BASIS: Final[str] = (
     "stand-in, 2026-12-25: it sets only how often a closure chooses the tube again, never the tube a design gets: the "
     "state a closure settles on is built again with the tube chosen afresh, and has to come out the same kit "
     "(`as_built.closure`). Between closure passes of g1 and g1_vtail the mass moves by 1 to 4 %")
-NO_BAY_NOTE: Final[str] = ("The kit was weighed without its avionics bay: there is no place for it beside the battery "
-                           "with the wing at its default station. The CAD step must find one")
+NO_BAY_NOTE: Final[str] = "Not ready to build: there is no place for the avionics bay"  # how `no_bay_note` begins
 
 
 @dataclass(frozen=True)
@@ -87,12 +86,24 @@ class ClosureKit:
     search_cap_m: Optional[float] = None  # the width cap of the last pod search behind this kit (None: none ran)
 
 
+def no_bay_note(bay_m: Sequence[float], behind_m: float, ahead_m: float, gap_m: float) -> str:
+    """The finding for a kit weighed without its avionics bay (round 3, item 5): the bay, its size and the room found
+    beside the battery, for the pod branch's CAD step to place it."""
+    need = bay_m[0] + 2.0 * gap_m
+    return (f"{NO_BAY_NOTE} ({bay_m[0] * 1e3:.0f} x {bay_m[1] * 1e3:.0f} "
+            f"x {bay_m[2] * 1e3:.0f} mm) beside the battery with the wing at its default station: "
+            f"{max(behind_m, 0.0) * 1e3:.0f} mm behind the battery and {max(ahead_m, 0.0) * 1e3:.0f} mm ahead of it "
+            "to the next packed component (structure not counted); it needs "
+            f"{need * 1e3:.0f} mm, and no place passed the kit's fit. The kit was weighed without it; the pod branch's "
+            "CAD step must place it")
+
+
 def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout, parts: Sequence[PlacedComponent],
                   settings: FabricationSettings) -> tuple[tuple[PlacedComponent, ...], Optional[str]]:
     """`parts` and the avionics bay, a gap behind the battery or ahead of it, or right behind the camera; else the bay
     right behind what stands ahead of the battery and the battery moved back behind it, where both still fit the kit
     (the CAD step balances them anyway). Without the bay where there is no such place, with NO_BAY_NOTE: the packer
-    finds one, or says that there is none."""
+    finds one, or says that there is none (`no_bay_note`: the room it found)."""
     battery_group, bay = components.sliders(sizing, bom)
     battery = next(part for part in parts if part.name == battery_group.name)
     ahead = [part for part in parts if part is not battery and part.x_max < battery.x_min]
@@ -104,8 +115,11 @@ def with_avionics(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout
     moved = _bay_ahead_of_battery(parts, battery, seated, layout, settings)
     if moved is not None:
         return moved, None
-    logger.warning("%s", NO_BAY_NOTE)
-    return tuple(parts), NO_BAY_NOTE
+    behind = min((p.x_min for p in parts if p.x_min >= battery.x_max), default=layout.pod.length_m) - battery.x_max
+    before = battery.x_min - max((p.x_max for p in ahead), default=0.0)
+    said = no_bay_note(bay.size_m, behind, before, COMPONENT_GAP_M)
+    logger.warning("%s", said)
+    return tuple(parts), said
 
 
 def _bay_ahead_of_battery(parts: Sequence[PlacedComponent], battery: PlacedComponent, bay: PlacedComponent,

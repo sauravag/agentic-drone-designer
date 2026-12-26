@@ -204,6 +204,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
               kit.tail.fault if kit.tail is not None else UNSEEN_TAIL if layout.tail_boom is not None else None,
               kit.controls.fault if kit.controls is not None else UNSEEN_CONTROLS,
               kit.mounts.fault if kit.mounts is not None else None,
+              kit.main_legs.fault if kit.main_legs is not None else None,
               *(kit.landing.faults if kit.landing is not None else ())]
     mount_reason = ". ".join(reason for reason in mounts if reason) or None
     faults += [mount_reason] if mount_reason else []

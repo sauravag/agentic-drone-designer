@@ -92,7 +92,9 @@ def test_the_battery_is_stopped_on_every_side_and_strapped(case: str) -> None:
         assert box.min.Z == pytest.approx(top) and box.size.X == pytest.approx(lx + 0.010)
     front, back = (part_solid(parts[f"TR-battery{end}"], S).bounding_box() for end in "FB")
     assert (cx - lx / 2 - front.max.X, back.min.X - cx - lx / 2) == pytest.approx((0.0005, 0.0005))
-    slots = sorted((w.bounding_box() for w in parts["P-battery"].outline.inner_wires()), key=lambda b: b.min.Y)
+    straight = [w for w in parts["P-battery"].outline.inner_wires()  # the lightening holes are round at their ends
+                if all(e.geom_type == bd.GeomType.LINE for e in w.edges())]
+    slots = sorted((w.bounding_box() for w in straight), key=lambda b: b.min.Y)
     assert [(b.min.Y, b.max.Y) for b in slots] == [pytest.approx((-ly / 2 - 0.002, -ly / 2), abs=1e-7),
                                                    pytest.approx((ly / 2, ly / 2 + 0.002), abs=1e-7)]
     assert all(b.size.X == pytest.approx(0.021) and (b.min.X + b.max.X) / 2 + cx == pytest.approx(strap.foot_m[0])

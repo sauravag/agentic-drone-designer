@@ -84,6 +84,7 @@ from src.tools.fabrication.belly_window import (
 )
 from src.tools.fabrication.boom_parts import lift_boom_keep_out, tail_root_blocks
 from src.tools.fabrication.control_servos import with_servos
+from src.tools.fabrication.main_legs import with_main_legs
 from src.tools.fabrication.covering import LE_FRACTION, TE_FRACTION, fuselage_cover, kit_covering
 from src.tools.fabrication.fittings import (
     CRUISE_MOTOR_NAME,
@@ -713,7 +714,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         return kit
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
     kit = with_tail(with_boom(kit, sizing, layout, components, settings), sizing, layout, components, settings)
-    kit = with_servos(kit, sizing, layout, settings)
+    kit = with_main_legs(with_servos(kit, sizing, layout, settings), sizing, layout, components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)

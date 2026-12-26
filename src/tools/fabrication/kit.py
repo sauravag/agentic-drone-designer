@@ -218,6 +218,7 @@ class Kit:
     tail: Optional["MountReport"] = None  # what holds the tail on a flat pod's boom (`tail_hold`)
     controls: Optional["MountReport"] = None  # what moves a flat pod's control surfaces (`control_servos`)
     mounts: Optional["MountReport"] = None  # what holds a flat pod's contents (`slider_mounts`)
+    main_legs: Optional["MountReport"] = None  # a flat runway pod's main legs (`main_legs`)
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:
         """The overwrap as one tube per socket (wrapped OD over the socket OD), each lapping its socket from the

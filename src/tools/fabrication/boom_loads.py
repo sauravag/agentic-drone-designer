@@ -11,9 +11,11 @@ design and the kit's own masses (`boom_end` checks the mounts with them).
 In a landing each mass counts with the size of its own acceleration and its weight on top, whichever way they point: on
 the safe side. A push along the wheels is left out: it turns the nose down, which takes something off.
 
-**A tail strike.** The aircraft turns nose-up about its main wheels until the boom's end touches (`tail_strike`): a pusher
-has no wheels since Task 13g, so its propeller is no strike point. The boom's own loads keep a motor on its end (the
-foam pod carries the hand-launched V-tail pusher)."""
+**A tail strike.** The aircraft turns nose-up about its main wheels until the tail's ground point touches
+(`tail_strike`; `tail_contact`: on a runway aircraft its wear strip, else the boom's end). A pusher has no wheels since
+Task 13g, so its propeller is no strike point. The boom's own loads keep a motor on its end (the foam pod carries the
+hand-launched V-tail pusher). A tail strike is not a load case: a touch past the design landing is told to the user
+(`tail_contact.tail_touch_note`)."""
 
 import dataclasses
 import math
@@ -30,6 +32,7 @@ from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR
 from src.tools.fabrication.nose_loads import MotorLoads, motor_loads, nose_loads
 from src.tools.fabrication.tail_boom import tail_boom_loads, tail_boom_push_n, tail_panel_count
 from src.tools.gear import LEG_GIVE_M, GearGeometry, GearInputs, PropellerDisc, landing_gear
+from src.tools.tail_contact import has_wear_strip, tail_point_of
 from src.units import G0
 
 TAIL: Final[str] = "the tail's greatest load"
@@ -66,8 +69,9 @@ class TailStrike:
 
     angle_deg: float
     what: str
-    boom_angle_deg: float  # at which the end of the boom would
-    bent_deg: float  # `angle_deg` in a landing whose main legs give LEG_GIVE_M
+    boom_angle_deg: float  # at which the end of the boom itself would
+    bent_deg: float  # `angle_deg` in a landing whose main legs give `give_m`
+    give_m: float = LEG_GIVE_M  # the main legs' give in the landing (`GearGeometry.main_give_m`)
 
 
 def tail_servos(layout: AircraftLayout) -> list[tuple[float, float]]:
@@ -121,11 +125,14 @@ def _tail_case(sizing: SizingOutput, layout: AircraftLayout, components: Sequenc
                     torque + turn, thrust)
 
 
-def gear_of(sizing: SizingOutput, layout: AircraftLayout, x_cg_m: float) -> GearGeometry:
-    """The landing gear on the pod the kit is built on, as `nose_loads` has it."""
+def gear_of(sizing: SizingOutput, layout: AircraftLayout, x_cg_m: float,
+            z_cg_m: Optional[float] = None) -> GearGeometry:
+    """The landing gear on the pod the kit is built on, as `nose_loads` has it; `z_cg_m`: the packed CG's height."""
     prop = layout.propeller
     return landing_gear(GearInputs(sizing.launch_method, layout.pod, sizing.mean_chord_m, sizing.wingspan_m, x_cg_m,
-                                   PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m), layout.tail_point))
+                                   PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m),
+                                   tail_point_of(layout, sizing.launch_method),
+                                   sizing.mtow_kg, z_cg_m))
 
 
 def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
@@ -133,7 +140,7 @@ def _landing_cases(sizing: SizingOutput, layout: AircraftLayout, components: Seq
                    settings: FabricationSettings) -> list[BoomCase]:
     whole = mp.combine([item for item in masses if item.mass_kg > 0.0])
     x_cg, inertia = whole.cg_m[0], float(whole.inertia_kgm2[1][1])
-    gear = gear_of(sizing, layout, x_cg)
+    gear = gear_of(sizing, layout, x_cg, whole.cg_m[2])
 
     def case(name: str, up_n: float, x_push_m: float) -> BoomCase:
         accel = [abs(up_n / whole.mass_kg + up_n * (x_cg - x_push_m) * (x_cg - x) / inertia) + G0 for _, x in behind]
@@ -157,17 +164,23 @@ def boom_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequenc
 
 def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[mp.MassItem],
                 boom_od_m: float) -> Optional[TailStrike]:
-    """None without main wheels or a tail boom."""
+    """None without main wheels or a tail boom. The tail touches at its ground point (`tail_contact`): on a runway
+    aircraft its wear strip; else the boom's end, placed by `boom_od_m`, the kit's tube."""
     boom = layout.tail_boom
-    gear = gear_of(sizing, layout, mp.combine([item for item in masses if item.mass_kg > 0.0]).cg_m[0])
+    whole = mp.combine([item for item in masses if item.mass_kg > 0.0])
+    gear = gear_of(sizing, layout, whole.cg_m[0], whole.cg_m[2])
     main = next((c for c in gear.contacts if not c.steerable), None)
     if main is None or boom is None:
         return None
-    # Task 13g: a pusher has no wheels, so only the boom's end can strike (a wheeled pusher layout to come, the
-    # twin-boom pushers, would need its propeller here again, as in `gear._tail_leg_height_m`)
-    points = [("the end of the tail boom", boom.x_end_m, boom.z_m - 0.5 * boom_od_m)]
+    # Task 13g: a pusher has no wheels, so only the tail's ground point can strike (a wheeled pusher layout to come,
+    # the twin-boom pushers, would need its propeller here again, as in `gear._tail_leg_height_m`)
+    end = ("the end of the tail boom", boom.x_end_m, boom.z_m - 0.5 * boom_od_m)
+    strip = tail_point_of(layout, sizing.launch_method) if has_wear_strip(layout, sizing.launch_method) else None
+    points = [end] if strip is None else [(end[0], *strip)]
 
-    def angles(give_m: float) -> list[tuple[float, str]]:
-        return [(math.degrees(math.atan2(z - main.z_m - give_m, x - main.x_m)), what) for what, x, z in points]
-    standing = angles(0.0)
-    return TailStrike(*min(standing), standing[0][0], min(angles(LEG_GIVE_M))[0])
+    def angles(give_m: float, near: Sequence[tuple[str, float, float]]) -> list[tuple[float, str]]:
+        return [(math.degrees(math.atan2(z - main.z_m - give_m, x - main.x_m)), what) for what, x, z in near]
+    sag = 0.0 if gear.main_leaf is None else gear.main_leaf.clear_sag_m  # CLEARANCE_G_BASIS
+    standing = angles(sag, points)
+    return TailStrike(*min(standing), angles(sag, [end])[0][0], min(angles(gear.main_give_m, points))[0],
+                      gear.main_give_m)

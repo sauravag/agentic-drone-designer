@@ -494,7 +494,8 @@ def test_flight_model_gear_uses_the_cad_propeller_station() -> None:
     pusher = build_flight_model(req, sizing.model_copy(update={"airframe_layout": VTAIL}), bom, aero,
                                 cad.model_copy(update={"propeller_x_m": x_hub, "propeller_z_m": 0.0}))
     expected = landing_gear(GearInputs("runway", sized_pod(sizing), sizing.mean_chord_m, sizing.wingspan_m, cad.x_cg_m,
-                                       PropellerDisc(x_hub, 0.0, bom.cruise_propeller.diameter_m)))
+                                       PropellerDisc(x_hub, 0.0, bom.cruise_propeller.diameter_m), None,
+                                       sizing.mtow_kg))
     assert pusher.gear == expected
     assert pusher.gear.leg_height_m > tractor.gear.leg_height_m
 
@@ -507,7 +508,8 @@ def test_flight_model_gear_uses_the_cad_tail_point() -> None:
     held = build_flight_model(req, sizing, bom, aero, cad.model_copy(update={"tail_point_m": (1.4, -0.0125)}))
     main = held.gear.contacts[1]
     assert held.gear.leg_height_m > plain.gear.leg_height_m
-    assert math.degrees(math.atan2(-0.0125 - 0.030 - main.z_m, 1.4 - main.x_m)) == pytest.approx(12.0)
+    sag = held.gear.main_leaf.clear_sag_m  # the tail clears the rotation, its leaves at 1.5 g (R6)
+    assert math.degrees(math.atan2(-0.0125 - sag - main.z_m, 1.4 - main.x_m)) == pytest.approx(12.0, abs=0.01)
 
 
 def test_pusher_flight_model_needs_the_cad_propeller_station() -> None:

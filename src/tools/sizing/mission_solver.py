@@ -41,7 +41,8 @@ from src.tools.electrical.avionics_set import avionics_for_pass, generator_share
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
 from src.tools.database.packs import PackLimitError, PackPin, class_cells, held_pack, lightest_pack, rounded_packs
-from src.tools.gear import NOSE_LEG_SHARE, GearGeometry, cuts_nose_leg
+from src.tools.gear import GearGeometry, cuts_nose_leg, kit_gear
+from src.tools.gear_drag import sizing_gear_drag_m2
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
                                               PropulsionMatchError)
 from src.tools.sizing.battery_rule import offered_for
@@ -234,14 +235,13 @@ def _drag_pod(geom: Geometry, built: Optional[BuiltMass], kit: Optional[KitStruc
 def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass],
                 match: Optional[PropulsionMatch]) -> dict[str, float]:
     """The model breakdown with the built items in place of those keys ("glue_hardware" is added by them). A routed
-    wiring item stands only for the set it was routed for (`BuiltMass.wiring_set`); a design matched to another set
-    keeps its own wiring estimate (gust-flutter diagnosis 2026-12-21). A kit that cuts its nose leg leaves the gear
-    the main legs (`gear.NOSE_LEG_SHARE`)."""
+    wiring item stands only for the set it was routed for (`BuiltMass.wiring_set`); another set keeps its own wiring
+    estimate (gust-flutter diagnosis 2026-12-21). A kit that cuts its nose leg books it (`kit_gear`)."""
     if built is None:
         return breakdown
     other_set = built.wiring_set is not None and match is not None and match.set_key != built.wiring_set
-    legs = {"landing_gear": (1.0 - NOSE_LEG_SHARE) * breakdown["landing_gear"]} if cuts_nose_leg(built.pod) else {}
-    return {**breakdown, **legs,
+    legs = kit_gear(breakdown) if cuts_nose_leg(built.pod) else breakdown
+    return {**legs,
             **{key: mass for key, mass in built.items.items() if not (other_set and key == WIRING_KEY)}}
 
 
@@ -274,6 +274,9 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
         reynolds_number(rho_c, req.cruise_speed_ms, pod.length_m, mu_c),
         booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d, wing_profile_delta=root_delta,
         camera_open_m2=0.0 if design.pod_pass is None else design.pod_pass.camera_open_m2,
+        gear_drag_m2=sizing_gear_drag_m2(resolved_launch_method(req), sizing_gear(
+            geom, spec, resolved_launch_method(req), _propeller_diameter_m(design), mtow), pod, mtow,
+            req.cruise_speed_ms, rho_c, mu_c),
     )
     cd0 += p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured drag-area gap (0 unless VSPAERO booked one)
     return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
@@ -354,7 +357,7 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     loads = PropulsionLoads(trace.max_forward_propulsive_w, vtol_thrust, gen_w, storage.fuel_mass_kg,
                             design.hardware)
     gear: GearGeometry = sizing_gear(
-        aero.geom, layout_spec(req.airframe_layout), resolved_launch_method(req), _propeller_diameter_m(design))
+        aero.geom, layout_spec(req.airframe_layout), resolved_launch_method(req), _propeller_diameter_m(design), mtow)
     wiring: WiringGeometry = _wiring_geometry(design, aero, booms)
     try:  # wiring gauged leniently here: only the settled set is checked strictly (T3-7, `_check_settled`)
         breakdown: dict[str, float] = empty_mass_breakdown(
@@ -528,7 +531,7 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         points, is_hybrid=design.propulsion == "series_hybrid", lift_rotor_count=rotors,
         rotor_diameter_m=_disk_loading_rotor_diameter_m(ev.mtow_out) if is_quad else 0.0,
         prop_reference_m=propeller_reference_m(ev.aero.geom),
-        is_hand_launch=resolved_launch_method(req) == "hand",
+        is_hand_launch=resolved_launch_method(req) == "hand", launch=resolved_launch_method(req),
         spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.energy_power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
         energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),

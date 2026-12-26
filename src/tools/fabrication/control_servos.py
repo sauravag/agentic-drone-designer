@@ -9,7 +9,7 @@ the nose (`nose_gear`)."""
 
 import dataclasses
 import re
-from typing import Final, Mapping, Optional
+from typing import Final, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
@@ -123,6 +123,13 @@ def _thin_ribs(kit: Kit) -> list[str]:
                   and any(abs(wire.bounding_box().size.X - LEAD_HOLE_M) < 1e-6 for wire in part.outline.inner_wires()))
 
 
+def thin_rib_words(thin: Sequence[str]) -> str:
+    """The sheet's words for the aileron leads through ribs too thin for their plugs (`wing_parts._lead_hole`)."""
+    return "" if not thin else (
+        f" The aileron servos' leads go through a {LEAD_HOLE_M * MM_PER_M:.0f} mm hole in {', '.join(thin)}, too thin "
+        "there for a plug: take the pins out of its plug first, push the wires through and put them back.")
+
+
 def _note(kit: Kit, layout: AircraftLayout, outputs: Mapping[str, int], has_plates: bool) -> str:
     halves = {half: outputs[name] for name in servo_stations(layout) if (half := half_of(name, layout)) is not None}
     tail = [half for half in halves if not half.startswith("W")]
@@ -130,8 +137,7 @@ def _note(kit: Kit, layout: AircraftLayout, outputs: Mapping[str, int], has_plat
     wings = sorted(p.label for p in kit.parts if p.label in SERVO_PLATE_LABELS)
     where = "" if not wings else f" Those of the ailerons go on {' and '.join(wings)}."
     thin = _thin_ribs(kit)
-    where += ("" if not thin else f" Their leads go through a {LEAD_HOLE_M * MM_PER_M:.0f} mm hole in {', '.join(thin)}, "
-              "too thin there for a plug: take the pins out of its plug first, push the wires through and put them back.")
+    where += thin_rib_words(thin)
     where += ("" if not has_plates else (
         f" Those of the tail ({', '.join(tail)}) go on the outer face of each root plate, between the spar and the "
         "pin: the servo's end wrapped in tape and glued on with epoxy, its long side along the chord, its shaft "
@@ -152,7 +158,8 @@ def with_servos(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, settings
     """A flat pod's `kit` with its servos on the shopping list, the report on them and their note; any other kit as it
     is."""
     if layout.pod.is_round:
-        return kit
+        words = thin_rib_words(_thin_ribs(kit)).strip()
+        return kit if not words else dataclasses.replace(kit, notes=(*kit.notes, words))
     names = tuple(servo_stations(layout))
     outputs = output_numbers(layout, (*names, *([SERVO_NAME] if layout.pod.has_blunt_nose else [])),
                              bool(layout.rotor_positions), has_wheels(sizing.launch_method))

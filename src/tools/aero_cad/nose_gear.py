@@ -1,15 +1,18 @@
 """The nose wheel's leg of a flat pod with a blunt nose (SI, aircraft frame): where it stands, what moves with it, and
 what it must keep clear of.
 
-A steel wire slides up and turns in two blocks screwed on the firewall's front face, inside the foam cowl. A
-spring round it takes the landing, between a disc under the lower block and a disc on a collar that is soldered on the
-wire one spring's length further down (`fabrication.nose_leg_parts` draws it all). So the leg stands
-ahead of the camera and carries its load into the firewall and the plywood behind it (`fabrication.nose_mount`). Behind
-the camera the only wood is a former that the avionics cut open.
+Inside the pod, behind the firewall (Task 13f, Fix 1: the spring out of the stream). A steel wire slides up and turns
+in two bushings of one nylon block that stands on the belly, screwed to the firewall's back face. The wire ends above
+that block in a collar soldered on it; the collar carries the lower seat and the steering pin, and with the leg out it
+rests on the block. The spring stands on the lower seat and pushes up on a disc under a plywood plate between the
+cheeks (`fabrication.nose_mount`), which carries the push into them. Pushed in, the collar rises inside the coil: the
+stroke needs no room above the plate. Under the pod stand only the wire and the wheel. The camera stands behind the
+coil (`gear.NOSE_CAMERA_BEHIND_M`). `fabrication.nose_leg_parts` draws it all.
 
 **Steering.** A servo beside the leg turns it, as the flight model has it (`jsbsim_exporter.NOSE_STEER_MAX_DEG`). Its
-rod must not move up with the wire. So the steering arm sits in a slot of the lower block and only turns; a pin that
-stands on a clamp on the wire slides through a hole in it and turns the wire with it, wherever the wire is. A trailing
+rod must not move up with the wire. So the steering arm sits in a slot of the block and only turns; a pin that hangs
+from the collar slides through a hole in it and turns the wire with it, wherever the wire is. The servo stays in the
+cowl; its rod goes through a hole in the firewall. A trailing
 wheel left free to turn was the other way: it needs no servo, but at walking speed the rudder of an aircraft with its
 propeller behind the tail has no stream to steer with.
 
@@ -23,8 +26,11 @@ from typing import Final, Optional, Sequence
 from src.schemas.components import SelectedBOM
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
-from src.tools.gear import (NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_SEATS_M, NOSE_SPRING_ROOM_M,
-                            NOSE_UNDER_POD_M, NOSE_WHEEL_DIAMETER_M, NOSE_WHEEL_GAP_M, GearGeometry, nose_leg_x_m)
+from src.tools.fabrication.nose_leg_strength import ARM_M  # the arm's slot, from the lower block's foot
+from src.schemas.fabrication import DEFAULT_FABRICATION as _FAB
+from src.tools.gear import (NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_LOWER_BLOCK_M, NOSE_SEATS_M,
+                            NOSE_SPRING_ROOM_M, NOSE_TOP_PLATE_M, NOSE_WHEEL_DIAMETER_M, NOSE_WHEEL_GAP_M,
+                            GearGeometry, nose_leg_x_m)
 from src.tools.sizing.pod_shape import PodShape
 from src.units import MM_PER_M
 
@@ -35,16 +41,14 @@ CRUISE_ESC_NAME: Final[str] = "cruise_esc"
 SERVO_NAME: Final[str] = "nose_servo"
 PITOT_NAME: Final[str] = "pitot"
 BLOCK_WIDTH_M: Final[float] = 0.030
-LOWER_BLOCK_M: Final[float] = 0.018  # high: 9 mm, the arm's 4 mm slot, 5 mm; it reaches just under the pod
-ARM_M: Final[tuple[float, float]] = (0.009, 0.013)  # the arm's slot, from the lower block's foot
-DRIVER_M: Final[float] = 0.005  # the clamp with the pin
-SPARE_M: Final[float] = 0.001  # between the clamp and the upper block with the leg all the way in
-UPPER_BLOCK_M: Final[float] = 0.008
+LOWER_BLOCK_M: Final[float] = NOSE_LOWER_BLOCK_M  # a bushing at its foot, the arm's slot, a bushing at its top
+BLOCK_AFT_M: Final[float] = 0.010  # the block reaches so far behind the wire's middle; forward, to the firewall
+TOP_PLATE_M: Final[float] = NOSE_TOP_PLATE_M  # the plywood plate the spring pushes up on
 BUSHING_MIDDLE_M: Final[float] = 0.00275  # half of 5 and 6 mm (`nose_leg_strength.BUSHINGS`)
 BLOCK_BASIS: Final[str] = (
-    "design choices, 2026-12-24: two nylon blocks made for this leg, 30 mm wide and 20 mm deep, drilled for the "
-    "wire. No bought part is behind them")
-SEAT_M: Final[float] = 0.050  # across the two discs that the coil stands between, 45 mm and its wire
+    "design choices, 2026-12-24 (Task 13f: one block, 30 mm high, from the firewall's back face to 10 mm behind the "
+    "wire): a nylon block made for this leg, 30 mm wide, drilled for the wire. No bought part is behind it")
+SEAT_M: Final[float] = 0.050  # across the widest discs a coil stands between (`LegSpring.seat_m`): the room kept
 UPPER_SEAT_M, LOWER_SEAT_M = NOSE_SEATS_M
 CRANK_REACH_M: Final[float] = 0.026  # from the wire's line to the outside of the thickest wire beside the tyre
 WIRE_MOST_M: Final[float] = 0.007  # the thickest wire a leg can get (`nose_leg_strength`)
@@ -65,8 +69,8 @@ ESC_Z_M: Final[float] = -0.008  # its middle
 
 @dataclass(frozen=True)
 class NoseLeg:
-    """`foot_m`: the underside of the lower block; `front_m`: the firewall's front face; heights from the pod's axis,
-    with the leg out."""
+    """`foot_m`: the underside of the block, on the belly's cover; `front_m`: the firewall's back face; heights from the
+    pod's axis, with the leg out."""
 
     x_m: float
     foot_m: float
@@ -79,13 +83,14 @@ class NoseLeg:
         return self.ground_z_m + 0.5 * NOSE_WHEEL_DIAMETER_M
 
     @property
-    def upper_foot_m(self) -> float:
-        return self.foot_m + LOWER_BLOCK_M + DRIVER_M + self.travel_m + SPARE_M
+    def collar_m(self) -> float:
+        """The collar's underside with the leg out: on the block's top."""
+        return self.foot_m + LOWER_BLOCK_M
 
     @property
     def bearings_z_m(self) -> tuple[float, float]:
-        """The middles of the two bushings, in the foot of the lower block and the top of the upper one."""
-        return self.foot_m + BUSHING_MIDDLE_M, self.upper_foot_m + UPPER_BLOCK_M - BUSHING_MIDDLE_M
+        """The middles of the two bushings, in the foot and the top of the block."""
+        return self.foot_m + BUSHING_MIDDLE_M, self.collar_m - BUSHING_MIDDLE_M
 
     @property
     def bearing_m(self) -> float:
@@ -93,8 +98,22 @@ class NoseLeg:
 
     @property
     def top_m(self) -> float:
-        """The top of the wire with the leg all the way in."""
-        return self.upper_foot_m + UPPER_BLOCK_M + self.travel_m
+        """The top of the wire, the collar's, with the leg all the way in."""
+        return self.collar_m + NOSE_COLLAR_M + self.travel_m
+
+    @property
+    def block_x_m(self) -> tuple[float, float]:
+        """The block, along the pod: from the firewall's back face to BLOCK_AFT_M behind the wire."""
+        return self.front_m, self.x_m + BLOCK_AFT_M
+
+    def plate_m(self, free_m: float, preload_m: float) -> float:
+        """The underside of the plate the spring pushes up on, for a spring `free_m` long fitted `preload_m` short."""
+        return self.collar_m + NOSE_COLLAR_M + LOWER_SEAT_M + free_m - preload_m + UPPER_SEAT_M
+
+    @property
+    def most_plate_m(self) -> float:
+        """The same for the longest spring the gear has room for."""
+        return self.collar_m + NOSE_COLLAR_M + sum(NOSE_SEATS_M) + NOSE_SPRING_ROOM_M
 
     @property
     def wheel(self) -> Box:
@@ -104,22 +123,19 @@ class NoseLeg:
 
     @property
     def upper(self) -> tuple[Box, ...]:
-        """The wire's whole way, the longest spring with its seats and collar, the crank, and the blocks."""
-        half, ahead, wide = 0.5 * WIRE_MOST_M, 2.0 * self.x_m - self.front_m, 0.5 * BLOCK_WIDTH_M
-        coil, aside = 0.5 * SEAT_M, CRANK_REACH_M
-        low = self.foot_m - sum(NOSE_SEATS_M) - NOSE_SPRING_ROOM_M - NOSE_COLLAR_M
+        """The wire's whole way, the longest spring with its seats, the plate it pushes on, the crank and the block."""
+        half, wide, coil, aside = 0.5 * WIRE_MOST_M, 0.5 * BLOCK_WIDTH_M, 0.5 * SEAT_M, CRANK_REACH_M
         crank = ((self.x_m - aside, -aside, self.axle_z_m), (
             self.x_m + aside, aside, self.ground_z_m + NOSE_WHEEL_DIAMETER_M + NOSE_CRANK_M + self.travel_m))
-        spring = ((self.x_m - coil, -coil, low), (self.x_m + coil, coil, self.foot_m))
-        blocks = ((self.foot_m, LOWER_BLOCK_M), (self.upper_foot_m, UPPER_BLOCK_M))
+        spring = ((self.x_m - coil, -coil, self.collar_m), (self.x_m + coil, coil, self.most_plate_m))
+        back, aft = self.block_x_m
         return (((self.x_m - half, -half, self.axle_z_m), (self.x_m + half, half, self.top_m)), spring, crank,
-                *(((ahead, -wide, z), (self.front_m, wide, z + high)) for z, high in blocks))
+                ((back, -wide, self.foot_m), (aft, wide, self.collar_m)))
 
 
 def _block_foot_m(pod: PodShape) -> float:
-    """The underside of the lower block: just below the pod, so that the spring's disc and its coil, wider than the
-    room ahead of the firewall, stand clear of the firewall and the cover."""
-    return -pod.full_section.half_height_m - NOSE_UNDER_POD_M
+    """The underside of the block: on the belly's cover, inside the pod."""
+    return -pod.full_section.half_height_m + _FAB.fuselage_cover_thickness_m
 
 
 def nose_leg(layout: AircraftLayout, gear: GearGeometry) -> Optional[NoseLeg]:
@@ -127,7 +143,8 @@ def nose_leg(layout: AircraftLayout, gear: GearGeometry) -> Optional[NoseLeg]:
     pod = layout.pod
     if not pod.has_blunt_nose or gear.kind == "none":
         return None
-    return NoseLeg(nose_leg_x_m(pod), _block_foot_m(pod), -gear.leg_height_m, pod.nose_length_m)
+    back = pod.nose_length_m + 2.0 * _FAB.sheet_for("bulkhead").thickness_m
+    return NoseLeg(nose_leg_x_m(pod), _block_foot_m(pod), -gear.leg_height_m, back)
 
 
 def nose_fittings(bom: SelectedBOM, layout: AircraftLayout) -> tuple[PlacedComponent, ...]:

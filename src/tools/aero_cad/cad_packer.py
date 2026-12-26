@@ -34,6 +34,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import EPP_WING
 from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.aero_cad import components as parts
+from src.tools.tail_contact import tail_point_of
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.components import (  # noqa: F401  (re-exported for callers)
@@ -119,7 +120,7 @@ class PackingResult:
     capacity: Optional[CapacityRecord] = None  # the wing spar refusal that left it without a kit (Task 6g's gate)
     kit_refusal: Optional[KitUnavailable] = None  # why there is no kit, as raised (`pod_length` reads its kind)
     camera: Optional[CameraFit] = None  # how far a camera outside a flat pod stands out
-    tail_point: Optional[tuple[float, float]] = None  # what the gear keeps off the ground (`AircraftLayout.tail_point`)
+    tail_point: Optional[tuple[float, float]] = None  # what the gear keeps off the ground (`tail_contact`)
 
     @property
     def interference_count(self) -> int:
@@ -272,8 +273,9 @@ def _final_mass(sizing: SizingOutput, layout: AircraftLayout, final: _Airframe, 
     `extra`: mass carried without a solid (the systems and wiring booked at the avionics bay)."""
     placed = (*(c.mass_item() for c in components), *extra)
     estimate = (*final.items, *placed)
-    gear: GearGeometry = as_built_gear(sizing, mp.combine(list(estimate)).cg_m[0], _propeller_disc(layout),
-                                       layout.tail_point)
+    cg = mp.combine(list(estimate)).cg_m
+    gear: GearGeometry = as_built_gear(sizing, cg[0], _propeller_disc(layout),
+                                       tail_point_of(layout, sizing.launch_method), cg[2])
     if final.kit is None:
         return estimate, gear
     return (*final.kit_items, *_gear_items(sizing, layout, gear), *placed), gear
@@ -546,7 +548,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     oml: bd.Shape = load_aircraft_oml(oml_step, layout)
     airfoil: AirfoilShape = load_airfoil(layout.airfoil)
     target_gear: GearGeometry = as_built_gear(sizing, aero.x_np_m - band.target * layout.wing.mac_m,
-                                              _propeller_disc(layout), layout.tail_point)
+                                              _propeller_disc(layout), tail_point_of(layout, sizing.launch_method))
     packed = _pack_parts(sizing, bom, aero, layout, (oml, airfoil, target_gear), settings, band)
     final, components = packed.airframe, packed.components
     runs = routed_wiring(sizing, bom, layout, components)
@@ -570,7 +572,7 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
         kit_items=final.kit_items, wiring=runs, pod=layout.pod,
         as_built_ledger=_as_built_ledger(final, mass_items), capacity=final.capacity, kit_refusal=final.kit_refusal,
         camera=camera,
-        tail_point=layout.tail_point,
+        tail_point=tail_point_of(layout, sizing.launch_method),
     )
     result = with_balance_note(result, layout.wing.x_le_root_m, layout.wing.mac_m)
     if not result.is_balanced:
