@@ -53,8 +53,8 @@ amended 2026-12-23), with `docs/images/pod-boom-proposal.png`.
 
 ## Review Focus
 
-1. **An old run saved with a round pod**: it opens, shows its old sizes, and its flight model puts the lift rotors where
-   they were (Tasks 1, 2, 15).
+1. ~~An old run saved with a round pod opens~~: dropped (ruling R3 of Task 13e's fix round 1, 2026-12-26: old saved
+   runs are of no interest to the user in development; no compatibility code or tests for old records).
 2. **A tall camera on a hand-launched aircraft**: it must not become the first thing to hit the ground (Task 11).
 3. **A battery that cannot be taken out**: the hatch is where the battery was packed, and wide and long enough for it (Tasks
    8c, 11).
@@ -1269,7 +1269,7 @@ def test_a_design_outside_the_kits_groups_is_lengthened_for_balance_only(): ...
   - Still unbalanced: the critic's existing `fuselage_length_factor` rule (`critic.py:380-388`) acts as before.
 - [ ] **Step 4: Run** the new tests and `HOST tests/test_balance_kit_search.py tests/test_cad_rerun.py tests/test_payload_balance.py` — PASS, or listed.
 - [ ] **Step 5: The switch's one full host suite**, 7 files at a time. Every failing test id goes into the notes with a
-  cause, or is fixed. FPV tests, the golden digest and the old-run tests are green.
+  cause, or is fixed. FPV tests and the golden digest are green (old runs: ruling R3, not kept).
 - [ ] **Step 6: Docker CAD runs** (no flight) of g1, g1_epp_hand, g2_vtail, and g1_hand and g1_vtail for the known risk
   of balance. Notes: station, pod, reason, battery's side, kit or refusal, lightest and heaviest. A refusal is recorded,
   not hidden. If no Group 1 design balances with a kit, STOP and show the user.

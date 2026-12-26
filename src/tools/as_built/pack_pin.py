@@ -75,7 +75,8 @@ def _is_flat(cycle: Sequence[ClosureState]) -> bool:
 
 
 def _is_pack_only(cycle: Sequence[ClosureState], packs: dict[str, Battery]) -> bool:
-    """Task 13a's pin for a round closure, kept until the re-baseline (Task 17): a kit-only cycle of packs at one series
+    """Task 13a's trigger for a round closure, kept until the re-baseline (Task 17; what it pins is the whole pack, as
+    for a flat closure): a kit-only cycle of packs at one series
     count whose kits are ready or not alike."""
     return (all(s.next_built is not None for s in cycle) and len({p.series for p in packs.values()}) == 1
             and len({s.refusal is None for s in cycle}) == 1)

@@ -197,9 +197,14 @@ g2_vtail 28.00 -> 27.14, g3 339.34 -> 338.05 (a hybrid's buffer ranks as before;
   g2_vtail 12S19P unchanged; **g3 no longer closes**: its hybrid bus is 49S and over 10 kg the rule offers 12S alone
   (electric: mass spiral; hybrid: no set meets every rule). The rule needs a ruling for hybrids and high-voltage buses
   before it reaches round designs.
-- **Round closures keep Task 13a's pin**: the whole-pack pin is the flat designs'; on g1_epp_hand it caught a kit/no-kit
-  cycle of two cells and the run grew to 7.1 kg. The six round closures are byte for byte those of `fd2f637d`.
-- **g1_vtail, not ready at the default root:** with the bay behind the camera and the battery behind the wing box, the
-  wing bolts get their own hatch, which starts 8.5 mm (the nut strip's lap) behind F-03, the aft socket former (x = 313
-  mm, aft face 316 mm); the bolt is at 320.1 mm, its 7 mm washer from 316.6 mm: the opening (from 324.5 mm) misses it
-  by 4.4 mm at the bolt's centre. A kit rule for a ruling (report, Task 13e).
+- **Round closures keep Task 13a's trigger, not its pin**: a round closure pins only in Task 13a's case (one series
+  count, every pass with a kit, verdicts alike), but what it pins is the whole pack, held as a flat closure holds it,
+  and the pack chosen is the lightest that holds the cycle's heaviest pass (fix round 1, M1). No round reference meets
+  that case: the six round closures are byte for byte those of `fd2f637d`. The broader whole-pack trigger, on
+  g1_epp_hand, caught a kit/no-kit cycle of two cells and the run grew to 7.1 kg with no spar.
+- **g1_vtail's wing bolts (fix round 1, ruling R2):** with the bay behind the camera and the battery behind the wing
+  box the bolts get their own hatch, which starts 8.5 mm (the nut strip's lap) behind the aft socket former F-03; the
+  bolt stood 4.1 mm behind F-03's aft face and no opening was over it. The wing box now refuses a bolt station closer
+  than F-03's aft face + the lap + the washer's radius + the hatch's clearance (14.0 mm) and takes the next that passes
+  every station check. g1_vtail settles READY at the default root, 4.027 kg on 6S5P; g1 does not move. On the short
+  flat hand fixtures (round in production) the box reaches further aft: their back stations move to 0.40 and 0.39.
