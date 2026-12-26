@@ -113,6 +113,10 @@ SIDE_INBOARD: Final[float] = 0.5
 LANDING: Final[str] = "a landing on the main wheels at the sink speed of 14 CFR 23.473"
 SIDEWAYS: Final[str] = "the side loads of 14 CFR 23.485 (1.33 g, 0.5 W inboard at one wheel)"
 ONE_WHEEL: Final[str] = "a landing on one main wheel (14 CFR 23.483)"
+CLEARANCE_G: Final[float] = 1.5
+CLEARANCE_G_BASIS: Final[str] = (
+    "coordinator's ruling R6, 2026-12-26, after 14 CFR 23.925(a): with leaf-spring legs the clearances are checked "
+    "with the leaves at the deflection of 1.5 g (a linear leaf: 1.5 times the standing sag), not at 1.0 g's sag")
 MOUNT_NOT_CHECKED: Final[tuple[str, ...]] = (
     "how the pod's sides carry the cross-beam's push to the wing box",
     "the clamp-on axle block at each leaf's tip",
@@ -135,6 +139,11 @@ class MainLeaf:
     peak_n: float
     ratio: float
     case: str
+
+    @property
+    def clear_sag_m(self) -> float:
+        """The leaves' deflection the clearances are checked at (CLEARANCE_G_BASIS)."""
+        return CLEARANCE_G * self.sag_m
 
     @property
     def thick_m(self) -> float:

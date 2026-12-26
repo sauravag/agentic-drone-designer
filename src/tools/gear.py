@@ -59,8 +59,8 @@ OVERTURN_BASIS: Final[str] = (
     "through the nose and a main wheel, h its height above the ground")
 TAXI_TURN_SHARE: Final[float] = 0.3
 TAXI_TURN_BASIS: Final[str] = (
-    "stand-in, coordinator's ruling R3, 2026-12-26: at overturn angle psi the aircraft tips at cot(psi) g of side load; "
-    "autonomous taxi turns are capped at 0.3 of it, an operating limit for the kit's notes, not a sourced figure")
+    "stand-in, coordinator's ruling R3, 2026-12-26: at overturn angle psi the aircraft tips at cot(psi) g of side "
+    "load; autonomous taxi turns are capped at 0.3 of it, an operating limit for the kit's notes, not a sourced figure")
 
 
 def tipping_side_g(angle_deg: float) -> float:
@@ -330,7 +330,7 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
         leaf = _leaf(inputs, gear)
         if leaf is None:
             return gear, math.inf
-        short = _needed_m(inputs, base, x_main_min, leaf.sag_m, leaf.sag_m) - height
+        short = _needed_m(inputs, base, x_main_min, leaf.clear_sag_m, leaf.clear_sag_m) - height
         over = leaf.give_m - min(height - 0.5 * inputs.pod.height_m, LINEAR_SHARE * leaf.long_m)
         weighed = dataclasses.replace(gear, main_leaf=leaf, main_kg=mains_kg(leaf, inputs.mtow_kg, inputs.pod.width_m))
         return dataclasses.replace(weighed, nose_kg=_nose_kg(inputs, weighed)), max(short, over)  # its own faults too
@@ -354,8 +354,8 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
     if gear.main_leaf is None:
         return dataclasses.replace(gear, faults=(*gear.faults, "no leaf of the stock list holds the landing"))
     leaf = gear.main_leaf
-    tail = _tail_leg_height_m(inputs, x_main_min, leaf.sag_m)
-    rotation = _rotation_leg_height_m(inputs, x_main_min) + leaf.sag_m
+    tail = _tail_leg_height_m(inputs, x_main_min, leaf.clear_sag_m)
+    rotation = _rotation_leg_height_m(inputs, x_main_min) + leaf.clear_sag_m
     what = ("the tail and a pusher's propeller, 12 degrees nose-up with the leaves sagging" if tail >= rotation
             else "the propeller at rotation with the leaves sagging")
     return dataclasses.replace(gear, faults=(*gear.faults,

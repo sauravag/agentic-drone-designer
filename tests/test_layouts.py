@@ -525,7 +525,7 @@ def test_flight_model_gear_uses_the_cad_tail_point() -> None:
     held = build_flight_model(req, sizing, bom, aero, cad.model_copy(update={"tail_point_m": (1.4, -0.0125)}))
     main = held.gear.contacts[1]
     assert held.gear.leg_height_m > plain.gear.leg_height_m
-    sag = held.gear.main_leaf.sag_m  # Task 13f: the tail clears the take-off rotation standing, its leaves sagging
+    sag = held.gear.main_leaf.clear_sag_m  # the tail clears the rotation, its leaves at 1.5 g (R6)
     assert math.degrees(math.atan2(-0.0125 - sag - main.z_m, 1.4 - main.x_m)) == pytest.approx(12.0, abs=0.01)
 
 

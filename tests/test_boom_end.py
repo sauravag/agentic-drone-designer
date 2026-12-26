@@ -172,7 +172,7 @@ def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
     p = packed(case)
     gear = p.result.gear
     main = next(c for c in gear.contacts if not c.steerable)
-    sag = 0.0 if gear.main_leaf is None else gear.main_leaf.sag_m
+    sag = 0.0 if gear.main_leaf is None else gear.main_leaf.clear_sag_m
     boom, prop = p.layout.tail_boom, p.result.propeller
     x, z = (boom.x_end_m, -0.0125) if case == "g1" else (prop.x_m, -0.5 * prop.diameter_m)
     by_hand = math.degrees(math.atan((z - main.z_m - sag) / (x - main.x_m)))

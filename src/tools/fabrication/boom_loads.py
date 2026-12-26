@@ -177,7 +177,7 @@ def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[m
 
     def angles(give_m: float, near: Sequence[tuple[str, float, float]]) -> list[tuple[float, str]]:
         return [(math.degrees(math.atan2(z - main.z_m - give_m, x - main.x_m)), what) for what, x, z in near]
-    sag = 0.0 if gear.main_leaf is None else gear.main_leaf.sag_m
+    sag = 0.0 if gear.main_leaf is None else gear.main_leaf.clear_sag_m  # CLEARANCE_G_BASIS
     standing = angles(sag, points)
     landing = points[:1] if layout_spec(sizing.airframe_layout).tail in ("v", "inverted_v") else points  # VTAIL_FOLDING
     return TailStrike(*min(standing), standing[0][0], min(angles(gear.main_give_m, landing))[0], gear.main_give_m)

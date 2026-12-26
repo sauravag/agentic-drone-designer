@@ -96,8 +96,8 @@ def test_the_gear_is_set_by_its_standing_sag_not_its_landing_give() -> None:
     assert leaf is not None and gear.faults == ()
     x_main_min = inputs.x_cg_m + g.MAIN_GEAR_AFT_OF_CG_CHORDS * inputs.mean_chord_m
     base = max(POD.height_m, 0.2032) / 2.0 * (1.0 + g.GEAR_CLEARANCE_FRACTION)
-    needed = max(base, g._rotation_leg_height_m(inputs, x_main_min) + leaf.sag_m,
-                 g._tail_leg_height_m(inputs, x_main_min, leaf.sag_m), g._sprung_leg_height_m(inputs, x_main_min))
+    needed = max(base, g._rotation_leg_height_m(inputs, x_main_min) + leaf.clear_sag_m,
+                 g._tail_leg_height_m(inputs, x_main_min, leaf.clear_sag_m), g._sprung_leg_height_m(inputs, x_main_min))
     assert gear.leg_height_m == pytest.approx(needed, abs=2e-4)
     assert gear.leg_height_m < g._tail_leg_height_m(inputs, x_main_min, leaf.give_m)  # the give does not raise it
 
@@ -170,3 +170,12 @@ def test_the_kit_reports_the_main_legs_and_lists_them() -> None:
     assert any(e.label == "spare leaf" for e in kit.extras)
     note = next(n for n in kit.notes if n.startswith("Main legs: each leaf is the spring"))
     assert "Not checked" in note and "snaps" in note and "taxi turns under" in note and "a stone" in note
+
+
+def test_the_propeller_clears_at_the_leaves_1_5_g_deflection() -> None:
+    """R6 (coordinator, 2026-12-26): with leaf-spring legs the clearance is checked at 1.5 g's deflection, 23.925(a)."""
+    gear = landing_gear(_inputs())
+    leaf = gear.main_leaf
+    assert leaf is not None and ml.CLEARANCE_G == 1.5 and "23.925(a)" in ml.CLEARANCE_G_BASIS
+    assert leaf.clear_sag_m == pytest.approx(1.5 * leaf.sag_m)
+    assert g._needed_m(_inputs(), 0.0, gear.contacts[1].x_m, leaf.clear_sag_m, leaf.clear_sag_m) <= gear.leg_height_m
