@@ -65,7 +65,8 @@ def _vtail_case(design, case: str) -> VTailCase:
 # g1_epp_hand keeps the V-tail pusher kit covered (the wheeled g1_vtail is retired). Its panels are foam on a spar, so
 # the built-up panels' own parts (ribs VR-01..., edge strips, film) have no kit left that builds them: no surviving
 # design builds a built-up V-tail kit (g2_vtail refuses at its socket; a hand-launched built-up G1 V-tail at the
-# overwrap, probe 2026-12-26).
+# overwrap, probe 2026-12-26). Fix round 1: those panel parts are tested on saved g2_vtail's tail parts, built by the
+# tail-part builders themselves (tests/test_fabrication_vtail_panels.py).
 VTAIL_CASES: list[str] = ["g1_epp_hand"]
 
 
