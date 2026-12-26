@@ -101,8 +101,8 @@ def _words(leaf: ml.MainLeaf, mtow_kg: float, pod_width_m: float) -> str:
 
 def _note(leaf: ml.MainLeaf, gear: GearGeometry, skid: Optional[TailSkid], angle_deg: float) -> str:
     skid_words = "" if skid is None else (
-        f"The tail skid is a {skid.wire_m * MM_PER_M:.1f} mm music wire trailing behind the boom's end: a landing too "
-        f"far nose-up touches on it and it springs up about {skid.give_m * MM_PER_M:.0f} mm. ")
+        "The tail skid is a carbon strip trailing behind the boom's end: a landing too far nose-up touches on it "
+        f"and it springs up about {skid.give_m * MM_PER_M:.0f} mm; if it cracks, cut a new one from the spare leaf. ")
     return (f"Main legs: each leaf is the spring. Glue its strips side by side with epoxy, clamp its root in the "
             "cross-beam's slot with epoxy, and glue the beam inside the belly to both of the pod's sides; the leaves "
             "leave the pod through slots at its lower corners. Turn each so its width runs along the flight and its "
@@ -144,13 +144,13 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
                         _words(leaf, sizing.mtow_kg, layout.pod.width_m))
     extras = [bought]
     if boom is not None and skid is not None:  # `tail_skid.SKID_LOAD_BASIS`
-        size = (skid.long_m + SKID_GROOVE_M, skid.wire_m, skid.wire_m)
-        under = (boom.x_end_m, 0.0, boom.z_m - 0.5 * boom.diameter_m - skid.wire_m)
+        size = (skid.long_m + SKID_GROOVE_M, skid.wide_m, skid.thick_m)
+        under = (boom.x_end_m, 0.0, boom.z_m - 0.5 * boom.diameter_m - skid.thick_m)
         extras += [BoughtPart(SKID_LABEL, skid.mass_kg + SKID_BLOCK_KG, under, size, (
-            f"tail skid: {skid.wire_m * MM_PER_M:.1f} mm music wire, "
-            f"{(skid.long_m + SKID_GROOVE_M) * MM_PER_M:.0f} mm, "
-            f"its first {SKID_GROOVE_M * MM_PER_M:.0f} mm epoxied in a groove of a block of the kit's plywood glued "
-            f"under the boom's end, the rest trailing straight back, {skid.long_m * MM_PER_M:.0f} mm"))]
+            f"tail skid: one carbon strip of the leaves' stock, {skid.thick_m * MM_PER_M:.2f} x "
+            f"{skid.wide_m * MM_PER_M:.1f} mm, {(skid.long_m + SKID_GROOVE_M) * MM_PER_M:.0f} mm long, flat side "
+            f"down; its first {SKID_GROOVE_M * MM_PER_M:.0f} mm epoxied in a slot of a block of the kit's plywood "
+            f"glued under the boom's end, the rest trailing straight back, {skid.long_m * MM_PER_M:.0f} mm"))]
     angle = overturn_deg(gear.contacts, x_cg, gear.leg_height_m + z_cg)  # `gear._cg_height_m`
     notes = [_note(leaf, gear, skid, angle)]
     extras += [BoughtPart(SPARE_LEAF_LABEL, 0.0, (main.x_m, 0.0, 0.0), (0.0, 0.0, 0.0),

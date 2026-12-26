@@ -164,8 +164,8 @@ def test_the_kit_reports_the_main_legs_and_lists_them() -> None:
     bought = next(e for e in kit.extras if e.label == "main legs")
     assert bought.mass_kg == 0.0 and "Rock West" in bought.words and "no bend" in bought.words
     skid = next(e for e in kit.extras if e.label == "tail skid")
-    assert "music wire" in skid.words and skid.mass_kg > 0.003
-    assert {"the tail skid's wire bent", "the tail skid's wire pressed in its block",
+    assert "carbon strip" in skid.words and skid.mass_kg > 0.003
+    assert {"the tail skid bent", "the tail skid pressed in its block",
             "glue of the tail skid's block to the boom"} <= names
     assert any(e.label == "spare leaf" for e in kit.extras)
     note = next(n for n in kit.notes if n.startswith("Main legs: each leaf is the spring"))

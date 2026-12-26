@@ -21,16 +21,20 @@ def test_the_push_is_twice_the_energy_over_the_give() -> None:
     assert skid.give_m >= 0.026  # the reviewer's sum for BM-2
 
 
-def test_the_wire_gives_that_much_and_holds() -> None:
-    """A cantilever of music wire: give P L^3 / (3 E I), stress P L (d/2) / I within the strength over 1.5."""
+def test_the_strip_gives_that_much_holds_and_is_the_lightest() -> None:
+    """A cantilever of one carbon strip of the leaves' stock: give P L^3 / (3 E I), stress P L (t/2) / I within the
+    leaves' allowable; the lightest that holds, fits and keeps its block within its crush."""
+    from src.tools import main_leaf as ml
     skid = ts.tail_skid(4.2, 4.2 * 0.04, 0.95)
-    second = math.pi * skid.wire_m ** 4 / 64
-    assert skid.push_n * skid.long_m ** 3 / (3 * ts.STEEL_E_PA * second) == pytest.approx(skid.give_m, rel=1e-6)
-    stress = skid.push_n * skid.long_m * 0.5 * skid.wire_m / second
-    assert stress / ts.SKID_WIRE_ALLOW_PA == pytest.approx(skid.ratio) and skid.ratio <= 1.0
-    assert skid.long_m <= ts.SKID_MOST_LONG_M and skid.wire_m in ts.SKID_WIRES_M
-    thinner = [d for d in ts.SKID_WIRES_M if d < skid.wire_m]
-    assert all(ts._bow(skid.energy_j, d)[2] > 1.0 for d in thinner)  # the thinnest that holds
+    second = skid.wide_m * skid.thick_m ** 3 / 12
+    assert skid.push_n * skid.long_m ** 3 / (3 * ml.LEAF_E_PA * second) == pytest.approx(skid.give_m, rel=1e-6)
+    stress = skid.push_n * skid.long_m * 0.5 * skid.thick_m / second
+    assert stress / ml.LEAF_ALLOW_PA == pytest.approx(skid.ratio) and skid.ratio <= 1.0
+    assert skid.long_m <= ts.SKID_MOST_LONG_M
+    assert skid.mass_kg == pytest.approx(ml.LEAF_KG_M3 * skid.thick_m * skid.wide_m * (skid.long_m + ts.SKID_GROOVE_M))
+    lighter = [b for b in ts._bows(skid.energy_j) if b.mass_kg < skid.mass_kg - 1e-12]
+    assert all(not ts._holds(b) for b in lighter)
+    assert skid.mass_kg < 0.010  # a steel wire bow was 17 g
 
 
 def test_the_drag_along_is_friction_not_45_degrees() -> None:
@@ -45,6 +49,6 @@ def test_the_skids_mount_is_checked() -> None:
     skid = ts.tail_skid(4.2, 4.2 * 0.04, 0.95)
     rows = ts.skid_rows(skid, 0.028)
     names = {r[0] for r in rows}
-    assert {"the tail skid's wire bent", "the tail skid's wire pressed in its block",
+    assert {"the tail skid bent", "the tail skid pressed in its block",
             "glue of the tail skid's block to the boom"} <= names
     assert all(r[1] > 0.0 for r in rows)

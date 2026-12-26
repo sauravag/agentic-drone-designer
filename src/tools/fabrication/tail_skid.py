@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from src.tools.fabrication.load_case_basis import LANDING_SINK_RATE_FLOOR_MS, PLY_ROLLING_SHEAR_ALLOW_PA
-from src.tools.fabrication.nose_leg_strength import MUSIC_WIRE_PA, STEEL_E_PA, STEEL_KG_M3
+from src.tools.main_leaf import LEAF_ALLOW_PA, LEAF_E_PA, LEAF_KG_M3, STRIPS_M
 from src.tools.fabrication.wood_basis import BIRCH_FLAT_CRUSH_PA
 from src.schemas.fabrication import DEFAULT_FABRICATION
 
@@ -25,28 +25,36 @@ SKID_GIVE_M: Final[float] = 0.030
 SKID_GIVE_BASIS: Final[str] = (
     "design choice, 2026-12-26: 30 mm, above the reviewer's sum of about 26 mm for BM-2 to hold the push; checked by "
     "the boom's mount at the push it gives")
-SKID_WIRES_M: Final[tuple[float, ...]] = (0.0025, 0.003, 0.0035, 0.004, 0.0045)
-SKID_WIRE_ALLOW_PA: Final[float] = MUSIC_WIRE_PA[0][1] / 1.5  # 23.303 / 23.305, as R1
-SKID_WIRE_BASIS: Final[str] = (
-    "a straight music-wire bow trailing under the boom's end, bent up into a groove of a plywood block glued under "
-    "the boom; its strength is MUSIC_WIRE_BASIS's 4.5 mm figure (thinner wire is stronger, so on the safe side) over "
-    "1.5; its modulus STEEL_BASIS's stand-in")
+SKID_BASIS_STRIP: Final[str] = (
+    "one strip of the main leaves' carbon stock (`main_leaf.STRIPS_M`, Rock West), trailing straight back under the "
+    "boom's end, its front SKID_GROOVE_M glued in a slot of a plywood block glued under the boom; it is held to the "
+    "leaves' allowable (`main_leaf.LEAF_ALLOW_PA`, factor 1.5 and the 0.8 knock-down in it) and bends at the leaves' "
+    "modulus. Carbon, not music wire: it stores about six times the energy for its weight, and the steel bow's 17 g "
+    "at the boom's end cost g1 its static margin")
 SKID_MOST_LONG_M: Final[float] = 0.25  # stand-in: what trails behind the boom's end
-SKID_GROOVE_M: Final[float] = 0.080  # design choice: of the wire held in the block's groove
+SKID_GROOVE_M: Final[float] = 0.060  # design choice: of the strip held in the block's slot
 SKID_FRICTION: Final[float] = 0.6
 SKID_FRICTION_BASIS: Final[str] = (
-    "stand-in, 2026-12-26: steel sliding on a dry hard runway; no sliding coefficient for the wire on the surface was "
+    "stand-in, 2026-12-26: a hard strip sliding on a dry hard runway; no sliding coefficient for it on the surface was "
     "read. It is the pull along the boom in the skid's case")
 
 
 @dataclass(frozen=True)
 class TailSkid:
-    wire_m: float
+    strip: int  # into STRIPS_M
     long_m: float
     give_m: float
     push_n: float
     energy_j: float
-    ratio: float  # the wire's stress over its allowable
+    ratio: float  # its stress over the allowable, the factor in it
+
+    @property
+    def thick_m(self) -> float:
+        return STRIPS_M[self.strip][0]
+
+    @property
+    def wide_m(self) -> float:
+        return STRIPS_M[self.strip][1]
 
     @property
     def along_n(self) -> float:
@@ -54,7 +62,7 @@ class TailSkid:
 
     @property
     def mass_kg(self) -> float:
-        return STEEL_KG_M3 * math.pi * self.wire_m**2 / 4 * (self.long_m + SKID_GROOVE_M)
+        return LEAF_KG_M3 * self.thick_m * self.wide_m * (self.long_m + SKID_GROOVE_M)
 
 
 def tail_kg(mass_kg: float, iyy_kgm2: float, arm_m: float) -> float:
@@ -63,31 +71,45 @@ def tail_kg(mass_kg: float, iyy_kgm2: float, arm_m: float) -> float:
     return mass_kg * k2 / (k2 + arm_m**2)
 
 
-def _bow(energy_j: float, wire_m: float) -> tuple[float, float, float]:
-    """(length, push, stress ratio) of a cantilever of `wire_m` that stops `energy_j` in SKID_GIVE_M."""
+def _bow(energy_j: float, strip: int) -> TailSkid:
+    """A cantilever of strip `strip` that stops `energy_j` in SKID_GIVE_M."""
+    thick, wide = STRIPS_M[strip]
     push = 2.0 * energy_j / SKID_GIVE_M
-    second = math.pi * wire_m**4 / 64
-    long_m = (3.0 * STEEL_E_PA * second * SKID_GIVE_M / push) ** (1.0 / 3.0)
-    return long_m, push, push * long_m * 0.5 * wire_m / second / SKID_WIRE_ALLOW_PA
+    second = wide * thick**3 / 12.0
+    long_m = (3.0 * LEAF_E_PA * second * SKID_GIVE_M / push) ** (1.0 / 3.0)
+    ratio = push * long_m * 0.5 * thick / second / LEAF_ALLOW_PA
+    return TailSkid(strip, long_m, SKID_GIVE_M, push, energy_j, ratio)
+
+
+def _bows(energy_j: float) -> list[TailSkid]:
+    return [_bow(energy_j, strip) for strip in range(len(STRIPS_M))]
+
+
+def _pressed(skid: TailSkid) -> float:
+    """The strip's push on its block's slot over the plywood's crush, without the factor."""
+    moment = skid.push_n * skid.long_m
+    return (6.0 * moment / (skid.wide_m * SKID_GROOVE_M**2) + skid.push_n / (skid.wide_m * SKID_GROOVE_M)) \
+        / BIRCH_FLAT_CRUSH_PA
+
+
+def _holds(skid: TailSkid, factor: float = 1.5) -> bool:
+    return skid.ratio <= 1.0 and skid.long_m <= SKID_MOST_LONG_M and factor * _pressed(skid) <= 1.0
 
 
 def tail_skid(mass_kg: float, iyy_kgm2: float, arm_m: float) -> TailSkid:
-    """The thinnest wire that stops the tail within its strength and SKID_MOST_LONG_M; else the thickest, its ratio
-    over 1."""
+    """The lightest strip that stops the tail and holds (`_holds`); else the one nearest to holding."""
     energy = 0.5 * tail_kg(mass_kg, iyy_kgm2, arm_m) * SKID_SINK_MS**2
-    bows = [(d, *_bow(energy, d)) for d in SKID_WIRES_M]
-    fits = [b for b in bows if b[3] <= 1.0 and b[1] <= SKID_MOST_LONG_M]
-    wire, long_m, push, ratio = fits[0] if fits else bows[-1]
-    return TailSkid(wire, long_m, SKID_GIVE_M, push, energy, ratio)
+    bows = _bows(energy)
+    holding = [b for b in bows if _holds(b)]
+    return min(holding, key=lambda b: b.mass_kg) if holding else min(bows, key=lambda b: max(b.ratio, _pressed(b)))
 
 
 def skid_rows(skid: TailSkid, boom_m: float, factor: float = 1.5) -> list[tuple[str, float, str, float]]:
     """The skid and its mount at its push, with the factor: (what, stress over its limit, case, push)."""
     case = "a tail-first touch on the tail skid"
     moment = skid.push_n * skid.long_m
-    bearing = 6.0 * moment / (skid.wire_m * SKID_GROOVE_M**2) + skid.push_n / (skid.wire_m * SKID_GROOVE_M)
     glue = min(DEFAULT_FABRICATION.epoxy_lap_shear_pa, PLY_ROLLING_SHEAR_ALLOW_PA)
     glued = (skid.push_n + moment / SKID_GROOVE_M) / (SKID_GROOVE_M * boom_m) / glue  # the moment as a couple
-    return [("the tail skid's wire bent", skid.ratio, case, skid.push_n),
-            ("the tail skid's wire pressed in its block", factor * bearing / BIRCH_FLAT_CRUSH_PA, case, skid.push_n),
+    return [("the tail skid bent", skid.ratio, case, skid.push_n),
+            ("the tail skid pressed in its block", factor * _pressed(skid), case, skid.push_n),
             ("glue of the tail skid's block to the boom", factor * glued, case, skid.push_n)]
