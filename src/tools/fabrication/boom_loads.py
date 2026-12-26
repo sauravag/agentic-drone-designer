@@ -32,7 +32,7 @@ from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR
 from src.tools.fabrication.nose_loads import MotorLoads, motor_loads, nose_loads
 from src.tools.fabrication.tail_boom import tail_boom_loads, tail_boom_push_n, tail_panel_count
 from src.tools.gear import LEG_GIVE_M, GearGeometry, GearInputs, PropellerDisc, landing_gear
-from src.tools.tail_contact import has_wear_strip, tail_point_of
+from src.tools.tail_contact import has_wear_strip, strip_contact_m, tail_point_of
 from src.units import G0
 
 TAIL: Final[str] = "the tail's greatest load"
@@ -165,7 +165,7 @@ def boom_cases(sizing: SizingOutput, layout: AircraftLayout, components: Sequenc
 def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[mp.MassItem],
                 boom_od_m: float) -> Optional[TailStrike]:
     """None without main wheels or a tail boom. The tail touches at its ground point (`tail_contact`): on a runway
-    aircraft its wear strip; else the boom's end, placed by `boom_od_m`, the kit's tube."""
+    aircraft its wear strip under the boom's end, else the boom's end; both placed by `boom_od_m`, the kit's tube."""
     boom = layout.tail_boom
     whole = mp.combine([item for item in masses if item.mass_kg > 0.0])
     gear = gear_of(sizing, layout, whole.cg_m[0], whole.cg_m[2])
@@ -175,7 +175,8 @@ def tail_strike(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[m
     # Task 13g: a pusher has no wheels, so only the tail's ground point can strike (a wheeled pusher layout to come,
     # the twin-boom pushers, would need its propeller here again, as in `gear._tail_leg_height_m`)
     end = ("the end of the tail boom", boom.x_end_m, boom.z_m - 0.5 * boom_od_m)
-    strip = tail_point_of(layout, sizing.launch_method) if has_wear_strip(layout, sizing.launch_method) else None
+    # the strip lies under the kit's tube, so its contact is placed by `boom_od_m`, not the layout's boom diameter
+    strip = strip_contact_m(end[1:]) if has_wear_strip(layout, sizing.launch_method) else None
     points = [end] if strip is None else [(end[0], *strip)]
 
     def angles(give_m: float, near: Sequence[tuple[str, float, float]]) -> list[tuple[float, str]]:

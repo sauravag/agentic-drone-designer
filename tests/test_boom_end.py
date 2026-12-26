@@ -31,7 +31,7 @@ from src.tools.gear import GearGeometry, landing_gear  # noqa: E402
 from src.tools.sizing import mass_model  # noqa: E402
 from src.tools.sizing.layouts import layout_spec  # noqa: E402
 from src.tools.sizing.pod_shape import PodSection, PodShape  # noqa: E402
-from src.tools.tail_contact import strip_thick_m, tail_point_of  # noqa: E402
+from src.tools.tail_contact import strip_contact_m, strip_thick_m, tail_point_of  # noqa: E402
 from tests.pod_fixtures import FLAT_CASES, S, contents_design, flat_kit  # noqa: E402
 from tests.test_nose_mount import Packed, packed  # noqa: E402
 
@@ -156,6 +156,12 @@ def test_the_nose_slapping_down_throws_the_tail_down(case: str) -> None:
 
 
 # ------------------------------------------------------------------------------------------------- the tail strike ---
+def _strip_under_the_kits_tube(p: Packed) -> tuple[float, float]:
+    """The wear strip's contact under the kit's own tube (Task 13h: not the layout's boom diameter)."""
+    boom, tube_m = p.layout.tail_boom, boom_end.hold_of(p.kit, p.layout, S)[0].tube.od_m
+    return strip_contact_m((boom.x_end_m, boom.z_m - 0.5 * tube_m))
+
+
 @pytest.mark.parametrize(("case", "what"), [("g1", "the end of the tail boom")])
 def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
     """The kit places the main wheels by its own balance point, without the wires and the servos: 2 to 3 mm further back
@@ -164,7 +170,7 @@ def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
     gear = p.result.gear
     main = next(c for c in gear.contacts if not c.steerable)
     sag = 0.0 if gear.main_leaf is None else gear.main_leaf.clear_sag_m
-    x, z = tail_point_of(p.layout, "runway")  # the gear's
+    x, z = _strip_under_the_kits_tube(p)
     by_hand = math.degrees(math.atan((z - main.z_m - sag) / (x - main.x_m)))
     strike = p.kit.boom.strike
     assert strike.what == what and strike.angle_deg == pytest.approx(by_hand, abs=0.25)
@@ -505,7 +511,7 @@ def test_the_sheet_says_plainly_how_to_land(case: str) -> None:
     layout = components.with_bom_propeller(p.layout, p.bom)
     gear = boom_loads.gear_of(p.sizing, layout, p.result.mass.cg_m[0])
     main = next(c for c in gear.contacts if not c.steerable)
-    x, z = tail_point_of(layout, "runway")
+    x, z = _strip_under_the_kits_tube(p)
     by_hand = math.degrees(math.atan2(z - main.z_m - strike.give_m, x - main.x_m))
     assert strike.bent_deg == pytest.approx(by_hand, abs=0.3)
 

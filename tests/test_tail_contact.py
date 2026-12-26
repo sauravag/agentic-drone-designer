@@ -68,6 +68,21 @@ def test_the_gear_and_the_tail_strike_read_the_strips_contact() -> None:
     assert strike.bent_deg == pytest.approx(_angle(contact, main, gear.main_give_m), abs=1e-6)
 
 
+def test_the_tail_strike_puts_the_strip_under_the_kits_tube() -> None:
+    """Task 13h (the leg branch's reviewer, minor): the kit's tube, not the layout's boom diameter, sets where the boom's
+    underside and so the strip are; a thicker tube's strip touches sooner."""
+    sizing, layout, masses, x_cg = _g1()
+    boom = layout.tail_boom
+    tube_m = boom.diameter_m + 0.006
+    gear = boom_loads.gear_of(sizing, layout, x_cg, 0.0)
+    main = next(c for c in gear.contacts if not c.steerable)
+    under_tube = tc.strip_contact_m((boom.x_end_m, boom.z_m - 0.5 * tube_m))
+    strike = boom_loads.tail_strike(sizing, layout, masses, tube_m)
+    assert strike.angle_deg == pytest.approx(_angle(under_tube, main, gear.main_leaf.clear_sag_m), abs=1e-6)
+    assert strike.bent_deg == pytest.approx(_angle(under_tube, main, gear.main_give_m), abs=1e-6)
+    assert strike.angle_deg < boom_loads.tail_strike(sizing, layout, masses, boom.diameter_m).angle_deg
+
+
 def test_the_tail_touch_is_told_at_its_landing_angle() -> None:
     """The angle at the main legs' landing give at which the tail touches first, in plain words: information only."""
     sizing, layout, _, x_cg = _g1()
