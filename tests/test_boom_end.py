@@ -175,7 +175,7 @@ def test_what_the_gear_lets_the_tail_do(case: str, what: str) -> None:
     main = next(c for c in gear.contacts if not c.steerable)
     sag = 0.0 if gear.main_leaf is None else gear.main_leaf.clear_sag_m
     boom, prop = p.layout.tail_boom, p.result.propeller
-    x, z = (boom.x_end_m, -0.0125 - strip_thick_m()) if case == "g1" else (prop.x_m, -0.5 * prop.diameter_m)
+    x, z = tail_point_of(p.layout, "runway") if case == "g1" else (prop.x_m, -0.5 * prop.diameter_m)  # the gear's
     by_hand = math.degrees(math.atan((z - main.z_m - sag) / (x - main.x_m)))
     strike = p.kit.boom.strike
     assert strike.what == what and strike.angle_deg == pytest.approx(by_hand, abs=0.25)
@@ -517,8 +517,8 @@ def test_the_sheet_says_plainly_how_to_land(case: str) -> None:
     layout = components.with_bom_propeller(p.layout, p.bom)
     gear = boom_loads.gear_of(p.sizing, layout, p.result.mass.cg_m[0])
     main = next(c for c in gear.contacts if not c.steerable)
-    prop, end = layout.propeller, layout.tail_boom.x_end_m
-    x, z = (prop.x_m, prop.z_m - prop.diameter_m / 2) if case == "g1_vtail" else (end, -0.0125 - strip_thick_m())
+    prop = layout.propeller
+    x, z = (prop.x_m, prop.z_m - prop.diameter_m / 2) if case == "g1_vtail" else tail_point_of(layout, "runway")
     by_hand = math.degrees(math.atan2(z - main.z_m - strike.give_m, x - main.x_m))
     assert strike.bent_deg == pytest.approx(by_hand, abs=0.3)
 
