@@ -463,6 +463,8 @@ def test_a_seven_millimetre_wire_s_leg_fits_as_drawn() -> None:
 
 def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> None:
     from src.tools.fabrication import nose_extras, nose_leg_words
+    from src.tools.fabrication import nose_leg_parts as drawn
+    from src.tools.fabrication import nose_leg_strength as strength
     loads = _loads("g1")
     leg = _longer_leg(loads.leg)
     said = nose_leg_words.leg_words(leg, loads.spring, THICK, 0.25)
@@ -472,12 +474,15 @@ def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> N
                    for d in (THICK, 0.006))
     more_g = 1e3 * (sum(i.mass_kg for i in thick.values()) - sum(i.mass_kg for i in thin.values()))
     long_m = float(re.search(r"(\d+) mm with its crank", thick["nose wheel"].words)[1]) / 1e3
-    wire = math.pi / 4.0 * (0.007**2 - 0.006**2) * 7850.0 * long_m * 1e3
+    # the extra steel of a 7 mm wire over a 6 mm one by hand: the code's steel, the drawn wire's own length
+    drawn_m = float(drawn.leg_solids(leg, loads.spring, THICK)["wire"].volume) / (0.25 * math.pi * THICK**2)
+    wire = strength.STEEL_KG_M3 * 0.25 * math.pi * (0.007**2 - 0.006**2) * drawn_m * 1e3
     assert "hub that takes a 7 mm axle" in thick["nose wheel"].words and "drill" in thick["nose wheel"].words
     assert "bush" in thick["nose wheel"].words
     # Task 13a review: the wheel and all of its wire are the kit's (the gear's share keeps the two main legs)
-    whole = math.pi / 4.0 * 0.007**2 * 7850.0 * long_m * 1e3
+    whole = math.pi / 4.0 * 0.007**2 * strength.STEEL_KG_M3 * long_m * 1e3
     assert thin["nose wheel"].mass_kg > nose_extras.NOSE_WHEEL_KG
     assert 1e3 * thick["nose wheel"].mass_kg == pytest.approx(1e3 * nose_extras.NOSE_WHEEL_KG + whole, rel=0.02)
-    # the extra steel of a 7 mm wire over a 6 mm one: 20 to 40 g on g1_vtail's leg, about 18.5 g on this one
-    assert "GFM-0709-06" in thick["nose leg bushings"].words and 15.0 < wire < 40.0 and more_g > wire - 1.0
+    assert "GFM-0709-06" in thick["nose leg bushings"].words and drawn_m == pytest.approx(long_m, abs=0.001)
+    extra_g = 1e3 * (thick["nose wheel"].mass_kg - thin["nose wheel"].mass_kg)
+    assert extra_g == pytest.approx(wire, rel=0.03) and more_g > wire - 1.0

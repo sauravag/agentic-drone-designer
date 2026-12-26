@@ -333,7 +333,7 @@ def pitot(bom: SelectedBOM, layout: AircraftLayout) -> Optional[PlacedComponent]
     diameter: float = sensor.pitot_diameter_m or PITOT_DIAMETER_ESTIMATE_M
     mass: float = sensor.mass_kg + airspeed_allowance_kg(sensor)
     size: Size3 = (length, diameter, diameter)
-    if layout.propeller.is_pusher:  # a pusher has no blunt nose: it has no wheels (Task 13g)
+    if layout.propeller.is_pusher:  # a pusher has no nose wheel, so no pitot beside one (Task 13g)
         return PlacedComponent("pitot", "cylinder", mass, size, (-length / 2.0, 0.0, 0.0), False)
     wing = layout.wing
     y: float = _pitot_span_y(layout)
