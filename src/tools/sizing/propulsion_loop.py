@@ -112,7 +112,9 @@ VTAIL_FOLDING_BASIS: Final[str] = (
     "landing, I don't care.' Applied to a V-tail that takes off from a runway (Task 13f); a vertical launch's V-tail "
     "is left as it was until asked. The folding propellers are the catalogue's (`catalog_variants`: each cruise "
     "propeller with its hub and hinge, 1.3 times its mass, an estimate); the matching gives them the same efficiency, "
-    "and no folded drag is modelled, since in flight the propeller turns")
+    "and no folded drag is modelled, since in flight the propeller turns. Letting the propeller strike in a landing "
+    "departs from 23.925(b) by the user's decision of 2026-12-26; the running disc still clears the ground at "
+    "take-off, standing and through the rotation, as 23.925(b) asks (coordinator's ruling R5)")
 
 
 def needs_folding_prop(spec: LayoutSpec, launch: str, is_hand_launch: bool) -> bool:

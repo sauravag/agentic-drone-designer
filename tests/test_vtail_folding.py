@@ -12,6 +12,7 @@ def test_a_runway_v_tail_folds_its_propeller() -> None:
     assert needs_folding_prop(vtail, "runway", False) and not needs_folding_prop(plain, "runway", False)
     assert needs_folding_prop(plain, "hand", True) and not needs_folding_prop(vtail, "vertical", False)
     assert "I don't care" in VTAIL_FOLDING_BASIS and "catalog_variants" in VTAIL_FOLDING_BASIS
+    assert "departs from 23.925(b)" in VTAIL_FOLDING_BASIS and "take-off" in VTAIL_FOLDING_BASIS
 
 
 def test_the_landing_on_a_v_tail_does_not_keep_the_propeller_off_the_ground() -> None:
