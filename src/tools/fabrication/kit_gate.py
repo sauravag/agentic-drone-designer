@@ -193,7 +193,7 @@ def refusal_of(exc: Exception) -> PodRefusal:
 def not_ready(kit: Kit) -> Optional[PodRefusal]:
     """A flat pod's kit that is not ready to build. A deeper wing box carries more; what is stuck needs a little room
     beside it (REACH_GROWTH); no pod gives a motor in the nose or a tail boom the mount it lacks
-    (`TabReport.mount_fault`)."""
+    (`TabReport.mount_fault`), nor an opening over a wing bolt (`TabReport.cured_by`)."""
     report = kit.side_plates
     if report is None or report.is_ready:
         return None
@@ -201,6 +201,8 @@ def not_ready(kit: Kit) -> Optional[PodRefusal]:
         return PodRefusal(report.fault, None)
     is_weak = report.worst is not None and not passes((report.worst,))
     text = report.fault or "the kit is not ready to build"
+    if report.cured_by is None and not is_weak:  # e.g. no opening over a wing bolt: no pod cures it (review I2)
+        return PodRefusal(text, None)
     if is_weak:
         return PodRefusal(text, "height", cap_first=True)
     return PodRefusal(text, "width", most_growth=REACH_GROWTH)

@@ -197,7 +197,8 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
               *(kit.landing.faults if kit.landing is not None else ())]
     mount_reason = ". ".join(reason for reason in mounts if reason) or None
     faults += [mount_reason] if mount_reason else []
-    report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None, mount_reason)
+    cured_by = None if any(getattr(fault, "grows", "width") is None for fault in stuck) else "width"
+    report = TabReport(tabs.worst_check(checks), ". ".join(faults) or None, mount_reason, cured_by)
     return report, geometry, (joint_assembly.order_note(moves),
                               *_load_test_notes(kit, layout, chosen, geometry, mount, loads, settings, components))
 

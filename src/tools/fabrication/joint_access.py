@@ -26,6 +26,7 @@ from src.tools.fabrication.bolt_stock import BoltSize
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.joint_scene import CLASH_M3, Scene, box_solid, common_m3, scaled
 from src.tools.fabrication.kit import TubePart, Vec3, WingBolt
+from src.tools.fabrication.refusals import PodSide
 from src.tools.fabrication.wing_retention import BOLT_HEAD_STACK_M
 from src.units import MM_PER_M
 
@@ -48,6 +49,18 @@ KEY_LEAN_DEG: Final[float] = 75.0  # further from upright the arm stays inside t
 ABOVE_POD_M: Final[float] = 0.010
 CLEAR_M: Final[float] = 0.0005  # what slides past an edge keeps this far off it
 CLOSED_TOP: Final[str] = "the pod's top is closed"
+
+
+class AccessFault(str):
+    """A sentence on something that cannot get in or out, with the side of the pod that may cure it (`grows`; None:
+    no pod does, e.g. no opening over a wing bolt). A `str`, so the build sheet joins it as before."""
+
+    grows: Optional[PodSide]
+
+    def __new__(cls, text: str, grows: Optional[PodSide] = "width") -> "AccessFault":
+        made = super().__new__(cls, text)
+        made.grows = grows
+        return made
 Span = tuple[float, float]
 
 
@@ -180,17 +193,17 @@ def _bolt_fault(pod: _Pod, side: int, tubes: Sequence[TubePart], mount: Mount, b
     if opening is not None:
         met += [label for body in _bolt_up(pod, opening, out, start, side, size.washer_diameter_m)
                 for label in pod.in_the_way(body)]
-    if met:
-        return f"{said}: {', '.join(dict.fromkeys(met))} in its way out"
-    if opening is None:
-        return f"{said}: {CLOSED_TOP if not pod.openings else 'no opening in the pod is over it'}"
+    if met:  # a part of the kit stands in the bolt's way: the arrangement, no pod
+        return AccessFault(f"{said}: {', '.join(dict.fromkeys(met))} in its way out", None)
+    if opening is None:  # no opening over the bolt: the hatches' rule, no pod
+        return AccessFault(f"{said}: {CLOSED_TOP if not pod.openings else 'no opening in the pod is over it'}", None)
     hand = _hand_fault(pod, opening, start, side, size.washer_diameter_m)
     if hand is not None:
-        return f"{said}: {hand}"
+        return AccessFault(f"{said}: {hand}")
     turn = _key_turn_deg(pod, opening, start, side, size)
     if turn < KEY_TURN_DEG:
-        return (f"{said}: an L-shaped key can turn by {turn:.0f} degrees only, and a hexagon needs "
-                f"{KEY_TURN_DEG:.0f}")
+        return AccessFault(f"{said}: an L-shaped key can turn by {turn:.0f} degrees only, and a hexagon needs "
+                           f"{KEY_TURN_DEG:.0f}")
     return None
 
 

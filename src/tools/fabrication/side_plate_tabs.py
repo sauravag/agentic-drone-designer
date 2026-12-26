@@ -406,6 +406,8 @@ class TabReport:
     fault: Optional[str]  # None when every check passes
     # the share of `fault` that no other pod cures: `motor_mount`, `boom_end`, `slider_mounts`, `landing_checks`
     mount_fault: Optional[str] = None
+    # the side of the pod that may cure the rest of `fault` (`joint_access.AccessFault`); None: no pod does
+    cured_by: Optional[str] = "width"
 
     @property
     def is_ready(self) -> bool:
