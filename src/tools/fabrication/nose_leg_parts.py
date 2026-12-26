@@ -160,6 +160,18 @@ def _touching(one: bd.Shape, other: bd.Shape) -> bool:
     return common_m3(one, other) > CLASH_M3
 
 
+def _distance_m(one: bd.Shape, other: bd.Shape) -> float:
+    """Between two solids; where the kernel finds no solution (it can, for some pairs), the gap between their boxes,
+    which is never more than the true distance, so a fault is said sooner, never later."""
+    try:
+        return one.distance_to(other)
+    except Exception:  # noqa: BLE001 - OCP's Standard_Failure; the boxes' gap is on the safe side
+        a, b = one.bounding_box(), other.bounding_box()
+        gaps = (max(lo - hi, 0.0) for lo, hi in ((a.min.X, b.max.X), (b.min.X, a.max.X), (a.min.Y, b.max.Y),
+                                                  (b.min.Y, a.max.Y), (a.min.Z, b.max.Z), (b.min.Z, a.max.Z)))
+        return math.sqrt(sum(g * g for g in gaps))
+
+
 def _rest_faults(parts: Mapping[str, bd.Shape], spring: LegSpring) -> list[str]:
     end_m2, said = math.pi * spring.coil_m * spring.wire_m, []
     for name, step in (("upper seat", STEP_M), ("lower seat", -STEP_M)):
@@ -187,7 +199,7 @@ def _worst_faults(parts: Mapping[str, bd.Shape], spring: LegSpring, shift_m: flo
             said += [f"the nose leg's {own} touches {name}" for name, solid in around if _touching(aside, solid)]
             said += [f"the nose leg's {own} comes within {CAMERA_CLEAR_M * 1e3:.0f} mm of the camera"
                      for name, solid in around if name == "the camera"
-                     and aside.distance_to(solid) < CAMERA_CLEAR_M - 1e-9]
+                     and _distance_m(aside, solid) < CAMERA_CLEAR_M - 1e-9]
     return said
 
 

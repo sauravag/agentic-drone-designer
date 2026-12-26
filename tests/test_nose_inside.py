@@ -49,3 +49,17 @@ def test_only_the_wire_and_the_wheel_stand_in_the_stream() -> None:
     assert [t.name for t in found.terms] == ["main legs", "main wheels", "nose wheel", "nose leg wire",
                                              "steering pin under the belly"]
     assert gd.NOSE_OPEN_WIRE_M == pytest.approx(g.NOSE_BELOW_M - 0.5 * g.NOSE_WHEEL_DIAMETER_M + gd.NOSE_AXLE_END_M)
+
+
+def test_a_distance_the_kernel_cannot_find_falls_back_to_the_boxes_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """g1_vtail's closure stopped on 'BRepExtrema_DistShapeShape::Value: There's no solution' (Task 13f)."""
+    pytest.importorskip("build123d")
+    import build123d as bd
+    from src.tools.fabrication import nose_leg_parts as parts
+    one, other = bd.Box(0.01, 0.01, 0.01), bd.Location((0.03, 0.0, 0.0)) * bd.Box(0.01, 0.01, 0.01)
+    assert parts._distance_m(one, other) == pytest.approx(0.02)
+
+    def fails(*_args: object) -> float:
+        raise RuntimeError("There's no solution")
+    monkeypatch.setattr(bd.Shape, "distance_to", fails)
+    assert parts._distance_m(one, other) == pytest.approx(0.02)  # boxes' gap: never more than the true distance
