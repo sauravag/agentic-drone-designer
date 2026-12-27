@@ -442,6 +442,7 @@ def test_a_flat_design_past_group_1_in_its_closure_closes_round_and_stays_round(
         bom = select_bom(db, component_needs(round_g1, CASES["g1"]))
         return ClosureState(round_g1 if inputs.round_only else heavy, bom, None, None, anchor_m, "no kit here")
     monkeypatch.setattr(closure, "_pass", scripted)
+    monkeypatch.setattr(closure, "_spar_refusal", lambda _inputs: None)  # no root step (Task 13i: the probe decides)
     closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, db))
     assert asked[0] is False and len(asked) >= 2 and all(asked[1:])
     assert not sized_pod(heavy).is_round and sized_pod(closed.sizing).is_round
