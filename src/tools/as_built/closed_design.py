@@ -14,6 +14,7 @@ from src.tools.database.packs import PackPin
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
 from src.tools.fabrication.kit_gate import POD_KEY_DECIMALS
 from src.tools.fabrication.kit_pod import POD_DIAMETER_TOLERANCE_M
+from src.tools.fabrication.spar_insert_plan import CapacityRecord
 from src.tools.gear import NOSE_LEG_KEY, cuts_nose_leg
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.mission_solver import WIRING_KEY
@@ -165,6 +166,9 @@ class ClosureState:
     refusal: Optional[str] = None
     pod_cap_m: Optional[float] = None  # the effective cap of the pod search that built `next_built`
     kit_model_pod_m: Optional[float] = None  # the pod floor the first pass was re-sized on (kit-structure model)
+    # The capacity record of the refusal that left the pass with no kit (`spar_insert_plan.refusal_capacity`; None: a
+    # kit was cut, or the refusal is not the wing spar's): what the root step reads of a full pass (`root_step`).
+    capacity: Optional[CapacityRecord] = None
 
     @property
     def key(self) -> StateKey:

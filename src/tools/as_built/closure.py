@@ -57,7 +57,7 @@ from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL
                                              rerun_skipped)
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.as_built.pack_pin import _pack_pin, _pinned_note, raised_pin  # noqa: F401
-from src.tools.as_built.root_step import root_note, stepped_root, wing_tube_refused
+from src.tools.as_built.root_step import is_root_cured, root_note, stepped_root
 from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
 from src.tools.database.packs import PackPin
@@ -69,6 +69,7 @@ from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_gate import (default_station_kit, default_station_layout,
                                             kit_eligible, settled_on)
 from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M, kit_pod, pod_search_start_m
+from src.tools.fabrication.spar_insert_plan import CapacityRecord, refusal_capacity
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.kit_structure import KitStructure
@@ -173,24 +174,34 @@ def _anchor_m(sizing: SizingOutput, bom: SelectedBOM) -> float:
     return max(components.required_fuselage_diameter_m(sizing, bom), sized_pod(sizing).width_m)
 
 
+KitVerdict = tuple[Optional[BuiltMass], Optional[str], Optional[CapacityRecord]]  # built, refusal, its capacity
+
+
 def _kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float,
                settings: FabricationSettings,
                sized_on: Optional[BuiltMass] = None) -> tuple[Optional[BuiltMass], Optional[str]]:
     """(the built mass of the kit at the default station, None) or (None, why there is no kit)."""
+    built, refusal, _ = _kit_verdict(sizing, bom, anchor_m, settings, sized_on)
+    return built, refusal
+
+
+def _kit_verdict(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, settings: FabricationSettings,
+                 sized_on: Optional[BuiltMass] = None) -> KitVerdict:
+    """`_kit_built` with the capacity record of a wing spar refusal that left it with no kit (`refusal_capacity`)."""
     if not sized_pod(sizing).is_round:
         return _flat_kit_built(sizing, bom, anchor_m, settings, sized_on)
     found = kit_pod(sizing, bom, settings, anchor_m=anchor_m)
     try:
         kit = default_station_kit(sizing, bom, found.pod, settings)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
-        return None, str(exc)
+        return None, str(exc), refusal_capacity(exc)
     layout = default_station_layout(sizing, bom, found.pod, settings)
     ledger = kit_ledger(kit, sizing.empty_mass_breakdown["landing_gear"], sizing.estimated_wiring_kg, settings)
-    return BuiltMass(ledger, layout.pod, anchor_m), None
+    return BuiltMass(ledger, layout.pod, anchor_m), None, None
 
 
 def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, settings: FabricationSettings,
-                    sized_on: Optional[BuiltMass]) -> tuple[Optional[BuiltMass], Optional[str]]:
+                    sized_on: Optional[BuiltMass]) -> KitVerdict:
     """`_kit_built` for a flat pod: with the wing's joint and the tail boom's tube, which the next sizing takes over. A
     kit that is cut but not ready to build is booked too, with the reason: its masses are nearer the truth than the
     model's, and at the mass that it settles on it may be ready. The height that its wing box needed over the
@@ -201,7 +212,7 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
                              None if sized_on is None else sized_on.kit_refusal,
                              None if sized_on is None else sized_on.kit_search_cap_m)
     if found.kit is None or found.tube is None:
-        return None, found.refusal or "no kit was built"
+        return None, found.refusal or "no kit was built", found.capacity
     gear_kg = sizing.empty_mass_breakdown["landing_gear"]  # sized on a kit: the main legs already (`_with_built`)
     if sized_on is None and cuts_nose_leg(found.pod):  # the kit cuts its nose leg and books it
         gear_kg = kit_gear(sizing.empty_mass_breakdown)["landing_gear"]
@@ -211,7 +222,7 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
     built = BuiltMass(ledger, found.pod, anchor_m, wing_joint=found.joint, least_pod_height_m=least_m,
                       tail_boom_tube_m=(found.tube.od_m, found.tube.id_m), kit_note=found.note, tube_hold=found.hold,
                       is_held=found.is_held, kit_refusal=found.refusal, kit_search_cap_m=found.search_cap_m)
-    return built, found.refusal
+    return built, found.refusal, None
 
 
 def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],
@@ -263,9 +274,9 @@ def _pass(inputs: _Inputs, sized_on: Optional[BuiltMass], anchor_m: Optional[flo
     kit_pod_m: Optional[float] = None
     if kit_model is not None:
         sizing, bom, kit_pod_m = kit_model
-    built, refusal = _kit_built(sizing, bom, anchor, inputs.settings, sized_on)
+    built, refusal, capacity = _kit_verdict(sizing, bom, anchor, inputs.settings, sized_on)
     cap = pod_search_start_m(sizing, bom, anchor) * MAX_POD_GROWTH
-    return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap, kit_pod_m)
+    return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap, kit_pod_m, capacity)
 
 
 def margin_note(mtow_kg: float) -> str:
@@ -553,8 +564,9 @@ def _closed_on(inputs: _Inputs, found: tuple[ClosedDesign, Optional[Sequence[Clo
     return _fly_needed_pod(inputs, outcome, states[-1].refusal) if no_kit_on_model else outcome
 
 
-def _spar_refusal(inputs: _Inputs) -> Optional[str]:
-    """The wing spar's refusal at the inputs' root, from the spar plan alone (`stiffened_spar_plan` at the default
+def _spar_refusal(inputs: _Inputs) -> Optional[CapacityRecord]:
+    """The capacity record of the wing spar's refusal at the inputs' root (`refusal_capacity`; None when the spar
+    plan passes or its refusal is not a capacity one), from the spar plan alone (`stiffened_spar_plan` at the default
     station on the pod the first pass sizes on: sizing's own, at its joint's width, `_at_joint_width`), without the pod
     search and the kit: what the root step probes each root with."""
     sizing, bom = _sized(inputs, None)
@@ -563,20 +575,21 @@ def _spar_refusal(inputs: _Inputs) -> Optional[str]:
         layout = default_station_layout(sizing, bom, sized_pod(sizing), inputs.settings)
         stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), inputs.settings)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
-        return str(exc)
+        return refusal_capacity(exc)
     return None
 
 
 def _root_stepped(inputs: _Inputs, state: ClosureState) -> Optional[tuple[_Inputs, ClosureState, str]]:
-    """A flat design's first pass refused for its wing's tube, passed again at the first root thickness where that
-    refusal is gone (`root_step`): the inputs with that root, its pass and the note; None otherwise."""
-    if sized_pod(state.sizing).is_round or not wing_tube_refused(state.refusal):
+    """A flat design's first pass that cut no kit, whose spar plan at its root is refused for a cause a thicker root
+    cures (`root_step`, decided by the probe, not the kit's words), passed again at the first root thickness where
+    that is gone: the inputs with that root, its pass and the note; None otherwise."""
+    if sized_pod(state.sizing).is_round or state.next_built is not None or not is_root_cured(_spar_refusal(inputs)):
         return None
     was = state.sizing.root_thickness_scale
 
     def at(root: float) -> _Inputs:
         return replace(inputs, overrides={**inputs.overrides, ROOT_THICKNESS_SCALE_KEY: root})
-    found = stepped_root(was, lambda root: _pass(at(root), None, None), lambda s: s.refusal,
+    found = stepped_root(was, lambda root: _pass(at(root), None, None), lambda s: s.capacity,
                          probe=lambda root: _spar_refusal(at(root)))
     if found is None:
         return None

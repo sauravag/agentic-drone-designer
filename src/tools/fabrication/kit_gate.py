@@ -40,6 +40,7 @@ from src.tools.fabrication.refusals import PodSide
 from src.tools.fabrication.side_plate_tabs import passes
 from src.tools.fabrication.slider_fit import fits_kit, seat_low, side_too_small
 from src.tools.fabrication.spar_choice import wing_box_overwrap
+from src.tools.fabrication.spar_insert_plan import CapacityRecord, refusal_capacity
 from src.tools.fabrication.tubes import plate_loads
 from src.tools.fabrication.wing_joint import seated_layout, settled_joint
 from src.tools.sizing.layouts import PusherBoomClearanceError
@@ -182,12 +183,14 @@ class PodRefusal:
     of_whole_kit: bool = False
     most_growth: Optional[float] = None
     cap_first: bool = False
+    capacity: Optional[CapacityRecord] = None  # a wing spar refusal's record (`refusal_capacity`; the root step's)
 
 
 def refusal_of(exc: Exception) -> PodRefusal:
     """What `exc`, a `KitUnavailable` or a `PusherBoomClearanceError`, says. The latter's boom ends ahead of its root:
     no wider or taller pod cures that."""
-    return PodRefusal(str(exc), getattr(exc, "grows", "length"), cause=getattr(exc, "cause", None))
+    return PodRefusal(str(exc), getattr(exc, "grows", "length"), cause=getattr(exc, "cause", None),
+                      capacity=refusal_capacity(exc))
 
 
 def not_ready(kit: Kit) -> Optional[PodRefusal]:
