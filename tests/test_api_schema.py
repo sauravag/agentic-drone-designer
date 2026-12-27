@@ -1,4 +1,4 @@
-"""GET /api/schema and /api/references: the form's own lists, labels, defaults and the seven reference missions."""
+"""GET /api/schema and /api/references: the form's own lists, labels, defaults and the six reference missions."""
 import json
 
 import pytest
@@ -63,12 +63,13 @@ def test_schema_describes_the_kit_form(client):
     assert form["defaults"]["values"]["bed_width_m"] == 600.0 and form["defaults"]["rods"] == "3, 4, 5, 6, 8"
 
 
-def test_references_are_the_seven_examples(client):
+def test_references_are_the_six_examples(client):
+    """Six since Task 13g retired the wheeled g1_vtail."""
     refs = client.get("/api/references").json()
     assert [r["name"] for r in refs] == list(EXAMPLE_MISSIONS)
     assert refs[0]["id"] == "g1-electric-fixed-wing-reference"
     assert refs[0]["image_url"] == "/api/references/g1-electric-fixed-wing-reference/image"
-    assert all(r["image_url"] is not None for r in refs) and len(refs) == 7
+    assert all(r["image_url"] is not None for r in refs) and len(refs) == 6
 
 
 def test_every_reference_image_is_served_as_png(client):
@@ -93,7 +94,7 @@ def test_reference_images_map_every_example_to_a_file_on_disk():
 
 
 def test_a_missing_image_file_gives_no_url_and_a_404(client, monkeypatch, tmp_path):
-    monkeypatch.setattr(schema_payload, "IMAGES_DIR", tmp_path)  # none of the seven files exist here
+    monkeypatch.setattr(schema_payload, "IMAGES_DIR", tmp_path)  # none of the six files exist here
     assert all(r["image_url"] is None for r in client.get("/api/references").json())
     response = client.get("/api/references/g1-electric-fixed-wing-reference/image")
     assert response.status_code == 404 and response.json()["error"] == "not_found"

@@ -36,6 +36,9 @@ from src.tools.sizing.wing_seat import WingJoint, least_pod_width_m  # noqa: E40
 from tests.pod_fixtures import FLAT_CASES, S, closed_design, contents_design, flat_kit, on_pod  # noqa: E402
 from tests.reference_designs import CASES as REQUIREMENTS  # noqa: E402
 
+# Task 13f, Fix 1: a flat pod on wheels is at least as high as its nose leg inside it (`pod_contents.pod_for`)
+LEAST_HEIGHT_M: Final[float] = 0.112
+
 CASES: Final[tuple[str, ...]] = tuple(FLAT_CASES)
 POINTED_WITH_A_MOTOR: Final[tuple[str, ...]] = ("g1_hand",)
 RUNWAY: Final[tuple[str, ...]] = ("g1",)  # a camera under the nose and wheels: a blunt nose
@@ -125,10 +128,23 @@ def test_sizing_given_the_joint_finds_the_same_pod_as_the_kit(found: dict[str, F
     assert pod.width_m == pytest.approx(f.kit_pod.pod.width_m, abs=1e-6)
 
 
+def test_the_least_height_on_wheels_is_the_nose_legs() -> None:
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from src.tools.gear import NOSE_INSIDE_M
+    assert NOSE_INSIDE_M + 2.0 * DEFAULT_FABRICATION.fuselage_cover_thickness_m == pytest.approx(LEAST_HEIGHT_M)
+
+
 def test_only_the_wood_under_g1_hands_sleeve_makes_a_pod_taller(found: dict[str, Found]) -> None:
+    """g1 (on wheels) stands at the least height its nose leg asks for; g1_hand grows only by its wood; the others, by
+    hand and with no wheels, do not grow."""
     for case, f in found.items():
         grew = f.kit_pod.pod.height_m - f.start.height_m
-        assert (0.0004 < grew < 0.0012) if case == "g1_hand" else grew == pytest.approx(0.0, abs=1e-6), (case, grew)
+        if case == "g1_hand":
+            assert 0.0004 < grew < 0.0012, (case, grew)
+        elif f.sizing.launch_method == "runway":
+            assert f.kit_pod.pod.height_m == pytest.approx(max(f.start.height_m, LEAST_HEIGHT_M), abs=1e-6), case
+        else:
+            assert grew == pytest.approx(0.0, abs=1e-6), (case, grew)
 
 
 # g1_hand left out (Task 13e fix round 2): hand launch on a flat balsa pod is no product path
@@ -460,12 +476,14 @@ def test_only_the_named_side_grows_and_no_further_than_it_must(monkeypatch: pyte
         wanted = rng.uniform(1.0005, 1.49)
         start, result, asked = _search(monkeypatch, lambda pod: _refused(grows, f"{getattr(pod, side):.4f} m is short")
                                        if getattr(pod, side) < wanted * getattr(start_pod, side) else None)
-        short = getattr(result.pod, side) - wanted * getattr(start, side)
+        floor = LEAST_HEIGHT_M if side == "height_m" else 0.0  # g1 is on wheels
+        short = getattr(result.pod, side) - max(wanted * getattr(start, side), floor)
         assert 0.0 <= short <= kit_pod.POD_DIAMETER_TOLERANCE_M
         other = "height_m" if side == "width_m" else "width_m"
         contents = PodContents(*(i.size_m for i in components.sliders(*contents_design("g1"))), None, None, 0.0)
         by_hand = pod_for(contents, True, min_width_m=result.pod.width_m)
-        least = max(getattr(by_hand, other), getattr(start, other))  # never lower than the pod sizing gave it
+        # never lower than the pod sizing gave it, nor than its nose leg on wheels
+        least = max(getattr(by_hand, other), getattr(start, other), LEAST_HEIGHT_M if other == "height_m" else 0.0)
         assert getattr(result.pod, other) == pytest.approx(least, abs=1e-9)
         assert len(asked) <= 14
 
@@ -493,7 +511,7 @@ def test_two_checks_that_name_different_sides_are_both_cured(monkeypatch: pytest
             return _refused("height", "BM-1: too thin")
         return _refused("width", "C-1: a rail") if pod.width_m < start_pod.width_m * 1.10 else None
     start, result, _ = _search(monkeypatch, refusal)
-    assert result.pod.height_m == pytest.approx(start.height_m * 1.05, abs=6e-4)
+    assert result.pod.height_m == pytest.approx(max(start.height_m * 1.05, LEAST_HEIGHT_M), abs=6e-4)
     assert result.pod.width_m == pytest.approx(start.width_m * 1.10, abs=6e-4)
 
 
