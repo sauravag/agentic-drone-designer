@@ -53,6 +53,14 @@ class ClosedDesign:
     # pinned; the CAD re-run sizes on them too (`closure.size_from_cad`).
     rule_overrides: Mapping[str, float] = field(default_factory=dict)
     pack_pin: Optional[PackPin] = None
+    # Why its kit is not ready to build, or why it has none (the closure's state's own refusal); None: ready, or no
+    # refusal recorded (a design not closed on a kit)
+    refusal: Optional[str] = None
+
+    @property
+    def is_ready(self) -> bool:
+        """The kit's own ready state: a kit is booked and nothing refuses it (Task 13i, item 4)."""
+        return self.built is not None and self.refusal is None
 
     @property
     def warning_notes(self) -> tuple[str, ...]:
@@ -110,7 +118,7 @@ def _cad_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, cad:
             f"{host.sizing.mtow_kg:.3f} -> {sizing.mtow_kg:.3f} kg")
     return ClosedDesign(sizing.model_copy(update=update), bom, reported, passes,
                         (*host.notes, note, *_moved_by_item(host.sizing, sizing)), host.pod_cap_m,
-                        host.rule_overrides, host.pack_pin)
+                        host.rule_overrides, host.pack_pin, host.refusal)
 
 
 NOTE_ITEM_KG: Final[float] = 0.0005  # items that moved less than this are left out of the line (it prints grams)
@@ -148,7 +156,7 @@ def _cap_result(host: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM) -> C
     note = (f"CAD re-run: sized on the CAD ledger at the balanced wing station: MTOW {host.sizing.mtow_kg:.3f} -> "
             f"{sizing.mtow_kg:.3f} kg; {cap_reason(sizing)}: its masses are the kit ledger's, and no kit is delivered")
     return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, (*host.notes, note), None,
-                        host.rule_overrides, host.pack_pin)
+                        host.rule_overrides, host.pack_pin, cap_reason(sizing))
 
 
 StateKey = tuple[bool, Optional[str], Optional[tuple[float, ...]]]

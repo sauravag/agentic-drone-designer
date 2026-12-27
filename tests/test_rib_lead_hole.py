@@ -50,10 +50,11 @@ def test_the_sheet_says_how_to_thread_bare_wires() -> None:
 
 
 def test_a_kit_without_room_for_its_avionics_bay_says_what_room_it_lacks() -> None:
-    """Round 3, item 5: a plain finding naming the bay, its size and the room found beside the battery."""
+    """Round 3, item 5: a plain finding naming the bay, its size and the room found beside the battery (the kit's
+    refusal since Task 13i, item 4)."""
     from src.tools.fabrication import closure_kit
     words = closure_kit.no_bay_note((0.080, 0.060, 0.040), 0.031, 0.012, 0.004)
-    for said in ("Not ready to build", "avionics bay", "80 x 60 x 40 mm", "31 mm behind the battery",
+    for said in ("Do not build this kit as drawn", "avionics bay", "80 x 60 x 40 mm", "31 mm behind the battery",
                  "12 mm ahead of it to the next packed component (structure not counted)", "needs 88 mm",
                  "no place passed the kit's fit", "pod branch"):
         assert said in words

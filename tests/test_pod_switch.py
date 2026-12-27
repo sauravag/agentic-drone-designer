@@ -256,7 +256,8 @@ def test_a_design_whose_battery_sets_the_width_has_no_growth(case: str, closed: 
 
 
 def _is_ready(design: ClosedDesign) -> bool:
-    return not any("not ready" in note or note.startswith("No kit") for note in design.warning_notes)
+    """The kit's own ready state (Task 13i, item 4), not a word in its notes."""
+    return design.is_ready
 
 
 def test_g1s_kit_is_ready_at_the_levers_end(closed: dict[str, ClosedDesign]) -> None:
@@ -464,9 +465,37 @@ def test_a_kit_built_without_its_avionics_bay_says_so(monkeypatch: pytest.Monkey
         kept, note = closure_kit.with_avionics(s, bom, layout, parts, S)
     assert len(kept) == len(parts) and note.startswith(closure_kit.NO_BAY_NOTE) and "mm behind the battery" in note
     assert any(closure_kit.NO_BAY_NOTE in r.getMessage() for r in caplog.records)
-    built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11, kit_note=note)
-    state = ClosureState(s, bom, None, built, 0.11)
-    assert note in closure._result(state, built, 1).notes
+
+
+def test_a_kit_without_a_place_for_its_avionics_bay_is_not_ready(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
+    """Task 13i, item 4: the finding is the kit's refusal, not a note: the closure books the kit as cut but not ready,
+    with the sentence and the room it measured as the reason, said once."""
+    # Arrange: a kit that is otherwise ready, weighed without its bay
+    s = size_aircraft(CASES["g1"], ROOT)
+    bom = select_bom(db, component_needs(s, CASES["g1"]), A)
+    said = closure_kit.no_bay_note((0.080, 0.060, 0.040), 0.031, 0.012, 0.004)
+    kit = closure_kit.ClosureKit(FLAT, None, closure_kit.TubeStock(od_m=0.016, id_m=0.014), object(), None,
+                                 note=said)  # the kit itself is not read: its ledger is stubbed
+    monkeypatch.setattr(closure, "flat_closure_kit", lambda *_a: kit)
+    monkeypatch.setattr(closure, "kit_ledger", lambda *_a: {"fuselage": 0.6})
+    # Act
+    built, refusal = closure._kit_built(s, bom, 0.112, S)
+    closed = closure._result(ClosureState(s, bom, None, built, 0.112, refusal, 0.15), built, 1)
+    # Assert
+    assert built is not None and refusal == said and "88 mm" in refusal and "31 mm behind the battery" in refusal
+    assert not closed.is_ready
+    assert sum(said in note for note in closed.notes) == 1
+
+
+def test_the_ready_state_is_the_closures_own(db: Path) -> None:
+    """A kit is ready when one is cut and nothing refuses it; a kit cut but not ready, or none, is not."""
+    s = size_aircraft(CASES["g1"], ROOT)
+    bom = select_bom(db, component_needs(s, CASES["g1"]), A)
+    built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11)
+    ready = closure._result(ClosureState(s, bom, None, built, 0.11), built, 1)
+    cut = closure._result(ClosureState(s, bom, None, built, 0.11, "the nose is too weak"), built, 1)
+    none = closure._result(ClosureState(s, bom, None, None, 0.11, "no stock tube fits the wing"), None, 1)
+    assert (ready.is_ready, cut.is_ready, none.is_ready) == (True, False, False)
 
 
 def test_a_closure_whose_packs_take_turns_pins_the_heavier_pack_and_settles(monkeypatch: pytest.MonkeyPatch,

@@ -213,6 +213,7 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
                              None if sized_on is None else sized_on.kit_search_cap_m)
     if found.kit is None or found.tube is None:
         return None, found.refusal or "no kit was built", found.capacity
+    refusal = "; ".join(why for why in (found.refusal, found.note) if why) or None  # no bay: not ready (NO_BAY_NOTE)
     gear_kg = sizing.empty_mass_breakdown["landing_gear"]  # sized on a kit: the main legs already (`_with_built`)
     if sized_on is None and cuts_nose_leg(found.pod):  # the kit cuts its nose leg and books it
         gear_kg = kit_gear(sizing.empty_mass_breakdown)["landing_gear"]
@@ -220,9 +221,9 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
     has_grown = found.pod.height_m > sized_pod(sizing).height_m + POD_DIAMETER_TOLERANCE_M
     least_m = found.pod.height_m if has_grown else 0.0 if sized_on is None else sized_on.least_pod_height_m
     built = BuiltMass(ledger, found.pod, anchor_m, wing_joint=found.joint, least_pod_height_m=least_m,
-                      tail_boom_tube_m=(found.tube.od_m, found.tube.id_m), kit_note=found.note, tube_hold=found.hold,
+                      tail_boom_tube_m=(found.tube.od_m, found.tube.id_m), tube_hold=found.hold,
                       is_held=found.is_held, kit_refusal=found.refusal, kit_search_cap_m=found.search_cap_m)
-    return built, found.refusal, None
+    return built, refusal, None
 
 
 def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],
@@ -352,11 +353,11 @@ def _result(state: ClosureState, built: Optional[BuiltMass], passes: int, extra:
                                  "built_mass_passes": passes}
     if reported is not None:
         update |= {**built_pod_fields(reported.pod), "kit_pod_anchor_m": reported.pod_anchor_m, **_kit_fields(reported)}
-    kit_note = () if built is None or built.kit_note is None else (built.kit_note,)
     notes = (_structure_note(state, reported, passes), margin_note(state.sizing.mtow_kg), *extra,
-             *_no_flat_kit_note(state, reported), *kit_note)
+             *_no_flat_kit_note(state, reported))
     cap = None if reported is None else state.pod_cap_m
-    return ClosedDesign(state.sizing.model_copy(update=update), state.bom, reported, passes, notes, cap)
+    return ClosedDesign(state.sizing.model_copy(update=update), state.bom, reported, passes, notes, cap,
+                        refusal=state.refusal)
 
 
 def _gap(state: ClosureState) -> float:
@@ -498,7 +499,7 @@ def _pod_closed(closed: ClosedDesign, sizing: SizingOutput, bom: SelectedBOM, bu
     update = {"structure_source": MODEL_ESTIMATE, "built_mass_passes": passes, "kit_pod_anchor_m": None}
     notes = (_structure_note(state, None, passes, pod_flight=True), margin_note(sizing.mtow_kg),
              *closed.notes[REPORT_NOTE_COUNT:], *extra)
-    return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, notes)
+    return ClosedDesign(sizing.model_copy(update=update), bom, None, passes, notes, refusal=refusal)
 
 
 def _past_group_1(inputs: _Inputs, state: ClosureState, number: int) -> Optional[str]:

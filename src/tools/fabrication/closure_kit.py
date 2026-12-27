@@ -50,7 +50,8 @@ TUBE_HOLD_TOL_BASIS: Final[str] = (
     "stand-in, 2026-12-25: it sets only how often a closure chooses the tube again, never the tube a design gets: the "
     "state a closure settles on is built again with the tube chosen afresh, and has to come out the same kit "
     "(`as_built.closure`). Between closure passes of g1 and g1_vtail the mass moves by 1 to 4 %")
-NO_BAY_NOTE: Final[str] = "Not ready to build: there is no place for the avionics bay"  # how `no_bay_note` begins
+# How `no_bay_note` begins: the kit is not ready to build without its bay (a refusal since Task 13i, item 4)
+NO_BAY_NOTE: Final[str] = "Do not build this kit as drawn: there is no place for the avionics bay"
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,7 @@ class ClosureKit:
     tube: Optional[TubeStock] = None
     kit: Optional[Kit] = None
     refusal: Optional[str] = None
-    note: Optional[str] = None  # what the kit was weighed without (NO_BAY_NOTE)
+    note: Optional[str] = None  # what the kit was weighed without (NO_BAY_NOTE): the closure refuses it for that
     hold: Optional[TubeHold] = None  # the tube the closure chose, and on what (None: none was chosen)
     is_held: bool = False  # the tube was held from an earlier pass, not chosen afresh
     search_cap_m: Optional[float] = None  # the width cap of the last pod search behind this kit (None: none ran)
@@ -89,8 +90,8 @@ class ClosureKit:
 
 
 def no_bay_note(bay_m: Sequence[float], behind_m: float, ahead_m: float, gap_m: float) -> str:
-    """The finding for a kit weighed without its avionics bay (round 3, item 5): the bay, its size and the room found
-    beside the battery, for the pod branch's CAD step to place it."""
+    """Why a kit weighed without its avionics bay is not ready (round 3, item 5; a refusal since Task 13i): the bay,
+    its size and the room found beside the battery, for the pod branch's CAD step to place it."""
     need = bay_m[0] + 2.0 * gap_m
     return (f"{NO_BAY_NOTE} ({bay_m[0] * 1e3:.0f} x {bay_m[1] * 1e3:.0f} "
             f"x {bay_m[2] * 1e3:.0f} mm) beside the battery with the wing at its default station: "
