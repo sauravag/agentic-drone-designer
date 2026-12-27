@@ -47,7 +47,14 @@ def battery_notes(cell_name: str, flight_s: float) -> tuple[str, ...]:
     notes: list[str] = []
     if cell.tentative:
         notes.append(f"The {cell.name} is taken from a tentative or draft specification ({cell.source_revision}, "
-                     f"{cell.source_date}): its figures may change before the cell is in production.")
+                     f"{cell.source_date}): its figures may change before the cell is in production; it is used only "
+                     "because the cells with a tentative sheet or unconfirmed availability were allowed.")
+    if cell.availability != "confirmed":
+        notes.append(f"The {cell.name}'s availability to a small builder is unconfirmed ({cell.availability_source}); "
+                     "it is used only because the cells with a tentative sheet or unconfirmed availability were "
+                     "allowed.")
+    if cell.rule_stand_ins:
+        notes.append(f"The {cell.name} is a {cell.rule_stand_ins}.")
     if cell.chemistry in ASKED_ONLY_CHEMISTRIES:
         notes.append(f"{ASKED_ONLY_CHEMISTRIES[cell.chemistry].capitalize()} was asked for: its figures are the "
                      "maker's own pack data, and no independent test of the class was found.")

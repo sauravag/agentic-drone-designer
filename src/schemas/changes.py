@@ -37,8 +37,8 @@ FIELD_LABELS: Final[dict[str, str]] = {
     # assumptions
     "liion_energy_cell_max_c_rate": "Max discharge (Li-ion energy cells, C)",
     "liion_power_cell_max_c_rate": "Max discharge (Li-ion power cells, C)",
-    "lipo_small_pack_max_c_rate": "Max discharge (LiPo under 16 Ah, C)",
-    "lipo_large_pack_max_c_rate": "Max discharge (LiPo 16 Ah and over, C)",
+    "lipo_pack_max_c_rate": "Max discharge (LiPo, C)",
+    "allow_tentative_or_unconfirmed_cells": "Allow tentative or unconfirmed cells (0/1)",
     "lipo_hv_max_c_rate": "Max discharge (high-voltage LiPo, C)",
     "semi_solid_max_c_rate": "Max discharge (semi-solid-state, C)",
     "battery_reserve_fraction": "Battery reserve", "fuel_reserve_fraction": "Fuel reserve",
@@ -87,8 +87,8 @@ class AssumptionChanges(BaseModel):
 
     liion_energy_cell_max_c_rate: Optional[float] = None
     liion_power_cell_max_c_rate: Optional[float] = None
-    lipo_small_pack_max_c_rate: Optional[float] = None
-    lipo_large_pack_max_c_rate: Optional[float] = None
+    lipo_pack_max_c_rate: Optional[float] = None
+    allow_tentative_or_unconfirmed_cells: Optional[float] = None
     lipo_hv_max_c_rate: Optional[float] = None
     semi_solid_max_c_rate: Optional[float] = None
     battery_reserve_fraction: Optional[float] = None

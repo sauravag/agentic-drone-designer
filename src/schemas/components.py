@@ -130,6 +130,12 @@ class Cell(_Component):
     source_date: Optional[str] = Field(None, min_length=1, max_length=100)
     tentative: bool = False
     note: Optional[str] = Field(None, min_length=1, max_length=600)
+    # Whether a small builder can buy it (`cells_catalog.AVAILABILITY`): "confirmed" where a seller lists it with a
+    # price. The automatic choice takes only final-sheet, confirmed cells (`packs.offered_cells`).
+    availability: Literal["confirmed", "unconfirmed"] = "unconfirmed"
+    availability_source: Optional[str] = Field(None, min_length=1, max_length=600)
+    # The rules borrowed from other cells for want of its own data (a silicon-anode cell), in words; None: none.
+    rule_stand_ins: Optional[str] = Field(None, min_length=1, max_length=600)
 
     @model_validator(mode="after")
     def _physical(self) -> "Cell":
@@ -140,8 +146,13 @@ class Cell(_Component):
 
     @property
     def rated_ah(self) -> float:
-        """The capacity the pack sums: rated energy over nominal voltage."""
-        return self.capacity_wh / self.nominal_voltage_v
+        """The maker's rated capacity (Ah); rated energy over nominal voltage where none is stated."""
+        return self.capacity_ah if self.capacity_ah is not None else self.capacity_wh / self.nominal_voltage_v
+
+    @property
+    def is_pouch(self) -> bool:
+        """A flat cell (thinner than it is wide); round cells are length x diameter x diameter."""
+        return self.height_m < self.width_m
 
 
 class Battery(_Component):
@@ -321,7 +332,7 @@ class ComponentNeeds(BaseModel):
     cruise_power_w: float = Field(..., gt=0)
     battery_energy_j: float = Field(..., gt=0)  # delivered under load, the reserve included
     battery_peak_power_w: float = Field(..., gt=0)
-    # The draw sizing built the pack for (Task 13j); None: needs stated as energy and peak only (`pack_draw`).
+    # The draw sizing built the pack for (Task 13j); None only for needs not built from a sizing (`pack_draw` refuses).
     battery_draw: Optional[PackDraw] = None
     payload_mass_kg: float = Field(..., gt=0)
     payload_sensor_type: Optional[SensorType] = None
@@ -365,11 +376,10 @@ class ComponentNeeds(BaseModel):
 
     @property
     def pack_draw(self) -> PackDraw:
-        """The draw the pack is built for: sizing's, or (needs stated as energy and peak only) the whole energy drawn
-        at the peak with no reserve beyond what the energy already holds, the most demanding reading of the two."""
-        if self.battery_draw is not None:
-            return self.battery_draw
-        return PackDraw.single(self.battery_peak_power_w, self.battery_energy_j, 0.0)
+        """The draw sizing built the pack for; ValueError for needs without one (no fallback: development mode)."""
+        if self.battery_draw is None:
+            raise ValueError("the needs carry no pack draw: size the design first (`SizingOutput.battery_draw`)")
+        return self.battery_draw
 
 
 HARDWARE_MASS_KEY: Final[str] = "total_hardware_mass_kg"  # SelectedBOM's computed field, written to bom.json

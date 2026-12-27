@@ -409,15 +409,14 @@ def test_matched_hardware_prefers_the_masses_stored_on_the_match() -> None:
 
 
 def test_electric_storage_uses_the_matched_cell_chemistry() -> None:
-    from src.tools.database.packs import chemistry_cells, planning_pack_mass_kg
+    from src.tools.database.packs import planning_mass_kg
     from src.tools.sizing.mission_profile import electric_storage
 
     trace = simulate(_plan(), 4.0, _aero(), 15.0, 0.0, 0.0, _efficiencies())
     li_ion = electric_storage(trace, 0.2, DEFAULT_ASSUMPTIONS)
     lipo = electric_storage(trace, 0.2, DEFAULT_ASSUMPTIONS, "lipo")
     for storage, chemistry in ((li_ion, "li_ion"), (lipo, "lipo")):  # each the catalogue's lightest of its chemistry
-        assert storage.battery_mass_kg == pytest.approx(planning_pack_mass_kg(
-            chemistry_cells(chemistry), storage.draw.delivered_wh, trace.peak_total_w, DEFAULT_ASSUMPTIONS))
+        assert storage.battery_mass_kg == pytest.approx(planning_mass_kg(storage.draw, DEFAULT_ASSUMPTIONS, chemistry))
     assert lipo.battery_mass_kg > li_ion.battery_mass_kg
 
 

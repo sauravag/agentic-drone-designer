@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Final, Optional
 
 from src.schemas.assumptions import CHEMISTRIES, DesignAssumptions
+from src.schemas.pack_draw import PackDraw
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import ESC_CURRENT_MARGIN  # noqa: F401  (re-exported: one value)
 from src.tools.sizing.errors import NeitherPowertrainError, SizingDivergenceError
@@ -91,6 +92,9 @@ class MatchContext:
     offered_series: Optional[tuple[int, ...]] = None
     # The cell of a pack the closure pinned (`packs.held_pack`): only its voltage class is matched. None: every class.
     pinned_cell: Optional[str] = None
+    # The pack draw of the pass the context comes from (`EnergyStorage.draw`): each bus prices its pack on it
+    # (`matching._pack_kg_per_j`). None: the chemistry's best delivered figure.
+    draw: Optional[PackDraw] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         names: list[str] = [p.name for p in self.points]

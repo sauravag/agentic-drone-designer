@@ -12,7 +12,8 @@ from src.schemas.pack_draw import PackDraw
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import PhaseResult
-from src.tools.database.packs import chemistry_cells, planning_pack_mass_kg, planning_specific_energy_wh_kg
+from src.schemas.components import Cell
+from src.tools.database.packs import planning_mass_kg, planning_specific_energy_wh_kg
 from src.tools.sizing.aero_model import MISC_DRAG_FACTOR, AirfoilPolar, air_properties
 from src.tools.sizing.layouts import LayoutSpec
 from src.tools.sizing.genset_mass import GENSET_MARGINAL_KG_PER_W
@@ -198,7 +199,7 @@ def hotel_energy_kg_per_w(req: OperationalRequirements, airframe: Airframe, prop
     Second-order effects (fuel burn lightening the aircraft, the buffer pack's hover deficit) are left out."""
     duration: float = mission_duration_s(req, airframe)
     if propulsion != "series_hybrid":
-        return duration / ((1.0 - reserve) * planning_specific_energy_wh_kg(chemistry) * WH_TO_J)
+        return duration / ((1.0 - reserve) * planning_specific_energy_wh_kg(chemistry, assumptions) * WH_TO_J)
     fuel_kg_per_w: float = duration * assumptions.bsfc_kg_per_kwh / KWH_TO_J
     # pass 0: the curve's marginal mass; a matched pass books a catalogue genset that one watt does not grow (L-17)
     slope: float = GENSET_MARGINAL_KG_PER_W if generator_power_w is None else 0.0
@@ -317,17 +318,19 @@ def mission_draw(trace: MissionTrace, reserve: float) -> PackDraw:
 
 
 def electric_storage(trace: MissionTrace, reserve: float, assumptions: DesignAssumptions,
-                     chemistry: Chemistry = "li_ion") -> EnergyStorage:
+                     chemistry: Chemistry = "li_ion", cells: Optional[Sequence[Cell]] = None,
+                     series: Optional[int] = None) -> EnergyStorage:
     """Pack of `chemistry` (Li-ion on pass 0, the matched cell's after): it delivers the mission energy with `reserve`
-    of that kept unused. Its mass, until a pack is picked, is the catalogue's lightest continuous estimate for this
-    energy and peak power (`packs.planning_pack_mass_kg`)."""
+    of that kept unused. Its mass until a pack is picked (`packs.planning_mass_kg`): matched (`cells` of the matched
+    class, `series`), the lightest real pack of them; before, the lightest continuous one of the offered cells."""
     draw: PackDraw = mission_draw(trace, reserve)
-    mass: float = planning_pack_mass_kg(chemistry_cells(chemistry), draw.delivered_wh, trace.peak_total_w, assumptions)
+    mass: float = planning_mass_kg(draw, assumptions, chemistry, cells, series)
     return EnergyStorage(draw.delivered_j, mass, trace.peak_total_w, 0.0, draw)
 
 
 def hybrid_storage(trace: MissionTrace, gen_w: float, fuel_reserve: float, assumptions: DesignAssumptions,
-                   chemistry: Chemistry = "lipo") -> EnergyStorage:
+                   chemistry: Chemistry = "lipo", cells: Optional[Sequence[Cell]] = None,
+                   series: Optional[int] = None) -> EnergyStorage:
     """Buffer pack (LiPo unless the user asked for another chemistry): energy for the sustained-hover deficit
     (P_hover - P_gen) over 180 s + 60 s abort reserve plus any forward-flight deficit (e.g. climb), kept above
     HYBRID_BUFFER_SOC_FLOOR, drawn at the installed-peak deficit (one segment); the current ceiling covers that peak.
@@ -336,5 +339,5 @@ def hybrid_storage(trace: MissionTrace, gen_w: float, fuel_reserve: float, assum
     needed_j: float = hover_deficit_w * (HOVER_BUFFER_S + ABORT_RESERVE_S) + trace.non_hover_deficit_j
     peak_w: float = max(trace.peak_deficit_w, 1.0)
     draw: PackDraw = PackDraw.single(peak_w, max(needed_j, WH_TO_J), HYBRID_BUFFER_SOC_FLOOR)  # floor: 1 Wh backup
-    mass: float = planning_pack_mass_kg(chemistry_cells(chemistry), draw.delivered_wh, peak_w, assumptions)
+    mass: float = planning_mass_kg(draw, assumptions, chemistry, cells, series)
     return EnergyStorage(draw.delivered_j, mass, peak_w, trace.fuel_burned_kg * (1.0 + fuel_reserve), draw)

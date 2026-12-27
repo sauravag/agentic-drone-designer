@@ -40,7 +40,8 @@ PAYLOAD_SPARE_GAPS: Final[int] = 1  # beyond the one every part brings: the slid
 CORNER_PASSES: Final[int] = 40  # each pass shrinks the height's error by at least a third: far below a micrometre
 ARRANGEMENT_BASIS: Final[str] = (
     "stand-in: a pack's cells stand in a plain grid scaled evenly to the pack's volume (its cells' own boxes, "
-    "pack_rules.PACK_VOLUME_BASIS), so any allowance takes the same share in every direction; no measured pack is "
+    "pack_rules.CYLINDER_VOLUME_BASIS, POUCH_VOLUME_BASIS), so the allowance takes the same share in every direction; "
+    "no measured pack's arrangement is "
     "behind it. Not checked: "
     "the parallel groups may not line up with the rows of cells, which makes the pack harder to wire; a pack's length "
     "has no limit here but the pod's; and the kit has no battery tray, so nothing holds a long pack straight")
@@ -53,7 +54,7 @@ WIDTH_CAP_BASIS: Final[str] = (
 WIDTH_EPS_M: Final[float] = 1e-9  # two pods of the same width may differ by rounding
 PACK_SIZE_DECIMALS: Final[int] = 4  # as `seed_data.pack_box` rounds a pack's sides
 LITRES_PER_M3: Final[float] = 1e3
-# A full grid of cells is the pack's volume exactly (pack_rules.PACK_VOLUME_BASIS), but the pack's own box, whose volume
+# A full grid of cells is at most the pack's volume (pack_rules.volume_allowance), but the pack's own box, whose volume
 # is passed here, has its sides rounded to 0.1 mm, which can take up to about 0.5 % off a small pack's volume.
 GRID_SCALE_SLACK: Final[float] = 3e-3
 PACK_ROUNDING_M: Final[float] = 0.5 * 10**-PACK_SIZE_DECIMALS + 1e-9  # the most that rounding takes off a side

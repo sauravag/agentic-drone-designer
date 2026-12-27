@@ -9,7 +9,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 def test_defaults_match_todays_constants() -> None:
     a = DEFAULT_ASSUMPTIONS
     assert (a.liion_energy_cell_max_c_rate, a.liion_power_cell_max_c_rate) == (2.0, 4.0)
-    assert (a.lipo_small_pack_max_c_rate, a.lipo_large_pack_max_c_rate) == (25.0, 3.64)
+    assert (a.lipo_pack_max_c_rate, a.allow_tentative_or_unconfirmed_cells) == (25.0, 0.0)
     assert (a.lipo_hv_max_c_rate, a.semi_solid_max_c_rate) == (2.73, 2.0)
     assert (a.battery_reserve_fraction, a.fuel_reserve_fraction, a.bsfc_kg_per_kwh) == (0.20, 0.10, 0.50)
     assert a.pusher_efficiency_factor == 0.95
@@ -21,7 +21,8 @@ def test_defaults_match_todays_constants() -> None:
     [
         ("liion_energy_cell_max_c_rate", 2.5),
         ("liion_power_cell_max_c_rate", 5.5),
-        ("lipo_small_pack_max_c_rate", 0.1),
+        ("lipo_pack_max_c_rate", 0.1),
+        ("allow_tentative_or_unconfirmed_cells", 0.5),
         ("pusher_efficiency_factor", 0.5),
         ("battery_reserve_fraction", 0.05),
     ],

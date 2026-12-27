@@ -9,9 +9,10 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.components import Cell
 from src.schemas.pack_draw import PackDraw
 from src.tools.database.cells_catalog import CELLS
+from src.tools.database import pack_rules
 from src.tools.database.pack_rules import (F_CUTOFF_3V0, POWER_CELL_MIN_C, cell_current_a, delivered_fraction,
                                            f_rate, pack_mass_kg, rated_wh_needed)
-from src.tools.database.packs import build_pack
+from src.tools.database.packs import build_pack, class_cells, lightest_pack, offered_cells, planning_mass_kg
 from src.units import WH_TO_J
 
 RESERVE: float = 0.20
@@ -35,7 +36,8 @@ def test_every_row_has_a_source_a_date_and_a_revision() -> None:
 
 def test_draft_and_tentative_sheets_are_flagged() -> None:
     tentative = {c.name for c in CELLS if c.tentative}
-    assert tentative == {"Molicel INR-21700-M65A", "Molicel INR-21700-P45B", "Tenpower INR21700-60XG"}
+    assert tentative == {"Molicel INR-21700-M65A", "Molicel INR-21700-P45B", "Tenpower INR21700-60XG",
+                         "LG INR21700M58T"}  # M58T: its Rev 1.5 says it is not the final version
 
 
 def test_no_estimate_rows_are_left() -> None:
@@ -67,15 +69,33 @@ def test_pack_mass_by_hand_for_three_pack_sizes() -> None:
     assert (large.parallel, large.mass_kg) == (4, pytest.approx(3.647))
 
 
-def test_a_pack_row_adds_no_overhead() -> None:
-    # Tattu Plus 22000 6S: its own 2650 g over 6 cells, so 6 of them weigh the pack's stated 2650 g
+def test_a_pack_row_adds_no_overhead_and_takes_the_maximum_mass_printed() -> None:
+    # Tattu Plus 22000 6S: its own 2650 g (no tolerance printed) over 6 cells: 6 of them weigh 2650 g
     assert pack_mass_kg(_cell("Tattu Plus 22000mAh 6S 25C cell"), 6) == pytest.approx(2.650)
+    # Gens Ace 2200 3S: 169 ± 20 g printed, so the maximum, 189 g
+    assert pack_mass_kg(_cell("Gens Ace G-Tech 2200mAh 3S 25C cell"), 3) == pytest.approx(0.189)
 
 
-def test_a_smart_bms_adds_a_tenth_of_the_cells_only_when_carried() -> None:
-    cell = _cell("Molicel INR-21700-P50B")  # 72 cells: 72 x 71 g = 5112 g; x 1.07 = 5469.8 g; + 511.2 g
-    assert pack_mass_kg(cell, 72) == pytest.approx(5.470)
-    assert pack_mass_kg(cell, 72, has_smart_bms=True) == pytest.approx(5.982)
+def test_no_smart_bms_is_booked_so_none_is_modelled() -> None:
+    assert "has_smart_bms" not in pack_mass_kg.__code__.co_varnames
+    assert "no design" in pack_rules.SMART_BMS_BASIS
+
+
+def test_a_li_ion_pouch_pack_takes_the_pouch_overhead() -> None:
+    # Amprius SA08 4S2P: 8 x 108.5 g x 1.14 (Dan-Tech TN6S2P-SA08: 1.49 kg over 12 x 108.5 g) = 989.5 g -> 990 g
+    assert pack_mass_kg(_cell("Amprius SA08 pouch"), 8) == pytest.approx(0.990)
+
+
+def test_a_pack_box_has_the_packing_allowance_and_is_never_shorter_than_its_cell() -> None:
+    pouch = build_pack(_cell("Amprius SA08 pouch"), 4, _draw(10.0, 1.0), DEFAULT_ASSUMPTIONS)
+    assert pouch.length_m >= 0.1455  # the cell's own length
+    volume = pouch.length_m * pouch.width_m * pouch.height_m
+    assert volume == pytest.approx(4 * 0.1455 * 0.0535 * 0.0065 * pack_rules.POUCH_VOLUME_ALLOWANCE, rel=0.01)
+    round_cells = build_pack(_cell("Molicel INR-21700-P50B"), 6, _draw(10.0, 1.0), DEFAULT_ASSUMPTIONS)
+    assert round_cells.length_m >= 0.07015
+    assert (round_cells.length_m * round_cells.width_m * round_cells.height_m == pytest.approx(
+        6 * 0.07015 * 0.02155 ** 2 * pack_rules.CYLINDER_VOLUME_ALLOWANCE, rel=0.01))
+    assert pack_rules.CYLINDER_VOLUME_ALLOWANCE > 1.0 and pack_rules.POUCH_VOLUME_ALLOWANCE > 1.0
 
 
 # -------------------------------------------------------------------------------- energy under load ---
@@ -100,7 +120,8 @@ def test_delivered_fraction_takes_the_cut_off_and_leaves_pack_rows_alone() -> No
 
 
 def test_each_segment_is_taken_at_its_own_current() -> None:
-    # A 100 Wh power-cell pack: 50 Wh at 300 W (3C, f 0.91) and 30 Wh at 50 W (0.5C, f 0.96), each x 0.97, reserve 20 %
+    # A pack of 100 Wh on the maker's Ah x nominal V (the basis the fractions were measured on): 50 Wh at 300 W
+    # (3C, f 0.91) and 30 Wh at 50 W (0.5C, f 0.96), each x 0.97, reserve 20 %
     cell = _cell("Molicel INR-21700-P42A")
     draw = PackDraw(segments=((300.0, 50.0 * WH_TO_J), (50.0, 30.0 * WH_TO_J)), reserve=RESERVE, peak_power_w=300.0)
     expected = (50.0 / (0.91 * 0.97) + 30.0 / (0.96 * 0.97)) / 0.8
@@ -124,12 +145,13 @@ def test_the_reserve_is_taken_off_delivered_energy() -> None:
 # --------------------------------------------------------------------------------- current ceilings ---
 @pytest.mark.parametrize(("name", "amps"), [
     ("Molicel INR-21700-M65A", 2.0 * 6.5),  # energy: 2C x 6.5 Ah = 13 A below the maker's 26 A
-    ("Molicel INR-18650-M35A", 2.0 * 12.5 / 3.6),  # energy: 2C x 3.47 Ah (12.5 Wh / 3.6 V) = 6.94 A below 10 A
+    ("Molicel INR-18650-M35A", 2.0 * 3.45),  # energy: 2C x the maker's 3.45 Ah = 6.9 A below 10 A
+    ("Molicel INR-21700-P42A", 4.0 * 4.2),  # power: 4C x the maker's 4.2 Ah = 16.8 A (not 15.5 Wh / 3.6 V)
     ("Molicel INR-21700-P50B", 4.0 * 5.0),  # power: 4C x 5 Ah = 20 A below the maker's 60 A
     ("Samsung INR21700-40T", 4.0 * 4.0),  # power: 16 A, below 35 A without a cut-off
     ("Gens Ace G-Tech 2200mAh 3S 25C cell", 55.0),  # small LiPo: label 25C x 2.2 Ah
-    ("Tattu Plus 22000mAh 6S 25C cell", 80.0),  # large LiPo: the stated 80 A (ceiling 3.64C x 22 Ah = 80.1 A)
-    ("Tattu G-Tech 30000mAh 6S 25C cell", 3.64 * 30.0),  # large LiPo stating only a label: the ceiling
+    ("Tattu Plus 22000mAh 6S 25C cell", 80.0),  # the stated pack limit, 80 A
+    ("Tattu G-Tech 30000mAh 6S 25C cell", 25.0 * 30.0),  # a plain pack: its label as printed, no limit invented
     ("Tattu HV 22000mAh 6S 25C cell", 60.0),  # high-voltage LiPo: the stated 60 A
     ("Tattu 380Wh/kg-series 12000mAh 6S cell", 2.0 * 12.0),  # semi-solid: 2C below the table's 36 A
 ])
@@ -185,15 +207,78 @@ def test_a_class_that_is_only_asked_for_says_no_independent_test_was_found() -> 
     assert "no independent test" not in " ".join(battery_notes("Molicel INR-21700-P50B", 3600.0))
 
 
-def test_the_new_classes_are_never_chosen_automatically() -> None:
-    from src.tools.propulsion.matching import _offered_chemistry
-    from src.tools.propulsion.match_types import MatchContext
+def test_the_new_classes_are_never_chosen_automatically_and_are_when_asked() -> None:
+    from src.tools.sizing.mission_solver import size_aircraft
+    from tests.reference_designs import CASES
 
-    class _Auto:  # the one field `_offered_chemistry` reads
-        chemistry = None
+    auto = size_aircraft(CASES["g1"])
+    assert _cell(auto.battery_cell_name).chemistry in ("li_ion", "lipo")
+    asked = size_aircraft(CASES["g1"].model_copy(update={"battery_chemistry": "lipo_hv"}))
+    assert _cell(asked.battery_cell_name).chemistry == "lipo_hv"
 
-    assert {c for c in ("li_ion", "lipo", "lipo_hv", "semi_solid") if _offered_chemistry(_Auto(), c)} == {
-        "li_ion", "lipo"}
-    asked = type("_Asked", (), {"chemistry": "semi_solid"})()
-    assert [c for c in ("li_ion", "lipo", "semi_solid") if _offered_chemistry(asked, c)] == ["semi_solid"]
-    assert MatchContext.__doc__ and "AUTO_CHEMISTRIES" in MatchContext.__doc__
+
+# ------------------------------------------------------------------------- what the automatic choice uses ---
+def test_every_row_says_whether_a_small_builder_can_buy_it() -> None:
+    for cell in CELLS:
+        assert cell.availability in ("confirmed", "unconfirmed") and cell.availability_source, cell.name
+    assert {c.name for c in CELLS if c.maker == "Amprius" and c.availability == "confirmed"} == set()
+
+
+def test_the_automatic_choice_uses_final_sheets_of_cells_that_can_be_bought() -> None:
+    strict = {c.name for c in offered_cells(DEFAULT_ASSUMPTIONS)}
+    assert all(not c.tentative and c.availability == "confirmed" for c in CELLS if c.name in strict)
+    assert "Molicel INR-21700-M65A" not in strict and "Amprius SA08 pouch" not in strict
+    assert "Molicel INR-21700-P50B" in strict
+    every = DEFAULT_ASSUMPTIONS.model_copy(update={"allow_tentative_or_unconfirmed_cells": 1.0})
+    assert {c.name for c in offered_cells(every)} == {c.name for c in CELLS}
+
+
+def test_the_other_cells_the_research_read_are_entered() -> None:
+    names = {c.name for c in CELLS}
+    for name in ("Amprius SA110", "Amprius SA112", "Amprius SA117", "LG INR18650 MJ1", "LG INR21700M58T",
+                 "EVE INR21700/50E", "Samsung INR21700-50E", "Ampace 21700A (JP40)"):
+        assert name in names
+
+
+def test_silicon_anode_cells_say_which_rules_are_borrowed() -> None:
+    for cell in CELLS:
+        if cell.maker == "Amprius":
+            assert cell.rule_stand_ins and "stand-in" in cell.rule_stand_ins, cell.name
+        else:
+            assert cell.rule_stand_ins is None, cell.name
+
+
+@pytest.mark.parametrize("case", ["g1", "g1_epp_hand", "g2"])
+def test_the_matched_planning_mass_is_never_below_the_lightest_real_pack(case: str) -> None:
+    from src.tools.sizing.mission_solver import size_aircraft
+    from tests.reference_designs import CASES, DESIGN_KNOBS
+
+    sizing = size_aircraft(CASES[case], DESIGN_KNOBS.get(case, {}))
+    cells = class_cells(sizing.battery_cell_name, DEFAULT_ASSUMPTIONS)
+    real = lightest_pack(cells, sizing.battery_series, sizing.battery_draw, DEFAULT_ASSUMPTIONS)[1].mass_kg
+    planned = planning_mass_kg(sizing.battery_draw, DEFAULT_ASSUMPTIONS, _cell(sizing.battery_cell_name).chemistry,
+                               cells, sizing.battery_series)
+    assert planned >= real - 1e-9
+
+
+def test_the_unmatched_estimate_uses_only_cells_the_automatic_choice_may_pick() -> None:
+    draw = _draw(100.0, 100.0)
+    strict = planning_mass_kg(draw, DEFAULT_ASSUMPTIONS, "li_ion")
+    every = DEFAULT_ASSUMPTIONS.model_copy(update={"allow_tentative_or_unconfirmed_cells": 1.0})
+    assert strict > planning_mass_kg(draw, every, "li_ion")  # the SA08 is not the strict choice's to price on
+
+
+def test_a_needs_record_without_a_draw_is_refused() -> None:
+    from src.schemas.components import ComponentNeeds
+
+    needs = ComponentNeeds(cruise_power_w=100.0, battery_energy_j=3.6e5, battery_peak_power_w=200.0,
+                           payload_mass_kg=1.0)
+    with pytest.raises(ValueError, match="draw"):
+        needs.pack_draw  # noqa: B018 (the property raises)
+
+
+def test_a_silicon_or_unconfirmed_cell_says_so_in_the_report() -> None:
+    from src.tools.database.battery_notes import battery_notes
+
+    notes = " ".join(battery_notes("Amprius SA08 pouch", 3600.0))
+    assert "silicon" in notes and "stand-in" in notes and "unconfirmed" in notes

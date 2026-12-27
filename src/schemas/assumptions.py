@@ -7,7 +7,7 @@ help text. This module must not import from `src.tools` (seed_data imports it, n
 import logging
 from typing import Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -63,17 +63,22 @@ class DesignAssumptions(BaseModel):
     liion_power_cell_max_c_rate: float = Field(
         4.0, ge=0.5, le=5.0, description="Li-ion power-cell continuous discharge ceiling (C, 1/h)."
     )
-    lipo_small_pack_max_c_rate: float = Field(
-        25.0, ge=0.5, le=100.0, description="LiPo continuous discharge ceiling, packs under 16 Ah (C, 1/h)."
-    )
-    lipo_large_pack_max_c_rate: float = Field(
-        3.64, ge=0.5, le=100.0, description="LiPo continuous discharge ceiling, packs of 16 Ah or more (C, 1/h)."
+    lipo_pack_max_c_rate: float = Field(
+        25.0, ge=0.5, le=100.0, description="LiPo continuous discharge ceiling (C, 1/h)."
     )
     lipo_hv_max_c_rate: float = Field(
         2.73, ge=0.5, le=100.0, description="High-voltage LiPo continuous discharge ceiling (C, 1/h)."
     )
     semi_solid_max_c_rate: float = Field(
         2.0, ge=0.5, le=100.0, description="Semi-solid-state continuous discharge ceiling (C, 1/h)."
+    )
+    # The automatic choice takes only cells with a final datasheet and confirmed availability
+    # (pack_rules.OFFERED_BASIS);
+    # 1 also admits the others (tentative or draft sheets, cells no seller was found for). 0 or 1: a number, so it sits
+    # in the assumptions' forms as they are.
+    allow_tentative_or_unconfirmed_cells: float = Field(
+        0.0, ge=0.0, le=1.0,
+        description="Allow cells with a tentative datasheet or unconfirmed availability (0 = no, 1 = yes).",
     )
     battery_reserve_fraction: float = Field(
         0.20, ge=0.10, le=0.40,
@@ -113,6 +118,13 @@ class DesignAssumptions(BaseModel):
     jetson_power_w: float = Field(
         25.0, ge=1.0, le=100.0, description="Jetson Orin NX power, drawn for the whole flight when fitted (W)."
     )
+
+    @field_validator("allow_tentative_or_unconfirmed_cells")
+    @classmethod
+    def _yes_or_no(cls, value: float) -> float:
+        if value not in (0.0, 1.0):
+            raise ValueError("enter 0 (no) or 1 (yes)")
+        return value
 
     @model_validator(mode="before")
     @classmethod

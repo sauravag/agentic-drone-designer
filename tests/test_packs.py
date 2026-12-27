@@ -40,7 +40,7 @@ def test_cells_catalogue_has_every_chemistry(tmp_path: Path) -> None:
     assert [c.model_copy(update={"id": None}) for c in cells] == catalog_rows("cells")  # bool and text columns too
     for cell in cells:
         assert cell.max_voltage_v > cell.nominal_voltage_v
-        assert 140.0 <= cell.capacity_wh / cell.mass_kg <= 360.0, cell.name
+        assert 120.0 <= cell.capacity_wh / cell.mass_kg <= 360.0, cell.name
 
 
 def test_pack_parallel_count_meets_energy_and_current() -> None:
@@ -72,7 +72,7 @@ def test_pack_voltage_is_series_times_nominal() -> None:
 def test_pack_mass_and_box_come_from_the_cells() -> None:
     pack = build_pack(LI_ION_21700, 6, _draw(400.0, 100.0), DEFAULT_ASSUMPTIONS)  # 24 cells: overhead 1.10
     assert pack.mass_kg == pytest.approx(math.ceil(24 * 69.0 * 1.10) / 1000.0)
-    assert pack.length_m * pack.width_m * pack.height_m == pytest.approx(24 * 0.070 * 0.021 * 0.021, rel=1e-2)
+    assert pack.length_m * pack.width_m * pack.height_m == pytest.approx(24 * 0.070 * 0.021 * 0.021 * 1.09, rel=1e-2)
     assert pack.length_m > pack.width_m > pack.height_m > 0
 
 

@@ -91,7 +91,7 @@ def test_fixed_battery_table_is_gone(db_path: Path) -> None:
 def test_cell_built_packs_are_physical(db_path: Path) -> None:
     for cell in load_catalog(db_path, "cells"):
         pack = match_battery(db_path, cell.name, 6, PackDraw.single(900.0, 300.0 * WH_TO_J, 0.2))
-        assert 140.0 <= pack.specific_energy_wh_kg <= 360.0, cell.name
+        assert 120.0 <= pack.specific_energy_wh_kg <= 360.0, cell.name
         assert pack.capacity_j == pytest.approx(pack.capacity_wh * 3600.0)
 
 
@@ -197,6 +197,7 @@ def _matched_needs(**changes: object) -> ComponentNeeds:
         cruise_motor_name=catalog_rows("cruise_motors")[0].name,
         cruise_propeller_name=_part("propellers", "cruise").name, cruise_esc_name=catalog_rows("escs")[0].name,
         cell_name="Molicel INR-21700-M65A", battery_series=4,
+        battery_draw=PackDraw.single(900.0, 300.0 * 3600.0, 0.2),
     )
     return ComponentNeeds(**{**base, **changes})
 
@@ -228,6 +229,7 @@ def test_hybrid_quadplane_bom_includes_generator_and_four_rotors(db_path: Path) 
     needs = _matched_needs(
         cruise_power_w=4_000.0, battery_energy_j=800.0 * 3600.0, battery_peak_power_w=20_000.0,
         payload_mass_kg=20.0, vtol_thrust_per_motor_n=300.0, generator_power_w=5_000.0,
+        battery_draw=PackDraw.single(20_000.0, 800.0 * 3600.0 * 0.8, 0.2),
         battery_chemistry="lipo", cell_name="Tattu Plus 22000mAh 6S 25C cell", battery_series=12,
         vtol_motor_name=lift_motor.name, vtol_propeller_name=_part("propellers", "vtol").name,
         vtol_esc_name=catalog_rows("escs")[1].name,

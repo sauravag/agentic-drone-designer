@@ -22,6 +22,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Final, Generic, Optional, TypeVar
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
+from src.schemas.pack_draw import PackDraw
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch, SetKey
 from src.schemas.state import PhaseResult
 from src.tools.database.packs import bus_window_v
@@ -127,7 +128,7 @@ def match_context(points: tuple[FlightPoint, ...], *, is_hybrid: bool, lift_roto
                   rotor_diameter_m: float, prop_reference_m: float, is_hand_launch: bool, spec: LayoutSpec,
                   hotel_w: float, assumptions: DesignAssumptions,
                   generator_w: Optional[float] = None, energy_reserve: Optional[float] = None,
-                  chemistry: Optional[str] = None) -> MatchContext:
+                  chemistry: Optional[str] = None, draw: Optional[PackDraw] = None) -> MatchContext:
     """The matching inputs (controller's rulings D3): cruise D up to PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO x the
     weight-based reference diameter; folding propellers for a hand launch; lift rotors at least the disk-loading
     diameter; the pusher installation factor for any pusher layout; the chemistry the user asked for (`chemistry`), else
@@ -139,7 +140,7 @@ def match_context(points: tuple[FlightPoint, ...], *, is_hybrid: bool, lift_roto
         require_folding_prop=needs_folding_prop(is_hand_launch),
         pusher_factor=1.0 if spec.propeller == "tractor_nose" else assumptions.pusher_efficiency_factor,
         hotel_w=hotel_w, assumptions=assumptions, generator_w=generator_w if is_hybrid else None,
-        energy_reserve=None if is_hybrid else energy_reserve,
+        energy_reserve=None if is_hybrid else energy_reserve, draw=draw,
     )
 
 

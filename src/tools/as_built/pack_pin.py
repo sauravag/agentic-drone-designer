@@ -8,8 +8,7 @@ from src.tools.as_built.closed_design import ClosureState, describe_states
 from src.schemas.components import Battery
 from src.schemas.pack_draw import PackDraw
 from src.schemas.state import SizingOutput
-from src.tools.database.pack_rules import rated_wh_needed
-from src.tools.database.packs import PackPin
+from src.tools.database.packs import PackPin, delivers
 from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.pod_record import sized_pod
 from src.units import WH_TO_J
@@ -19,12 +18,12 @@ HOLD_EPS: Final[float] = 1e-9  # a pack built for exactly this draw holds it (fl
 
 
 def _holds(pack: Battery, draw: PackDraw) -> bool:
-    """The pack delivers the draw's energy under load with its reserve (`pack_rules.rated_wh_needed`) and carries its
-    highest power on its rated C-rate."""
+    """The pack delivers the draw's energy under load with its reserve (`packs.delivers`) and carries its highest power
+    on its rated C-rate."""
     cell = next(c for c in catalog_rows("cells") if c.name == pack.cell_name)
-    if pack.max_c_rate * pack.capacity_wh < draw.highest_power_w * (1.0 - HOLD_EPS):
+    if pack.max_c_rate * pack.voltage_v * pack.parallel * cell.rated_ah < draw.highest_power_w * (1.0 - HOLD_EPS):
         return False
-    return rated_wh_needed(cell, pack.capacity_wh, draw) <= pack.capacity_wh * (1.0 + HOLD_EPS)
+    return delivers(cell, pack.series * pack.parallel, draw)
 
 
 def _pick(packs: Sequence[Battery], draw: PackDraw) -> tuple[Battery, bool]:
@@ -37,11 +36,10 @@ def _pick(packs: Sequence[Battery], draw: PackDraw) -> tuple[Battery, bool]:
 
 
 def _draw_of(sizing: SizingOutput) -> PackDraw:
-    """The draw a pass's pack was built for (a record without one: its energy at its peak, as
-    `ComponentNeeds.pack_draw`)."""
-    if sizing.battery_draw is not None:
-        return sizing.battery_draw
-    return PackDraw.single(sizing.battery_peak_power_w, sizing.battery_energy_j, 0.0)
+    """The draw a pass's pack was built for; ValueError for a record without one (no fallback: development mode)."""
+    if sizing.battery_draw is None:
+        raise ValueError("a closure pass's sizing carries no pack draw")
+    return sizing.battery_draw
 
 
 def _pack_pin(cycle: Sequence[ClosureState]) -> Optional[tuple[ClosureState, PackPin, str]]:

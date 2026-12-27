@@ -14,9 +14,9 @@ Rules for the rows:
   its shortest side into the cells (a stand-in arrangement; the volume is the pack's own). The mass is already a
   pack's, so no overhead factor is added (pack_rules.pack_mass_kg). The current is the maker's stated PACK limit in
   amps where one is stated, else the label's C-rate x Ah; the class ceiling applies on top.
-- Only cells with a nominal voltage of 3.6 V are entered among the cylindrical ones (EXCLUDED_CELLS says why each
-  other one is out): every other nominal voltage is a voltage class of its own, which the propulsion matcher searches
-  at every offered series count.
+- Nominal voltage is a property of the cell (ruling, fix round 1): every cylindrical cell whose maker's sheet was read
+  is entered whatever its voltage; EXCLUDED_CELLS says why each one left out is out.
+- `availability` (AVAILABILITY) and `tentative` decide what the automatic choice may pick (`packs.offered_cells`).
 """
 
 from typing import Final, Optional
@@ -57,6 +57,13 @@ GREPOW_330: Final[str] = ("https://grepow.com/semi-solid-state-battery/330wh-kg-
                           "pack.html")
 TATTU_350: Final[str] = ("https://tattuworld.com/semi-solid-state-battery/semi-solid-350wh-kg-33000mah-44-4v-10c-12s-"
                          "battery.html")
+LG_MJ1: Final[str] = "https://cdn.shopify.com/s/files/1/0721/2761/1190/files/LG-MJ1.pdf"
+LG_M58T: Final[str] = "https://www.nkon.nl/fr/amfile/file/download/file/190/product/5299"
+EVE_50E: Final[str] = "https://www.nkon.nl/en/amfile/file/download/file/275/product/5496"
+SAMSUNG_50E: Final[str] = "https://shop.aceongroup.com/cdn/shop/files/RLII-CSI-1618_Samsung_50E_DATASHEET.pdf"
+AMPACE_21700A: Final[str] = ("https://www.18650batterystore.com/cdn/shop/files/PS-GC-Jumbo-Power_21700-Spec._Rev._A_"
+                             "400_"
+                             "cycles__20250313.pdf")
 WEB_PAGE: Final[str] = "maker's web page (no revision printed)"
 
 PACK_ROW_NOTE: Final[str] = ("per-cell share of the named pack (its stated Wh, mass and box over its {cells} cells); "
@@ -70,12 +77,12 @@ Peak = Optional[tuple[float, str]]
 
 def _cylinder(name: str, maker: str, cell_class: str, ah: tuple[float, str], wh: float, mass: tuple[float, str],
               current: tuple[float, str], size_mm: tuple[float, float], source: tuple[str, str, str],
-              peak: Peak = None, tentative: bool = False) -> Cell:
-    """A 3.6 V cylindrical Li-ion cell: (value, the sheet's words) pairs; size (length, diameter) maxima in mm;
-    source (URL, revision, date)."""
+              peak: Peak = None, tentative: bool = False, nominal_v: float = 3.6) -> Cell:
+    """A cylindrical Li-ion cell: (value, the sheet's words) pairs; size (length, diameter) maxima in mm; source (URL,
+    revision, date); `nominal_v` the sheet's nominal voltage."""
     length_mm, diameter_mm = size_mm
     url, revision, date = source
-    return Cell(name=name, maker=maker, chemistry="li_ion", cell_class=cell_class, nominal_voltage_v=3.6,
+    return Cell(name=name, maker=maker, chemistry="li_ion", cell_class=cell_class, nominal_voltage_v=nominal_v,
                 max_voltage_v=4.2, capacity_wh=wh, capacity_ah=ah[0], capacity_basis=ah[1],
                 mass_kg=round(mass[0] * G, 7),
                 mass_basis=mass[1], max_current_a=current[0], current_basis=current[1],
@@ -87,10 +94,13 @@ def _cylinder(name: str, maker: str, cell_class: str, ah: tuple[float, str], wh:
 
 def _pack_share(name: str, chemistry: str, cells: int, pack: tuple[float, float, float],
                 box_mm: tuple[float, float, float], current: tuple[float, str], source: tuple[str, str, str],
-                volts: tuple[float, float] = (3.7, 4.2), peak: Peak = None, extra_note: str = "") -> Cell:
+                volts: tuple[float, float] = (3.7, 4.2), peak: Peak = None, extra_note: str = "",
+                tolerance_g: float = 0.0) -> Cell:
     """A named pack's per-cell share. `pack`: (Ah, Wh, mass g) as stated (Wh computed as Ah x nominal V where the
-    page gives none); its box split along its shortest side; `volts`: (nominal, charged) per cell."""
-    ah, wh, grams = pack
+    page gives none); its box split along its shortest side; `volts`: (nominal, charged) per cell. The mass is the
+    page's maximum: its stated mass + `tolerance_g` where it prints one."""
+    ah, wh, stated_g = pack
+    grams: float = stated_g + tolerance_g
     long, mid, short = sorted(box_mm, reverse=True)
     url, revision, date = source
     note: str = PACK_ROW_NOTE.format(cells=cells) + (f"; {extra_note}" if extra_note else "")
@@ -98,7 +108,9 @@ def _pack_share(name: str, chemistry: str, cells: int, pack: tuple[float, float,
                 cell_class="pack", nominal_voltage_v=volts[0], max_voltage_v=volts[1], capacity_wh=round(wh / cells, 9),
                 capacity_ah=ah, capacity_basis=f"pack {ah:g} Ah {cells}S, {wh:g} Wh",
                 mass_kg=round(grams / cells * G, 9),
-                mass_basis=f"stated pack mass {grams:g} g / {cells}", max_current_a=current[0],
+                mass_basis=(f"stated pack mass {stated_g:g} ± {tolerance_g:g} g, its maximum {grams:g} g / {cells}"
+                            if tolerance_g else f"stated pack mass {grams:g} g (no tolerance printed) / {cells}"),
+                max_current_a=current[0],
                 current_basis=current[1], peak_current_a=peak[0] if peak else None,
                 peak_current_basis=peak[1] if peak else None, length_m=round(long * MM, 7),
                 width_m=round(mid * MM, 7), height_m=round(short / cells * MM, 9), source=url,
@@ -148,6 +160,46 @@ LI_ION_CELLS: Final[tuple[Cell, ...]] = (
     _cylinder("Amprius SA17", "Amprius", "energy", (6.0, "6000 mAh typical at C/5 (5850 mAh minimum)"), 21.6,
               (75.0, "74 ± 1 g"), (18.0, "Discharge Current Max Continuous 18 A (3C)"), (71.15, 21.85),
               (AMPRIUS_SA17, "AMP-TDS-SA17-R4", "Q3 2025"), peak=(30.0, "Max Pulse (≤ 30 s) 30 A (5C)")),
+    _cylinder("Amprius SA110", "Amprius", "energy", (4.0, "4000 mAh typical at C/5 (3850 mAh minimum)"), 14.08,
+              (50.0, "48.0 ± 2.0 g"), (12.0, "Discharge Current Max Continuous 12.0 A (3C)"), (65.2, 18.5),
+              (AMPRIUS_CATALOG, "AMP-TDS-SA110-R3", AMPRIUS_CATALOG_DATE), peak=(20.0, "Max Pulse (≤ 30 s) 20.0 A "
+                                "(5C)"),
+              nominal_v=3.52),
+    _cylinder("Amprius SA112", "Amprius", "energy", (6.5, "6500 mAh typical at C/5 (6350 mAh minimum)"), 22.5,
+              (73.0, "72.0 ± 1.0 g"), (13.0, "Discharge Current Max Continuous 13.0 A (2C)"), (71.0, 21.7),
+              (AMPRIUS_CATALOG, "AMP-TDS-SA112-R4", AMPRIUS_CATALOG_DATE), peak=(26.0, "Max Pulse (≤ 30 s) 26.0 A "
+                                "(4C)"),
+              nominal_v=3.46),
+    _cylinder("Amprius SA117", "Amprius", "energy", (6.0, "6000 mAh typical at C/5 (5900 mAh minimum)"), 21.12,
+              (74.0, "72 ± 2 g"), (12.0, "Discharge Current Max Continuous 12.0 A (2C)"), (71.15, 21.85),
+              (AMPRIUS_CATALOG, "AMP-TDS-SA117-R3", AMPRIUS_CATALOG_DATE), peak=(24.0, "Max Pulse (≤ 30 s) 24.0 A "
+                                "(4C)"),
+              nominal_v=3.52),
+    _cylinder("LG INR18650 MJ1", "LG Chem", "energy",
+              (3.5, "3500 mAh nominal (3350 mAh minimum) at 0.2C to 2.5 V; energy 3.5 Ah x 3.635 V"), 12.72,
+              (49.0, "Approx. Max. 49.0 g"), (10.0, "Max. Discharge Current 10A (no conditions printed)"),
+              (65.3, 18.65),
+              (LG_MJ1, "Product Specification LRB-PS-CY3500_MJ1 Rev 1", "2016-06-30"), nominal_v=3.635),
+    _cylinder("LG INR21700M58T", "LG Energy Solution", "energy",
+              (5.57, "5570 mAh minimum (no typical printed), 20.0 Wh minimum"), 20.0, (73.2, "Max. 73.2 g"),
+              (12.5, "Max. Discharge Current 12,500 mA based on cell surface temperature -20 to 70 °C; 'should not be "
+                     "fully discharged with constant current of 12,500 mA ... without temperature and voltage limits'"),
+              (71.0, 21.8), (LG_M58T, "Product Specification 2021-LSD-MBD-b00020 Rev 1.5 (says it is not the final "
+                                      "version)", "2022-05-31"), peak=(15.0, "15 A for 15 s"), tentative=True,
+              nominal_v=3.59),
+    _cylinder("EVE INR21700/50E", "EVE", "energy",
+              (5.0, "5000 mAh nominal (4900 mAh minimum) at 0.2C to 2.5 V; energy 5.0 Ah x 3.65 V"), 18.25,
+              (71.0, "69.0 ± 2.0 g"), (15.0, "Max Continuous Discharge current 15000 mA (no condition)"),
+              (70.3, 21.25), (EVE_50E, "Spec INR21700/50E-S76-LF Edition A", "2022-05-23"), nominal_v=3.65),
+    _cylinder("Samsung INR21700-50E", "Samsung SDI", "energy",
+              (4.9, "4900 mAh minimum standard capacity at 0.2C (no typical printed); energy 4.9 Ah x 3.63 V"), 17.79,
+              (69.5, "69.5 g max"), (9.8, "Max. Discharge Current 9,800 mA (for continuous discharge)"), (70.8, 21.25),
+              (SAMSUNG_50E, "Spec INR21700-50E2 V1.0", "2019-11-05"),
+              peak=(14.7, "14,700 mA (not for continuous discharge)"), nominal_v=3.63),
+    _cylinder("Ampace 21700A (JP40)", "Ampace", "power",
+              (4.0, "4000 mAh mean at 0.2C to 2.5 V; energy 4.0 Ah x 3.7 V"), 14.8, (70.0, "70.0g Max"),
+              (45.0, "Max. continuous discharge 45A (Not trigger 80 °C temperature cut)"), (70.42, 21.31),
+              (AMPACE_21700A, "Product Specification 21700A Rev A", "2025-03-12"), nominal_v=3.7),
 )
 
 # Amprius SA08 (silicon-anode Li-ion pouch, 3.40 V): the one large-format Li-ion pouch with a maker's sheet that was
@@ -163,17 +215,17 @@ SA08_POUCH: Final[Cell] = Cell(
 # ----------------------------------------------------------------------------------- LiPo (pack shares) ---
 LIPO_CELLS: Final[tuple[Cell, ...]] = (
     _pack_share("Gens Ace G-Tech 2200mAh 3S 25C cell", "lipo", 3, (2.2, 24.42, 169.0), (107, 33, 23),
-                (55.0, "no amp limit stated: label 25C x 2.2 Ah (a small plain pack); 50C burst on the label"),
-                (GENS_ACE_2200_3S, WEB_PAGE, READ_ON), extra_note="charge 4.2 V per cell stated"),
+                (55.0, "label, no pack limit stated: 25C x 2.2 Ah as printed; 50C burst on the label"),
+                (GENS_ACE_2200_3S, WEB_PAGE, READ_ON), extra_note="charge 4.2 V per cell stated", tolerance_g=20.0),
     _pack_share("Tattu G-Tech 5200mAh 4S 35C cell", "lipo", 4, (5.2, 76.96, 436.5), (133, 45, 33.5),
-                (182.0, "no amp limit stated: label 35C x 5.2 Ah (a small plain pack)"),
+                (182.0, "label, no pack limit stated: 35C x 5.2 Ah as printed"),
                 (TATTU_4S_5200, WEB_PAGE, READ_ON), extra_note=LIPO_CHARGE_STAND_IN),
     _pack_share("Tattu 6000mAh 6S 35C cell", "lipo", 6, (6.0, 133.2, 885.0), (148, 45, 59),
-                (210.0, "no amp limit stated: label 35C x 6.0 Ah (a small plain pack)"),
-                (TATTU_6S_6000, WEB_PAGE, READ_ON), extra_note=LIPO_CHARGE_STAND_IN),
+                (210.0, "label, no pack limit stated: 35C x 6.0 Ah as printed"),
+                (TATTU_6S_6000, WEB_PAGE, READ_ON), extra_note=LIPO_CHARGE_STAND_IN, tolerance_g=20.0),
     _pack_share("Tattu G-Tech 10000mAh 6S 30C cell", "lipo", 6, (10.0, 222.0, 1350.0), (176, 66, 58),
-                (300.0, "no amp limit stated: label 30C x 10 Ah (a small plain pack)"),
-                (TATTU_6S_10000, WEB_PAGE, READ_ON), extra_note=LIPO_CHARGE_STAND_IN),
+                (300.0, "label, no pack limit stated: 30C x 10 Ah as printed"),
+                (TATTU_6S_10000, WEB_PAGE, READ_ON), extra_note=LIPO_CHARGE_STAND_IN, tolerance_g=20.0),
     _pack_share("Tattu Plus 16000mAh 6S 15C cell", "lipo", 6, (16.0, 355.2, 1932.0), (203, 82, 70),
                 (60.0, "stated pack max continuous discharge current 60 A (3.75C)"),
                 (TATTU_PLUS_16000, WEB_PAGE, READ_ON), peak=(90.0, "pulse 90 A"),
@@ -184,8 +236,9 @@ LIPO_CELLS: Final[tuple[Cell, ...]] = (
                 (TATTU_PLUS_22000, WEB_PAGE, READ_ON), peak=(120.0, "pulse 120 A"),
                 extra_note="a smart pack: its electronics are in the stated mass; charge 4.2 V per cell stated"),
     _pack_share("Tattu G-Tech 30000mAh 6S 25C cell", "lipo", 6, (30.0, 666.0, 3494.0), (216, 125, 61),
-                (750.0, "no amp limit stated: label 25C x 30 Ah; a large pack, so the large-pack ceiling governs"),
-                (TATTU_6S_30000, WEB_PAGE, READ_ON), extra_note=LIPO_CHARGE_STAND_IN),
+                (750.0, "label, no pack limit stated: 25C x 30 Ah as printed (the maker says its C-ratings describe "
+                        "the cells only; no pack limit is invented)"),
+                (TATTU_6S_30000, WEB_PAGE, READ_ON), extra_note=LIPO_CHARGE_STAND_IN, tolerance_g=30.0),
 )
 
 # ------------------------------------------------------------- high-voltage LiPo and semi-solid (asked for) ---
@@ -194,15 +247,15 @@ LIPO_HV_CELLS: Final[tuple[Cell, ...]] = (
     _pack_share("Tattu HV 22000mAh 6S 25C cell", "lipo_hv", 6, (22.0, 501.6, 2400.0), (207, 98, 66.5),
                 (60.0, "stated 60 A (2.73C) at 10-45 °C; 0.5C at 0-10 °C; 0.2C at -20-0 °C"),
                 (TATTU_HV_22000, "reseller's page (store.foxtech.com), no revision printed", READ_ON), volts=HV_VOLTS,
-                peak=(100.0, "100 A for 3 s or less"),
+                peak=(100.0, "100 A for 3 s or less"), tolerance_g=120.0,
                 extra_note="22.8 V nominal, 26.1 V charged; pack discharge cut-off 19.2 V (3.2 V per cell)"),
     _pack_share("Tattu HV 23000mAh 6S 25C cell", "lipo_hv", 6, (23.0, 524.4, 2470.0), (207, 90, 62),
-                (575.0, "no amp limit stated: label 25C x 23 Ah; the class ceiling governs"),
-                (TATTU_HV_NEWS, "news article, no revision", "2020-04-27"), volts=HV_VOLTS,
+                (575.0, "label, no pack limit stated: 25C x 23 Ah as printed; the class ceiling governs"),
+                (TATTU_HV_NEWS, "news article, no revision", "2020-04-27"), volts=HV_VOLTS, tolerance_g=20.0,
                 extra_note="22.8 V nominal, 4.35 V per cell charged"),
     _pack_share("Tattu HV 25000mAh 6S 10C cell", "lipo_hv", 6, (25.0, 570.0, 2577.0), (207, 91, 65),
-                (250.0, "no amp limit stated: label 10C x 25 Ah; the class ceiling governs"),
-                (TATTU_HV_NEWS, "news article, no revision", "2020-04-27"), volts=HV_VOLTS,
+                (250.0, "label, no pack limit stated: 10C x 25 Ah as printed; the class ceiling governs"),
+                (TATTU_HV_NEWS, "news article, no revision", "2020-04-27"), volts=HV_VOLTS, tolerance_g=20.0,
                 extra_note="22.8 V nominal, 4.35 V per cell charged"),
 )
 SEMI_SOLID_CELLS: Final[tuple[Cell, ...]] = (
@@ -225,19 +278,78 @@ SEMI_SOLID_CELLS: Final[tuple[Cell, ...]] = (
                            "text 2.75 V; computed 322 Wh/kg, not the 350 in its name"),
 )
 
-CELLS: Final[tuple[Cell, ...]] = (*LI_ION_CELLS, SA08_POUCH, *LIPO_CELLS, *LIPO_HV_CELLS, *SEMI_SOLID_CELLS)
+# Whether a small builder can buy it (Task 13j fix round 1), read 2026-12-27: "confirmed" where a seller lists it for
+# sale with a price (its stock on that day is noted; a listing out of stock still sells it), else "unconfirmed".
+NKON: Final[str] = "https://www.nkon.nl/en/"
+GENSTATTU: Final[str] = "https://genstattu.com/"
+AMPRIUS_UNCONFIRMED: Final[str] = (
+    "no seller of single cells or of built packs with a price was found: Amprius sells to OEMs (sales@amprius.com); "
+    "Dan-Tech's SA124 and SA08 pack pages show no price, only 'Order Samples' / 'Coming Soon'; BatterySpace: 'We do "
+    "not "
+    "sell single cells' (read 2026-12-27)")
+AVAILABILITY: Final[dict[str, tuple[str, str]]] = {
+    "Molicel INR-18650-M35A": ("confirmed", NKON + "rechargeable/molicel-inr18650-m35a-3500mah-10a.html (listed with "
+                               "a price; also 18650batterystore.com)"),
+    "Molicel INR-18650-P30B": ("confirmed", NKON + "molicel-inr18650-p30b-3000mah-30a-met-button-top.html (EUR 6.95, "
+                               "out of stock on the day)"),
+    "Molicel INR-21700-P42A": ("confirmed", NKON + "molicel-inr21700-p42a-4200mah-45a-malaysia.html (EUR 2.99, in "
+                               "stock)"),
+    "Molicel INR-21700-P45B": ("confirmed", NKON + "molicel-inr21700-p45b-4500mah-45a.html (EUR 4.55, out of stock on "
+                               "the day)"),
+    "Molicel INR-21700-P50B": ("confirmed", NKON + "molicel-inr21700-p50b-5000mah-50a.html (EUR 6.75, in stock)"),
+    "Molicel INR-21700-M65A": ("confirmed", NKON + "molicel-inr21700-m65a-6500mah-26a.html (EUR 9.75, out of stock on "
+                               "the day)"),
+    "Tenpower INR21700-60XG": ("confirmed", NKON + "tenpower-inr21700-50xg-6000mah-60a.html (EUR 5.45, out of stock on "
+                               "the day)"),
+    "Samsung INR21700-40T": ("confirmed", NKON + "samsung-inr21700-40t5-4000mah-35a.html (EUR 2.99, in stock)"),
+    "LG INR18650 MJ1": ("confirmed", "https://imrbatteries.com/products/lg-mj1-18650-3500mah-10a-battery (USD 4.99) "
+                        "and https://www.nkon.nl/en/inr18650-mj1.html; search results, pages not opened"),
+    "LG INR21700M58T": ("confirmed", NKON + "inr21700-m58t-5570mah-12-5a.html (EUR 3.17, pre-order; the listing does "
+                        "not name LG)"),
+    "EVE INR21700/50E": ("confirmed", NKON + "eve-inr21700-50e-5000mah-15a.html (EUR 2.82, pre-order)"),
+    "Samsung INR21700-50E": ("confirmed", NKON + "samsung-inr21700-50e.html (EUR 3.45, in stock)"),
+    "Ampace 21700A (JP40)": ("confirmed", NKON + "ampace-inr21700-jp40-4000mah-45a.html (EUR 3.25, in stock)"),
+    "Gens Ace G-Tech 2200mAh 3S 25C cell": ("confirmed", GENS_ACE_2200_3S + " (USD 24.11)"),
+    "Tattu G-Tech 5200mAh 4S 35C cell": ("unconfirmed", "only an eBay seller's listing was seen (search result)"),
+    "Tattu 6000mAh 6S 35C cell": ("unconfirmed", "only eBay sellers' listings were seen (search results)"),
+    "Tattu G-Tech 10000mAh 6S 30C cell": ("confirmed", GENSTATTU + "ta-30c-10000-6s1p-ec5.html (USD 216.99, search "
+                                          "result)"),
+    "Tattu Plus 16000mAh 6S 15C cell": ("confirmed", TATTU_PLUS_16000 + " (USD 360.99)"),
+    "Tattu Plus 22000mAh 6S 25C cell": ("confirmed", TATTU_PLUS_22000 + " (USD 486.99)"),
+    "Tattu G-Tech 30000mAh 6S 25C cell": ("confirmed", GENSTATTU + "tattu-30000mah-22-2v-25c-6s1p-lipo-battery-pack."
+                                          "html "
+                                          "(USD 532.99, search result)"),
+    "Tattu HV 22000mAh 6S 25C cell": ("confirmed", TATTU_HV_22000 + " (USD 210)"),
+    "Tattu HV 23000mAh 6S 25C cell": ("unconfirmed", "known only from the maker's 2020 news article"),
+    "Tattu HV 25000mAh 6S 10C cell": ("unconfirmed", "known only from the maker's 2020 news article"),
+    "Tattu 380Wh/kg-series 12000mAh 6S cell": ("confirmed", GREPOW_380 + " (USD 333.03 retail)"),
+    "Tattu 330Wh/kg-series 33000mAh 6S cell": ("confirmed", GREPOW_330 + " (USD 731.79 retail)"),
+    "Tattu 350Wh/kg 33000mAh 12S cell": ("confirmed", "https://genstattu.com/tattu-semi-solid-state-350wh-kg-33000mah-"
+                                         "10c-"
+                                         "44-4v-12s1p-lipo-battery-pack-with-as150u-f-plug/ (USD 1,463.58, out of "
+                                         "stock "
+                                         "on the day)"),
+}
+SILICON_STAND_INS: Final[str] = (
+    "silicon-anode cell: no rate-capability, cut-off, pack-overhead (cylindrical) or cold data of its own was read "
+    "(its "
+    "curves are images), so the graphite cells' delivered-energy fractions, the 0.97 factor for a 3.0 V cut-off, the "
+    "class ceiling and the cold figures are applied as stand-ins")
+
+
+def _labelled(cell: Cell) -> Cell:
+    """The row with its availability and, for a silicon-anode cell, the rules it borrows."""
+    status, source = AVAILABILITY.get(cell.name, ("unconfirmed", AMPRIUS_UNCONFIRMED))
+    return cell.model_copy(update={"availability": status, "availability_source": source,
+                                   "rule_stand_ins": SILICON_STAND_INS if cell.maker == "Amprius" else None})
+
+
+CELLS: Final[tuple[Cell, ...]] = tuple(_labelled(c) for c in (*LI_ION_CELLS, SA08_POUCH, *LIPO_CELLS, *LIPO_HV_CELLS,
+                                                               *SEMI_SOLID_CELLS))
 
 # The cells read but left out, and why (docs/research/2026-12-27-battery-cells-and-packs.md has their figures).
 EXCLUDED_CELLS: Final[dict[str, str]] = {
-    "LG INR18650 MJ1": "nominal 3.635 V (a voltage class of its own); Molicel M35A matches it (260 Wh/kg, 10 A)",
     "Panasonic NCR18650GA": "no revision or date on the sheet; Molicel M35A beats it (260 vs 251 Wh/kg, both 10 A)",
-    "Amprius SA110": "nominal 3.52 V (a voltage class of its own); the best 18650 read (293 Wh/kg, 12 A)",
-    "Amprius SA112": "nominal 3.46 V (a voltage class of its own); 313 Wh/kg, 13 A (2C)",
-    "Amprius SA117": "nominal 3.52 V (a voltage class of its own)",
-    "LG INR21700M58T": "nominal 3.59 V (a voltage class of its own)",
-    "EVE INR21700/50E": "nominal 3.65 V (a voltage class of its own)",
-    "Samsung INR21700-50E": "nominal 3.63 V (a voltage class of its own)",
-    "Ampace 21700A (JP40)": "nominal 3.7 V (a voltage class of its own)",
     "Samsung INR21700-53G": "the sheet states no continuous discharge current",
     "Sony/Murata US18650VTC6": "the technical information states no continuous discharge current; average mass only",
     "Samsung INR21700-50S": "its mass is not in a Samsung document (retailer figures only)",
@@ -246,6 +358,7 @@ EXCLUDED_CELLS: Final[dict[str, str]] = {
     "BAK N21700CG-50E": "its 15 A is stated '25 °C, not for cycle'",
     "Molicel INR-21700-P60C, P30S, P50S": "product page only (datasheet not opened)",
     "Tesla 4680 / any 4680 NMC cell": "no purchasable cell with a public datasheet",
-    "Li-ion pouch 50 Ah and 100 Ah": ("no large-format Li-ion pouch datasheet of 3.6 V was read (Amprius SA134, 35.4 Ah, "
-                                      "is 3.50 V)"),
+    "Li-ion pouch 50 Ah and 100 Ah": ("no Li-ion pouch of 50-100 Ah was read. The Amprius SA134 (35.4 Ah) sheet was "
+                                      "read but not entered: no pack of it or seller was found, and fix round 1's list "
+                                      "of cells to add names the cylindrical ones"),
 }

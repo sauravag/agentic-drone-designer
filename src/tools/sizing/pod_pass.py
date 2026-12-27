@@ -111,8 +111,9 @@ def _pack_boxes(design: "_Design", ev: "_Evaluation", pack: Optional[Battery]) -
     """(the boxes the battery may have, its usual one)."""
     if pack is None:
         chemistry = design.hardware.cell_chemistry if design.hardware else design.req.pack_chemistry
-        energy_wh = ev.storage.battery_mass_kg * planning_specific_energy_wh_kg(chemistry)
-        sides = pack_box(energy_wh / (planning_energy_density_wh_l(chemistry) * 1000.0))
+        a = design.assumptions
+        energy_wh = ev.storage.battery_mass_kg * planning_specific_energy_wh_kg(chemistry, a)
+        sides = pack_box(energy_wh / (planning_energy_density_wh_l(chemistry, a) * 1000.0))
         return (sides,), sides
     usual, cell = _box_of(pack), next(c for c in catalog_rows("cells") if c.name == pack.cell_name)
     return pack_arrangements(cell, pack.series, pack.parallel, usual), usual

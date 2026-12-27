@@ -27,8 +27,8 @@ from src.schemas.components import Cell, Esc, IceGenerator, Propeller
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import VOLTAGE_EPS_V
 from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference, pick_genset
-from src.tools.database.packs import (LOADED_MIN_V_CELL, PackLimitError, bus_window_v, planning_pack_mass_kg,
-                                     planning_specific_energy_wh_kg)
+from src.tools.database.packs import (LOADED_MIN_V_CELL, PackLimitError, build_pack, bus_window_v,
+                                     current_limited_mass_kg, is_offered, planning_specific_energy_wh_kg)
 from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.ampacity import WiringError
 from src.tools.propulsion.match_result import assemble_match, pack_estimate, peak_power_w
@@ -89,26 +89,40 @@ def _skipped_propellers(cruise: _RoleResult, lift: Optional[_RoleResult]) -> tup
 # ---------------------------------------------------------------- buses
 
 
-def _storage_kg_per_j(context: MatchContext, chemistry: Chemistry) -> float:
-    a = context.assumptions
+def _pack_kg_per_j(context: MatchContext, cells: tuple[Cell, ...], series: int) -> float:
+    """A bus's pack mass per joule the mission draws (fix round 1: per voltage class and series count, never another
+    class's figure): the lightest real pack of the class's cells for the last pass's draw (`MatchContext.draw`) over
+    its energy, so the overhead is that pack's and the delivered fraction is at its own currents. Without a draw, the
+    chemistry's best delivered large-pack figure. inf when no pack of the class holds the draw."""
+    draw = context.draw
+    if draw is None:
+        return 1.0 / (planning_specific_energy_wh_kg(cells[0].chemistry, context.assumptions) * WH_TO_J)
+    masses: list[float] = []
+    for cell in cells:
+        try:
+            masses.append(build_pack(cell, series, draw, context.assumptions).mass_kg)
+        except PackLimitError:
+            continue
+    return min(masses) / draw.energy_j if masses else math.inf
+
+
+def _storage_kg_per_j(context: MatchContext, cells: tuple[Cell, ...], series: int) -> float:
     if context.is_hybrid:
-        return a.bsfc_kg_per_kwh / KWH_TO_J * (1.0 + FUEL_SYSTEM_FRACTION)
-    return 1.0 / (planning_specific_energy_wh_kg(chemistry) * WH_TO_J)
+        return context.assumptions.bsfc_kg_per_kwh / KWH_TO_J * (1.0 + FUEL_SYSTEM_FRACTION)
+    return _pack_kg_per_j(context, cells, series)
 
 
-def _buffer_kg_per_j(context: MatchContext, chemistry: Chemistry) -> Optional[float]:
-    """Hybrid: the LiPo buffer's mass per joule above the generator (sizing keeps HYBRID_BUFFER_SOC_FLOOR unused)."""
-    if not context.is_hybrid:
-        return None
-    specific: float = planning_specific_energy_wh_kg(chemistry)
-    return 1.0 / (specific * WH_TO_J * (1.0 - HYBRID_BUFFER_SOC_FLOOR))
+def _buffer_kg_per_j(context: MatchContext, cells: tuple[Cell, ...], series: int) -> Optional[float]:
+    """Hybrid: the buffer's mass per joule above the generator (its draw keeps HYBRID_BUFFER_SOC_FLOOR unused)."""
+    return _pack_kg_per_j(context, cells, series) if context.is_hybrid else None
 
 
 def _voltage_classes(context: MatchContext) -> dict[VoltageClass, tuple[Cell, ...]]:
     """Cells grouped by (chemistry, nominal, max voltage): a class fixes every bus voltage of a series count."""
     groups: dict[VoltageClass, tuple[Cell, ...]] = {}
     for cell in catalog_rows("cells"):
-        if _offered_chemistry(context, cell.chemistry) and _in_pinned_class(context, cell):
+        if (_offered_chemistry(context, cell.chemistry) and _in_pinned_class(context, cell)
+                and (is_offered(cell, context.assumptions) or cell.name == context.pinned_cell)):
             key: VoltageClass = (cell.chemistry, cell.nominal_voltage_v, cell.max_voltage_v)
             groups = {**groups, key: groups.get(key, ()) + (cell,)}
     if not groups:
@@ -155,11 +169,11 @@ def _buses(context: MatchContext, classes: dict[VoltageClass, tuple[Cell, ...]])
     generators: tuple[IceGenerator, ...] = tuple(catalog_rows("ice_generators"))
     buses: list[Bus] = []
     for (chem, nominal, top), cells in classes.items():
-        storage: float = _storage_kg_per_j(context, chem)
         for series in _series_counts(context, top):
             cap: float = _generator_cap_w(cells[0], series, generators) if context.is_hybrid else math.inf
             if cap > 0.0:
-                buses.append(Bus(chem, nominal, top, series, storage, cap, _buffer_kg_per_j(context, chem)))
+                buses.append(Bus(chem, nominal, top, series, _storage_kg_per_j(context, cells, series), cap,
+                                 _buffer_kg_per_j(context, cells, series)))
     if not buses:
         raise PropulsionMatchError(f"{_no_bus_message(classes, generators)}{_offered_text(context)}")
     return tuple(buses)
@@ -304,10 +318,10 @@ def _hotel_kg(context: MatchContext, bus: Bus) -> float:
 
 def _current_limited_kg(context: MatchContext, options: tuple[Option, ...], cells: tuple[Cell, ...]) -> float:
     """Ruling K-13: the continuous pack mass the peak draw needs on the class's lightest cell at its current ceiling
-    (`packs.planning_pack_mass_kg`). Hybrid: 0 (the buffer keeps its energy pricing)."""
+    (`packs.current_limited_mass_kg`). Hybrid: 0 (the buffer keeps its energy pricing)."""
     if context.is_hybrid:
         return 0.0
-    return planning_pack_mass_kg(cells, 0.0, peak_power_w(context, options), context.assumptions)
+    return current_limited_mass_kg(cells, peak_power_w(context, options), context.assumptions)
 
 
 def _set_objective_kg(context: MatchContext, c: Option, lo: Optional[Option], bus: Bus,

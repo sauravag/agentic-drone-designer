@@ -9,7 +9,6 @@ cell_current_a`, kit-fix ruling K-5), and the pack's C-rate follows from it. Bef
 energy at the catalogue's best figures (`planning_*`): the editable pack specific energy and density are retired.
 """
 
-import functools
 import math
 from typing import Final, Optional, Sequence
 
@@ -18,8 +17,8 @@ from src.schemas.components import Battery, Cell
 from src.schemas.pack_draw import PackDraw
 from src.tools.database.cell_voltages import (LI_ION_LOADED_MIN_V_CELL, LIPO_LOADED_MIN_V_CELL,  # noqa: F401
                                              LOADED_MIN_V_CELL)  # (re-exported)
-from src.tools.database.pack_rules import (cell_current_a, pack_mass_kg, pack_overhead,  # noqa: F401 (re-exported)
-                                           pack_volume_m3, rated_wh_needed)
+from src.tools.database.pack_rules import (F_CUTOFF_3V0, F_RATE, basis_wh, cell_current_a,  # noqa: F401 (re-exported)
+                                           is_offered, pack_mass_kg, pack_overhead, pack_volume_m3, rated_wh_needed)
 from src.tools.database.seed_data import catalog_rows, pack_box
 
 # The Battery part schema's mass bound (read from the schema, so the two never drift apart).
@@ -79,7 +78,7 @@ def pack_of(cell: Cell, series: int, parallel: int, assumptions: DesignAssumptio
     if mass > PACK_MASS_LIMIT_KG:
         raise PackLimitError(f"battery pack over the {PACK_MASS_LIMIT_KG:g} kg part limit: {cell.name} "
                              f"{series}S{parallel}P would weigh {mass:.1f} kg")
-    length, width, height = pack_box(pack_volume_m3(cell, count))
+    length, width, height = own_box(cell, count)
     if box_m is not None:
         if not math.isclose(math.prod(box_m), length * width * height, rel_tol=BOX_VOLUME_TOLERANCE):
             sides: str = " x ".join(f"{side * 1000:.0f}" for side in box_m)
@@ -93,14 +92,31 @@ def pack_of(cell: Cell, series: int, parallel: int, assumptions: DesignAssumptio
     )
 
 
+def own_box(cell: Cell, count: int) -> tuple[float, float, float]:
+    """A pack's own box: its volume (`pack_rules.pack_volume_m3`) in PACK_ASPECT, but never shorter than the longest
+    side of the cell that goes in it (the other two sides then share the volume at the same 1.5 : 1)."""
+    volume: float = pack_volume_m3(cell, count)
+    length, width, height = pack_box(volume)
+    longest: float = max(cell.length_m, cell.width_m, cell.height_m)
+    if length >= longest:
+        return length, width, height
+    across: float = math.sqrt(volume / (longest * 1.5))
+    return round(longest, 4), round(1.5 * across, 4), round(across, 4)
+
+
+def delivers(cell: Cell, count: int, draw: PackDraw) -> bool:
+    """`count` cells deliver the draw's energy under load with its reserve kept (on `pack_rules.basis_wh`)."""
+    capacity: float = count * basis_wh(cell)
+    return rated_wh_needed(cell, capacity, draw) <= capacity * (1.0 + _CEIL_SLACK)
+
+
 def holds(cell: Cell, series: int, parallel: int, draw: PackDraw, assumptions: DesignAssumptions) -> bool:
     """`parallel` strings of `series` cells carry the draw's highest power on the cells' continuous ceiling and deliver
     its energy under load with the reserve kept."""
     current_a: float = cell_current_a(cell, assumptions)
     if parallel * current_a < draw.highest_power_w / (series * cell.nominal_voltage_v) * (1.0 - _CEIL_SLACK):
         return False
-    capacity_wh: float = series * parallel * cell.capacity_wh
-    return rated_wh_needed(cell, capacity_wh, draw) <= capacity_wh * (1.0 + _CEIL_SLACK)
+    return delivers(cell, series * parallel, draw)
 
 
 def strings_needed(cell: Cell, series: int, draw: PackDraw, assumptions: DesignAssumptions) -> int:
@@ -109,7 +125,7 @@ def strings_needed(cell: Cell, series: int, draw: PackDraw, assumptions: DesignA
     _require_series(series)
     current_a: float = cell_current_a(cell, assumptions)
     parallel: int = max(_strings(draw.highest_power_w / (series * cell.nominal_voltage_v), current_a),
-                        _strings(draw.delivered_wh, series * cell.capacity_wh))
+                        _strings(draw.delivered_wh, series * basis_wh(cell)))
     while not holds(cell, series, parallel, draw, assumptions):
         parallel += 1
         if series * parallel > LARGEST_PACK_CELLS:
@@ -134,12 +150,14 @@ def voltage_class(cell: Cell) -> tuple[str, float, float]:
     return (cell.chemistry, cell.nominal_voltage_v, cell.max_voltage_v)
 
 
-def class_cells(cell_name: str) -> tuple[Cell, ...]:
-    """The catalogue cells in the voltage class of the named cell (including it)."""
+def class_cells(cell_name: str, assumptions: Optional[DesignAssumptions] = None) -> tuple[Cell, ...]:
+    """The catalogue cells in the voltage class of the named cell (including it); with `assumptions`, only those the
+    choice may take (`pack_rules.is_offered`) beside the named one."""
     cells: list[Cell] = catalog_rows("cells")
     for named in cells:
         if named.name == cell_name:
-            return tuple(c for c in cells if voltage_class(c) == voltage_class(named))
+            return tuple(c for c in cells if voltage_class(c) == voltage_class(named)
+                         and (c.name == cell_name or assumptions is None or is_offered(c, assumptions)))
     raise ValueError(f"unknown cell '{cell_name}'")
 
 
@@ -152,7 +170,8 @@ def held_pack(pin: PackPin, series: int, draw: PackDraw, assumptions: DesignAssu
     ValueError for a match at another series count (the matcher is offered the pin's alone)."""
     cell_name, pinned_series, parallel = pin
     if pinned_series != series:
-        raise ValueError(f"the battery is pinned at {pinned_series}S ({cell_name}, {parallel} strings), and the set was "
+        raise ValueError(f"the battery is pinned at {pinned_series}S ({cell_name}, {parallel} strings), and the set "
+                          "was "
                          f"matched at {series}S")
     cell = next(c for c in catalog_rows("cells") if c.name == cell_name)
     needed: int = strings_needed(cell, series, draw, assumptions)
@@ -184,39 +203,76 @@ def rounded_packs(cells: Sequence[Cell], series: int, draw: PackDraw,
 
 # ------------------------------------------------------------------ before a pack is picked (planning) ---
 LARGE_PACK_CELLS: Final[int] = 1_000  # the overhead step of the largest packs (pack_rules.PACK_OVERHEAD_STEPS)
+PLANNING_PASSES: Final[int] = 12  # the energy-limited cell count settles in a few: the delivered fraction rises with it
 
 
-def chemistry_cells(chemistry: str) -> tuple[Cell, ...]:
-    """The catalogue's cells of one chemistry (ValueError when it has none)."""
-    cells = tuple(c for c in catalog_rows("cells") if c.chemistry == chemistry)
+def offered_cells(assumptions: DesignAssumptions) -> tuple[Cell, ...]:
+    """The catalogue cells a choice may take (`pack_rules.is_offered`): final sheet and confirmed availability, or all
+    with `allow_tentative_or_unconfirmed_cells`."""
+    return tuple(c for c in catalog_rows("cells") if is_offered(c, assumptions))
+
+
+def chemistry_cells(chemistry: str, assumptions: DesignAssumptions) -> tuple[Cell, ...]:
+    """The offered cells of one chemistry (ValueError when it has none)."""
+    cells = tuple(c for c in offered_cells(assumptions) if c.chemistry == chemistry)
     if not cells:
-        raise ValueError(f"no {chemistry} cells in the catalogue")
+        raise ValueError(f"no {chemistry} cells in the catalogue that the choice may take (a cell with a tentative "
+                         "sheet or unconfirmed availability needs allow_tentative_or_unconfirmed_cells)")
     return cells
 
 
-def _planning_wh_kg(cell: Cell) -> float:
-    """A large pack's rated Wh/kg of this cell (its least overhead)."""
-    return cell.capacity_wh / (cell.mass_kg * pack_overhead(cell, LARGE_PACK_CELLS))
+def _best_delivered_wh_kg(cell: Cell) -> float:
+    """A large pack's delivered Wh/kg of this cell at its best (lowest tabulated) rate and the cut-off."""
+    best: float = 1.0 if cell.cell_class == "pack" else F_RATE[cell.cell_class][0][1] * F_CUTOFF_3V0
+    return basis_wh(cell) * best / (cell.mass_kg * pack_overhead(cell, LARGE_PACK_CELLS))
 
 
-@functools.lru_cache(maxsize=None)
-def planning_specific_energy_wh_kg(chemistry: str) -> float:
-    """What sizing prices a joule of pack at before a pack is picked: the catalogue's best large-pack Wh/kg of the
-    chemistry (an estimate the picked pack replaces; the editable pack specific energy is retired, Task 13j)."""
-    return max(_planning_wh_kg(c) for c in chemistry_cells(chemistry))
+def planning_specific_energy_wh_kg(chemistry: str, assumptions: DesignAssumptions) -> float:
+    """What sizing prices a marginal joule at before a pack is picked (the hotel load's and the drag's price): the best
+    delivered large-pack Wh/kg of the chemistry's offered cells."""
+    return max(_best_delivered_wh_kg(c) for c in chemistry_cells(chemistry, assumptions))
 
 
-@functools.lru_cache(maxsize=None)
-def planning_energy_density_wh_l(chemistry: str) -> float:
-    """The catalogue's best rated Wh per litre of pack box (`pack_rules.pack_volume_m3`), before a pack is picked."""
-    return max(c.capacity_wh / (pack_volume_m3(c, 1) * 1000.0) for c in chemistry_cells(chemistry))
+def planning_energy_density_wh_l(chemistry: str, assumptions: DesignAssumptions) -> float:
+    """The best rated Wh per litre of pack box (`pack_rules.pack_volume_m3`) of the offered cells, before a pack is
+    picked."""
+    return max(c.capacity_wh / (pack_volume_m3(c, 1) * 1000.0) for c in chemistry_cells(chemistry, assumptions))
 
 
-def planning_pack_mass_kg(cells: Sequence[Cell], energy_wh: float, peak_power_w: float,
-                          assumptions: DesignAssumptions) -> float:
-    """The lightest continuous (unrounded) pack mass over `cells` for this energy and peak power: per cell, the energy
-    at its large-pack Wh/kg or the peak at its current ceiling, whichever is heavier (rulings K-8, K-13)."""
+def _current_cells(cell: Cell, peak_power_w: float, assumptions: DesignAssumptions) -> float:
+    """Cells (series x strings, at any series count) whose continuous ceiling carries the peak power."""
+    return peak_power_w / (cell.nominal_voltage_v * cell_current_a(cell, assumptions))
+
+
+def _energy_cells(cell: Cell, draw: PackDraw, floor: float) -> float:
+    """Cells, continuous, that deliver the draw: the count at which its basis Wh covers what the draw uses, from at "
+    "least
+    `floor` (the count that carries the current, so no segment is above the cell's ceiling)."""
+    count: float = max(floor, draw.delivered_wh / basis_wh(cell))
+    for _ in range(PLANNING_PASSES):
+        count = max(floor, rated_wh_needed(cell, count * basis_wh(cell), draw) / basis_wh(cell))
+    return count
+
+
+def _continuous_mass_kg(cell: Cell, draw: PackDraw, assumptions: DesignAssumptions) -> float:
+    current: float = _current_cells(cell, draw.highest_power_w, assumptions)
+    count: float = max(current, _energy_cells(cell, draw, current))
+    return count * cell.mass_kg * pack_overhead(cell, max(1, math.ceil(count)))
+
+
+def current_limited_mass_kg(cells: Sequence[Cell], peak_power_w: float, assumptions: DesignAssumptions) -> float:
+    """The lightest continuous pack mass over `cells` that carries the peak power (ruling K-13)."""
     def mass(cell: Cell) -> float:
-        c_rate: float = cell_current_a(cell, assumptions) / cell.rated_ah
-        return max(energy_wh, peak_power_w / c_rate) / _planning_wh_kg(cell)
+        count: float = _current_cells(cell, peak_power_w, assumptions)
+        return count * cell.mass_kg * pack_overhead(cell, max(1, math.ceil(count)))
     return min(mass(c) for c in cells)
+
+
+def planning_mass_kg(draw: PackDraw, assumptions: DesignAssumptions, chemistry: str,
+                     cells: Optional[Sequence[Cell]] = None, series: Optional[int] = None) -> float:
+    """The pack mass sizing books before a pack is picked. Matched (`cells` of the matched class and its `series`):
+    the lightest real pack of those cells for this draw. Before any match: the lightest continuous pack over the
+    chemistry's offered cells, at the overhead of its own cell count and the delivered fraction at the draw."""
+    if cells is not None and series is not None:
+        return lightest_pack(cells, series, draw, assumptions)[1].mass_kg
+    return min(_continuous_mass_kg(c, draw, assumptions) for c in chemistry_cells(chemistry, assumptions))

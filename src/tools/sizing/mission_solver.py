@@ -348,8 +348,12 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     reserve: float = reserve_fraction(design.params, design.propulsion, assumptions)
     chemistry: Chemistry = (design.hardware.cell_chemistry if design.hardware
                             else req.buffer_chemistry if is_hybrid else req.pack_chemistry)
-    storage = (hybrid_storage(trace, gen_w, reserve, assumptions, chemistry) if is_hybrid
-               else electric_storage(trace, reserve, assumptions, chemistry))
+    matched = (class_cells(design.match.cell_name, assumptions), design.match.series) if design.match else (None, None)
+    try:  # matched: the lightest real pack of the class books the mass (fix round 1)
+        storage = (hybrid_storage(trace, gen_w, reserve, assumptions, chemistry, *matched) if is_hybrid
+                   else electric_storage(trace, reserve, assumptions, chemistry, *matched))
+    except PackLimitError as exc:  # no pack of the class holds the draw at this mass: a wall for the root find
+        raise SizingDivergenceError(str(exc)) from exc
     if design.pack is not None:  # book the rounded pack; the energy stays the need (the next pick's input)
         storage = replace(storage, battery_mass_kg=design.pack.mass_kg)
     vtol_thrust: float = VTOL_THRUST_TO_WEIGHT * mtow * G0 if design.airframe == "quadplane_vtol" else 0.0
@@ -528,7 +532,7 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.energy_power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
         energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),
-        chemistry=req.battery_chemistry,
+        chemistry=req.battery_chemistry, draw=ev.storage.draw,
     )
     pin = design.pack_pin
     if design.pod_pass is not None:
@@ -600,7 +604,8 @@ def _pick_pack(ev: _Evaluation) -> Battery:
     if match is None:
         raise ValueError("internal: the pack is picked only in a matched pass")
     try:
-        needs = (class_cells(match.cell_name), match.series, ev.storage.draw, ev.design.assumptions)
+        needs = (class_cells(match.cell_name, ev.design.assumptions), match.series, ev.storage.draw,
+                 ev.design.assumptions)
         if ev.design.pack_pin is not None:
             return held_pack(ev.design.pack_pin, *needs[1:])
         return lightest_pack(*needs)[1] if ev.design.pod_pass is None else pack_for_pod(ev, rounded_packs(*needs))
