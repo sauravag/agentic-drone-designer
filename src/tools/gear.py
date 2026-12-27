@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -99,6 +100,9 @@ LEG_GIVE_BASIS: Final[str] = (
 HEIGHT_STEP_M: Final[float] = 0.002  # the leaved gear's height is searched up in these steps, then halved
 SETTLED_M: Final[float] = 1e-4
 HIGHEST_M: Final[float] = 1.0
+# `_leafed` is memoised on its exact inputs (Task 13i): the agent's explorer, sizing a 20 kg runway option over and over,
+# called it 1126 times in 300 s with 560 distinct inputs (captured 2026-12-27); a mass spiral repeats a sizing's last ones
+LEAFED_CACHE_SIZE: Final[int] = 4096
 GEAR_FRACTION: Final[Mapping[str, float]] = MappingProxyType(
     {"fixed_wing": 0.04, "quadplane_vtol": 0.015})  # of MTOW, by topology
 NOSE_LEG_SHARE: Final[float] = 1.0 / 3.0
@@ -319,12 +323,13 @@ def _tricycle(inputs: GearInputs, height: float, x_main_min: float) -> GearGeome
         f"{OVERTURN_DEG:.0f} the rule allows (OVERTURN_BASIS)",))
 
 
+@functools.lru_cache(maxsize=LEAFED_CACHE_SIZE)
 def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
     """The lowest gear whose own leaves (`main_leaf`) let every clearance hold: the leaves' standing sag sets the
     height it needs (LEG_GIVE_BASIS), their give must stay off the ground, and the height sets the leaves. Searched
     up from the least height in HEIGHT_STEP_M to HIGHEST_M, then
     halved to SETTLED_M. Where none holds, the one that comes nearest is given, with a fault. An overturning gear says
-    so on its own (`_tricycle`)."""
+    so on its own (`_tricycle`). The nose leg, which no step of the search reads, is weighed on the gear given."""
     def tried(height: float) -> tuple[GearGeometry, float]:
         gear = _tricycle(inputs, height, x_main_min)
         leaf = _leaf(inputs, gear)
@@ -333,11 +338,11 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
         short = _needed_m(inputs, base, x_main_min, leaf.clear_sag_m, leaf.clear_sag_m) - height
         over = leaf.give_m - min(height - 0.5 * inputs.pod.height_m, LINEAR_SHARE * leaf.long_m)
         weighed = dataclasses.replace(gear, main_leaf=leaf, main_kg=mains_kg(leaf, inputs.mtow_kg, inputs.pod.width_m))
-        return dataclasses.replace(weighed, nose_kg=_nose_kg(inputs, weighed)), max(short, over)  # its own faults too
+        return weighed, max(short, over)  # its own faults too
     low = _needed_m(inputs, base, x_main_min, 0.0, 0.0)
     nearest, height = tried(low), low
     if nearest[1] <= 0.0:
-        return nearest[0]
+        return _with_nose(inputs, nearest[0])
     while height < HIGHEST_M:
         height += HEIGHT_STEP_M
         found = tried(height)
@@ -348,12 +353,12 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
             while height - below > SETTLED_M:
                 middle = 0.5 * (below + height)
                 below, height = (middle, height) if tried(middle)[1] > 0.0 else (below, middle)
-            return tried(height)[0]
+            return _with_nose(inputs, tried(height)[0])
         nearest = min(nearest, found, key=lambda one: one[1])
     gear, short = nearest
     if gear.main_leaf is None:
         return dataclasses.replace(gear, faults=(*gear.faults, "no leaf of the stock list holds the landing"))
-    leaf = gear.main_leaf
+    gear, leaf = _with_nose(inputs, gear), gear.main_leaf
     tail = _tail_leg_height_m(inputs, x_main_min, leaf.clear_sag_m)
     rotation = _rotation_leg_height_m(inputs, x_main_min) + leaf.clear_sag_m
     what = ("the tail, 12 degrees nose-up with the leaves sagging" if tail >= rotation
@@ -361,6 +366,11 @@ def _leafed(inputs: GearInputs, base: float, x_main_min: float) -> GearGeometry:
     return dataclasses.replace(gear, faults=(*gear.faults,
         f"no main legs hold: the nearest gear, {gear.leg_height_m * 1e3:.0f} mm tall, is {short * 1e3:.0f} mm short "
         f"for {what} (give {leaf.give_m * 1e3:.0f} mm) at any height to {HIGHEST_M * 1e3:.0f} mm",))
+
+
+def _with_nose(inputs: GearInputs, gear: GearGeometry) -> GearGeometry:
+    """`gear` with its nose leg weighed (`_nose_kg`) where it has leaves; as it is where it has none."""
+    return gear if gear.main_leaf is None else dataclasses.replace(gear, nose_kg=_nose_kg(inputs, gear))
 
 
 def _leaf(inputs: GearInputs, gear: GearGeometry) -> Optional[MainLeaf]:
