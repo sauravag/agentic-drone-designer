@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable, Final, Optional
 
-from src.schemas.assumptions import DesignAssumptions
+from src.schemas.assumptions import CHEMISTRIES, DesignAssumptions
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import ESC_CURRENT_MARGIN  # noqa: F401  (re-exported: one value)
 from src.tools.sizing.errors import NeitherPowertrainError, SizingDivergenceError
@@ -12,7 +12,6 @@ from src.tools.sizing.errors import NeitherPowertrainError, SizingDivergenceErro
 PROP_TIP_MACH_MAX: Final[float] = 0.70  # noise and compressibility (controller's call)
 MAX_MATCH_THROTTLE: Final[float] = 0.85  # at the nominal pack voltage
 MAX_SAGGED_THROTTLE: Final[float] = 1.0  # at the end-of-reserve loaded voltage (climb and hover points)
-CHEMISTRIES: Final[tuple[str, ...]] = ("li_ion", "lipo")
 MAX_POINT_NAME: Final[int] = 60
 
 
@@ -62,7 +61,8 @@ class FlightPoint:
 
 @dataclass(frozen=True)
 class MatchContext:
-    """Everything the search needs from the current sizing pass. `chemistry` None lets the search choose."""
+    """Everything the search needs from the current sizing pass. `chemistry` None lets the search choose among
+    AUTO_CHEMISTRIES (never high-voltage LiPo or semi-solid-state, which a user must ask for)."""
 
     points: tuple[FlightPoint, ...]
     chemistry: Optional[str]

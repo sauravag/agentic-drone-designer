@@ -13,7 +13,8 @@ from src.schemas.requirements import (
 from src.ui import form_sync, payload_form, presenters
 from src.tools.sizing.topology import VTAIL_AUTO_HAND_NOTE, throws_a_vtail_pusher
 from src.ui.field_help import FIELD_HELP, VTAIL_RUNWAY_CAPTION
-from src.ui.form_choices import AIRFRAMES, GROUPS, LAUNCHES, LAYOUTS, PROPULSION, SENSOR_TYPES  # noqa: F401 (re-exported)
+from src.ui.form_choices import (AIRFRAMES, BATTERY_CHEMISTRIES, GROUPS, LAUNCHES, LAYOUTS,  # noqa: F401
+                                 PROPULSION, SENSOR_TYPES)  # (re-exported)
 from src.ui.review_widgets import choice_label
 from src.ui.session_keys import RUNS_KEY
 
@@ -51,7 +52,7 @@ def _payload_inputs() -> None:
 
 def _configuration_inputs() -> None:
     st.subheader("Configuration")
-    a, layout, launch, p, g, r = st.columns(6)
+    a, layout, launch, p, c, g, r = st.columns(7)
     a.selectbox(presenters.FIELD_LABELS["airframe_topology"], AIRFRAMES, key="airframe_topology",
                 format_func=lambda v: choice_label("airframe_topology", v), help=FIELD_HELP["airframe_topology"])
     layout.selectbox(presenters.FIELD_LABELS["airframe_layout"], LAYOUTS, key="airframe_layout",
@@ -61,6 +62,8 @@ def _configuration_inputs() -> None:
                      format_func=lambda v: choice_label("launch_method", v), help=FIELD_HELP["launch_method"])
     p.selectbox(presenters.FIELD_LABELS["propulsion_type"], PROPULSION, key="propulsion_type",
                 format_func=lambda v: choice_label("propulsion_type", v), help=FIELD_HELP["propulsion_type"])
+    c.selectbox(presenters.FIELD_LABELS["battery_chemistry"], BATTERY_CHEMISTRIES, key="battery_chemistry",
+                format_func=lambda v: choice_label("battery_chemistry", v), help=FIELD_HELP["battery_chemistry"])
     g.selectbox(presenters.FIELD_LABELS["group_constraint"], GROUPS, key="group_constraint",
                 format_func=lambda v: choice_label("group_constraint", v), help=FIELD_HELP["group_constraint"])
     r.checkbox(presenters.FIELD_LABELS["runway_available"], key="runway_available")

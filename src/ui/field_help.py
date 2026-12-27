@@ -18,7 +18,7 @@ def _lb(kg: float) -> str:
 
 SELECT_FIELDS: Final[tuple[str, ...]] = (
     "payload_model", "payload_sensor_type", "airframe_topology", "airframe_layout", "launch_method", "propulsion_type",
-    "group_constraint", "wing_material", "flight_controller")
+    "group_constraint", "wing_material", "flight_controller", "battery_chemistry")
 
 _HAND_MTOW_KG: Final[float] = HAND_LAUNCH_DEFAULTS["hand_launch_max_mtow_kg"]
 _HAND_STALL_MS: Final[float] = HAND_LAUNCH_DEFAULTS["hand_launch_max_stall_speed_ms"]
@@ -65,6 +65,9 @@ FIELD_HELP: Final[dict[str, str]] = {
     "propulsion_type": "auto: battery-electric, falling back to series-hybrid when electric cannot close or its "
                        f"design is outside the electric envelope (over {ELECTRIC_MAX_MTOW_KG:g} kg or over "
                        f"{ELECTRIC_MAX_ENDURANCE_H:g} h).",
+    "battery_chemistry": ("auto: Li-ion cells or LiPo packs, whichever makes the lighter design. High-voltage LiPo "
+                          "and semi-solid-state packs are used only when chosen here; no independent test of them "
+                          "was found, and the report says so."),
     "group_constraint": f"US DoD size class: Group 1 is up to {GROUP1_UPPER_KG:g} kg ({_lb(GROUP1_UPPER_KG)}), "
                         f"Group 2 up to {GROUP2_UPPER_KG:g} kg ({_lb(GROUP2_UPPER_KG)}), Group 3 up to "
                         f"{GROUP3_UPPER_KG:g} kg ({_lb(GROUP3_UPPER_KG)}). auto: set by the design's mass.",

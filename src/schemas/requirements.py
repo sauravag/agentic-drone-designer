@@ -5,6 +5,7 @@ from typing import Any, Callable, Final, Iterator, Literal, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.schemas.assumptions import Chemistry
 from src.schemas.retired_payloads import retire_requirement_payload
 from src.units import HOUR_TO_S, KM_TO_M
 
@@ -223,6 +224,9 @@ class OperationalRequirements(BaseModel):
     # What a Custom payload senses, which decides where it sits (see payload_mount); None: an internal nadir box. A
     # named model's catalogue row wins. Defaults None so requirements saved before the field load unchanged.
     payload_sensor_type: Optional[SensorType] = None
+    # The battery chemistry the user asks for (Task 13j); None: the automatic choice, Li-ion or LiPo for an electric
+    # pack and LiPo for a hybrid's buffer, which never picks high-voltage LiPo or semi-solid-state.
+    battery_chemistry: Optional[Chemistry] = None
 
     @field_validator("payload_model")
     @classmethod
@@ -266,6 +270,16 @@ class OperationalRequirements(BaseModel):
         if isinstance(data, dict) and data.get("flight_controller") == ARK_JETSON_PAB:
             return {**data, "companion_computer": False}
         return data
+
+    @property
+    def pack_chemistry(self) -> str:
+        """The chemistry an electric pack is estimated with before a cell is matched."""
+        return self.battery_chemistry or "li_ion"
+
+    @property
+    def buffer_chemistry(self) -> str:
+        """The chemistry a hybrid's buffer pack is matched in."""
+        return self.battery_chemistry or "lipo"
 
     @property
     def jetson_fitted(self) -> bool:

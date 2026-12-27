@@ -249,6 +249,7 @@ def to_requirements(draft: RequirementsDraft, db_path: Path) -> ParseOutcome:
         "mission_name": draft.mission_name, **payload, "endurance_hours": hours(draft.endurance),
         "combat_radius_km": _radius_km(draft, notes), "cruise_speed_ms": _speed_ms(draft, notes),
         "propulsion_type": draft.propulsion, "group_constraint": draft.dod_group,
+        "battery_chemistry": draft.battery_chemistry,
         **_airframe_fields(draft, notes), **_avionics_fields(draft, notes), **_optional_fields(draft),
     }
     try:

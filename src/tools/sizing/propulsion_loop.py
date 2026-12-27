@@ -51,7 +51,7 @@ PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO: Final[float] = 3.0
 OPERATING_POINT_REL_TOL: Final[float] = 1e-6
 HOVER_POINT: Final[str] = "Hover"
 HOVER_PEAK_POINT: Final[str] = "Hover_Peak"
-HYBRID_BUFFER_CHEMISTRY: Final[str] = "lipo"  # the hybrid buffer needs LiPo discharge rates
+HYBRID_BUFFER_CHEMISTRY: Final[str] = "lipo"  # the hybrid buffer needs LiPo discharge rates, unless asked otherwise
 
 E = TypeVar("E")
 
@@ -126,13 +126,14 @@ def needs_folding_prop(is_hand_launch: bool) -> bool:
 def match_context(points: tuple[FlightPoint, ...], *, is_hybrid: bool, lift_rotor_count: int,
                   rotor_diameter_m: float, prop_reference_m: float, is_hand_launch: bool, spec: LayoutSpec,
                   hotel_w: float, assumptions: DesignAssumptions,
-                  generator_w: Optional[float] = None, energy_reserve: Optional[float] = None) -> MatchContext:
+                  generator_w: Optional[float] = None, energy_reserve: Optional[float] = None,
+                  chemistry: Optional[str] = None) -> MatchContext:
     """The matching inputs (controller's rulings D3): cruise D up to PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO x the
     weight-based reference diameter; folding propellers for a hand launch; lift rotors at least the disk-loading
-    diameter; the pusher installation factor for any pusher layout; LiPo for a hybrid buffer, else the
-    search picks the chemistry."""
+    diameter; the pusher installation factor for any pusher layout; the chemistry the user asked for (`chemistry`), else
+    LiPo for a hybrid buffer, else the search picks among the automatic ones."""
     return MatchContext(
-        points=points, chemistry=HYBRID_BUFFER_CHEMISTRY if is_hybrid else None, is_hybrid=is_hybrid,
+        points=points, chemistry=chemistry or (HYBRID_BUFFER_CHEMISTRY if is_hybrid else None), is_hybrid=is_hybrid,
         lift_rotor_count=lift_rotor_count, min_lift_rotor_diameter_m=rotor_diameter_m,
         max_cruise_prop_diameter_m=PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO * prop_reference_m,
         require_folding_prop=needs_folding_prop(is_hand_launch),

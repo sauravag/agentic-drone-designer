@@ -108,6 +108,10 @@ class RequirementsDraft(BaseModel):
         default=None, description="true for autonomous / onboard AI / a named Jetson or companion computer; "
                                   "false only if the user explicitly excludes one; otherwise null")
     propulsion: Literal["electric", "series_hybrid", "auto"] = "auto"
+    battery_chemistry: Optional[Literal["li_ion", "lipo", "lipo_hv", "semi_solid"]] = Field(
+        default=None, description="Only if the user names a battery type: li_ion (Li-ion cells, 18650/21700), lipo, "
+                                  "lipo_hv (high-voltage LiPo, 4.35 V cells), semi_solid (semi-solid-state); otherwise "
+                                  "null (the app chooses Li-ion or LiPo)")
     dod_group: Optional[Literal[1, 2, 3]] = Field(default=None, description="Only if the user named a DoD UAS group")
     ambiguities: list[str] = Field(default_factory=list, description="Anything unclear or contradictory")
 

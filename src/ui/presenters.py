@@ -82,8 +82,9 @@ FC_POWER_ESTIMATE_TEXT: Final[str] = estimate_power_text("flight_controller")
 def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements], list[str]]:
     """Validate raw widget values against the requirements schema; errors use form labels."""
     cleaned: dict[str, Any] = dict(values)
-    if cleaned.get("group_constraint") == AUTO:
-        cleaned["group_constraint"] = None
+    for name in ("group_constraint", "battery_chemistry"):
+        if cleaned.get(name) == AUTO:
+            cleaned[name] = None
     if cleaned.get("payload_sensor_type") == UNSTATED or not is_custom_sheet(cleaned):
         cleaned["payload_sensor_type"] = None  # a named model's sensor is its catalogue row's, never the sheet's
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # unedited limits stay None, so other designs are unchanged
@@ -104,6 +105,7 @@ def form_defaults(req: OperationalRequirements) -> dict[str, Any]:
     """Widget values for a preset (None group -> 'auto')."""
     values: dict[str, Any] = req.model_dump()
     values["group_constraint"] = AUTO if req.group_constraint is None else req.group_constraint
+    values["battery_chemistry"] = req.battery_chemistry or AUTO
     values["payload_sensor_type"] = UNSTATED if req.payload_sensor_type is None else req.payload_sensor_type
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # the form's boxes always hold a number
         if values[name] is None:

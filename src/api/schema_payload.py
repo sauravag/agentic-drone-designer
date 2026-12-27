@@ -37,7 +37,7 @@ SHEET_PLACEMENT: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("Payload", ("payload_model", "payload_sensor_type", *_number_keys("Payload"))),
     ("Mission", _number_keys("Mission")),
     ("Envelope", _number_keys("Envelope")),
-    ("Configuration", ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type",
+    ("Configuration", ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type", "battery_chemistry",
                        "group_constraint", "runway_available", "wing_material", *_number_keys("Hand launch"))),
     ("Avionics", ("flight_controller", "companion_computer", "airspeed_sensor_fitted")),
 )
@@ -68,6 +68,7 @@ def _choices(payloads: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
         "airframe_layout": [{"value": v, "label": LAYOUT_LABELS[v]} for v in form_choices.LAYOUTS],
         "launch_method": _options("launch_method", form_choices.LAUNCHES),
         "propulsion_type": _options("propulsion_type", form_choices.PROPULSION),
+        "battery_chemistry": _options("battery_chemistry", form_choices.BATTERY_CHEMISTRIES),
         "group_constraint": _options("group_constraint", form_choices.GROUPS),
         "wing_material": [{"value": v, "label": label} for v, label in WING_MATERIAL_LABELS.items()],
         "flight_controller": [{"value": v, "label": label} for v, label in FLIGHT_CONTROLLER_NAMES.items()],
