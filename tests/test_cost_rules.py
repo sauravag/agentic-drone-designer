@@ -295,9 +295,9 @@ def test_cell_key_chemistry_format_capacity() -> None:
     prices = PriceList(rows=(cell_row("p42a", "li_ion", "21700", 4.2, 1), cell_row("p45b", "li_ion", "21700", 4.5, 2),
                              cell_row("30q", "li_ion", "18650", 4.2, 3), cell_row("big", "li_ion", "21700", 5.0, 4),
                              cell_row("lipo", "lipo", "21700", 4.2, 5)))
-    cell = Cell(name="Li-ion 21700 power 4.2Ah", mass_kg=0.07, chemistry="li_ion", nominal_voltage_v=3.6,
-                max_voltage_v=4.2, capacity_wh=4.2 * 3.6, max_current_a=45, length_m=0.07, width_m=0.021,
-                height_m=0.021)
+    cell = Cell(name="Li-ion 21700 power 4.2Ah", mass_kg=0.07, chemistry="li_ion", cell_class="power",
+                nominal_voltage_v=3.6, max_voltage_v=4.2, capacity_wh=4.2 * 3.6, max_current_a=45, length_m=0.07,
+                width_m=0.021, height_m=0.021)
     found = comparables.cell_matches(cell, prices)
     assert [r.item_key for r, _ in found] == ["cmp:cell:p42a", "cmp:cell:p45b"]
 

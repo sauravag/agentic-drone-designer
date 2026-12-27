@@ -10,7 +10,7 @@ from typing import Any, Final, Literal, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.schemas.assumptions import DesignAssumptions, drop_retired_keys
+from src.schemas.assumptions import Chemistry, DesignAssumptions, drop_retired_keys
 from src.schemas.requirements import (ARK_JETSON_PAB, CUSTOM_PAYLOAD, HAND_LAUNCH_DEFAULTS, LAYOUT_LABELS,
                                       WING_MATERIAL_LABELS, AirframeLayout, FlightControllerId, LaunchChoice,
                                       OperationalRequirements, WingMaterial)
@@ -33,13 +33,14 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "takeoff_altitude_m": "Take-off altitude (m)", "isa_temperature_offset_c": "ISA temperature offset (°C)",
     "flight_controller": "Flight controller",
     "companion_computer": "Jetson companion computer", "payload_model": "Payload",
+    "battery_chemistry": "Battery chemistry",
     # assumptions
-    "liion_specific_energy_wh_kg": "Specific energy (Li-ion, Wh/kg)",
-    "liion_energy_density_wh_l": "Energy density (Li-ion, Wh/L)",
-    "liion_max_c_rate": "Max discharge (Li-ion)",
-    "lipo_specific_energy_wh_kg": "Specific energy (LiPo, Wh/kg)",
-    "lipo_energy_density_wh_l": "Energy density (LiPo, Wh/L)",
-    "lipo_max_c_rate": "Max discharge (LiPo)",
+    "liion_energy_cell_max_c_rate": "Max discharge (Li-ion energy cells, C)",
+    "liion_power_cell_max_c_rate": "Max discharge (Li-ion power cells, C)",
+    "lipo_small_pack_max_c_rate": "Max discharge (LiPo under 16 Ah, C)",
+    "lipo_large_pack_max_c_rate": "Max discharge (LiPo 16 Ah and over, C)",
+    "lipo_hv_max_c_rate": "Max discharge (high-voltage LiPo, C)",
+    "semi_solid_max_c_rate": "Max discharge (semi-solid-state, C)",
     "battery_reserve_fraction": "Battery reserve", "fuel_reserve_fraction": "Fuel reserve",
     "bsfc_kg_per_kwh": "Generator BSFC (kg/kWh)",
     "pusher_efficiency_factor": "Pusher installation factor",
@@ -78,17 +79,18 @@ class RequirementChanges(BaseModel):
     flight_controller: Optional[FlightControllerId] = None
     companion_computer: Optional[bool] = None
     payload_model: Optional[str] = None  # a catalogue payload name or "custom"; checked when the change is applied
+    battery_chemistry: Optional[Chemistry] = None  # high-voltage LiPo and semi-solid only when asked for
 
 
 class AssumptionChanges(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    liion_specific_energy_wh_kg: Optional[float] = None
-    liion_energy_density_wh_l: Optional[float] = None
-    liion_max_c_rate: Optional[float] = None
-    lipo_specific_energy_wh_kg: Optional[float] = None
-    lipo_energy_density_wh_l: Optional[float] = None
-    lipo_max_c_rate: Optional[float] = None
+    liion_energy_cell_max_c_rate: Optional[float] = None
+    liion_power_cell_max_c_rate: Optional[float] = None
+    lipo_small_pack_max_c_rate: Optional[float] = None
+    lipo_large_pack_max_c_rate: Optional[float] = None
+    lipo_hv_max_c_rate: Optional[float] = None
+    semi_solid_max_c_rate: Optional[float] = None
     battery_reserve_fraction: Optional[float] = None
     fuel_reserve_fraction: Optional[float] = None
     bsfc_kg_per_kwh: Optional[float] = None

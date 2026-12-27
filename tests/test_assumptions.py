@@ -8,7 +8,9 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 
 def test_defaults_match_todays_constants() -> None:
     a = DEFAULT_ASSUMPTIONS
-    assert (a.liion_specific_energy_wh_kg, a.liion_max_c_rate, a.lipo_specific_energy_wh_kg) == (200, 3, 155)
+    assert (a.liion_energy_cell_max_c_rate, a.liion_power_cell_max_c_rate) == (2.0, 4.0)
+    assert (a.lipo_small_pack_max_c_rate, a.lipo_large_pack_max_c_rate) == (25.0, 3.64)
+    assert (a.lipo_hv_max_c_rate, a.semi_solid_max_c_rate) == (2.73, 2.0)
     assert (a.battery_reserve_fraction, a.fuel_reserve_fraction, a.bsfc_kg_per_kwh) == (0.20, 0.10, 0.50)
     assert a.pusher_efficiency_factor == 0.95
     assert a.non_default() == {}
@@ -17,9 +19,9 @@ def test_defaults_match_todays_constants() -> None:
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("liion_specific_energy_wh_kg", 99),
-        ("liion_specific_energy_wh_kg", 501),
-        ("liion_max_c_rate", 0.5),
+        ("liion_energy_cell_max_c_rate", 2.5),
+        ("liion_power_cell_max_c_rate", 5.5),
+        ("lipo_small_pack_max_c_rate", 0.1),
         ("pusher_efficiency_factor", 0.5),
         ("battery_reserve_fraction", 0.05),
     ],
@@ -30,10 +32,9 @@ def test_out_of_bounds_values_are_rejected(field: str, value: float) -> None:
 
 
 def test_reserve_floor_and_helpers() -> None:
-    a = DesignAssumptions(liion_specific_energy_wh_kg=300).with_reserve_floor(0.15)
+    a = DesignAssumptions(liion_power_cell_max_c_rate=3.0).with_reserve_floor(0.15)
     assert a.reserve_for("series_hybrid") == 0.15 and a.reserve_for("electric") == 0.20
-    assert a.non_default()["liion_specific_energy_wh_kg"] == (200, 300)
-    assert a.specific_energy_wh_kg("li_ion") == 300 and a.max_c_rate("lipo") == 25
+    assert a.non_default()["liion_power_cell_max_c_rate"] == (4.0, 3.0)
 
 
 def test_extra_fields_forbidden_and_model_frozen() -> None:
@@ -43,11 +44,11 @@ def test_extra_fields_forbidden_and_model_frozen() -> None:
         DEFAULT_ASSUMPTIONS.bsfc_kg_per_kwh = 0.4  # type: ignore[misc]
 
 
-def test_catalog_pack_constants_come_from_the_defaults() -> None:
-    from src.tools.database import seed_data
-
-    assert seed_data.PACK_SPECIFIC_ENERGY_WH_KG == {"li_ion": 200.0, "lipo": 155.0}
-    assert seed_data.PACK_ENERGY_DENSITY_WH_L == {"li_ion": 250.0, "lipo": 280.0}
+def test_the_pack_specific_energy_and_density_are_retired() -> None:
+    """Task 13j: a pack's mass and box come from its cells' datasheets, so they are not editable assumptions."""
+    for retired in ("liion_specific_energy_wh_kg", "liion_energy_density_wh_l", "lipo_specific_energy_wh_kg",
+                    "lipo_energy_density_wh_l", "liion_max_c_rate", "lipo_max_c_rate"):
+        assert retired not in DesignAssumptions.model_fields
 
 
 LEGACY_EFFICIENCY_KEYS = {"drivetrain_efficiency": 0.7, "hover_figure_of_merit": 0.75, "lift_motor_efficiency": 0.9}
@@ -58,12 +59,12 @@ def test_efficiency_assumptions_are_gone() -> None:
 
 
 def test_legacy_assumptions_with_efficiency_keys_load(caplog: pytest.LogCaptureFixture) -> None:
-    legacy = {"liion_specific_energy_wh_kg": 250.0, **LEGACY_EFFICIENCY_KEYS}
+    legacy = {"liion_power_cell_max_c_rate": 3.0, **LEGACY_EFFICIENCY_KEYS}
 
     with caplog.at_level("INFO", logger="src.schemas.assumptions"):
         loaded = DesignAssumptions.model_validate(legacy)
 
-    assert loaded == DesignAssumptions(liion_specific_energy_wh_kg=250.0)
+    assert loaded == DesignAssumptions(liion_power_cell_max_c_rate=3.0)
     assert "drivetrain_efficiency" in caplog.text and "propulsion matching" in caplog.text
 
 

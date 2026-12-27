@@ -11,7 +11,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 logger: logging.Logger = logging.getLogger(__name__)
 
-Chemistry = Literal["li_ion", "lipo"]
+Chemistry = Literal["li_ion", "lipo", "lipo_hv", "semi_solid"]
+# The chemistries the automatic choice picks from (Task 13j): high-voltage LiPo and semi-solid-state packs are offered
+# only when a user asks for them (`OperationalRequirements.battery_chemistry`).
+AUTO_CHEMISTRIES: Final[tuple[str, ...]] = ("li_ion", "lipo")
+CHEMISTRIES: Final[tuple[str, ...]] = ("li_ion", "lipo", "lipo_hv", "semi_solid")
 SERIES_HYBRID: Final[str] = "series_hybrid"
 # Efficiencies that came from fixed assumptions before propulsion matching (spec 6.5): saved records may still carry
 # them; they are accepted and dropped, since the matched propulsion set now gives every efficiency.
@@ -50,26 +54,30 @@ def drop_retired_keys(data: Any, model_name: str) -> Any:
 class DesignAssumptions(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    liion_specific_energy_wh_kg: float = Field(
-        200.0, ge=100.0, le=500.0, description="Li-ion pack specific energy (Wh/kg)."
+    # --- continuous-current ceilings per cell class (Task 13j, BATTERY_CEILING_BASIS in src/tools/database/
+    # pack_rules.py): a cell supplies the lower of its maker's continuous rating and its class's ceiling. The Li-ion
+    # ceilings are bounded by the top of the delivered-energy table (2C energy, 5C power), which is never extrapolated.
+    liion_energy_cell_max_c_rate: float = Field(
+        2.0, ge=0.5, le=2.0, description="Li-ion energy-cell continuous discharge ceiling (C, 1/h)."
     )
-    liion_energy_density_wh_l: float = Field(
-        250.0, ge=100.0, le=1000.0, description="Li-ion pack energy density (Wh/L)."
+    liion_power_cell_max_c_rate: float = Field(
+        4.0, ge=0.5, le=5.0, description="Li-ion power-cell continuous discharge ceiling (C, 1/h)."
     )
-    liion_max_c_rate: float = Field(
-        3.0, ge=1.0, le=30.0, description="Li-ion max continuous discharge rate (C, 1/h)."
+    lipo_small_pack_max_c_rate: float = Field(
+        25.0, ge=0.5, le=100.0, description="LiPo continuous discharge ceiling, packs under 16 Ah (C, 1/h)."
     )
-    lipo_specific_energy_wh_kg: float = Field(
-        155.0, ge=80.0, le=300.0, description="LiPo pack specific energy (Wh/kg)."
+    lipo_large_pack_max_c_rate: float = Field(
+        3.64, ge=0.5, le=100.0, description="LiPo continuous discharge ceiling, packs of 16 Ah or more (C, 1/h)."
     )
-    lipo_energy_density_wh_l: float = Field(
-        280.0, ge=100.0, le=800.0, description="LiPo pack energy density (Wh/L)."
+    lipo_hv_max_c_rate: float = Field(
+        2.73, ge=0.5, le=100.0, description="High-voltage LiPo continuous discharge ceiling (C, 1/h)."
     )
-    lipo_max_c_rate: float = Field(
-        25.0, ge=5.0, le=100.0, description="LiPo max continuous discharge rate (C, 1/h)."
+    semi_solid_max_c_rate: float = Field(
+        2.0, ge=0.5, le=100.0, description="Semi-solid-state continuous discharge ceiling (C, 1/h)."
     )
     battery_reserve_fraction: float = Field(
-        0.20, ge=0.10, le=0.40, description="Unusable battery energy kept in reserve (fraction of capacity)."
+        0.20, ge=0.10, le=0.40,
+        description="Battery energy kept in reserve (fraction of the energy the pack delivers under load)."
     )
     fuel_reserve_fraction: float = Field(
         0.10, ge=0.05, le=0.40, description="Fuel kept in reserve for hybrids (fraction of fuel load)."
@@ -116,15 +124,6 @@ class DesignAssumptions(BaseModel):
         if propulsion == SERIES_HYBRID:
             return self.fuel_reserve_fraction
         return self.battery_reserve_fraction
-
-    def specific_energy_wh_kg(self, chem: Chemistry) -> float:
-        return self.liion_specific_energy_wh_kg if chem == "li_ion" else self.lipo_specific_energy_wh_kg
-
-    def energy_density_wh_l(self, chem: Chemistry) -> float:
-        return self.liion_energy_density_wh_l if chem == "li_ion" else self.lipo_energy_density_wh_l
-
-    def max_c_rate(self, chem: Chemistry) -> float:
-        return self.liion_max_c_rate if chem == "li_ion" else self.lipo_max_c_rate
 
     def non_default(self) -> dict[str, tuple[float, float]]:
         """Fields that differ from the defaults, as field -> (default, value)."""

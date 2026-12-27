@@ -22,12 +22,13 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Callable, Final, Optional, Union
 
-from src.schemas.assumptions import Chemistry
+from src.schemas.assumptions import AUTO_CHEMISTRIES, Chemistry
 from src.schemas.components import Cell, Esc, IceGenerator, Propeller
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import VOLTAGE_EPS_V
 from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference, pick_genset
-from src.tools.database.packs import LOADED_MIN_V_CELL, PackLimitError, bus_window_v, cell_current_a
+from src.tools.database.packs import (LOADED_MIN_V_CELL, PackLimitError, bus_window_v, planning_pack_mass_kg,
+                                     planning_specific_energy_wh_kg)
 from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.ampacity import WiringError
 from src.tools.propulsion.match_result import assemble_match, pack_estimate, peak_power_w
@@ -92,14 +93,14 @@ def _storage_kg_per_j(context: MatchContext, chemistry: Chemistry) -> float:
     a = context.assumptions
     if context.is_hybrid:
         return a.bsfc_kg_per_kwh / KWH_TO_J * (1.0 + FUEL_SYSTEM_FRACTION)
-    return 1.0 / (a.specific_energy_wh_kg(chemistry) * WH_TO_J)
+    return 1.0 / (planning_specific_energy_wh_kg(chemistry) * WH_TO_J)
 
 
 def _buffer_kg_per_j(context: MatchContext, chemistry: Chemistry) -> Optional[float]:
     """Hybrid: the LiPo buffer's mass per joule above the generator (sizing keeps HYBRID_BUFFER_SOC_FLOOR unused)."""
     if not context.is_hybrid:
         return None
-    specific: float = context.assumptions.specific_energy_wh_kg(chemistry)
+    specific: float = planning_specific_energy_wh_kg(chemistry)
     return 1.0 / (specific * WH_TO_J * (1.0 - HYBRID_BUFFER_SOC_FLOOR))
 
 
@@ -107,13 +108,19 @@ def _voltage_classes(context: MatchContext) -> dict[VoltageClass, tuple[Cell, ..
     """Cells grouped by (chemistry, nominal, max voltage): a class fixes every bus voltage of a series count."""
     groups: dict[VoltageClass, tuple[Cell, ...]] = {}
     for cell in catalog_rows("cells"):
-        if (context.chemistry is None or cell.chemistry == context.chemistry) and _in_pinned_class(context, cell):
+        if _offered_chemistry(context, cell.chemistry) and _in_pinned_class(context, cell):
             key: VoltageClass = (cell.chemistry, cell.nominal_voltage_v, cell.max_voltage_v)
             groups = {**groups, key: groups.get(key, ()) + (cell,)}
     if not groups:
         wanted: str = f"{context.chemistry} " if context.chemistry is not None else ""
         raise PropulsionMatchError(f"no {wanted}cells in the catalogue to build the pack from")
     return groups
+
+
+def _offered_chemistry(context: MatchContext, chemistry: str) -> bool:
+    """The chemistry asked for, or without one an automatic one (high-voltage LiPo and semi-solid-state are never
+    chosen automatically: a user asks for them)."""
+    return chemistry == context.chemistry if context.chemistry is not None else chemistry in AUTO_CHEMISTRIES
 
 
 def _in_pinned_class(context: MatchContext, cell: Cell) -> bool:
@@ -296,13 +303,11 @@ def _hotel_kg(context: MatchContext, bus: Bus) -> float:
 
 
 def _current_limited_kg(context: MatchContext, options: tuple[Option, ...], cells: tuple[Cell, ...]) -> float:
-    """Ruling K-13: the continuous pack mass the peak draw needs at the class's best discharge rate (per cell, its
-    rating capped at the run's C-rate, `cell_current_a`). Hybrid: 0 (the buffer keeps its energy pricing)."""
+    """Ruling K-13: the continuous pack mass the peak draw needs on the class's lightest cell at its current ceiling
+    (`packs.planning_pack_mass_kg`). Hybrid: 0 (the buffer keeps its energy pricing)."""
     if context.is_hybrid:
         return 0.0
-    a = context.assumptions
-    best_c_rate: float = max(cell_current_a(c, a) * c.nominal_voltage_v / c.capacity_wh for c in cells)
-    return peak_power_w(context, options) / (best_c_rate * a.specific_energy_wh_kg(cells[0].chemistry))
+    return planning_pack_mass_kg(cells, 0.0, peak_power_w(context, options), context.assumptions)
 
 
 def _set_objective_kg(context: MatchContext, c: Option, lo: Optional[Option], bus: Bus,

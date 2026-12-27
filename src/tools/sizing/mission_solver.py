@@ -348,8 +348,9 @@ def _evaluate(mtow: float, design: _Design) -> _Evaluation:
     plan: tuple[PhaseSpec, ...] = phase_plan(req, design.airframe, design.cruise_polar, aero, mtow)
     trace = simulate(plan, mtow, aero, hotel, gen_w, assumptions.bsfc_kg_per_kwh / KWH_TO_J, design.efficiencies)
     reserve: float = reserve_fraction(design.params, design.propulsion, assumptions)
-    chemistry: Chemistry = design.hardware.cell_chemistry if design.hardware else "li_ion"
-    storage = (hybrid_storage(trace, gen_w, reserve, assumptions) if is_hybrid
+    chemistry: Chemistry = (design.hardware.cell_chemistry if design.hardware
+                            else req.buffer_chemistry if is_hybrid else req.pack_chemistry)
+    storage = (hybrid_storage(trace, gen_w, reserve, assumptions, chemistry) if is_hybrid
                else electric_storage(trace, reserve, assumptions, chemistry))
     if design.pack is not None:  # book the rounded pack; the energy stays the need (the next pick's input)
         storage = replace(storage, battery_mass_kg=design.pack.mass_kg)
@@ -489,7 +490,7 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     initial: AirfoilPolar = airfoil_polar(*INITIAL_AIRFOIL)
     rotors: int = VTOL_ROTOR_COUNT if airframe == "quadplane_vtol" else 0
     hardware: Optional[MatchedHardware] = matched_hardware(match, rotors) if match is not None else None
-    chemistry: Chemistry = hardware.cell_chemistry if hardware is not None else "li_ion"
+    chemistry: Chemistry = hardware.cell_chemistry if hardware is not None else req.pack_chemistry
     price: float = hotel_energy_kg_per_w(req, airframe, propulsion, reserve_fraction(params, propulsion, assumptions),
                                          assumptions, chemistry, _generator_operating_point_w(req, propulsion, match))
     # ^ the link's draw priced as sizing books it
@@ -535,6 +536,7 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.energy_power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
         energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),
+        chemistry=req.battery_chemistry,
     )
     pin = design.pack_pin
     if design.pod_pass is not None:
@@ -606,8 +608,7 @@ def _pick_pack(ev: _Evaluation) -> Battery:
     if match is None:
         raise ValueError("internal: the pack is picked only in a matched pass")
     try:
-        needs = (class_cells(match.cell_name), match.series, ev.storage.battery_energy_j, ev.storage.battery_peak_w,
-                 ev.design.assumptions)
+        needs = (class_cells(match.cell_name), match.series, ev.storage.draw, ev.design.assumptions)
         if ev.design.pack_pin is not None:
             return held_pack(ev.design.pack_pin, *needs[1:])
         return lightest_pack(*needs)[1] if ev.design.pod_pass is None else pack_for_pod(ev, rounded_packs(*needs))
@@ -657,6 +658,7 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         dod_group=group, propulsion_type=design.propulsion, airframe_topology=design.airframe,
         airfoil=design.cruise_polar.name, cl_max=cl_max, cd0=aero.cd0, oswald_e=oswald_efficiency(geom.aspect_ratio),
         battery_energy_j=storage.battery_energy_j, battery_peak_power_w=storage.battery_peak_w,
+        battery_draw=storage.draw,
         generator_power_w=ev.generator_power_w, cruise_motor_power_w=ev.trace.max_forward_propulsive_w,
         vtol_thrust_per_motor_n=VTOL_THRUST_TO_WEIGHT * weight / VTOL_ROTOR_COUNT if is_quad else 0.0,
         rotor_diameter_m=_rotor_diameter_m(aero.disk_area_m2),

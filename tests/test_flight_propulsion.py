@@ -37,7 +37,7 @@ def _part(table: str, prefix: str) -> Any:
 
 def _matched_bom(bom: SelectedBOM) -> SelectedBOM:
     """G2's BOM with catalogue parts that carry motor constants, ESCs and a cell-built 12S pack."""
-    battery = bom.battery.model_copy(update={"cell_name": "Li-ion 21700 energy 5.0Ah", "series": 12, "parallel": 10})
+    battery = bom.battery.model_copy(update={"cell_name": "Molicel INR-21700-M65A", "series": 12, "parallel": 10})
     return bom.model_copy(update={
         "cruise_motor": _part("cruise_motors", "Outrunner 5025"), "cruise_esc": _part("escs", "ESC 120A 12S"),
         "vtol_motor": _part("vtol_motors", "Lift 6215"),

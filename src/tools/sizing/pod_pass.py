@@ -7,8 +7,8 @@ exists (the user, 2026-12-24).
 **One pass.** The contents (battery, avionics, an internal payload, a generator, fuel), the wing's joint, the tail
 boom's tube and the two rates that rank the packs are worked out before a mass iteration and held through it, so that the
 pod does not follow the trial weight (ruling H4). The solver works them out again from the settled result until the pod
-repeats (`same_pod`). Before a pack is picked the battery's box is the energy's own (`pack_envelope`); afterwards every
-box that the pack's cells can be built in is tried.
+repeats (`same_pod`). Before a pack is picked the battery's box is the energy's own (`packs.planning_*`); afterwards
+every box that the pack's cells can be built in is tried.
 
 **The kit's way back.** The joint, the tube and the least height come from the kit of the closure's previous pass
 (`BuiltMass`). The first pass has none: its pod is as wide and as high as its contents ask."""
@@ -23,7 +23,8 @@ from src.schemas.payload_mount import is_internal_mount, requirement_mount
 from src.schemas.requirements import OperationalRequirements
 from src.tools.clearances import FUEL_DENSITY_KG_M3
 from src.tools.database.matcher import payload_class
-from src.tools.database.seed_data import catalog_rows, pack_envelope
+from src.tools.database.packs import planning_energy_density_wh_l, planning_specific_energy_wh_kg
+from src.tools.database.seed_data import catalog_rows, pack_box
 from src.tools.electrical.avionics_boxes import module_rides_in_line
 from src.tools.sizing.aero_model import air_properties, reynolds_number
 from src.tools.sizing.genset_mass import in_window_genset
@@ -109,11 +110,10 @@ def _box_of(part: object) -> Box:
 def _pack_boxes(design: "_Design", ev: "_Evaluation", pack: Optional[Battery]) -> tuple[tuple[Box, ...], Box]:
     """(the boxes the battery may have, its usual one)."""
     if pack is None:
-        chemistry = design.hardware.cell_chemistry if design.hardware else "li_ion"
-        specific = design.assumptions.specific_energy_wh_kg(chemistry)
-        _, *sides = pack_envelope(ev.storage.battery_mass_kg * specific, specific,
-                                  design.assumptions.energy_density_wh_l(chemistry))
-        return (tuple(sides),), tuple(sides)
+        chemistry = design.hardware.cell_chemistry if design.hardware else design.req.pack_chemistry
+        energy_wh = ev.storage.battery_mass_kg * planning_specific_energy_wh_kg(chemistry)
+        sides = pack_box(energy_wh / (planning_energy_density_wh_l(chemistry) * 1000.0))
+        return (sides,), sides
     usual, cell = _box_of(pack), next(c for c in catalog_rows("cells") if c.name == pack.cell_name)
     return pack_arrangements(cell, pack.series, pack.parallel, usual), usual
 
@@ -154,7 +154,7 @@ def pod_for_pass(ev: "_Evaluation", pack: Optional[Battery]) -> PodPass:
     joint, tube, high_m = ((None, None, 0.0) if built is None else
                            (built.wing_joint, built.tail_boom_tube_m, built.least_pod_height_m))
     options, usual = _options(ev, pack)
-    chemistry = design.hardware.cell_chemistry if design.hardware else "li_ion"
+    chemistry = design.hardware.cell_chemistry if design.hardware else design.req.pack_chemistry
     _, viscosity = air_properties(design.req.service_ceiling_m, design.req.isa_temperature_offset_c)
     reynolds_per_m = reynolds_number(ev.aero.rho_cruise, design.req.cruise_speed_ms, 1.0, viscosity)
     reserve = reserve_fraction(params, design.propulsion, design.assumptions)

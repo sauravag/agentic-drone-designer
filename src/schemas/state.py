@@ -12,6 +12,7 @@ from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
+from src.schemas.pack_draw import PackDraw
 from src.schemas.pod import PodRecord, WingJointRecord
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import AirframeLayout, OperationalRequirements
@@ -175,8 +176,10 @@ class SizingOutput(_Frozen):
     gear_kind: Literal["none", "tricycle"] = "tricycle"  # records that predate hand launch had gear
     airframe_layout: AirframeLayout = "pod_boom_tractor"  # records that predate layouts were all tractors
     tail_surfaces: tuple[TailSurface, ...] = ()  # empty in records that predate layouts
-    battery_energy_j: Positive  # installed capacity
+    battery_energy_j: Positive  # the energy the pack must deliver under load, its reserve included (Task 13j)
     battery_peak_power_w: Positive
+    # What the pack was built for (`packs.build_pack`: segments, reserve, peak); None, and left out, before Task 13j.
+    battery_draw: Optional[PackDraw] = Field(None, exclude_if=lambda value: value is None)
     generator_power_w: NonNegative  # 0 for pure electric
     cruise_motor_power_w: Positive  # peak forward-flight electrical propulsive power
     vtol_thrust_per_motor_n: NonNegative  # max (T/W-scaled) thrust per lift rotor; 0 for fixed-wing

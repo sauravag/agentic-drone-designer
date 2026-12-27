@@ -22,7 +22,7 @@ from tests.reference_designs import G1_HAND_LAUNCH, G3_HYBRID_VTOL
 from tests.test_propulsion_loop import _match, _sequence_matcher
 
 SEED = seed_efficiencies(layout_spec("pod_boom_tractor"), 0.95)
-OTHER_CELL = "Li-ion 18650 power 3.0Ah"
+OTHER_CELL = "Molicel INR-18650-M35A"
 # The light-pusher variant at the endurance where the stale 2.9744 kg design appeared (K-37).
 STALE_ENDURANCE_H = 0.75
 STALE_MTOW_KG = 2.9744

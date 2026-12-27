@@ -185,6 +185,6 @@ def test_a_class_change_drops_the_pin(monkeypatch: pytest.MonkeyPatch, db: Path)
         return ClosureState(sizing.model_copy(update={"mtow_kg": next(left)}), bom, sized_on, built, 0.11)
     monkeypatch.setattr(closure, "_pass", scripted)
     monkeypatch.setattr(closure, "_with_overwrap_growth", lambda closed, _inputs: closed)
-    pin = ("Li-ion 21700 power 4.2Ah", 4, 4)
+    pin = ("Molicel INR-21700-P42A", 4, 4)
     closure._close(closure._Inputs(CASES["g1"], ROOT, A, S, db, pack_pin=pin))
     assert pins[:2] == [pin, pin] and pins[2:] == [None, None]

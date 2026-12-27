@@ -14,6 +14,7 @@ import pytest
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS as A
 from src.schemas.fabrication import DEFAULT_FABRICATION as S
+from src.schemas.pack_draw import PackDraw
 from src.tools.as_built import closure
 from src.tools.as_built.closure import ClosureState
 from src.tools.database.matcher import select_bom
@@ -25,7 +26,12 @@ from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from tests.reference_designs import CASES
 from tests.test_pod_switch import FLAT, ROOT
 
-CELL = "Li-ion 18650 high-drain 2.5Ah"
+CELL = "Molicel INR-18650-P30B"
+
+
+def _d(energy_wh: float, peak_w: float) -> PackDraw:
+    """`energy_wh` drawn at `peak_w`, no reserve."""
+    return PackDraw.single(peak_w, energy_wh * 3600.0, 0.0)
 
 
 def _cell() -> Any:
@@ -33,24 +39,24 @@ def _cell() -> Any:
 
 
 def test_a_pinned_pack_keeps_its_strings_while_it_holds() -> None:
-    small = build_pack(_cell(), 6, 400.0 * 3600.0, 300.0, A)
+    small = build_pack(_cell(), 6, _d(400.0, 300.0), A)
     pin = (CELL, 6, small.parallel + 2)
-    held = held_pack(pin, 6, 400.0 * 3600.0, 300.0, A)
+    held = held_pack(pin, 6, _d(400.0, 300.0), A)
     assert (held.cell_name, held.series, held.parallel) == pin and held.mass_kg > small.mass_kg
 
 
 @pytest.mark.parametrize("more", ["energy", "power"])
 def test_a_pinned_pack_gains_strings_only_when_it_no_longer_holds(more: str) -> None:
     pin = (CELL, 6, 3)
-    energy_j, peak_w = (1600.0 * 3600.0, 300.0) if more == "energy" else (400.0 * 3600.0, 6000.0)
-    needed = build_pack(_cell(), 6, energy_j, peak_w, A)
-    held = held_pack(pin, 6, energy_j, peak_w, A)
+    draw = _d(1600.0, 300.0) if more == "energy" else _d(400.0, 6000.0)
+    needed = build_pack(_cell(), 6, draw, A)
+    held = held_pack(pin, 6, draw, A)
     assert needed.parallel > 3 and held.parallel == needed.parallel and held.cell_name == CELL
 
 
 def test_a_pin_at_another_series_is_said_plainly() -> None:
     with pytest.raises(ValueError, match="pinned at 4S"):
-        held_pack((CELL, 4, 8), 6, 400.0 * 3600.0, 300.0, A)
+        held_pack((CELL, 4, 8), 6, _d(400.0, 300.0), A)
 
 
 def test_sizing_on_a_pin_keeps_its_series_and_its_cell(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -141,7 +147,7 @@ def test_a_round_closure_keeps_task_13as_pin(g1_first: tuple[Any, Any, Path]) ->
     s, bom, _ = g1_first
     six, four = _packs(g1_first)
     round_sizing = s.model_copy(update={"pod": None})
-    other = _pack(bom.battery, 6, 5, 1.35, 270.0).model_copy(update={"cell_name": "Li-ion 21700 balanced 4.5Ah"})
+    other = _pack(bom.battery, 6, 5, 1.35, 270.0).model_copy(update={"cell_name": "Molicel INR-21700-P45B"})
 
     def state(pack: Any, kit: bool, sizing: Any = round_sizing) -> ClosureState:
         built = BuiltMass({"fuselage": 0.6}, FLAT, 0.11) if kit else None
@@ -163,10 +169,11 @@ def test_the_pin_is_the_lightest_pack_that_holds_at_the_heaviest_mass(g1_first: 
     light = _pack(base, 6, 4, 1.20, 220.0)
     heavy = _pack(base, 4, 8, 1.40, 300.0)
     weak = light.model_copy(update={"name": "weak", "max_c_rate": 0.5})
-    assert _pick([small, light, heavy], 200.0 * 3600.0, 50.0) == (light, True)
-    assert _pick([small, weak, heavy], 200.0 * 3600.0, 50.0) == (weak, True)  # weak: 110 W at 0.5 C, enough
-    assert _pick([small, weak, heavy], 200.0 * 3600.0, 500.0) == (heavy, True)
-    assert _pick([small, light], 400.0 * 3600.0, 50.0) == (light, False)
+    # 200 Wh delivered at 50 W (under 0.25C): a 220 Wh pack uses at most 200 / (0.95 x 0.97) = 217 Wh of it
+    assert _pick([small, light, heavy], _d(200.0, 50.0)) == (light, True)
+    assert _pick([small, weak, heavy], _d(200.0, 50.0)) == (weak, True)  # weak: 110 W at 0.5 C, enough
+    assert _pick([small, weak, heavy], _d(200.0, 500.0)) == (heavy, True)
+    assert _pick([small, light], _d(400.0, 50.0)) == (light, False)
 
 
 def test_a_pin_whose_pass_gains_a_string_is_raised_and_never_comes_back_down(

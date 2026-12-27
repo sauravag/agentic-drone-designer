@@ -26,7 +26,7 @@ from src.units import G0
 from tests.reference_designs import G1_CUSTOM_PAYLOAD, G1_ELECTRIC_FW, G2_ELECTRIC_VTOL
 
 TRACTOR = layout_spec("pod_boom_tractor")
-CELL = "Li-ion 21700 energy 5.0Ah"
+CELL = "Molicel INR-21700-M65A"
 PUSHER = layout_spec("single_boom_vtail_pusher")
 
 
@@ -409,12 +409,16 @@ def test_matched_hardware_prefers_the_masses_stored_on_the_match() -> None:
 
 
 def test_electric_storage_uses_the_matched_cell_chemistry() -> None:
+    from src.tools.database.packs import chemistry_cells, planning_pack_mass_kg
     from src.tools.sizing.mission_profile import electric_storage
 
     trace = simulate(_plan(), 4.0, _aero(), 15.0, 0.0, 0.0, _efficiencies())
     li_ion = electric_storage(trace, 0.2, DEFAULT_ASSUMPTIONS)
     lipo = electric_storage(trace, 0.2, DEFAULT_ASSUMPTIONS, "lipo")
-    assert lipo.battery_mass_kg == pytest.approx(li_ion.battery_mass_kg * 200.0 / 155.0)
+    for storage, chemistry in ((li_ion, "li_ion"), (lipo, "lipo")):  # each the catalogue's lightest of its chemistry
+        assert storage.battery_mass_kg == pytest.approx(planning_pack_mass_kg(
+            chemistry_cells(chemistry), storage.draw.delivered_wh, trace.peak_total_w, DEFAULT_ASSUMPTIONS))
+    assert lipo.battery_mass_kg > li_ion.battery_mass_kg
 
 
 def test_the_sized_record_stores_part_masses_and_chemistry(g1: SizingOutput) -> None:

@@ -108,7 +108,7 @@ def test_the_pin_takes_the_lightest_pack_that_holds(monkeypatch: pytest.MonkeyPa
     (review M1, after the re-review's point: rank by what the note claims)."""
     base = g1_first[1].battery
     dense = _pack(base, base.cell_name, base.parallel + 1, base.mass_kg, base.capacity_wh * 1.3)
-    heavy = _pack(base, "Li-ion 18650 high-drain 2.5Ah", base.parallel, base.mass_kg + 0.1, base.capacity_wh)
+    heavy = _pack(base, "Molicel INR-18650-P30B", base.parallel, base.mass_kg + 0.1, base.capacity_wh)
     _script(monkeypatch, g1_first, dense, heavy, dense)
     closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
     assert closed.bom.battery.name == dense.name

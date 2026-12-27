@@ -16,12 +16,13 @@ import pytest
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.components import Cell, ComponentNeeds
+from src.schemas.pack_draw import PackDraw
 from src.schemas.state import SizingOutput
 from src.tools import clearances
 from src.tools.clearances import former_reach_m
 from src.tools.database.errors import ComponentNotFoundError
 from src.tools.database.matcher import match_battery
-from src.tools.database.packs import PackBoxError, build_pack
+from src.tools.database.packs import PackBoxError, build_pack, pack_of
 from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.aero_model import air_properties, fuselage_drag_area_m2
 from src.tools.sizing.matcher_needs import component_needs
@@ -38,8 +39,20 @@ RE_PER_M: Final[float] = 1.2e6  # about 18 m/s at sea level
 CORNER: Final[float] = 0.125  # of the smaller side
 
 
+# Cells of the geometry these tests were worked out on (the catalogue's estimate rows before Task 13j): the arrangement
+# rules are geometry alone, so the tests keep their own cells rather than follow the catalogue's.
+GEOMETRY_CELLS: Final[dict[str, Cell]] = {
+    name: Cell(name=f"Test {name}", chemistry=chem, cell_class=kind, nominal_voltage_v=volts, max_voltage_v=4.2,
+               capacity_wh=wh, max_current_a=amps, mass_kg=kg, length_m=length, width_m=width, height_m=height)
+    for name, chem, kind, volts, wh, amps, kg, length, width, height in (
+        ("18650 high-drain", "li_ion", "power", 3.6, 9.0, 30.0, 0.045, 0.065, 0.0185, 0.0185),
+        ("21700 power", "li_ion", "power", 3.6, 15.1, 30.0, 0.070, 0.070, 0.021, 0.021),
+        ("4680", "li_ion", "power", 3.6, 79.2, 100.0, 0.355, 0.080, 0.046, 0.046),
+        ("LiPo pouch 5Ah", "lipo", "pack", 3.7, 18.5, 125.0, 0.105, 0.140, 0.045, 0.0075))}
+
+
 def _cell(name: str) -> Cell:
-    return next(c for c in catalog_rows("cells") if name in c.name)
+    return GEOMETRY_CELLS[name]
 
 
 # ----------------------------------------------------------------------------------------- the pod ---
@@ -178,7 +191,7 @@ def _holds(cell: Cell, box: Box) -> int:
                                                           ("4680", 16, 2), ("LiPo pouch 5Ah", 6, 1)])
 def test_arrangements_keep_every_cell_and_the_packs_volume(name: str, series: int, parallel: int) -> None:
     cell = _cell(name)
-    pack = build_pack(cell, series, series * parallel * cell.capacity_wh * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
+    pack = pack_of(cell, series, parallel, DEFAULT_ASSUMPTIONS)
     box = (pack.length_m, pack.width_m, pack.height_m)
     arranged = pack_arrangements(cell, series, parallel, box)
     assert (arranged[0] == box) == (_holds(cell, box) >= series * parallel)  # its own box only where the cells fit it
@@ -191,27 +204,23 @@ def test_arrangements_keep_every_cell_and_the_packs_volume(name: str, series: in
 def test_no_arrangement_is_thinner_than_its_cells() -> None:
     for cell in catalog_rows("cells"):
         for series, parallel in ((3, 1), (6, 2), (14, 5)):
-            pack = build_pack(cell, series, series * parallel * cell.capacity_wh * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
+            pack = pack_of(cell, series, parallel, DEFAULT_ASSUMPTIONS)
             box = (pack.length_m, pack.width_m, pack.height_m)
-            if (cell.name, series) == ("LiPo pouch 1.3Ah 50C", 3):  # its rated energy density is over its cells' own
-                with pytest.raises(NoPackArrangementError):
-                    pack_arrangements(cell, series, parallel, box)
-                continue
-            for option in pack_arrangements(cell, series, parallel, box):
-                assert min(option) >= min(cell.length_m, cell.width_m, cell.height_m)
+            for option in pack_arrangements(cell, series, parallel, box):  # sides rounded to 0.1 mm
+                assert min(option) >= min(cell.length_m, cell.width_m, cell.height_m) - pod_contents.PACK_ROUNDING_M
 
 
 @pytest.mark.parametrize(("series", "parallel", "box", "held"), [
     (4, 8, (0.1905, 0.0952, 0.0635), 30),  # g1_hand's: 2 x 5 x 3 cells lying along the pod
     (4, 5, (0.1629, 0.0814, 0.0543), 16),  # g1_epp_hand's
-    (3, 7, None, 16)])
+    (3, 7, None, 14)])  # the cells' own volume (Task 13j): the 3 : 1.5 : 1 box holds 14 of 21
 def test_a_default_box_that_cannot_hold_its_cells_is_no_arrangement(series: int, parallel: int, box: Optional[Box],
                                                                     held: int) -> None:
     """The 3 : 1.5 : 1 box has the pack's volume, not always room for its cells in a plain grid. Such a pack can't be
     built, so it is never offered."""
     cell = _cell("18650 high-drain")
     if box is None:
-        pack = build_pack(cell, series, series * parallel * cell.capacity_wh * WH_TO_J, 1.0, DEFAULT_ASSUMPTIONS)
+        pack = pack_of(cell, series, parallel, DEFAULT_ASSUMPTIONS)
         box = (pack.length_m, pack.width_m, pack.height_m)
     assert _holds(cell, box) == held < series * parallel
     arranged = pack_arrangements(cell, series, parallel, box)
@@ -225,9 +234,9 @@ def test_the_default_box_is_kept_where_its_cells_fit_it_only_when_turned() -> No
 
 
 def test_a_volume_too_small_for_the_cells_is_refused_in_words() -> None:
-    """An energy density set above the cells' own leaves no box that could be built."""
+    """A box smaller than the cells' own leaves no box that could be built."""
     tight = tuple(0.8 * side for side in PACK_BOX)
-    with pytest.raises(NoPackArrangementError, match="3S8P.*energy density"):
+    with pytest.raises(NoPackArrangementError, match="3S8P"):
         pack_arrangements(_cell("18650 high-drain"), 3, 8, tight)
 
 
@@ -437,12 +446,13 @@ def test_the_bom_builds_the_pack_in_the_chosen_box(catalog, designs: dict) -> No
 
 
 def test_a_box_of_another_pack_is_refused(catalog) -> None:
-    cell = _cell("18650 high-drain")
-    energy = 24 * cell.capacity_wh * WH_TO_J
+    cell = next(c for c in catalog_rows("cells") if c.name == "Molicel INR-18650-P30B")
+    # 3S strings of 32.4 Wh at 1 W (0.96 x 0.97 delivered): 7.5 strings' worth needs 8
+    draw = PackDraw.single(1.0, 7.5 * 3 * cell.capacity_wh * 0.96 * 0.97 * WH_TO_J, 0.0)
     with pytest.raises(PackBoxError, match="3S8P"):
-        build_pack(cell, 3, energy, 1.0, DEFAULT_ASSUMPTIONS, box_m=(0.3, 0.2, 0.1))
+        build_pack(cell, 3, draw, DEFAULT_ASSUMPTIONS, box_m=(0.3, 0.2, 0.1))
     with pytest.raises(ComponentNotFoundError, match="3S8P"):
-        match_battery(catalog, cell.name, 3, energy, 1.0, box_m=(0.3, 0.2, 0.1))
+        match_battery(catalog, cell.name, 3, draw, box_m=(0.3, 0.2, 0.1))
 
 
 @pytest.mark.parametrize("bad", [(0.0, 0.1, 0.1), (0.1, -0.1, 0.1), (0.1, 0.1, math.nan)])

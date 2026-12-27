@@ -6,26 +6,42 @@ from typing import Final, Optional, Sequence
 
 from src.tools.as_built.closed_design import ClosureState, describe_states
 from src.schemas.components import Battery
+from src.schemas.pack_draw import PackDraw
+from src.schemas.state import SizingOutput
+from src.tools.database.pack_rules import rated_wh_needed
 from src.tools.database.packs import PackPin
+from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.pod_record import sized_pod
 from src.units import WH_TO_J
 
 logger = logging.getLogger(__name__)
-HOLD_EPS: Final[float] = 1e-9  # a pack built for exactly this energy holds it (float noise)
+HOLD_EPS: Final[float] = 1e-9  # a pack built for exactly this draw holds it (float noise)
 
 
-def _holds(pack: Battery, energy_j: float, peak_w: float) -> bool:
-    """The pack holds this energy and supplies this peak power (its capacity, and its rated C-rate on it)."""
-    return pack.capacity_wh * WH_TO_J >= energy_j * (1.0 - HOLD_EPS) and pack.max_c_rate * pack.capacity_wh >= peak_w
+def _holds(pack: Battery, draw: PackDraw) -> bool:
+    """The pack delivers the draw's energy under load with its reserve (`pack_rules.rated_wh_needed`) and carries its
+    highest power on its rated C-rate."""
+    cell = next(c for c in catalog_rows("cells") if c.name == pack.cell_name)
+    if pack.max_c_rate * pack.capacity_wh < draw.highest_power_w * (1.0 - HOLD_EPS):
+        return False
+    return rated_wh_needed(cell, pack.capacity_wh, draw) <= pack.capacity_wh * (1.0 + HOLD_EPS)
 
 
-def _pick(packs: Sequence[Battery], energy_j: float, peak_w: float) -> tuple[Battery, bool]:
-    """The lightest pack that holds the energy and peak power (then by name), and True; when none holds them, the one
-    with the most energy, and False (the pin then gains strings, `packs.held_pack`)."""
-    holding = [pack for pack in packs if _holds(pack, energy_j, peak_w)]
+def _pick(packs: Sequence[Battery], draw: PackDraw) -> tuple[Battery, bool]:
+    """The lightest pack that holds the draw (then by name), and True; when none holds it, the one with the most
+    energy, and False (the pin then gains strings, `packs.held_pack`)."""
+    holding = [pack for pack in packs if _holds(pack, draw)]
     if holding:
         return min(holding, key=lambda b: (b.mass_kg, b.name)), True
     return max(packs, key=lambda b: (b.capacity_wh, b.mass_kg, b.name)), False
+
+
+def _draw_of(sizing: SizingOutput) -> PackDraw:
+    """The draw a pass's pack was built for (a record without one: its energy at its peak, as
+    `ComponentNeeds.pack_draw`)."""
+    if sizing.battery_draw is not None:
+        return sizing.battery_draw
+    return PackDraw.single(sizing.battery_peak_power_w, sizing.battery_energy_j, 0.0)
 
 
 def _pack_pin(cycle: Sequence[ClosureState]) -> Optional[tuple[ClosureState, PackPin, str]]:
@@ -37,8 +53,9 @@ def _pack_pin(cycle: Sequence[ClosureState]) -> Optional[tuple[ClosureState, Pac
     if len(packs) < 2 or not (_is_flat(cycle) or _is_pack_only(cycle, packs)):
         return None
     heaviest = max(cycle, key=lambda s: s.sizing.mtow_kg).sizing
-    energy_j, peak_w = heaviest.battery_energy_j or 0.0, heaviest.battery_peak_power_w or 0.0
-    pack, holds = _pick(list(packs.values()), energy_j, peak_w)
+    draw = _draw_of(heaviest)
+    energy_j, peak_w = draw.delivered_j, draw.highest_power_w
+    pack, holds = _pick(list(packs.values()), draw)
     heavy = min((s for s in cycle if s.bom.battery is not None and s.bom.battery.name == pack.name),
                 key=lambda s: (s.next_built is None, s.refusal is not None))
     names = " / ".join(sorted(packs))

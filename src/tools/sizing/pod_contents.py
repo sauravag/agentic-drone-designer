@@ -39,8 +39,9 @@ NOSE_WITHIN_M: Final[float] = 0.022  # of a blunt nose: so much takes no more le
 PAYLOAD_SPARE_GAPS: Final[int] = 1  # beyond the one every part brings: the sliders' run keeps its own end gap beside it
 CORNER_PASSES: Final[int] = 40  # each pass shrinks the height's error by at least a third: far below a micrometre
 ARRANGEMENT_BASIS: Final[str] = (
-    "stand-in: a pack's cells stand in a plain grid scaled evenly to the volume the pack's energy density gives, so "
-    "the wrap, busbars and holders take the same share in every direction; no measured pack is behind it. Not checked: "
+    "stand-in: a pack's cells stand in a plain grid scaled evenly to the pack's volume (its cells' own boxes, "
+    "pack_rules.PACK_VOLUME_BASIS), so any allowance takes the same share in every direction; no measured pack is "
+    "behind it. Not checked: "
     "the parallel groups may not line up with the rows of cells, which makes the pack harder to wire; a pack's length "
     "has no limit here but the pod's; and the kit has no battery tray, so nothing holds a long pack straight")
 WIDTH_CAP_BASIS: Final[str] = (
@@ -50,8 +51,11 @@ WIDTH_CAP_BASIS: Final[str] = (
     "the width the usual pack shape asks for. The lightest pod of all can be short and wide, and what the weight estimate "
     "leaves out (room to balance, the boom's root, the camera) favours the longer one")
 WIDTH_EPS_M: Final[float] = 1e-9  # two pods of the same width may differ by rounding
-PACK_SIZE_DECIMALS: Final[int] = 4  # as `pack_envelope` rounds a pack's sides
+PACK_SIZE_DECIMALS: Final[int] = 4  # as `seed_data.pack_box` rounds a pack's sides
 LITRES_PER_M3: Final[float] = 1e3
+# A full grid of cells is the pack's volume exactly (pack_rules.PACK_VOLUME_BASIS), but the pack's own box, whose volume
+# is passed here, has its sides rounded to 0.1 mm, which can take up to about 0.5 % off a small pack's volume.
+GRID_SCALE_SLACK: Final[float] = 3e-3
 PACK_ROUNDING_M: Final[float] = 0.5 * 10**-PACK_SIZE_DECIMALS + 1e-9  # the most that rounding takes off a side
 
 
@@ -239,7 +243,7 @@ def _holds_cells(cell: Cell, count: int, box: Box) -> bool:
 
 
 def pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple[Box, ...]:
-    """The boxes a pack of `series` x `parallel` cells can be built in: first its own (`pack_envelope`'s 3 : 1.5 : 1),
+    """The boxes a pack of `series` x `parallel` cells can be built in: first its own (`pack_box`'s 3 : 1.5 : 1),
     where one of its cell grids fits it, then every cell grid scaled evenly to the same volume (ARRANGEMENT_BASIS).
     A grid larger than that volume is left out: the cells would not fit it. The pack's own box often has the volume but
     not the room; it still sets the width cap (`best_pod`'s `default`). NoPackArrangementError when no box is left."""
@@ -248,13 +252,13 @@ def pack_arrangements(cell: Cell, series: int, parallel: int, box: Box) -> tuple
     found: dict[Box, None] = {box: None} if _holds_cells(cell, count, box) else {}  # keeps the order, drops repeats
     for raw in _raw_boxes(cell, count):
         scale: float = (volume / math.prod(raw)) ** (1.0 / 3.0)
-        if scale >= 1.0:
-            length, width, height = (round(scale * side, PACK_SIZE_DECIMALS) for side in raw)
+        if scale >= 1.0 - GRID_SCALE_SLACK:  # a grid within the box's rounding is taken at the cells' own size
+            length, width, height = (round(max(scale, 1.0) * side, PACK_SIZE_DECIMALS) for side in raw)
             found[(length, width, height)] = None
     if not found:
         raise NoPackArrangementError(
             f"no battery box can be built for {cell.name} {series}S{parallel}P: its {count} cells do not fit in "
-            f"{volume * LITRES_PER_M3:.2f} L in any arrangement; lower the battery's energy density")
+            f"{volume * LITRES_PER_M3:.2f} L in any arrangement")
     return tuple(found)
 
 

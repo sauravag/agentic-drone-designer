@@ -14,6 +14,7 @@ import pytest
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import Battery, SelectedBOM
+from src.schemas.pack_draw import PackDraw
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.database.matcher import select_bom
@@ -201,31 +202,30 @@ def test_legacy_kit_design_record_loads_without_pack_fields():
 
 # ------------------------------------------------------------------ ruling K-5: the C-rate assumption derates the cell
 
-HIGH_DRAIN: Final[str] = "Li-ion 18650 high-drain 2.5Ah"  # 30 A on 2.5 Ah: a 12C rating
-POWER_LIMITED_WH: Final[float] = 100.0
-POWER_LIMITED_W: Final[float] = 5000.0
+POWER_CELL: Final[str] = "Molicel INR-18650-P30B"  # 30 A (80 °C cut-off) on 3 Ah: a 10C rating
+POWER_LIMITED: Final[PackDraw] = PackDraw.single(5000.0, 100.0 * WH_TO_J, 0.0)
 
 
-def test_c_rate_assumption_caps_the_cell_current():
-    cell = next(c for c in class_cells(HIGH_DRAIN) if c.name == HIGH_DRAIN)
-    derated = build_pack(cell, 12, POWER_LIMITED_WH * WH_TO_J, POWER_LIMITED_W, DEFAULT_ASSUMPTIONS)  # 3C default
-    rated = build_pack(cell, 12, POWER_LIMITED_WH * WH_TO_J, POWER_LIMITED_W, DesignAssumptions(liion_max_c_rate=30))
-    assert derated.max_c_rate == pytest.approx(DEFAULT_ASSUMPTIONS.liion_max_c_rate)
-    assert rated.max_c_rate == pytest.approx(cell.max_current_a / (cell.capacity_wh / cell.nominal_voltage_v))
-    assert derated.parallel > rated.parallel
+def test_c_rate_ceiling_caps_the_cell_current():
+    cell = next(c for c in class_cells(POWER_CELL) if c.name == POWER_CELL)
+    derated = build_pack(cell, 12, POWER_LIMITED, DEFAULT_ASSUMPTIONS)  # power cells: 4C by default
+    lowered = build_pack(cell, 12, POWER_LIMITED, DesignAssumptions(liion_power_cell_max_c_rate=2.0))
+    assert derated.max_c_rate == pytest.approx(DEFAULT_ASSUMPTIONS.liion_power_cell_max_c_rate)
+    assert lowered.max_c_rate == pytest.approx(2.0)
+    assert lowered.parallel > derated.parallel
 
 
 def test_binding_c_rate_changes_the_pick():
-    cells = class_cells(HIGH_DRAIN)
-    picks = {rate: lightest_pack(cells, 12, POWER_LIMITED_WH * WH_TO_J, POWER_LIMITED_W,
-                                 DesignAssumptions(liion_max_c_rate=rate))[1].name for rate in (3.0, 30.0)}
-    assert picks[3.0] != picks[30.0]
+    cells = class_cells(POWER_CELL)
+    picks = {rate: lightest_pack(cells, 12, POWER_LIMITED, DesignAssumptions(liion_power_cell_max_c_rate=rate))[1].name
+             for rate in (0.5, 5.0)}
+    assert picks[0.5] != picks[5.0]
 
 
 # ------------------------------------------------------------------ ruling K-7: the matcher's pack keeps the reserve
 
 _OBJECTIVE = re.compile(r"for ([0-9.]+) Wh of mission energy")
-_PACK_ESTIMATE = re.compile(r"pack estimate .*: ([0-9.]+) Wh, [0-9.]+ kg, for ([0-9.]+) Wh with the reserve")
+_PACK_ESTIMATE = re.compile(r"pack estimate .*: ([0-9.]+) Wh, [0-9.]+ kg, for ([0-9.]+) Wh delivered with the reserve")
 
 
 @pytest.mark.parametrize("case", ["g1", "g2"])

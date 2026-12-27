@@ -8,9 +8,11 @@ from types import MappingProxyType
 from typing import Final, Literal, Optional, Sequence
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
+from src.schemas.pack_draw import PackDraw
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import PhaseResult
+from src.tools.database.packs import chemistry_cells, planning_pack_mass_kg, planning_specific_energy_wh_kg
 from src.tools.sizing.aero_model import MISC_DRAG_FACTOR, AirfoilPolar, air_properties
 from src.tools.sizing.layouts import LayoutSpec
 from src.tools.sizing.genset_mass import GENSET_MARGINAL_KG_PER_W
@@ -105,10 +107,11 @@ class MissionTrace:
 
 @dataclass(frozen=True)
 class EnergyStorage:
-    battery_energy_j: float
+    battery_energy_j: float  # the energy the pack must deliver under load, its reserve included (`draw.delivered_j`)
     battery_mass_kg: float
     battery_peak_w: float
     fuel_mass_kg: float
+    draw: PackDraw  # what the pack is built for (`packs.build_pack`)
 
 
 # -------------------------------------------------------------- physics ---
@@ -195,7 +198,7 @@ def hotel_energy_kg_per_w(req: OperationalRequirements, airframe: Airframe, prop
     Second-order effects (fuel burn lightening the aircraft, the buffer pack's hover deficit) are left out."""
     duration: float = mission_duration_s(req, airframe)
     if propulsion != "series_hybrid":
-        return duration / ((1.0 - reserve) * assumptions.specific_energy_wh_kg(chemistry) * WH_TO_J)
+        return duration / ((1.0 - reserve) * planning_specific_energy_wh_kg(chemistry) * WH_TO_J)
     fuel_kg_per_w: float = duration * assumptions.bsfc_kg_per_kwh / KWH_TO_J
     # pass 0: the curve's marginal mass; a matched pass books a catalogue genset that one watt does not grow (L-17)
     slope: float = GENSET_MARGINAL_KG_PER_W if generator_power_w is None else 0.0
@@ -213,7 +216,7 @@ def drag_area_kg_per_m2(req: OperationalRequirements, airframe: Airframe, propul
                         efficiencies: PropulsionEfficiencies) -> float:
     """The mass the mission stores per m2 of a body's drag area (as `aero_model.fuselage_drag_area_m2` gives it, before
     MISC_DRAG_FACTOR): DRAG_AREA_KG_BASIS. The climb counts too; a hover costs a body no forward drag.
-    - Electric: pack mass, at the chemistry's specific energy and kept above `reserve`.
+    - Electric: pack mass, at the chemistry's planning specific energy (`packs`) and kept above `reserve`.
     - Series hybrid: fuel, with its reserve (the caller passes the fuel reserve fraction) and its fuel system. The genset
       is a catalogue part that a little drag does not grow, and the buffer pack is sized by the hover.
     Left out: the speeds are the plan's, so a loiter speed does not move with the drag; fuel burn lightening a hybrid,
@@ -306,28 +309,32 @@ def simulate(
 # ------------------------------------------------------ energy storage ---
 
 
+def mission_draw(trace: MissionTrace, reserve: float) -> PackDraw:
+    """The pack's draw: each phase's average total power and its energy (the delivered-energy factor is taken per phase
+    at its own current, `pack_rules.rated_wh_needed`), the reserve, and the installed peak."""
+    return PackDraw(segments=tuple((p.total_power_w, p.energy_j) for p in trace.phases), reserve=reserve,
+                    peak_power_w=trace.peak_total_w)
+
+
 def electric_storage(trace: MissionTrace, reserve: float, assumptions: DesignAssumptions,
                      chemistry: Chemistry = "li_ion") -> EnergyStorage:
-    """Pack of `chemistry` (Li-ion on pass 0, the matched cell's after): capacity keeps >= `reserve` SoC at mission
-    end; mass also satisfies the C-rate limit."""
-    specific_wh_kg: float = assumptions.specific_energy_wh_kg(chemistry)
-    energy_j: float = sum(p.energy_j for p in trace.phases) / (1.0 - reserve)
-    by_energy: float = energy_j / WH_TO_J / specific_wh_kg
-    by_power: float = trace.peak_total_w / (assumptions.max_c_rate(chemistry) * specific_wh_kg)
-    return EnergyStorage(energy_j, max(by_energy, by_power), trace.peak_total_w, 0.0)
+    """Pack of `chemistry` (Li-ion on pass 0, the matched cell's after): it delivers the mission energy with `reserve`
+    of that kept unused. Its mass, until a pack is picked, is the catalogue's lightest continuous estimate for this
+    energy and peak power (`packs.planning_pack_mass_kg`)."""
+    draw: PackDraw = mission_draw(trace, reserve)
+    mass: float = planning_pack_mass_kg(chemistry_cells(chemistry), draw.delivered_wh, trace.peak_total_w, assumptions)
+    return EnergyStorage(draw.delivered_j, mass, trace.peak_total_w, 0.0, draw)
 
 
-def hybrid_storage(
-    trace: MissionTrace, gen_w: float, fuel_reserve: float, assumptions: DesignAssumptions
-) -> EnergyStorage:
-    """Buffer LiPo: energy for the sustained-hover deficit (P_hover - P_gen) over 180 s + 60 s abort
-    reserve plus any forward-flight deficit (e.g. climb); C-rate covers the installed-peak deficit.
+def hybrid_storage(trace: MissionTrace, gen_w: float, fuel_reserve: float, assumptions: DesignAssumptions,
+                   chemistry: Chemistry = "lipo") -> EnergyStorage:
+    """Buffer pack (LiPo unless the user asked for another chemistry): energy for the sustained-hover deficit
+    (P_hover - P_gen) over 180 s + 60 s abort reserve plus any forward-flight deficit (e.g. climb), kept above
+    HYBRID_BUFFER_SOC_FLOOR, drawn at the installed-peak deficit (one segment); the current ceiling covers that peak.
     Fuel = burned fuel + `fuel_reserve`."""
-    specific_wh_kg: float = assumptions.specific_energy_wh_kg("lipo")
     hover_deficit_w: float = max(trace.sustained_hover_w - gen_w, 0.0)
     needed_j: float = hover_deficit_w * (HOVER_BUFFER_S + ABORT_RESERVE_S) + trace.non_hover_deficit_j
-    energy_j: float = max(needed_j, WH_TO_J) / (1.0 - HYBRID_BUFFER_SOC_FLOOR)  # floor: 1 Wh avionics backup
     peak_w: float = max(trace.peak_deficit_w, 1.0)
-    by_energy: float = energy_j / WH_TO_J / specific_wh_kg
-    by_power: float = peak_w / (assumptions.max_c_rate("lipo") * specific_wh_kg)
-    return EnergyStorage(energy_j, max(by_energy, by_power), peak_w, trace.fuel_burned_kg * (1.0 + fuel_reserve))
+    draw: PackDraw = PackDraw.single(peak_w, max(needed_j, WH_TO_J), HYBRID_BUFFER_SOC_FLOOR)  # floor: 1 Wh backup
+    mass: float = planning_pack_mass_kg(chemistry_cells(chemistry), draw.delivered_wh, peak_w, assumptions)
+    return EnergyStorage(draw.delivered_j, mass, peak_w, trace.fuel_burned_kg * (1.0 + fuel_reserve), draw)
