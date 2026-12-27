@@ -7,6 +7,7 @@ from typing import Annotated, Any, Final, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, ModelWrapValidatorHandler, computed_field, model_validator
 
 from src.schemas.assumptions import Chemistry
+from src.schemas.pack_draw import PackDraw
 from src.schemas.requirements import CUBE_ORANGE_PLUS, CUSTOM_PAYLOAD, FlightControllerId
 # SensorType is defined in requirements to avoid an import cycle; components.SensorType stays importable.
 from src.schemas.requirements import SensorType  # noqa: F401  (re-exported)
@@ -97,8 +98,16 @@ def _check_specific_energy(capacity_wh: float, mass_kg: float, name: str) -> Non
         raise ValueError(f"non-physical specific energy {e_spec:.0f} Wh/kg for {name}")
 
 
+CellClass = Literal["energy", "power", "pack"]
+
+
 class Cell(_Component):
-    """One cell class a pack is built from (catalogue estimate)."""
+    """One cell a pack is built from (Task 13j: no estimate rows). `cell_class` "energy" or "power": a maker's cell read
+    from its datasheet (`pack_rules.CELL_CLASS_BASIS`); "pack": the per-cell share of a named maker's pack (its stated
+    energy, mass and box over its cell count), so no pack overhead is added on top. `max_current_a` is the maker's
+    maximum continuous discharge without a temperature cut-off where the sheet gives one (`current_basis` quotes it);
+    the higher rating, with its condition, is `peak_current_a` and is not used for sizing. `tentative`: the source is a
+    draft or tentative specification."""
 
     chemistry: Chemistry
     nominal_voltage_v: float = Field(..., gt=0, le=5.0)
@@ -108,6 +117,19 @@ class Cell(_Component):
     length_m: Length
     width_m: Length
     height_m: Length
+    cell_class: CellClass
+    maker: Optional[str] = Field(None, min_length=1, max_length=80)
+    capacity_ah: Optional[float] = Field(None, gt=0, le=500.0)  # the rated capacity the source states
+    capacity_basis: Optional[str] = Field(None, min_length=1, max_length=400)
+    current_basis: Optional[str] = Field(None, min_length=1, max_length=400)
+    peak_current_a: Optional[float] = Field(None, gt=0, le=2_000.0)
+    peak_current_basis: Optional[str] = Field(None, min_length=1, max_length=400)
+    mass_basis: Optional[str] = Field(None, min_length=1, max_length=400)
+    source: Optional[str] = Field(None, min_length=1, max_length=400)
+    source_revision: Optional[str] = Field(None, min_length=1, max_length=200)
+    source_date: Optional[str] = Field(None, min_length=1, max_length=100)
+    tentative: bool = False
+    note: Optional[str] = Field(None, min_length=1, max_length=600)
 
     @model_validator(mode="after")
     def _physical(self) -> "Cell":
@@ -115,6 +137,11 @@ class Cell(_Component):
             raise ValueError(f"{self.name}: max voltage must exceed the nominal voltage")
         _check_specific_energy(self.capacity_wh, self.mass_kg, self.name)
         return self
+
+    @property
+    def rated_ah(self) -> float:
+        """The capacity the pack sums: rated energy over nominal voltage."""
+        return self.capacity_wh / self.nominal_voltage_v
 
 
 class Battery(_Component):
@@ -292,8 +319,10 @@ class ComponentNeeds(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     cruise_power_w: float = Field(..., gt=0)
-    battery_energy_j: float = Field(..., gt=0)
+    battery_energy_j: float = Field(..., gt=0)  # delivered under load, the reserve included
     battery_peak_power_w: float = Field(..., gt=0)
+    # The draw sizing built the pack for (Task 13j); None: needs stated as energy and peak only (`pack_draw`).
+    battery_draw: Optional[PackDraw] = None
     payload_mass_kg: float = Field(..., gt=0)
     payload_sensor_type: Optional[SensorType] = None
     payload_power_w: Optional[float] = Field(default=None, ge=0)
@@ -303,7 +332,7 @@ class ComponentNeeds(BaseModel):
     # The sensor type the user stated for a Custom payload (sets the booked part's sensor and mount); None for a named
     # model and when unstated. Distinct from `payload_sensor_type`, the class-match filter, which stays unset.
     payload_stated_sensor_type: Optional[SensorType] = None
-    battery_chemistry: Optional[Literal["li_ion", "lipo"]] = None
+    battery_chemistry: Optional[Chemistry] = None
     vtol_thrust_per_motor_n: Optional[float] = Field(default=None, gt=0)
     vtol_motor_count: int = Field(default=MIN_VTOL_ROTORS, ge=MIN_VTOL_ROTORS, le=8)
     generator_power_w: Optional[float] = Field(default=None, gt=0)
@@ -333,6 +362,14 @@ class ComponentNeeds(BaseModel):
     rc_receiver_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     telemetry_link_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     avionics_notes: tuple[str, ...] = ()
+
+    @property
+    def pack_draw(self) -> PackDraw:
+        """The draw the pack is built for: sizing's, or (needs stated as energy and peak only) the whole energy drawn
+        at the peak with no reserve beyond what the energy already holds, the most demanding reading of the two."""
+        if self.battery_draw is not None:
+            return self.battery_draw
+        return PackDraw.single(self.battery_peak_power_w, self.battery_energy_j, 0.0)
 
 
 HARDWARE_MASS_KEY: Final[str] = "total_hardware_mass_kg"  # SelectedBOM's computed field, written to bom.json

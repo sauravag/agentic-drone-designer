@@ -16,7 +16,6 @@ from typing import Final, Optional
 
 from pydantic import BaseModel
 
-from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.avionics_catalog import (AIRSPEED_SENSORS, GPS_UNITS, POWER_MODULES, RC_RECEIVERS,
                                           TELEMETRY_LINKS)
 from src.schemas.components import (AirspeedSensor, Cell, CruiseMotor, Esc, GpsUnit, IceGenerator, Payload,
@@ -27,6 +26,7 @@ from src.tools.database import fpv_seed
 from src.tools.database.catalog_prices import fill_reference_prices
 from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, motor_constants,
                                                  propeller_rows, rated_max_voltage, vtol_motor_rows)
+from src.tools.database.cells_catalog import CELLS
 from src.tools.database.sqlite_tables import rebuild_table
 
 DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "cots_catalog.db"
@@ -62,7 +62,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 #     Gimbaluav FD-2000W rows; the estimate genset rows of 3 kW or less are retired.
 # 22: payloads.mount (payload placement, Phase A): the SAR/GMTI pod row is stored external, the rest derive it.
 # 23: the "LiDAR mapping unit" row removed (user decision 2026-12-17; src/schemas/retired_payloads.py).
-CATALOG_VERSION: Final[int] = 23
+# 24: the cells table is sourced (Task 13j, `cells_catalog`): makers' cells and named packs' per-cell shares with their
+#     sources, cell class and ratings; the estimate rows (4680, large Li-ion pouches, generic LiPo) are gone.
+CATALOG_VERSION: Final[int] = 24
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -79,14 +81,6 @@ CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "telemetry_links": TelemetryLink,
 }
 
-MASS_DECIMALS_SCALE: Final[float] = 1_000.0  # pack masses are reported to the gram
-# Pack-level properties used to derive battery mass and volume from capacity.
-PACK_SPECIFIC_ENERGY_WH_KG: Final[dict[str, float]] = {
-    chem: DEFAULT_ASSUMPTIONS.specific_energy_wh_kg(chem) for chem in ("li_ion", "lipo")
-}
-PACK_ENERGY_DENSITY_WH_L: Final[dict[str, float]] = {
-    chem: DEFAULT_ASSUMPTIONS.energy_density_wh_l(chem) for chem in ("li_ion", "lipo")
-}
 PACK_ASPECT: Final[tuple[float, float, float]] = (3.0, 1.5, 1.0)  # L : W : H
 
 # fmt: off
@@ -292,30 +286,6 @@ GENSET_MASS_ANCHORS: Final[list[tuple]] = [
     ("Foxtech NOVA-2400",    2400, 4.2),
 ]
 
-# Cell classes packs are built from (`packs.build_pack`). ESTIMATES representative of current generic cells
-# (energy / power / high-drain 18650 and 21700, 4680, large-format pouches; LiPo pouches with the high discharge
-# currents a hybrid buffer needs), not datasheet values. Cylindrical cells: length x diameter x diameter.
-# (name, mass_kg, chemistry, nominal_voltage_v, max_voltage_v, capacity_wh, max_current_a, length_m, width_m, height_m)
-CELLS: Final[list[tuple]] = [
-    ("Li-ion 18650 energy 3.5Ah",     0.048, "li_ion", 3.6, 4.2,  12.6,  10, 0.065, 0.0185, 0.0185),
-    ("Li-ion 18650 power 3.0Ah",      0.047, "li_ion", 3.6, 4.2,  10.8,  20, 0.065, 0.0185, 0.0185),
-    ("Li-ion 18650 high-drain 2.5Ah", 0.045, "li_ion", 3.6, 4.2,   9.0,  30, 0.065, 0.0185, 0.0185),
-    ("Li-ion 21700 energy 5.0Ah",     0.069, "li_ion", 3.6, 4.2,  18.0,  10, 0.070, 0.021,  0.021),
-    ("Li-ion 21700 balanced 4.5Ah",   0.068, "li_ion", 3.6, 4.2,  16.2,  15, 0.070, 0.021,  0.021),
-    ("Li-ion 21700 power 4.2Ah",      0.070, "li_ion", 3.6, 4.2,  15.1,  30, 0.070, 0.021,  0.021),
-    ("Li-ion 4680 22Ah",              0.355, "li_ion", 3.6, 4.2,  79.2, 100, 0.080, 0.046,  0.046),
-    ("Li-ion pouch 10Ah",             0.150, "li_ion", 3.6, 4.2,  36.0,  20, 0.120, 0.060,  0.007),
-    ("Li-ion pouch 50Ah",             0.720, "li_ion", 3.6, 4.2, 180.0,  50, 0.300, 0.100,  0.012),
-    ("Li-ion pouch 100Ah",            1.400, "li_ion", 3.6, 4.2, 360.0, 100, 0.340, 0.140,  0.016),
-    ("LiPo pouch 1.3Ah 50C",          0.030, "lipo",   3.7, 4.2,   4.81,  65, 0.070, 0.035,  0.007),
-    ("LiPo pouch 2.2Ah 25C",          0.045, "lipo",   3.7, 4.2,   8.14,  55, 0.090, 0.035,  0.008),
-    ("LiPo pouch 5Ah 25C",            0.105, "lipo",   3.7, 4.2,  18.5, 125, 0.140, 0.045,  0.0075),
-    ("LiPo pouch 10Ah 25C",           0.205, "lipo",   3.7, 4.2,  37.0, 250, 0.160, 0.065,  0.009),
-    ("LiPo pouch 16Ah 15C",           0.310, "lipo",   3.7, 4.2,  59.2, 240, 0.180, 0.075,  0.011),
-    ("LiPo pouch 22Ah 25C",           0.450, "lipo",   3.7, 4.2,  81.4, 550, 0.200, 0.090,  0.012),
-    ("LiPo pouch 30Ah 10C",           0.580, "lipo",   3.7, 4.2, 111.0, 300, 0.220, 0.100,  0.013),
-]
-
 # (diameter_in, pitch_in, mass_kg, max_power_w) — vendor I/O is in inches; converted to metres
 CRUISE_PROPS_IN: Final[list[tuple]] = [
     (8, 6, 0.012, 250), (10, 7, 0.020, 450), (11, 7, 0.025, 600), (13, 8, 0.035, 1000),
@@ -334,23 +304,13 @@ VTOL_PROPS_IN: Final[list[tuple]] = [
 # fmt: on
 
 
-def pack_envelope(
-    capacity_wh: float, specific_energy_wh_kg: float, energy_density_wh_l: float
-) -> tuple[float, float, float, float]:
-    """Pack (mass_kg, length_m, width_m, height_m) from capacity, specific energy and energy density.
-
-    The single source of pack geometry: every cell-built pack (`packs.build_pack`) takes its mass and box here.
-    """
-    volume_m3: float = capacity_wh / (energy_density_wh_l * 1000.0)
+def pack_box(volume_m3: float) -> tuple[float, float, float]:
+    """A pack's own box (length, width, height) at `volume_m3`, in PACK_ASPECT: the default shape every cell-built pack
+    (`packs.build_pack`) gets before `pod_contents.pack_arrangements` offers its cell grids."""
+    if not math.isfinite(volume_m3) or volume_m3 <= 0.0:
+        raise ValueError(f"a pack's volume must be positive and finite, got {volume_m3!r}")
     unit: float = (volume_m3 / (PACK_ASPECT[0] * PACK_ASPECT[1] * PACK_ASPECT[2])) ** (1.0 / 3.0)
-    return (
-        # strictly above the exact mass (next whole gram), so float rounding never lifts a pack past its specific
-        # energy or the 500 Wh/kg physical limit
-        (math.floor(capacity_wh / specific_energy_wh_kg * MASS_DECIMALS_SCALE) + 1) / MASS_DECIMALS_SCALE,
-        round(PACK_ASPECT[0] * unit, 4),
-        round(PACK_ASPECT[1] * unit, 4),
-        round(PACK_ASPECT[2] * unit, 4),
-    )
+    return round(PACK_ASPECT[0] * unit, 4), round(PACK_ASPECT[1] * unit, 4), round(PACK_ASPECT[2] * unit, 4)
 
 
 def base_propellers(application: str) -> list[Propeller]:
@@ -380,7 +340,7 @@ def build_catalog() -> dict[str, list[BaseModel]]:
         "vtol_motors": vtol_motors,
         "ice_generators": [*generator_rows(_tuple_rows(IceGenerator, ICE_GENERATORS, GENERATOR_FIELDS)),
                            *_tuple_rows(IceGenerator, SOURCED_ICE_GENERATORS, SOURCED_GENERATOR_FIELDS)],
-        "cells": _tuple_rows(Cell, CELLS),
+        "cells": list(CELLS),
         "propellers": _propeller_rows(),
         "escs": esc_rows([*cruise_motors, *vtol_motors]),
         "payloads": list(PAYLOADS),

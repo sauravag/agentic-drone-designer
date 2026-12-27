@@ -6,6 +6,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
+from src.schemas.assumptions import Chemistry
+
 PropulsorRole = Literal["cruise", "lift"]
 
 
@@ -64,7 +66,7 @@ class PropulsionMatch(BaseModel):
     lift_esc_kg: Optional[float] = Field(None, gt=0)
     cruise_propeller_diameter_m: Optional[float] = Field(None, gt=0)
     lift_rotor_diameter_m: Optional[float] = Field(None, gt=0)
-    cell_chemistry: Optional[Literal["li_ion", "lipo"]] = None
+    cell_chemistry: Optional[Chemistry] = None
 
     @field_validator("efficiencies", mode="after")
     @classmethod
