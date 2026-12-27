@@ -14,6 +14,7 @@ from src.tools.database.packs import PackPin
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL
 from src.tools.fabrication.kit_gate import POD_KEY_DECIMALS
 from src.tools.fabrication.kit_pod import POD_DIAMETER_TOLERANCE_M
+from src.tools.gear import NOSE_LEG_KEY, cuts_nose_leg
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.mission_solver import WIRING_KEY
 from src.tools.sizing.pod_record import built_pod_fields, cad_pod
@@ -197,9 +198,12 @@ def describe_states(states: Sequence[ClosureState]) -> str:
 
 
 def as_built_kg(state: ClosureState) -> float:
-    """The state's sized MTOW with the items of the kit built from it in place of the ones it was sized with."""
+    """The state's sized MTOW with the items of the kit built from it in place of the ones it was sized with. A kit
+    that cuts its nose leg books its parts in its fuselage, so sizing's own nose leg (`gear.NOSE_LEG_KEY`, on a pass
+    sized without a kit) is taken out too: the leg is counted once (Task 13i)."""
     if state.next_built is None:
         raise ValueError("as-built mass: the state built no kit")
     breakdown = state.sizing.empty_mass_breakdown
-    return state.sizing.mtow_kg + math.fsum(mass - breakdown.get(key, 0.0)
-                                            for key, mass in state.next_built.items.items())
+    nose_kg = breakdown.get(NOSE_LEG_KEY, 0.0) if cuts_nose_leg(state.next_built.pod) else 0.0
+    return state.sizing.mtow_kg - nose_kg + math.fsum(mass - breakdown.get(key, 0.0)
+                                                      for key, mass in state.next_built.items.items())
