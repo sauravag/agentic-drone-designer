@@ -118,6 +118,8 @@ RE_REFRESH_TOL: Final[float] = 0.10
 INITIAL_AIRFOIL: Final[tuple[str, float]] = ("sd7037", 2e5)
 SEED_FIXED_MASS_FACTOR: Final[float] = 4.0  # fixed mass is about a quarter of MTOW at the first guess
 SEED_OFFSET_KG: Final[float] = 1.0
+SEED_STEP_FACTOR: Final[float] = 0.75  # a seed the design cannot be evaluated at is lowered by this, at most
+SEED_STEPS_DOWN: Final[int] = 6  # this often (to 0.18 x the seed) before its refusal stands
 EPP_STRUCTURE_KEYS: Final[tuple[str, ...]] = ("wing", "tail", "foam_blocks")  # `mass_model._epp_structure_mass`
 
 
@@ -433,13 +435,30 @@ def _seed_mtow_kg(design: _Design) -> float:
 def _converge(design: _Design) -> _Evaluation:
     """Damped fixed point MTOW_{k+1} = MTOW_k + damping * (f(MTOW_k) - MTOW_k). If the residual sign
     alternates over a whole window the iteration is overshooting, so damping is halved (floor MIN_DAMPING).
-    If it still has not converged after MAX_ITERATIONS (slow contraction), fall back to a bracketed root find."""
+    If it still has not converged after MAX_ITERATIONS (slow contraction), fall back to a bracketed root find. A trial
+    mass the design cannot be evaluated at (a SizingDivergenceError other than the spiral) is a wall: the next trial is
+    halfway back to the last mass that could be, or below a refused seed SEED_STEP_FACTOR lower (fix round 1)."""
     mtow: float = _seed_mtow_kg(design)
     damping: float = DAMPING
     signs: list[int] = []
     seen: dict[bool, Point] = {}  # the last point of each residual sign: a bracket if the iteration does not settle
+    feasible: Optional[float] = None  # the last mass the design could be evaluated at
+    seed_steps: int = 0
     for _ in range(MAX_ITERATIONS):
-        ev = _checked_eval(mtow, design)
+        try:
+            ev = _checked_eval(mtow, design)
+        except MassSpiralError:
+            raise
+        except SizingDivergenceError:  # a wall (no stock spar at this mass): step back toward the last feasible mass
+            if feasible is None:  # the seed is a guess: start lower, a few times
+                seed_steps += 1
+                if seed_steps > SEED_STEPS_DOWN:
+                    raise
+                mtow *= SEED_STEP_FACTOR
+                continue
+            mtow = 0.5 * (mtow + feasible)
+            continue
+        feasible = mtow
         residual: float = ev.mtow_out - mtow
         if abs(residual) <= MTOW_REL_TOL * mtow:
             return ev

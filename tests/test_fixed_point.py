@@ -80,3 +80,40 @@ def test_g1_epp_hand_closes_across_its_spar_step() -> None:
 
     sizing = size_aircraft(CASES["g1_epp_hand"], DESIGN_KNOBS["g1_epp_hand"])
     assert 1.5 < sizing.mtow_kg < 3.0
+
+
+def test_the_damped_iteration_steps_back_from_a_wall_instead_of_ending(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seed 5 kg, map m -> 0.5 m + 4 (root 8 kg): damping overshoots... every mass above 7.5 kg past the first steps is
+    refused here, so the iteration must step back toward the last mass it could evaluate (review 13j, C2 (c))."""
+    from types import SimpleNamespace
+
+    from src.tools.sizing import mission_solver
+    from src.tools.sizing.errors import SizingDivergenceError
+
+    def evaluate(mtow: float, design: object) -> SimpleNamespace:
+        if mtow > 7.9:
+            raise SizingDivergenceError(f"no stock spar at {mtow:.2f} kg")
+        return SimpleNamespace(mtow_in=mtow, mtow_out=0.5 * mtow + 3.9)  # root 7.8 kg
+    monkeypatch.setattr(mission_solver, "_evaluate", evaluate)
+    monkeypatch.setattr(mission_solver, "DAMPING", 3.0)  # 5 kg + 3 x 1.4 = 9.2 kg: past the wall
+    design = SimpleNamespace(req=SimpleNamespace(payload_mass_kg=1.0), avionics=SimpleNamespace(mass_kg=0.0),
+                             propulsion="electric", airframe="fixed_wing")
+    ev = mission_solver._converge(design)  # type: ignore[arg-type]
+    assert ev.mtow_in == pytest.approx(7.8, rel=1e-6)
+
+
+def test_an_infeasible_seed_is_stepped_down_from_not_fatal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The seed (4 x the fixed mass + 1 kg) is a guess: refused there, the iteration starts lower (fix round 1)."""
+    from types import SimpleNamespace
+
+    from src.tools.sizing import mission_solver
+    from src.tools.sizing.errors import SizingDivergenceError
+
+    def evaluate(mtow: float, design: object) -> SimpleNamespace:
+        if mtow > 4.5:  # the 5 kg seed is past the wall
+            raise SizingDivergenceError(f"no stock spar at {mtow:.2f} kg")
+        return SimpleNamespace(mtow_in=mtow, mtow_out=0.5 * mtow + 1.5)  # root 3 kg
+    monkeypatch.setattr(mission_solver, "_evaluate", evaluate)
+    design = SimpleNamespace(req=SimpleNamespace(payload_mass_kg=1.0), avionics=SimpleNamespace(mass_kg=0.0),
+                             propulsion="electric", airframe="fixed_wing")
+    assert mission_solver._converge(design).mtow_in == pytest.approx(3.0, rel=1e-6)  # type: ignore[arg-type]
