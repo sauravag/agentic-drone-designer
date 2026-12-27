@@ -9,9 +9,8 @@ Every number is deterministic physics; no LLM estimates (SRS rule 2).
 import logging
 import math
 from dataclasses import dataclass, replace
-from typing import Final, Optional
+from typing import Any, Final, Optional
 
-from scipy.optimize import brentq
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
@@ -93,6 +92,7 @@ from src.tools.sizing.mission_profile import (
     seed_efficiencies,
     simulate,
 )
+from src.tools.sizing.fixed_point import NoBracketError, Point, Probe, bracket, root_or_jump
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
 from src.tools.sizing import topology
@@ -107,14 +107,11 @@ logger = logging.getLogger(__name__)
 RHO_SEA_LEVEL: Final[float] = air_properties(0.0)[0]  # SizingOutput.v_stall_ms is an equivalent (sea-level) speed
 WIRING_KEY: Final[str] = "wiring"  # the empty-mass breakdown's wiring item (a routed one is tied to its set)
 MTOW_REL_TOL: Final[float] = 1e-9
-ROOT_ABS_TOL_KG: Final[float] = 1e-12  # brentq absolute tolerance on MTOW
 MAX_ITERATIONS: Final[int] = 1_000
 DAMPING: Final[float] = 0.5
 MIN_DAMPING: Final[float] = 0.05
 OSCILLATION_WINDOW: Final[int] = 6
-BRACKET_FACTOR: Final[float] = 1.5
 MIN_MTOW_KG: Final[float] = 0.1
-MAX_BRACKET_STEPS: Final[int] = 60
 DIVERGENCE_MTOW_KG: Final[float] = 3 * 599.0
 MAX_AIRFOIL_PASSES: Final[int] = 5
 RE_REFRESH_TOL: Final[float] = 0.10
@@ -163,6 +160,7 @@ class _Evaluation:
     wiring: WiringGeometry  # the run lengths the wiring estimate was booked on
     pack_passes: Optional[int] = None  # sizings the pack loop took to settle `design.pack` (None without a pack)
     pack_notes: tuple[str, ...] = ()  # the pack loop's notes (a pack cycle)
+    solver_notes: tuple[str, ...] = ()  # the mass root find's (a part choice's jump with no root, `fixed_point`)
 
 
 def _validate_overrides(overrides: dict[str, float]) -> dict[str, float]:
@@ -395,38 +393,30 @@ def _checked_eval(mtow: float, design: _Design) -> _Evaluation:
     return ev
 
 
-def _bracket(mtow: float, design: _Design) -> tuple[float, float]:
-    """Step geometrically from `mtow` in the direction of g = mtow_out - mtow until g changes sign."""
-    g0: float = _checked_eval(mtow, design).mtow_out - mtow
-    factor: float = BRACKET_FACTOR if g0 > 0 else 1.0 / BRACKET_FACTOR
-    lo: float = mtow
-    for _ in range(MAX_BRACKET_STEPS):
-        hi: float = lo * factor
-        if hi > DIVERGENCE_MTOW_KG:
-            raise MassSpiralError(
-                f"{design.propulsion} {design.airframe} mass spiral: no MTOW root below {DIVERGENCE_MTOW_KG:.0f} kg"
-            )
-        if hi < MIN_MTOW_KG:
-            raise MassSpiralError(
-                f"{design.propulsion} {design.airframe} mass collapse: no MTOW root above {MIN_MTOW_KG} kg"
-            )
-        g1: float = _checked_eval(hi, design).mtow_out - hi
-        if g0 * g1 <= 0.0:
-            return (min(lo, hi), max(lo, hi))
-        lo = hi
-    raise MassSpiralError(
-        f"{design.propulsion} {design.airframe} no MTOW root bracketed in {MAX_BRACKET_STEPS} steps"
-    )
+def _probe(design: _Design) -> Probe:
+    """mass -> (computed - assumed mass, evaluation), for `fixed_point`."""
+    def probe(mtow: float) -> tuple[float, _Evaluation]:
+        ev = _checked_eval(mtow, design)
+        return ev.mtow_out - mtow, ev
+    return probe
 
 
-def _root_find(mtow: float, design: _Design) -> _Evaluation:
-    """Bracketed root find of g(m) = mtow_out(m) - m, used when the damped iteration is too slow."""
-    lo, hi = _bracket(mtow, design)
-    root, info = brentq(lambda m: _checked_eval(m, design).mtow_out - m, lo, hi, xtol=ROOT_ABS_TOL_KG,
-                        rtol=MTOW_REL_TOL, maxiter=MAX_ITERATIONS, full_output=True, disp=False)
-    if not info.converged:
-        raise MassSpiralError(f"MTOW root find did not converge: {info.flag}")
-    return _checked_eval(root, design)
+def _root_find(mtow: float, design: _Design, seen: tuple[Optional[Point], Optional[Point]] = (None, None)
+               ) -> _Evaluation:
+    """Root of g(m) = mtow_out(m) - m when the damped iteration is too slow (`fixed_point`): between the iteration's
+    own last positive and negative points when it has both, else bracketed from `mtow` (a mass the design cannot be
+    evaluated at is a wall, the mass spiral is not). At a jump with no root, the conservative side, with a note."""
+    probe = _probe(design)
+    positive, negative = seen
+    if positive is None or negative is None:
+        try:
+            positive, negative = bracket(probe, mtow, MIN_MTOW_KG, DIVERGENCE_MTOW_KG, walls=(SizingDivergenceError,),
+                                         fatal=(MassSpiralError,))
+        except NoBracketError as exc:
+            kind: str = "mass spiral" if exc.upward else "mass collapse"
+            raise MassSpiralError(f"{design.propulsion} {design.airframe} {kind}: {exc}") from exc
+    ev, note = root_or_jump(probe, positive, negative, MTOW_REL_TOL)
+    return ev if note is None else replace(ev, solver_notes=(note,))
 
 
 def _seed_mtow_kg(design: _Design) -> float:
@@ -443,17 +433,19 @@ def _converge(design: _Design) -> _Evaluation:
     mtow: float = _seed_mtow_kg(design)
     damping: float = DAMPING
     signs: list[int] = []
+    seen: dict[bool, Point] = {}  # the last point of each residual sign: a bracket if the iteration does not settle
     for _ in range(MAX_ITERATIONS):
         ev = _checked_eval(mtow, design)
         residual: float = ev.mtow_out - mtow
         if abs(residual) <= MTOW_REL_TOL * mtow:
             return ev
+        seen = {**seen, residual > 0: (mtow, residual, ev)}
         signs = [*signs, 1 if residual > 0 else -1][-OSCILLATION_WINDOW:]
         if _is_oscillating(signs):
             damping = max(MIN_DAMPING, damping / 2.0)
             signs = []
         mtow += damping * residual
-    return _root_find(mtow, design)
+    return _root_find(mtow, design, (seen.get(True), seen.get(False)))
 
 
 def _polar_at(name: str, reynolds: float) -> AirfoilPolar:
@@ -622,6 +614,11 @@ def _check_settled(ev: _Evaluation) -> None:
     _wiring_kg(ev.design, ev.wiring, strict=True)
 
 
+def _with_solver_notes(fields: dict[str, Any], notes: tuple[str, ...]) -> dict[str, Any]:
+    """The pack's record fields with the root find's notes added to the sizing notes."""
+    return fields if not notes else {**fields, "sizing_notes": (*fields.get("sizing_notes", ()), *notes)}
+
+
 def _to_output(ev: _Evaluation) -> SizingOutput:
     req, design, aero, storage = ev.design.req, ev.design, ev.aero, ev.storage
     geom = aero.geom
@@ -670,8 +667,9 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
         regulated_rails=rails, estimated_regulator_kg=regulator_kg,
         propulsion_match=design.match,
-        **pack_output_fields(design.pack, ev.pack_passes, ev.pack_notes,
-                             design.match.cell_name if design.match is not None else None),
+        **_with_solver_notes(pack_output_fields(design.pack, ev.pack_passes, ev.pack_notes,
+                                                design.match.cell_name if design.match is not None else None),
+                             ev.solver_notes),
         **material_and_launch,
         **record_fields(design.pod_pass),
         **_built_fields(design.built),
