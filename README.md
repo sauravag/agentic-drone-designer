@@ -186,18 +186,29 @@ technology constants the sizing uses. The defaults reproduce the reference resul
 
 | Group | Values (default) |
 |---|---|
-| Li-ion | specific energy 200 Wh/kg, energy density 250 Wh/L, max discharge 3 C |
-| LiPo (hybrid buffer pack) | specific energy 155 Wh/kg, energy density 280 Wh/L, max discharge 25 C |
-| Reserves | battery reserve 0.20, fuel reserve (hybrid) 0.10 |
+| Battery current ceilings | Li-ion energy cells 2 C, Li-ion power cells 4 C; LiPo under 16 Ah 25 C, 16 Ah and over 3.64 C; high-voltage LiPo 2.73 C; semi-solid-state 2 C |
+| Reserves | battery reserve 0.20 (of the energy the pack delivers), fuel reserve (hybrid) 0.10 |
 | Hybrid engine | BSFC (fuel used per unit of energy) 0.50 kg/kWh |
 | Propeller installation | pusher installation factor 0.95 (pusher layouts only) |
 | Avionics | Cube Orange+ 0.073 kg; ARK PAB stack 0.166 kg; Jetson companion 0.2 kg; Jetson power 25 W |
 
 Two more constants, the EPP foam densities for panels (45 kg/m³) and blocks (60 kg/m³), are not in the panel; set
-them in a `--spec` file's `"assumptions"` object. Each value has validated bounds. Changing a battery value makes
-the catalogue packs *notional*: capacity and voltage stay catalogue values, but pack mass and size follow your
-figures, and the report says so. The critic treats your reserve as a floor: it may raise it to pass the reserve gate,
-but never lowers it.
+them in a `--spec` file's `"assumptions"` object. Each value has validated bounds. The critic treats your reserve as a
+floor: it may raise it to pass the reserve gate, but never lowers it.
+
+**Batteries.** Every pack is built from a named cell whose figures were read from its maker's datasheet (Molicel,
+Samsung, Tenpower, Amprius), or from the per-cell share of a named maker's pack (Tattu, Gens Ace) where no cell sheet
+was found. Each row in the catalogue carries its source, the document's revision and date, and a flag when the sheet
+is a draft or tentative. A pack weighs its cells' datasheet mass plus 15 % (6 cells or fewer), 10 % (7 to 35) or 7 %
+(36 or more): what 17 commercial drone packs weigh over their bare cells. Its box is its cells' own. The energy a
+pack gives is less than its label: a Li-ion cell delivers 87 to 96 % of its rated energy depending on its class and
+how hard it is drawn, and 97 % of that to a 3.0 V cut-off; the 20 % reserve is kept from what it delivers. A cell
+gives the lower of its maker's continuous current (without a temperature cut-off where the sheet gives one) and the
+ceiling for its class above. The automatic choice is Li-ion or LiPo; high-voltage LiPo and semi-solid-state packs
+are used only when the requirements ask for them (Battery chemistry), and the report then says no independent test
+of them was found. Every report gives the flight time the datasheets' cold figures leave (about 90 % at 0 °C; 70 %
+at -10 °C for energy cells; 85 % at -20 °C for power cells). The research, with every source and what could not be
+checked: `docs/research/2026-12-27-battery-cells-and-packs.md`.
 
 Propeller, motor and hover efficiencies are not assumptions. Sizing matches a real catalogue propeller, motor, ESC
 and battery pack to each flight point and takes the efficiency there from a blade-element propeller model and a
@@ -210,8 +221,8 @@ values are ignored.
 *The design assumptions panel, open with its default values.*
 
 **Option explorer.** When a run does not converge, closure mode lists single changes that would close the design:
-relaxing the endurance, radius, payload or cruise speed, a different propulsion or airframe, a higher group, or
-better battery assumptions. Options are ranked on the fast model estimate (sizing and parts only, no aerodynamics,
+relaxing the endurance, radius, payload or cruise speed, a different propulsion or airframe, a higher group, or a
+higher current ceiling for Li-ion power cells. Options are ranked on the fast model estimate (sizing and parts only, no aerodynamics,
 CAD or SITL) within a 55 s budget. Only the chosen option is then closed on its laser-cut kit, and every card says
 so: "ranked on the model estimate; kit closure applied to the chosen option". Options the budget did not reach are
 marked "not evaluated". Static-margin and L/D failures get no cards; they open the chat instead. On a converged run,
