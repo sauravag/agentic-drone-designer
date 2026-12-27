@@ -27,16 +27,12 @@ from src.tools.propulsion.prop_tables import propeller_table
 from src.tools.propulsion.propulsor import MOTOR_PARAMS, Propulsor, propulsor_from_parts
 
 
-def legacy_nominal_cell_v() -> dict[str, float]:
-    """Nominal cell voltage per chemistry, from the cell catalogue (legacy packs only). ValueError if one chemistry
-    has cells of different nominal voltages (a legacy pack's cell count would then be ambiguous)."""
-    voltages: dict[str, set[float]] = {}
+def legacy_cell_voltages() -> dict[str, frozenset[float]]:
+    """The nominal cell voltages of each chemistry in the cell catalogue (legacy packs only)."""
+    voltages: dict[str, frozenset[float]] = {}
     for cell in catalog_rows("cells"):
-        voltages = {**voltages, cell.chemistry: voltages.get(cell.chemistry, set()) | {cell.nominal_voltage_v}}
-    mixed: list[str] = sorted(chem for chem, values in voltages.items() if len(values) > 1)
-    if mixed:
-        raise ValueError(f"cells of {', '.join(mixed)} have several nominal voltages; a legacy pack is ambiguous")
-    return {chem: next(iter(values)) for chem, values in voltages.items()}
+        voltages = {**voltages, cell.chemistry: voltages.get(cell.chemistry, frozenset()) | {cell.nominal_voltage_v}}
+    return voltages
 
 
 def legacy_esc_efficiency(bus_voltage_v: float) -> float:
@@ -48,12 +44,15 @@ def pack_series(battery: Battery) -> int:
     """Cells in series: the cell build's count, or (legacy pack) the voltage over the nominal cell voltage."""
     if battery.series is not None:
         return battery.series
-    known: dict[str, float] = legacy_nominal_cell_v()
-    nominal_v: float | None = known.get(battery.chemistry)
-    if nominal_v is None:
+    known: dict[str, frozenset[float]] = legacy_cell_voltages()
+    voltages: frozenset[float] = known.get(battery.chemistry, frozenset())
+    if not voltages:
         raise ValueError(f"pack {battery.name!r} has no cell build and no nominal cell voltage is known for chemistry "
                          f"{battery.chemistry!r} (known: {', '.join(sorted(known))})")
-    return max(1, round(battery.voltage_v / nominal_v))
+    if len(voltages) > 1:  # the cell count of a pack without a cell build would be ambiguous
+        raise ValueError(f"pack {battery.name!r} has no cell build, and {battery.chemistry} cells have several nominal "
+                         f"voltages ({', '.join(f'{v:g} V' for v in sorted(voltages))}): its cell count is ambiguous")
+    return max(1, round(battery.voltage_v / next(iter(voltages))))
 
 
 def charged_cell_voltage_v(battery: Battery) -> float:

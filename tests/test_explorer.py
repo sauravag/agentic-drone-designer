@@ -48,8 +48,8 @@ def test_closure_options_for_the_failed_run(db: Path, closure_options: list) -> 
     endurance = by_lever["endurance"]
     assert not endurance.closes and OUT_OF_RANGE_REASON in endurance.result.reason
     assert endurance.change.requirements.endurance_hours == 0.5
-    battery = by_lever["liion_specific_energy"]
-    assert (not battery.closes) or battery.change.assumptions.liion_specific_energy_wh_kg > 350  # top of range only
+    battery = by_lever["liion_power_cell_max_c_rate"]
+    assert battery.change.assumptions.liion_power_cell_max_c_rate <= 5.0  # the top of the delivered-energy table
     closing = [o for o in options if o.closes]
     assert closing == sorted(closing, key=lambda o: o.relative_change)
     for o in closing:  # every option re-validates and re-evaluates as closing
@@ -176,12 +176,12 @@ def test_improvement_compares_against_the_evaluated_unchanged_design(db: Path) -
                 - evaluate(shorter, DEFAULT_ASSUMPTIONS, {}, db).mtow_kg)
     assert expected > 0
     assert by_lever["endurance"].mtow_saved_kg == pytest.approx(expected, rel=1e-6)
-    assert "liion_max_c_rate" not in by_lever and "liion_specific_energy" not in by_lever  # no-ops on a hybrid
+    assert "liion_power_cell_max_c_rate" not in by_lever  # a no-op on a hybrid
 
 
 def test_a_no_op_step_saves_nothing(db: Path) -> None:
     options = explore_improvement(G1_ELECTRIC_FW, DEFAULT_ASSUMPTIONS, db, S, time_budget_s=NO_BUDGET)
-    c_rate = {o.lever: o for o in options}["liion_max_c_rate"]
+    c_rate = {o.lever: o for o in options}["liion_power_cell_max_c_rate"]
     assert abs(c_rate.mtow_saved_kg) < 0.01
 
 

@@ -52,7 +52,7 @@ def test_schema_defaults_are_the_forms_first_example(client):
 def test_schema_carries_sixteen_assumptions_and_the_kit_defaults(client):
     body = client.get("/api/schema").json()
     keys = [f["key"] for g in body["assumptions"]["groups"] for f in g["fields"]]
-    assert len(keys) == 16 and keys[0] == "liion_specific_energy_wh_kg"
+    assert len(keys) == 16 and keys[0] == "liion_energy_cell_max_c_rate"  # Task 13j: six ceilings, no densities
     assert body["fabrication"]["defaults"] == DEFAULT_FABRICATION.model_dump(mode="json")
 
 
