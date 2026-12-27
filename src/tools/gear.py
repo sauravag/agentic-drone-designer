@@ -101,7 +101,9 @@ HEIGHT_STEP_M: Final[float] = 0.002  # the leaved gear's height is searched up i
 SETTLED_M: Final[float] = 1e-4
 HIGHEST_M: Final[float] = 1.0
 # `_leafed` is memoised on its exact inputs (Task 13i): the agent's explorer, sizing a 20 kg runway option over and over,
-# called it 1126 times in 300 s with 560 distinct inputs (captured 2026-12-27); a mass spiral repeats a sizing's last ones
+# called it 1126 times in 300 s with 560 distinct inputs (captured 2026-12-27); a mass spiral repeats a sizing's last ones.
+# The key does not cover the module constants it reads (here, in `main_leaf`, `nose_leg_strength` and
+# DEFAULT_FABRICATION): a test that patches one clears it (tests/conftest.py `_fresh_spar_choice_cache`).
 LEAFED_CACHE_SIZE: Final[int] = 4096
 GEAR_FRACTION: Final[Mapping[str, float]] = MappingProxyType(
     {"fixed_wing": 0.04, "quadplane_vtol": 0.015})  # of MTOW, by topology

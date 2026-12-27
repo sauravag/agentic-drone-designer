@@ -122,6 +122,9 @@ def _fresh_spar_choice_cache() -> None:
     kits = sys.modules.get("src.tools.fabrication.closure_kit")  # a test may patch what a cached kit was built with
     if kits is not None:
         kits._kept_choice.cache_clear()
+    gear = sys.modules.get("src.tools.gear")  # `_leafed` memoises on its inputs, not the module constants a test patches
+    if gear is not None:
+        gear._leafed.cache_clear()
 
 
 @pytest.fixture(autouse=True, scope="module")
