@@ -11,7 +11,7 @@ pytest.importorskip("build123d")
 import build123d as bd  # noqa: E402
 
 from src.tools import gear  # noqa: E402
-from src.tools.fabrication import nose_extras  # noqa: E402
+from src.tools.fabrication import nose_extras, nose_leg_strength  # noqa: E402
 from src.tools.sizing import mission_solver  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
@@ -44,4 +44,4 @@ def test_the_nose_wheel_is_booked_with_all_of_its_wire() -> None:
     wire = bd.Cylinder(0.003, 0.25)
     assert nose_extras.nose_wheel_kg(wire) == pytest.approx(nose_extras.NOSE_WHEEL_KG
                                                             + nose_extras.STEEL_KG_M3 * float(wire.volume))
-    assert "stand-in" in nose_extras.NOSE_WHEEL_BASIS
+    assert "stand-in" in nose_leg_strength.NOSE_WHEEL_BASIS  # moved there with the wheel's mass (Task 13f)

@@ -1,12 +1,15 @@
 """The kit pod gate (ruling T4-1, re-review minors): a refusal is identified with its numbers blanked, so a colon-less
 message that leads with pod-dependent numbers still settles the pod where only that refusal remains, not at the cap."""
 
+from typing import Callable, Optional
+
 import pytest
 
 pytest.importorskip("build123d")
 
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
 from src.tools.fabrication import kit_pod  # noqa: E402
+from src.tools.fabrication.kit_gate import PodRefusal  # noqa: E402
 from src.tools.fabrication.tubes import OTHER_ROOTS_REFUSED  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 
@@ -17,6 +20,15 @@ CURED_BELOW_M = 0.12  # below this pod a pod-curable check refuses too
 def _any_round_pod(monkeypatch: pytest.MonkeyPatch) -> None:
     """The searches below have no design whose parts could set the pod's length."""
     monkeypatch.setattr(kit_pod, "round_pod_for", lambda _s, _b, d: PodShape.round_pod(d, 1.0))
+
+
+def _stub_refusal(monkeypatch: pytest.MonkeyPatch, text_of: Callable[..., Optional[str]]) -> None:
+    """The round search reads `pod_refusal` (Task 13h: the leg branch's early stop asks whether a pod cures it): the
+    stub's text as a refusal a wider pod may cure."""
+    def refused(*args: object, **kwargs: object) -> Optional[PodRefusal]:
+        text = text_of(*args, **kwargs)
+        return None if text is None else PodRefusal(text)
+    monkeypatch.setattr(kit_pod, "pod_refusal", refused)
 
 
 def _fake_refusal(_sizing: object, _bom: object, pod: PodShape, _settings: object, **_: object) -> str:
@@ -53,14 +65,14 @@ def test_identifiers_stay_distinct_and_signs_do_not_split_a_check() -> None:
 
 def test_number_first_refusal_settles_the_pod_where_only_it_remains(monkeypatch: pytest.MonkeyPatch) -> None:
     _any_round_pod(monkeypatch)
-    monkeypatch.setattr(kit_pod, "kit_refusal", _fake_refusal)
+    _stub_refusal(monkeypatch, _fake_refusal)
     d = kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION)  # type: ignore[arg-type]
     assert CURED_BELOW_M <= d < CURED_BELOW_M * (1 + kit_pod.POD_GROWTH_STEP)  # not grown to the cap
 
 
 def test_refusal_from_the_start_keeps_the_start_pod(monkeypatch: pytest.MonkeyPatch) -> None:
     _any_round_pod(monkeypatch)
-    monkeypatch.setattr(kit_pod, "kit_refusal", lambda *_, **__: "342 N from the root torque overloads the pin")
+    _stub_refusal(monkeypatch, lambda *_, **__: "342 N from the root torque overloads the pin")
     assert kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION) == START_M  # type: ignore[arg-type]
 
 
@@ -138,6 +150,6 @@ def test_the_pod_settles_where_the_socket_check_starts_not_where_its_wording_cha
         return SOCKET_ALL_ROOTS if d > CAP_M * 0.97 else SOCKET_ONE_ROOT
 
     _any_round_pod(monkeypatch)
-    monkeypatch.setattr(kit_pod, "kit_refusal", refusal)
+    _stub_refusal(monkeypatch, refusal)
     d = kit_pod._kit_gate_diameter_m(None, None, START_M, CAP_M, DEFAULT_FABRICATION)  # type: ignore[arg-type]
     assert SOCKET_FROM_M <= d < SOCKET_FROM_M * (1 + kit_pod.POD_GROWTH_STEP)  # not the near-cap step
