@@ -26,6 +26,7 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, R
 from src.schemas.structure import StructureChecks
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
+from src.tools.database.battery_notes import battery_notes
 from src.tools.aero_cad.payload_fit import (PAYLOAD_POD_PREFIX, flown_pod_name, growth_text, no_growth_text,
                                             payload_fits_without_growth, payload_pod_growth)
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
@@ -66,13 +67,6 @@ TAIL_GUST_NOTE: Final[str] = "Tail gust: " + ". ".join(
 # Kit-fix spec 5.5: "Fatigue/vibration of ply bearing at the lift-boom joints is not modelled; the report says so."
 FATIGUE_NOT_MODELLED_NOTE: Final[str] = (
     "Fatigue and vibration of the ply bearing at the lift-boom joints are not modelled.")
-
-BATTERY_DENSITY_FIELDS: Final[frozenset[str]] = frozenset({
-    "liion_specific_energy_wh_kg", "liion_energy_density_wh_l",
-    "lipo_specific_energy_wh_kg", "lipo_energy_density_wh_l"})
-NOTIONAL_BATTERY_NOTE: Final[str] = ("Battery specific energy or energy density differs from the default: catalog "
-                                     "battery packs are notional (their mass and size are derived from these assumptions).")
-
 
 # Every estimate behind the matched propulsion set, listed so none goes unflagged (spec section 4)
 PROPULSION_ESTIMATES: Final[tuple[str, ...]] = (
@@ -197,8 +191,6 @@ def design_assumption_rows(assumptions: DesignAssumptions) -> list[dict[str, Any
 
 def design_assumptions_section(assumptions: DesignAssumptions) -> list[str]:
     section: list[str] = ["## Design assumptions\n", table(design_assumption_rows(assumptions))]
-    if any(name in BATTERY_DENSITY_FIELDS for name in assumptions.non_default()):
-        section.append(NOTIONAL_BATTERY_NOTE + "\n")
     return section
 
 
@@ -210,6 +202,16 @@ def propulsion_section(sizing: SizingOutput) -> list[str]:
     return ["## Propulsion match\n", table(presenters.propulsion_match_rows(match)),
             "Hover efficiency is the figure of merit (FM); forward flight is thrust power over shaft power.\n",
             "### Propulsion estimates\n", "\n".join(f"- {estimate}" for estimate in PROPULSION_ESTIMATES) + "\n"]
+
+
+def battery_section(sizing: SizingOutput) -> list[str]:
+    """The pack's cell in words (Task 13j): a tentative sheet, a class only used when asked for, and the cold as flight
+    time (`battery_notes`); empty for a design without a matched cell."""
+    cell_name = sizing.battery_cell_name or (sizing.propulsion_match.cell_name if sizing.propulsion_match else None)
+    if cell_name is None:
+        return []
+    flight_s: float = sum(phase.duration_s for phase in sizing.phases)
+    return ["## Battery\n", "\n".join(f"- {note}" for note in battery_notes(cell_name, flight_s)) + "\n"]
 
 
 def electrical_section(inputs: "ReportInputs") -> list[str]:
@@ -515,6 +517,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
         s += [f"## {SECTION_SIZING}\n", pairs(_sizing_rows(inputs, inputs.sizing))]
         s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
+        s += battery_section(inputs.sizing)
         s += epp_section(inputs.sizing, _run_fabrication(inputs).settings)
     s += hand_launch_section(inputs.requirements)
     if inputs.bom:
