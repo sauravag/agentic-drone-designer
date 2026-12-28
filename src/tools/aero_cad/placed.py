@@ -18,7 +18,7 @@ from src.tools.aero_cad.layout import (  # noqa: F401  (NOSE_BAY_START_FRACTION 
     NOSE_BAY_START_FRACTION,
     AircraftLayout,
 )
-from src.tools.gear import NOSE_CAMERA_BEHIND_M
+from src.tools.gear import NOSE_CAMERA_BEHIND_M, blunt_firewall_back_m
 from src.tools.sizing.pod_shape import PodShape
 
 PAYLOAD_NAME: Final[str] = "payload"
@@ -116,8 +116,8 @@ def chin_centre_m(pod: PodShape, size_m: tuple[float, float, float],
     """Where a payload of `size_m` outside the pod has its centre."""
     # PHASE B SEAM: the external turret placement replaces this
     front: float = NOSE_BAY_START_FRACTION * pod.length_m
-    if pod.has_blunt_nose:  # behind the firewall's two sheets and clear of the leg's spring (`nose_leg_parts`)
-        front = pod.nose_length_m + 2 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + CAMERA_BEHIND_FIREWALL_M
+    if pod.has_blunt_nose:  # behind the firewall and clear of the leg's spring (`nose_leg_parts`)
+        front = blunt_firewall_back_m(pod) + CAMERA_BEHIND_FIREWALL_M
     x: float = front + size_m[0] / 2
     return x, 0.0, _chin_z_m(pod, x, size_m[2], hand_launched)
 

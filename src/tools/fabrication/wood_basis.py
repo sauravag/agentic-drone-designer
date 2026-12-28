@@ -51,6 +51,12 @@ BIRCH_PLY_BENDING_PA_BASIS: Final[str] = (
     "plies has 65.9 along and only 10.6 across. Applied to two 3 mm sheets glued into one panel, the grain of both along "
     "the span: a thicker board of more plies, whose figure is the lower one")
 
+BIRCH_PLY_BENDING_9MM_PA: Final[float] = 45.6e6
+BIRCH_PLY_BENDING_9MM_PA_BASIS: Final[str] = (
+    f"{FINNISH_PLY}, table 3-2, birch plywood of 9 mm and 7 plies: characteristic bending strength 45.6 MPa with the "
+    "grain of the face plies along the span (across it 32.1), read again 2026-12-28 (Task 13p). Applied to three 3 mm "
+    "sheets glued into one panel, the grain of all three along the span, as BIRCH_PLY_BENDING_PA is to two")
+
 BIRCH_PLY_PLANAR_SHEAR_PA: Final[float] = 3.20e6
 BIRCH_PLY_PLANAR_SHEAR_PA_BASIS: Final[str] = (
     f"{FINNISH_PLY}, table 3-7, the same 6.5 mm board: characteristic planar (rolling) shear strength 3.20 MPa along the "

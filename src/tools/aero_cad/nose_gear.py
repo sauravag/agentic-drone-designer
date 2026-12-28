@@ -28,7 +28,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
 from src.tools.fabrication.nose_leg_strength import ARM_M  # the arm's slot, from the lower block's foot
 from src.schemas.fabrication import DEFAULT_FABRICATION as _FAB
-from src.tools.gear import (NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_LOWER_BLOCK_M, NOSE_SEATS_M,
+from src.tools.gear import (blunt_firewall_back_m, NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_LOWER_BLOCK_M, NOSE_SEATS_M,
                             NOSE_SPRING_ROOM_M, NOSE_TOP_PLATE_M, NOSE_WHEEL_DIAMETER_M, NOSE_WHEEL_GAP_M,
                             GearGeometry, nose_leg_x_m)
 from src.tools.sizing.pod_shape import PodShape
@@ -143,7 +143,7 @@ def nose_leg(layout: AircraftLayout, gear: GearGeometry) -> Optional[NoseLeg]:
     pod = layout.pod
     if not pod.has_blunt_nose or gear.kind == "none":
         return None
-    back = pod.nose_length_m + 2.0 * _FAB.sheet_for("bulkhead").thickness_m
+    back = blunt_firewall_back_m(pod)
     return NoseLeg(nose_leg_x_m(pod), _block_foot_m(pod), -gear.leg_height_m, back)
 
 

@@ -29,6 +29,7 @@ from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.clearances import FORMER_TAB_INSET_M, FORMER_TAB_WIDTH_M, TAB_ROOM_M  # noqa: F401  (re-exported)
+from src.tools.clearances import BLUNT_FIREWALL_SHEETS, PLAIN_FIREWALL_SHEETS
 from src.tools.fabrication.kit import KitPart, Vec3
 from src.tools.fabrication.rib_outline import (
     Hole,
@@ -150,7 +151,8 @@ class Frame:
     @property
     def crutch_x(self) -> tuple[float, float]:
         end = self.stations[-1] + self.former_t_m + CRUTCH_TAIL_MARGIN_M
-        boom, start = self.layout.tail_boom, self.stations[0] + 2.0 * self.bulkhead_t_m
+        sheets = BLUNT_FIREWALL_SHEETS if self.layout.pod.has_blunt_nose else PLAIN_FIREWALL_SHEETS
+        boom, start = self.layout.tail_boom, self.stations[0] + sheets * self.bulkhead_t_m
         if self.layout.pod.has_blunt_nose:  # the cheeks lead past the camera (`nose_mount`)
             start = max([start, *(c.x_max + 0.5 * COMPONENT_GAP_M for c in self.components
                                   if c.name == PAYLOAD_NAME and not c.is_internal)])

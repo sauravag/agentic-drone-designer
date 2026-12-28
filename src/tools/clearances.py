@@ -7,6 +7,8 @@ old homes (`placed`, `components`, `tubes`, `formers`, `wing_retention`) still e
 from typing import Final
 
 COMPONENT_GAP_M: Final[float] = 0.01
+BLUNT_FIREWALL_SHEETS: Final[int] = 3  # a blunt nose's firewall (`nose_mount`; two bent 1.01 times their limit, Task 13p)
+PLAIN_FIREWALL_SHEETS: Final[int] = 2  # any other pod's (`fuselage_parts`)
 SHELL_FIT_FRACTION: Final[float] = 0.90  # usable share of the local section without a kit (frames, skin, wiring)
 
 # Kit wood

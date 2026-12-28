@@ -10,6 +10,7 @@ from types import MappingProxyType
 from typing import Final, Literal, Mapping, Optional
 
 from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.tools.clearances import BLUNT_FIREWALL_SHEETS
 from src.tools.main_leaf import LINEAR_SHARE, MainLeaf, main_leaf, mains_kg, wheel_m
 from src.tools.sizing.pod_shape import PodShape
 from src.units import G0
@@ -170,11 +171,17 @@ class GearInputs:
     z_cg_m: Optional[float] = None  # the packed centre of gravity's height; None: CG_HEIGHT_BASIS's stand-in
 
 
+def blunt_firewall_back_m(pod: PodShape) -> float:
+    """The back face of a blunt nose's firewall: BLUNT_FIREWALL_SHEETS sheets of the default bulkhead stock behind the
+    nose's length (`nose_mount`)."""
+    return pod.nose_length_m + BLUNT_FIREWALL_SHEETS * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m
+
+
 def nose_leg_x_m(pod: PodShape) -> float:
     """Where the nose wheel's leg stands."""
     if not pod.has_blunt_nose:
         return NOSE_GEAR_STATION * pod.length_m
-    return pod.nose_length_m + 2.0 * DEFAULT_FABRICATION.sheet_for("bulkhead").thickness_m + NOSE_LEG_BEHIND_M
+    return blunt_firewall_back_m(pod) + NOSE_LEG_BEHIND_M
 
 
 def _sprung_leg_height_m(inputs: GearInputs, x_main_m: float) -> float:

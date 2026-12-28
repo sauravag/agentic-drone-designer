@@ -465,7 +465,7 @@ def test_the_cheeks_bending_by_hand(case: str) -> None:
     it aft at the axle, 20 mm above the ground."""
     alone, slap = _slap_alone(case)
     cheek = solids_of(case)["NC-R"].bounding_box()
-    front = cheek.min.X + 0.006  # behind the firewall
+    front = cheek.min.X + 0.009  # behind the firewall (three sheets since Task 13p)
     x = front + (59.5 / 60.0) * (cheek.max.X - front)
     moment = slap.up_n * (x - alone.leg.x_m) + slap.along_n * abs(alone.leg.axle_z_m)
     modulus = 2.0 * 0.003 * 0.070**2 / 6.0 * (1.0 - (3.0 / 70.0) ** 3)  # both, less the notch
@@ -478,21 +478,22 @@ def test_the_cheeks_bending_by_hand(case: str) -> None:
 @pytest.mark.parametrize("case", CASES)
 def test_the_glue_of_the_cheeks_tabs_by_hand(case: str) -> None:
     """The wheel's aft push turns the firewall: each cheek pulls at one tab and pushes at the other, 40 mm apart. A tab
-    is 6 mm deep, 14 mm high and 3 mm thick and glued on three of its long sides."""
+    is 9 mm deep (the firewall's three sheets since Task 13p), 14 mm high and 3 mm thick and glued on three of its long
+    sides."""
     alone, slap = _slap_alone(case)
     pull = slap.along_n * abs(alone.leg.axle_z_m) / 2.0 / 0.040
-    ratio = 1.5 * pull / (0.006 * (0.014 + 2.0 * 0.003)) / min(S.epoxy_lap_shear_pa, 3.20e6)
+    ratio = 1.5 * pull / (0.009 * (0.014 + 2.0 * 0.003)) / min(S.epoxy_lap_shear_pa, 3.20e6)
     found = _found(case, alone, has_camera=False)["glue of the cheeks' tabs in the firewall"]
     assert found.ratio == pytest.approx(ratio)
 
 
 def test_the_firewalls_bending_by_hand() -> None:
     """Running in: the whole aircraft on the two sides of the motor's box, 17.5 mm beside the middle; the holes taken
-    off."""
+    off. Three sheets since Task 13p: 9 mm, at table 3-2's 9 mm board's 45.6 MPa."""
     loads = dataclasses.replace(_loads("g1"), wheel=(), leg=None)
     free, height = 2.0 * (0.0546 - 0.003), 0.109 - 0.022
     moment = 0.5 * loads.run_in_n * (0.5 * free - 0.0175)
-    ratio = 1.5 * 6.0 * moment / (height * 0.006**2) / 50.9e6
+    ratio = 1.5 * 6.0 * moment / (height * 0.009**2) / 45.6e6
     assert _found("g1", loads)["the firewall bent"].ratio == pytest.approx(ratio, rel=0.01)
 
 
@@ -526,7 +527,7 @@ def test_the_corner_blocks_that_hold_the_cheeks_square(case: str) -> None:
     p = packed(case)
     cheek = solids_of(case)["NC-R"].bounding_box()
     push = 4.0 * 9.80665 * p.part("payload").mass_kg
-    held = push / 2.0 * 0.5 * (cheek.max.X - cheek.min.X - 0.006)
+    held = push / 2.0 * 0.5 * (cheek.max.X - cheek.min.X - 0.009)  # behind the firewall's three sheets (Task 13p)
     stress = 6.0 * held / (0.061 * 0.012**2)
     check = _found(case, _loads(case))["glue of the cheeks' corner blocks to firewall and former"]
     assert check.ratio == pytest.approx(1.5 * stress / min(S.epoxy_lap_shear_pa, 3.20e6), rel=0.01)
@@ -667,6 +668,7 @@ def test_a_short_lap_says_the_pod_length_at_which_the_wing_s_former_would_give_i
     from types import SimpleNamespace
     pod = SimpleNamespace(length_m=0.6935)
     frame = SimpleNamespace(stations=(0.060, 0.2427, 0.2801), settings=S, crutch_x=(0.216, 0.5648), components=(),
+                            mount=SimpleNamespace(x_min_m=0.2427),
                             layout=SimpleNamespace(wing_station=0.30, pod=pod),
                             inner_section=lambda _x: SimpleNamespace(half_width_m=0.05))
     with pytest.raises(StationRefusal, match="reach only 27 mm past the camera") as refused:
@@ -674,6 +676,18 @@ def test_a_short_lap_says_the_pod_length_at_which_the_wing_s_former_would_give_i
     assert refused.value.grows == "length"
     assert refused.value.needed_m == pytest.approx(0.6935 + (0.040 - (0.2427 - 0.216)) / 0.30, abs=1e-12)
     assert copy.copy(refused.value).needed_m == refused.value.needed_m  # a kept refusal is raised afresh as a copy
+
+
+def test_the_cheeks_end_at_the_wing_box_s_foremost_sheet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 13p: a wing box whose fore former has extra sheets on its front face (`Mount.former_sheets`) stands first at
+    its foremost sheet, ahead of its station: cheeks drawn to the station ran through those sheets ("WM-R cannot get to
+    its place: NC-R is in the way"). They end at the foremost sheet, and the lap is measured to it."""
+    from types import SimpleNamespace
+    frame = SimpleNamespace(stations=(0.060, 0.262, 0.300), settings=S, crutch_x=(0.216, 0.56), components=(),
+                            mount=SimpleNamespace(x_min_m=0.259), bulkhead_t_m=0.003,
+                            layout=SimpleNamespace(wing_station=0.30, pod=SimpleNamespace(length_m=0.75)),
+                            inner_section=lambda _x: SimpleNamespace(half_width_m=0.05))
+    assert nose_mount.nose_places(frame).former_m == 0.259
 
 
 def test_a_camera_too_wide_for_its_hangers_says_the_pod_width_it_needs() -> None:
@@ -720,6 +734,24 @@ def test_the_cheeks_tabs_keep_clear_of_the_servo_shelf_s_tab() -> None:
     # the checks of the tabs read them off the cheek as cut
     spans = [z for span in nose_checks.tab_spans_m(cheek, at.firewall_m) for z in span]
     assert spans == pytest.approx([-0.027, foot - nose_mount.MIN_WEB_M, 0.013, 0.027], abs=1e-9)
+
+
+def test_a_blunt_nose_has_a_firewall_of_three_sheets_checked_as_a_9_mm_board() -> None:
+    """Task 13p: g1's firewall of two sheets bent 1.01 times its limit in the nose slapping down (the leg's block on its
+    back face). A third sheet: the firewall is 9 mm of birch plywood of 9 plies, checked with table 3-2's figure for
+    the 9 mm board of 7 plies, 45.6 MPa along the face grain (BIRCH_PLY_BENDING_9MM_PA_BASIS), against 50.9 for two
+    sheets. The cheeks', the box's and the shelf's tabs go through all three."""
+    from types import SimpleNamespace
+    from src.tools.fabrication import formers, wood_basis
+    assert nose_mount.FIREWALL_LABELS == ("FW-1a", "FW-1b", "FW-1c") == nose_mount.FIREWALL_LABELS[:formers.BLUNT_FIREWALL_SHEETS]
+    assert wood_basis.BIRCH_PLY_BENDING_9MM_PA == 45.6e6 and "9 mm and 7 plies" in wood_basis.BIRCH_PLY_BENDING_9MM_PA_BASIS
+    assert nose_checks.firewall_bending_pa(2) == wood_basis.BIRCH_PLY_BENDING_PA
+    assert nose_checks.firewall_bending_pa(3) == wood_basis.BIRCH_PLY_BENDING_9MM_PA
+    frame = SimpleNamespace(stations=(0.060, 0.272), settings=S, crutch_x=(0.216, 0.56), components=(),
+                            mount=SimpleNamespace(x_min_m=0.300),
+                            layout=SimpleNamespace(wing_station=0.30, pod=SimpleNamespace(length_m=0.74)),
+                            inner_section=lambda _x: SimpleNamespace(half_width_m=0.05), bulkhead_t_m=0.003)
+    assert nose_mount.nose_places(frame).firewall_m == pytest.approx((0.060, 0.069), abs=1e-12)
 
 
 @pytest.mark.parametrize("case", CASES)

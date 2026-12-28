@@ -37,7 +37,8 @@ from src.tools.fabrication.rib_outline import common, rect_face
 from src.tools.fabrication.side_plate_tabs import BENDING_FACTOR, PEAK_SHEAR, TabCheck
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.fabrication.wood_basis import (BALSA_CRUSH_PA, BALSA_ROLLING_SHEAR_PA, BIRCH_FLAT_CRUSH_PA,
-                                              BIRCH_PLY_BENDING_PA, BIRCH_PLY_PLANAR_SHEAR_PA)
+                                              BIRCH_PLY_BENDING_9MM_PA, BIRCH_PLY_BENDING_PA,
+                                              BIRCH_PLY_PLANAR_SHEAR_PA)
 from src.tools.fabrication.nose_extras import COWL_KG_M3, extras
 from src.tools.fabrication.nose_leg_words import leg_words
 from src.tools.gear import NOSE_COLLAR_M, nose_leg_x_m
@@ -49,7 +50,7 @@ SEPARATE_CASES_BASIS: Final[str] = (
     "source read pairs a landing's peak with full thrust, so the firewall is checked under each alone")
 CHEEKS: Final[int] = 2
 WALLS: Final[int] = 2  # the pod's sides
-# `BIRCH_PLY_BENDING_PA` is for two sheets glued, as the firewall is. The camera's plate is one 3 mm sheet: the same
+# `BIRCH_PLY_BENDING_PA` is for two sheets glued (the firewall has three: `firewall_bending_pa`). The camera's plate is one 3 mm sheet: the same
 # handbook has more, 65.9 MPa, for one board of 3 plies whose outer grain runs along the span, so the lower figure
 # stands.
 BIRCH_PLY_STIFFNESS_PA: Final[float] = 6.8e9
@@ -294,7 +295,14 @@ def _firewall_rows(at: NoseGeometry, loads: NoseLoads, plate_m: Optional[float])
         leg_pa = [(_strip_pa(at, _bearing_n(loads, load), BLOCK_WIDTH_M, 0.5 * height - 0.5 * holes), load)
                   for load in loads.wheel]
         rows += [(name, pa, load.case, load.up_n) for pa, load in leg_pa]  # alone: SEPARATE_CASES_BASIS
-    return [(what, pa / BIRCH_PLY_BENDING_PA, case, n) for what, pa, case, n in rows]
+    allowable = firewall_bending_pa(len(nose.FIREWALL_LABELS))
+    return [(what, pa / allowable, case, n) for what, pa, case, n in rows]
+
+
+def firewall_bending_pa(sheets: int) -> float:
+    """The bending strength of the firewall's 3 mm sheets glued into one panel: the board of table 3-2 at its
+    thickness or the next thicker one (`wood_basis`)."""
+    return {2: BIRCH_PLY_BENDING_PA, 3: BIRCH_PLY_BENDING_9MM_PA}[sheets]
 
 
 def _bearing_n(loads: NoseLoads, load: WheelLoad) -> float:

@@ -1,7 +1,8 @@
 """What stands in a flat pod's blunt nose (SI; frame convention: see `kit.py`): the plywood that holds a motor, the nose
 wheel's leg and the camera, and leads their loads into the pod past the camera, where no crutch and no former fits.
 
-- `FW-1a`, `FW-1b`: the firewall, two sheets glued face to face, as large as the pod inside its cover, where the nose
+- `FW-1a`, `FW-1b`, `FW-1c`: the firewall, three sheets glued face to face (two bent 1.01 times their limit on g1,
+  Task 13p), as large as the pod inside its cover, where the nose
   becomes full. It takes the motor's plate `MP-C` and the leg's blocks on its front face. A motor's wires and its
   cooling air pass through two holes beside the plate.
 - `NC-R`, `NC-L`: the cheeks, two plates on edge, flat against the pod's sides, from the firewall to the first former.
@@ -27,8 +28,9 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, SERVO_NAME
+from src.tools.gear import blunt_firewall_back_m
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
-from src.tools.clearances import COMPONENT_GAP_M, MIN_WEB_M
+from src.tools.clearances import BLUNT_FIREWALL_SHEETS, COMPONENT_GAP_M, MIN_WEB_M
 from src.tools.fabrication.formers import Frame, overlaps, plane_location, station_location
 from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.rib_outline import Hole, drill, rect_face, single_face
@@ -41,7 +43,7 @@ CHEEK_PREFIX: Final[str] = "NC-"
 STRIP_PREFIX: Final[str] = "NS-"
 CAMERA_PLATE: Final[str] = "CM-1"
 HANGER_PREFIXES: Final[tuple[str, str]] = ("CM-R", "CM-L")
-FIREWALL_LABELS: Final[tuple[str, str]] = ("FW-1a", "FW-1b")
+FIREWALL_LABELS: Final[tuple[str, ...]] = ("FW-1a", "FW-1b", "FW-1c")[:BLUNT_FIREWALL_SHEETS]
 FAMILY: Final[str] = "plate"
 BOX_LABELS: Final[tuple[str, str, str]] = ("MB-F", "MB-R", "MB-L")
 SHELF: Final[str] = "NV-1"
@@ -89,7 +91,8 @@ def camera_of(components: Sequence[PlacedComponent]) -> Optional[PlacedComponent
 
 
 def nose_places(frame: Frame) -> NosePlaces:
-    front, former = frame.stations[0], frame.stations[1]
+    # the first former, or the wing box's fore former's foremost sheet ahead of its station (`Mount.former_sheets`)
+    front, former = frame.stations[0], min(frame.stations[1], frame.mount.x_min_m)
     sheet = frame.settings.sheet_for(FAMILY).thickness_m
     outer = frame.inner_section(front).half_width_m
     start = frame.crutch_x[0]
@@ -98,7 +101,7 @@ def nose_places(frame: Frame) -> NosePlaces:
         raise StationRefusal(f"the nose's side plates reach only {lap_mm:.0f} mm past the camera to the first former "
                              f"and need {LEAST_LAP_M * MM_PER_M:.0f} mm", grows="length",
                              needed_m=_lap_length_m(frame, LEAST_LAP_M - (former - start)))
-    return NosePlaces((front, front + 2.0 * frame.bulkhead_t_m), former, start, (outer - sheet, outer),
+    return NosePlaces((front, front + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m), former, start, (outer - sheet, outer),
                       camera_of(frame.components))
 
 
@@ -134,7 +137,7 @@ def _flat(outline: bd.Face, label: str, foot_z_m: float) -> KitPart:
 def nose_former_m(layout: AircraftLayout, settings: FabricationSettings,
                   components: Sequence[PlacedComponent]) -> float:
     """Where the first former stands: a lap behind the camera, or behind the firewall without one."""
-    back = layout.pod.nose_length_m + 2.0 * settings.sheet_for("bulkhead").thickness_m
+    back = blunt_firewall_back_m(layout.pod)
     camera = camera_of(components)
     return max([back, *([camera.x_max + 0.5 * COMPONENT_GAP_M] if camera is not None else [])]) + FORMER_LAP_M
 
@@ -176,7 +179,7 @@ def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
                                                       for s in SIDES for z0, z1 in BOX_TABS_Z_M))
     body = rect_face(front + sheet, -half, wall, half)
     tabs = [rect_face(x0, z0, x1, z1) for z0, z1 in BOX_TABS_Z_M
-            for x0, x1 in ((front, front + sheet), (wall, wall + 2.0 * frame.bulkhead_t_m))]
+            for x0, x1 in ((front, front + sheet), (wall, wall + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m))]
     side = single_face(body.fuse(*tabs).clean(), "MB")
     return [KitPart(BOX_LABELS[0], FAMILY, single_face(plate, BOX_LABELS[0]), station_location(front)),
             *(_on_edge(side, f"MB-{name}", s, outer, sheet) for s, name in SIDES.items())]
@@ -186,7 +189,7 @@ def _servo_shelf(frame: Frame, servo: PlacedComponent) -> KitPart:
     wall, spare = frame.stations[0], SHELF_SPARE_M
     (x, y, _), (deep, wide, _) = servo.center_m, servo.size_m
     body = rect_face(wall - SHELF_AHEAD_M, SHELF_TABS_Y_M[0][0], wall, SHELF_TABS_Y_M[1][1])
-    tabs = [rect_face(wall, y0, wall + 2.0 * frame.bulkhead_t_m, y1) for y0, y1 in SHELF_TABS_Y_M]
+    tabs = [rect_face(wall, y0, wall + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m, y1) for y0, y1 in SHELF_TABS_Y_M]
     hole = rect_face(x - 0.5 * deep - spare, y - 0.5 * wide - spare, wall, y + 0.5 * wide + spare)
     return _flat(single_face(body.fuse(*tabs).clean().cut(hole), SHELF), SHELF, _shelf_foot_m(servo))
 
@@ -208,15 +211,15 @@ def cheek_tabs_z_m(frame: Frame, at: NosePlaces) -> tuple[Span, ...]:
     return kept
 
 
-def firewall(frame: Frame) -> tuple[KitPart, KitPart]:
+def firewall(frame: Frame) -> tuple[KitPart, ...]:
     at, t, name = nose_places(frame), frame.bulkhead_t_m, FIREWALL_LABELS
     slots = [rect_face(min(s * at.y_m[0], s * (at.y_m[1] + t)), z0, max(s * at.y_m[0], s * (at.y_m[1] + t)), z1)
              for s in SIDES for z0, z1 in cheek_tabs_z_m(frame, at)]
     more, holes = _firewall_cuts(frame)
     sheet = single_face(section_face(frame.inner_section(at.firewall_m[0])).cut(*slots, *more), name[0])
     sheet = drill(sheet, holes, name[0]) if holes else sheet
-    return (KitPart(name[0], "bulkhead", sheet, station_location(at.firewall_m[0])),
-            KitPart(name[1], "bulkhead", sheet, station_location(at.firewall_m[0] + t)))
+    return tuple(KitPart(label, "bulkhead", sheet, station_location(at.firewall_m[0] + k * t))
+                 for k, label in enumerate(name))
 
 
 def _cheek(frame: Frame, at: NosePlaces, side: int) -> KitPart:
