@@ -264,12 +264,20 @@ def main_leaf(lever_m: float, drop_m: float, mtow_kg: float, static_n: float, mo
                if (leaf := _leaf(strip, n, lever_m, drop_m, mtow_kg, static_n)).ratio <= 1.0]
     if not holding:
         return None
-    mounted = [leaf for leaf in holding if pod_width_m <= 0.0
-               or max(r for _, r, _, _ in mount_rows(leaf, mtow_kg, static_n, pod_width_m)) * ULTIMATE <= 1.0]
+    mounted = [leaf for leaf in holding if pod_width_m <= 0.0 or _mount_holds(leaf, mtow_kg, pod_width_m)]
     fits = [leaf for leaf in mounted if is_within_room(leaf, most_give_m)]
     if fits:
         return min(fits, key=lambda leaf: (round(sum(leaf_drag_m2(leaf, RANKING_PER_M)), 9), leaf.mass_kg))
     return min(mounted or holding, key=lambda leaf: leaf.give_m)
+
+
+def _mount_holds(leaf: MainLeaf, mtow_kg: float, pod_width_m: float) -> bool:
+    """Whether `mount_rows` all hold with the factor, checked at the deepest cross-beam only (Task 13n, exact): the
+    bending and glue rows fall as the beam deepens and the clamp and axle rows do not depend on it, so they all hold at
+    the depth `beam_high_m` finds exactly when they all hold at MOST_BEAM_SHEETS (where none does, `beam_high_m`
+    returns that depth itself). tests/test_closure_speed.py keeps the old rule as the reference."""
+    deepest = MOST_BEAM_SHEETS * DEFAULT_FABRICATION.sheet_for("plate").thickness_m
+    return max(r for _, r, _, _ in _beam_rows(leaf, mtow_kg, pod_width_m, deepest)) * ULTIMATE <= 1.0
 
 
 def mount_rows(leaf: MainLeaf, mtow_kg: float, static_n: float,

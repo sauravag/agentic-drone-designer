@@ -192,3 +192,55 @@ def test_a_first_pass_sizing_is_reused_within_one_closure_as_a_fresh_copy(monkey
     closure._sized(inputs, None)
     assert len(calls) == 3  # outside a closure nothing is kept
 
+
+# ------------------------------------------------------------------ step 3: the main legs' mount at the deepest beam
+
+
+def _old_main_leaf(lever_m, drop_m, mtow_kg, static_n, most_give_m, pod_width_m=0.0):  # type: ignore[no-untyped-def]
+    """The reference: main_leaf as it was before Task 13n (the mount checked at the depth `beam_high_m` finds)."""
+    from src.tools import main_leaf as ml
+
+    holding = [leaf for strip in range(len(ml.STRIPS_M)) for n in range(1, ml.MOST_STRIPS + 1)
+               if (leaf := ml._leaf(strip, n, lever_m, drop_m, mtow_kg, static_n)).ratio <= 1.0]
+    if not holding:
+        return None
+    mounted = [leaf for leaf in holding if pod_width_m <= 0.0
+               or max(r for _, r, _, _ in ml.mount_rows(leaf, mtow_kg, static_n, pod_width_m)) * ml.ULTIMATE <= 1.0]
+    fits = [leaf for leaf in mounted if ml.is_within_room(leaf, most_give_m)]
+    if fits:
+        return min(fits, key=lambda leaf: (round(sum(ml.leaf_drag_m2(leaf, ml.RANKING_PER_M)), 9), leaf.mass_kg))
+    return min(mounted or holding, key=lambda leaf: leaf.give_m)
+
+
+def test_the_main_leaf_with_the_mount_checked_at_the_deepest_beam_is_the_old_one() -> None:
+    import itertools
+
+    from src.tools import main_leaf as ml
+    from src.units import G0
+
+    ml.main_leaf.cache_clear()
+    checked = 0
+    for lever, drop, mtow, give, pod in itertools.product((0.06, 0.12, 0.2), (0.05, 0.1, 0.18), (2.0, 4.0, 9.0, 18.0),
+                                                           (0.01, 0.03), (0.0, 0.06, 0.12, 0.3)):
+        static = 0.45 * mtow * G0
+        assert ml.main_leaf(lever, drop, mtow, static, give, pod) == _old_main_leaf(lever, drop, mtow, static, give,
+                                                                                     pod)
+        checked += 1
+    assert checked == 288
+
+
+def test_the_mount_holds_at_the_deepest_beam_exactly_when_it_holds_at_the_found_depth() -> None:
+    import itertools
+
+    from src.tools import main_leaf as ml
+    from src.units import G0
+
+    verdicts = []
+    for lever, drop, mtow, pod in itertools.product((0.06, 0.12, 0.2), (0.05, 0.18), (2.0, 9.0, 18.0), (0.06, 0.3)):
+        static = 0.45 * mtow * G0
+        for strip, n in itertools.product(range(len(ml.STRIPS_M)), range(1, ml.MOST_STRIPS + 1)):
+            leaf = ml._leaf(strip, n, lever, drop, mtow, static)
+            old = max(r for _, r, _, _ in ml.mount_rows(leaf, mtow, static, pod)) * ml.ULTIMATE <= 1.0
+            assert ml._mount_holds(leaf, mtow, pod) == old
+            verdicts.append(old)
+    assert any(verdicts) and not all(verdicts)
