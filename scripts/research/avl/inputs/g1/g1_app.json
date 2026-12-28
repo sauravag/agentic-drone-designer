@@ -1,0 +1,271 @@
+{
+  "case": "g1",
+  "layout_name": "pod_boom_tractor",
+  "launch": "runway",
+  "source": "tests/data/flight_control/g1 (fixture) + app code at this commit",
+  "wing_station": 0.3499948799403527,
+  "vspaero_x_ref_m": 0.3209459509136993,
+  "x_ac_wing_m": 0.3209459509136994,
+  "wing": {
+    "x_le_root_m": 0.2831085723431924,
+    "z_root_m": 0.03826069286516302,
+    "semi_span_m": 0.8756650469174462,
+    "root_chord_m": 0.19459223264832134,
+    "tip_chord_m": 0.09729611632416067,
+    "dihedral_deg": 3.0,
+    "sweep_deg": 0.0,
+    "is_symmetric": true,
+    "area_m2": 0.2555964247976444,
+    "mac_m": 0.1513495142820277,
+    "x_ac_m": 0.3209459509136994
+  },
+  "wing_airfoil": "sd7037",
+  "wing_airfoil_tc": 0.0921024869874409,
+  "wing_airfoil_dat": "sd7037.dat",
+  "root_thickness_scale": 1.0,
+  "tails": [
+    {
+      "name": "htail",
+      "control": "elevator",
+      "is_vertical": false,
+      "true_dihedral_deg": 0.0,
+      "x_le_root_m": 0.7812670992818435,
+      "z_root_m": 0.0,
+      "semi_span_m": 0.19603539054644573,
+      "root_chord_m": 0.12252211909152859,
+      "tip_chord_m": 0.07351327145491715,
+      "dihedral_deg": 0.0,
+      "sweep_deg": 0.0,
+      "is_symmetric": true,
+      "area_m2": 0.03842987434669751,
+      "mac_m": 0.10005973059141501,
+      "x_ac_m": 0.8062820319296972
+    },
+    {
+      "name": "vtail",
+      "control": "rudder",
+      "is_vertical": true,
+      "true_dihedral_deg": 90.0,
+      "x_le_root_m": 0.7662581396931312,
+      "z_root_m": 0.0,
+      "semi_span_m": 0.2352424686557349,
+      "root_chord_m": 0.19603539054644575,
+      "tip_chord_m": 0.11762123432786745,
+      "dihedral_deg": 0.0,
+      "sweep_deg": 0.0,
+      "is_symmetric": false,
+      "area_m2": 0.03689267937282961,
+      "mac_m": 0.160095568946264,
+      "x_ac_m": 0.8062820319296972
+    }
+  ],
+  "tail_airfoil": "naca0010",
+  "tail_airfoil_tc": 0.10000836400620322,
+  "tail_airfoil_dat": "naca0010.dat",
+  "controls": {
+    "aileron_eta": [
+      0.55,
+      0.95
+    ],
+    "aileron_chord_fraction": 0.25,
+    "tail_eta": [
+      0.05,
+      0.95
+    ],
+    "tail_chord_fraction": 0.35
+  },
+  "pod": {
+    "length_m": 0.8088934683599963,
+    "width_m": 0.15304277146065207,
+    "height_m": 0.15304277146065207,
+    "is_round": true
+  },
+  "booms": [
+    {
+      "x_start_m": 0.7280041215239967,
+      "length_m": 0.23428940871558024,
+      "diameter_m": 0.03826069286516302,
+      "z_m": 0.0
+    }
+  ],
+  "propeller": {
+    "x_m": 0.0,
+    "z_m": 0.0,
+    "is_pusher": false,
+    "diameter_m": 0.2032
+  },
+  "mass": {
+    "mass_kg": 3.203017925629907,
+    "x_cg_m": 0.3238038896801715,
+    "ixx": 0.057698661191561876,
+    "iyy": 0.13497763445986863,
+    "izz": 0.18096855808887835,
+    "ixz": 0.0020514893169580445,
+    "mtow_sized_kg": 3.1811629593545825
+  },
+  "speeds": {
+    "v_cruise_ms": 18.0,
+    "v_stall_ms": 12.999999995365975,
+    "v_loiter_ms": 16.748154155398602,
+    "cl_max": 1.1791235672552007,
+    "rho": 1.2249991558877558,
+    "re_cruise": 186503.36830003315,
+    "re_stall": 134696.87705756497
+  },
+  "app_static": {
+    "static_margin": 0.11253619516276656,
+    "band": {
+      "minimum": 0.08,
+      "maximum": 0.14,
+      "target": 0.11
+    },
+    "x_np_m": 0.3408361881572037,
+    "fuselage_cm_alpha_per_rad": 0.4688872732971745,
+    "fuselage_cn_beta_per_rad": -0.025928576303297677,
+    "helmbold_wing": 5.322656475042119,
+    "airfoil_cm0_cruise": -0.07326618625529127,
+    "airfoil_zero_lift_deg_cruise": -2.791929285392273,
+    "wing_stall_deg": 10.546185517215239
+  },
+  "tail_trim": {
+    "wing_deg": 3.880558114529929,
+    "nose_down_deg": 2.5223235924791654,
+    "tail_share": -0.007842234212187053,
+    "panel_deg": [
+      2.5223235924791654
+    ]
+  },
+  "vspaero": {
+    "cl0": 0.2806064524533333,
+    "cl_alpha_per_rad": 5.782172772146539,
+    "cd0": 0.025857614908878356,
+    "ld_cruise": 15.648550156506497,
+    "induced_drag_factor": 0.03694776935432183,
+    "cm_alpha_per_rad": -0.7598887169642065,
+    "cn_beta_per_rad": 0.06377853997285592,
+    "cl_beta_per_rad": -0.03890595780848152,
+    "cl_delta_a_per_rad": 0.2682150397210674,
+    "cm_delta_e_per_rad": -1.1862105600672799,
+    "cn_delta_r_per_rad": -0.06252755766013746,
+    "x_np_m": 0.3408361881572037,
+    "control_surfaces": [
+      {
+        "name": "aileron",
+        "cl_per_rad": 0.0038268842411067036,
+        "cl_roll_per_rad": 0.2682150397210674,
+        "cm_per_rad": -0.004296799982828893,
+        "cn_per_rad": -0.006409447912030036
+      },
+      {
+        "name": "elevator",
+        "cl_per_rad": 0.39612539320589263,
+        "cl_roll_per_rad": -4.7514816992404004e-07,
+        "cm_per_rad": -1.1862105600672799,
+        "cn_per_rad": 8.124541534955073e-08
+      },
+      {
+        "name": "rudder",
+        "cl_per_rad": 0.0005577099214302939,
+        "cl_roll_per_rad": 0.0014786497315913802,
+        "cm_per_rad": -0.006070279030672213,
+        "cn_per_rad": -0.06252755766013746
+      }
+    ]
+  },
+  "flight_model": {
+    "aero": {
+      "cl0": 0.2806064524533333,
+      "cl_alpha": 5.782172772146539,
+      "cl_max": 1.1791235672552007,
+      "cl_q": 3.4948998697058395,
+      "cd0": 0.025857614908878356,
+      "k_induced": 0.03757124573443085,
+      "cl_delta_e": 0.35670235065456496,
+      "cm0": 0.038111012403922555,
+      "cm_alpha": -0.6507037235511178,
+      "cm_q": -12.784484982049696,
+      "cm_delta_e": -1.1862105600672799,
+      "cy_beta": -0.37453458448773363,
+      "cl_beta": -0.03890595780848152,
+      "cl_p": -0.8030795516870194,
+      "cl_r": 0.1548155124676716,
+      "cl_delta_a": 0.2682150397210674,
+      "cn_beta": 0.06377853997285592,
+      "cn_p": -0.0774077562338358,
+      "cn_r": -0.0639913153774853,
+      "cn_delta_r": -0.06252755766013746,
+      "cn_delta_a": -0.033219079060763164
+    },
+    "channels": [
+      {
+        "surface": "aileron",
+        "max_deflection_deg": 20.0,
+        "cl": 0.0,
+        "cl_roll": 0.2682150397210674,
+        "cm": 0.0,
+        "cn": -0.033219079060763164
+      },
+      {
+        "surface": "elevator",
+        "max_deflection_deg": 20.0,
+        "cl": 0.35670235065456496,
+        "cl_roll": 0.0,
+        "cm": -1.1862105600672799,
+        "cn": 0.0
+      },
+      {
+        "surface": "rudder",
+        "max_deflection_deg": 25.0,
+        "cl": 0.0,
+        "cl_roll": 0.0,
+        "cm": 0.0,
+        "cn": -0.06252755766013746
+      }
+    ],
+    "rho_kgm3": 1.2249991558877558,
+    "v_cruise_ms": 18.0,
+    "v_stall_ms": 12.999999995365975,
+    "wing_area_m2": 0.2555964247976444,
+    "wingspan_m": 1.7513300938348924,
+    "mean_chord_m": 0.14594417448624103,
+    "tail_arm_m": 0.4853360810159978,
+    "mass_kg": 3.203017925629907
+  },
+  "ardupilot": {
+    "RLL2SRV_TCONST": 0.35,
+    "PTCH2SRV_TCONST": 0.35,
+    "RLL_RATE_FF": 0.32773548699850336,
+    "RLL_RATE_P": 0.16386774349925168,
+    "RLL_RATE_I": 0.46819355285500475,
+    "RLL_RATE_D": 0.004086512220110669,
+    "PTCH_RATE_FF": 0.3409349288431178,
+    "PTCH_RATE_P": 0.08523373221077946,
+    "PTCH_RATE_I": 0.405874915289426,
+    "PTCH_RATE_D": 0.004261686610538973
+  },
+  "resize": {
+    "seconds": 3.1644373750314116,
+    "fixture": {
+      "mtow_kg": 3.1811629593545825,
+      "wing_area_m2": 0.2555964247976444,
+      "wingspan_m": 1.7513300938348924,
+      "tail_arm_m": 0.4853360810159978,
+      "horizontal_tail_area_m2": 0.03842987434669751,
+      "vertical_tail_area_m2": 0.03689267937282961,
+      "v_stall_ms": 12.999999995365975,
+      "cl_max": 1.1791235672552007,
+      "airfoil": "sd7037"
+    },
+    "this_commit": {
+      "mtow_kg": 4.134063428258028,
+      "wing_area_m2": 0.3316541971544772,
+      "wingspan_m": 1.994956231563421,
+      "tail_arm_m": 0.6649854105211404,
+      "horizontal_tail_area_m2": 0.04145677464430965,
+      "vertical_tail_area_m2": 0.03979850365853726,
+      "v_stall_ms": 12.999999994916097,
+      "cl_max": 1.1809181987295614,
+      "airfoil": "sd7037"
+    }
+  }
+}

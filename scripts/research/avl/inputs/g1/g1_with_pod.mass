@@ -1,0 +1,8 @@
+# g1: the app's as-built mass, CG and inertias
+Lunit = 1.0 m
+Munit = 1.0 kg
+Tunit = 1.0 s
+g = 9.80665
+rho = 1.224999
+#  mass x y z Ixx Iyy Izz Ixy Ixz Iyz
+3.203018 0.323804 0.0 0.000000 0.057699 0.134978 0.180969 0.0 0.002051 0.0
