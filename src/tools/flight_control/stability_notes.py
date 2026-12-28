@@ -20,6 +20,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import Final, Optional
 
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.avl import AvlPoint, AvlResult
 from src.schemas.components import SelectedBOM
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, RollSensitivity, SizingOutput
@@ -148,28 +149,29 @@ def with_thrust_slope(airframe: LinearAirframe, propulsor: Propulsor) -> LinearA
                                                                          airframe.speed))
 
 
-def point_airframes(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts,
-                    bom: SelectedBOM) -> tuple[LinearAirframe, ...]:
-    """The linear airframes at cruise and at 1.1 V_S, with the cruise propulsor's thrust slope; empty without AVL."""
+def point_airframes(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts, bom: SelectedBOM,
+                    assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS) -> tuple[LinearAirframe, ...]:
+    """The linear airframes at cruise and at 1.1 V_S, with the cruise propulsor's thrust slope (the run's pusher
+    installation factor, `assumptions`); empty without AVL."""
     if cad.avl is None:
         return ()
     rho, _ = air_properties(FLIGHT_MODEL_ALTITUDE_M)
     cruise = cad.avl.point("cruise")
     cl = cruise_lift_coefficient(cad.as_built_mass_kg, rho, cruise.speed_ms, sizing.wing_area_m2)
     coefficients = aero_coefficients(sizing, aero, cad, cl)
-    propulsor = cruise_propulsor(sizing, bom)
+    propulsor = cruise_propulsor(sizing, bom, assumptions.pusher_efficiency_factor)
     return tuple(with_thrust_slope(linear_airframe(cad, cad.avl, coefficients, p, sizing, aero, rho), propulsor)
                  for p in (cruise, cad.avl.point("near_stall")))
 
 
-def point_motions(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts,
-                  bom: SelectedBOM) -> tuple[PointMotions, ...]:
+def point_motions(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts, bom: SelectedBOM,
+                  assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS) -> tuple[PointMotions, ...]:
     """The natural motions at cruise and at 1.1 V_S; empty without AVL."""
     if cad.avl is None:
         return ()
     points = (cad.avl.point("cruise"), cad.avl.point("near_stall"))
     return tuple(PointMotions(p, CATEGORY[p.name], natural_motions(a))
-                 for p, a in zip(points, point_airframes(sizing, aero, cad, bom)))
+                 for p, a in zip(points, point_airframes(sizing, aero, cad, bom, assumptions)))
 
 
 def _oscillation(name: str, mode: Mode, level: str) -> str:
@@ -191,10 +193,10 @@ def motions_line(pm: PointMotions) -> str:
     return f"At {POINT_TITLE[pm.point.name]} ({pm.point.speed_ms:.1f} m/s, Category {cat}): " + "; ".join(parts) + "."
 
 
-def natural_motions_note(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts,
-                         bom: SelectedBOM) -> Optional[str]:
+def natural_motions_note(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts, bom: SelectedBOM,
+                         assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS) -> Optional[str]:
     """The natural-motions note, or None without AVL."""
-    motions = point_motions(sizing, aero, cad, bom)
+    motions = point_motions(sizing, aero, cad, bom, assumptions)
     if not motions:
         return None
     head = ("Natural motions in level powered flight (the AVL study's linear model on the flight model's derivatives, "

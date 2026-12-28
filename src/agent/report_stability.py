@@ -3,6 +3,7 @@ travel and natural-motions notes, and the roll gain sensitivity. Plain markdown;
 
 from typing import Final, Optional
 
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.stability import cruise_lift_coefficient
@@ -14,6 +15,9 @@ from src.tools.flight_control.stability_notes import (MIL_BASIS, natural_motions
 from src.tools.sizing.aero_model import air_properties
 
 SECTION_STABILITY: Final[str] = "Stability and control (flight model)"
+NO_MOTIONS_WITHOUT_BOM: Final[str] = (
+    "None worked out: this report has no parts list, and the natural motions need its cruise propeller for the slope "
+    "of the thrust with speed")
 DERIVATIVE_NAMES: Final[dict[str, str]] = {
     "cl_alpha": "CLα", "cm_alpha": "Cmα", "cl_q": "CLq", "cm_q": "Cmq", "cy_beta": "CYβ", "cl_beta": "Clβ",
     "cn_beta": "Cnβ", "cl_p": "Clp", "cl_r": "Clr", "cn_p": "Cnp", "cn_r": "Cnr", "cy_p": "CYp", "cy_r": "CYr",
@@ -42,8 +46,8 @@ def _table(rows: list[dict[str, str]]) -> str:
 
 
 def stability_section(sizing: Optional[SizingOutput], aero: Optional[AeroStabilityOutput], cad: Optional[CADArtifacts],
-                      fcs: Optional[FCSArtifacts], cruise_speed_ms: float,
-                      bom: Optional[SelectedBOM]) -> list[str]:
+                      fcs: Optional[FCSArtifacts], cruise_speed_ms: float, bom: Optional[SelectedBOM],
+                      assumptions: DesignAssumptions = DEFAULT_ASSUMPTIONS) -> list[str]:
     if sizing is None or aero is None or cad is None:
         return []
     coefficients = model_coefficients(sizing, aero, cad, cruise_speed_ms)
@@ -58,8 +62,10 @@ def stability_section(sizing: Optional[SizingOutput], aero: Optional[AeroStabili
     s += [_table(derivative_rows(coefficients)), f"{CL_DELTA_A_BASIS}.\n", f"{CN_DELTA_A_BASIS}.\n",
           f"{REFERENCE_CHORD_BASIS}.\n"]
     if cad.avl is not None:
-        s += ["### Trim travel\n", trim_travel_note(cad.avl) + "\n", "### Natural motions\n",
-              ("" if bom is None else natural_motions_note(sizing, aero, cad, bom) or "") + "\n", f"Levels: {MIL_BASIS}.\n"]
+        motions = (NO_MOTIONS_WITHOUT_BOM + "." if bom is None
+                   else natural_motions_note(sizing, aero, cad, bom, assumptions) or "")
+        s += ["### Trim travel\n", trim_travel_note(cad.avl) + "\n", "### Natural motions\n", motions + "\n",
+              f"Levels: {MIL_BASIS}.\n"]
     if fcs is not None and fcs.roll_sensitivity is not None:
         lines = roll_sensitivity_lines(fcs.roll_sensitivity)
         s += ["### Roll gain sensitivity\n", "\n".join(f"- {line}" for line in lines)

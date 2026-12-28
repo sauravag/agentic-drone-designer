@@ -228,3 +228,26 @@ def test_the_report_puts_the_cg_height_above_the_pod_axis() -> None:
     req, sizing, bom, aero, cad = with_avl("g1")
     text = "".join(stability_section(sizing, aero, cad, None, req.cruise_speed_ms, bom))
     assert "mm above the pod axis" in text and "mm on the pod axis" not in text
+
+
+# ------------------------------------------------------------------ Task 13p: the two minors of the round's review
+
+
+def test_a_report_without_a_parts_list_says_why_it_has_no_natural_motions() -> None:
+    from src.agent.report_stability import NO_MOTIONS_WITHOUT_BOM, stability_section
+
+    req, sizing, bom, aero, cad = with_avl("g1_epp_hand")
+    text = "".join(stability_section(sizing, aero, cad, None, req.cruise_speed_ms, None))
+    assert f"### Natural motions\n{NO_MOTIONS_WITHOUT_BOM}" in text and "propeller" in NO_MOTIONS_WITHOUT_BOM
+
+
+def test_the_natural_motions_take_the_run_s_pusher_installation_factor() -> None:
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+    from src.tools.flight_control.stability_notes import point_airframes
+
+    req, sizing, bom, aero, cad = with_avl("g1_epp_hand")  # a pusher: the factor applies
+    plain = point_airframes(sizing, aero, cad, bom, DEFAULT_ASSUMPTIONS)
+    lower = DEFAULT_ASSUMPTIONS.model_copy(
+        update={"pusher_efficiency_factor": 0.8 * DEFAULT_ASSUMPTIONS.pusher_efficiency_factor})
+    changed = point_airframes(sizing, aero, cad, bom, lower)
+    assert plain[0].thrust_slope_n_per_ms != changed[0].thrust_slope_n_per_ms
