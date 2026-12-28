@@ -41,7 +41,7 @@ from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_
                                        size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
-from src.schemas.kit_readiness import NOT_READY_LABEL, kit_fault
+from src.schemas.kit_readiness import NOT_READY_LABEL, kit_fault, trim_fault
 from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, UNVERIFIED_BOND_WARNING
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
@@ -52,6 +52,7 @@ from src.tools.database.seed_data import DEFAULT_DB_PATH, ensure_catalog
 from src.tools.sizing.genset_mass import is_estimate_genset
 from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
+from src.tools.flight_control.stability_notes import roll_cross_check_warning
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M,
                                               SitlValidationError, sitl_available)
@@ -222,6 +223,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                      f"{MAX_TRANSITION_ALT_LOSS_M:g} m).")
     if aero is not None:
         notes.extend(_ld_notes(sizing, aero))
+    if fcs is not None and fcs.roll_cross_check is not None and not fcs.roll_cross_check.passed:
+        notes.append(roll_cross_check_warning(fcs.roll_cross_check))
     if cad is not None:
         agreement = as_built_agreement(sizing, cad, req, bom)
         if agreement.warning or (agreement.blocks and show_blocking):  # the pipeline has no critic to show it
@@ -241,6 +244,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
         fault = kit_fault(cad)
         if fault is not None:
             notes.append(f"{NOT_READY_LABEL}: {fault}.")
+        elif trim_fault(cad) is not None:  # Task 13m: a design without a kit is told too
+            notes.append(f"{trim_fault(cad)}.")
         if _spar_insert_warns(cad.spar_insert_note):
             notes.append(f"{SPAR_INSERT_WARNING_PREFIX}{cad.spar_insert_note}")
         if cad.cad_rerun_flag:
