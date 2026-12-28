@@ -213,3 +213,13 @@ def test_saved_bom_json_without_a_total_loads_back() -> None:
     assert SelectedBOM.model_validate_json(bom.model_dump_json()) == bom
 
 
+def test_a_bom_whose_written_total_disagrees_with_its_parts_is_refused() -> None:
+    """A freshly built BOM written out with its computed total reads back; one whose total was changed is refused
+    (live validation, components.SelectedBOM; rewritten on a built BOM when the saved records were deleted)."""
+    data = json.loads(SelectedBOM.model_validate_json(SAVED_G1_BOM.read_text()).model_dump_json())
+    assert SelectedBOM.model_validate(data).total_hardware_mass_kg == data["total_hardware_mass_kg"]
+    data["total_hardware_mass_kg"] += 0.1
+    with pytest.raises(ValidationError, match="total_hardware_mass_kg"):
+        SelectedBOM.model_validate(data)
+
+
