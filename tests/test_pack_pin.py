@@ -209,3 +209,53 @@ def test_a_pin_whose_pass_gains_a_string_is_raised_and_never_comes_back_down(
     assert all(pin == (CELL, 4, 9) for pin in pins[raised:])
     assert closed.pack_pin == (CELL, 4, 9) and closed.bom.battery.name == nine.name
     assert closed.sizing.structure_source == "kit"
+
+
+# ------------------------------------------------------------------ Task 13r: a raised pin re-pins a lighter pack
+
+
+def _pack(cell_name: str, series: int, parallel: int):  # type: ignore[no-untyped-def]
+    from src.tools.database.packs import pack_of
+    cell = next(c for c in class_cells(cell_name, A) if c.name == cell_name)
+    return pack_of(cell, series, parallel, A)
+
+
+# g1 at Task 13r (item 1's CG): its closure's packs took turns between Molicel M35A 6S4P (1.268 kg) and Samsung 50E
+# 6S3P (1.377 kg); M35A 6S4P was pinned, and its pinned pass drew about 280 Wh, where M35A needs a fifth string
+# (6S5P, 1.584 kg) and Samsung 6S3P still holds.
+G1_RAISED_DRAW = PackDraw(segments=((95.0, 224.0 * 3600.0),), reserve=0.2, peak_power_w=264.0)
+M35A, SAMSUNG = "Molicel INR-18650-M35A", "Samsung INR21700-50E"
+
+
+def test_g1s_raised_pin_goes_to_the_lighter_pack_of_its_cycle_that_holds() -> None:
+    from src.tools.as_built.pack_pin import repin
+    # Arrange
+    cycle = (_pack(M35A, 6, 4), _pack(SAMSUNG, 6, 3))
+    raised = (M35A, 6, 5)
+    # Act
+    found = repin(raised, G1_RAISED_DRAW, cycle, frozenset({cycle[0].name}))
+    # Assert
+    assert found is not None and found.name == f"{SAMSUNG} 6S3P"
+
+
+def test_no_re_pin_when_no_other_pack_holds_or_is_lighter() -> None:
+    from src.tools.as_built.pack_pin import repin
+    cycle = (_pack(M35A, 6, 4), _pack(SAMSUNG, 6, 3))
+    assert repin((M35A, 6, 5), G1_RAISED_DRAW, cycle, frozenset({p.name for p in cycle})) is None  # all tried
+    assert repin((SAMSUNG, 6, 2), G1_RAISED_DRAW, cycle, frozenset({cycle[1].name})) is None  # raised is lighter
+
+
+def test_re_pins_of_a_three_pack_cycle_never_reopen_and_end() -> None:
+    """Each re-pin takes a pack not tried before, so a cycle of n packs re-pins at most n - 1 times."""
+    from src.tools.as_built.pack_pin import repin
+    # Arrange: three packs; every one holds a light draw, and the raised pack is heavier than all of them
+    cycle = (_pack(M35A, 6, 4), _pack(SAMSUNG, 6, 3), _pack("Molicel INR-21700-P50B", 6, 3))
+    light = PackDraw(segments=((95.0, 150.0 * 3600.0),), reserve=0.2, peak_power_w=264.0)
+    tried, chain = frozenset({cycle[0].name}), []
+    # Act
+    while (found := repin((M35A, 6, 6), light, cycle, tried)) is not None:
+        chain.append(found.name)
+        tried = tried | {found.name}
+    # Assert: the lightest untried first, each once, then none
+    assert len(chain) == len(set(chain)) == 2 and set(chain) | {cycle[0].name} == {p.name for p in cycle}
+    assert [p.mass_kg for p in cycle if p.name == chain[0]][0] <= [p.mass_kg for p in cycle if p.name == chain[1]][0]

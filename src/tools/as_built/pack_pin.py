@@ -9,6 +9,7 @@ from src.schemas.components import Battery
 from src.schemas.pack_draw import PackDraw
 from src.schemas.state import SizingOutput
 from src.tools.database.packs import PackPin, delivers
+from src.tools.database.pack_rules import pack_mass_kg
 from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.pod_record import sized_pod
 from src.units import WH_TO_J
@@ -76,6 +77,37 @@ def raised_pin(pin: Optional[PackPin], state: ClosureState) -> Optional[PackPin]
     cell, series, parallel = pin
     is_more = pack.cell_name == cell and pack.series == series and pack.parallel > parallel
     return (cell, series, pack.parallel) if is_more else None
+
+
+def repin(raised: PackPin, draw: PackDraw, cycle_packs: Sequence[Battery], tried: frozenset[str]) -> Optional[Battery]:
+    """Task 13r: a pinned pass needed a string more (`raised`, the pin with its strings raised) at `draw`. The lightest
+    pack of the cycle not pinned before (`tried`) that holds that draw on its own cell (`_holds`) and is lighter than the
+    raised pack is pinned instead; None when there is none (the pin is then raised). Each re-pin takes a pack not tried
+    before, so a cycle of n packs re-pins at most n - 1 times and never reopens (g1 at Task 13r: M35A 6S4P pinned, its
+    pass needed 6S5P, 1.584 kg, where Samsung 50E 6S3P, 1.377 kg, of the same cycle held)."""
+    cell_name, series, parallel = raised
+    cell = next(c for c in catalog_rows("cells") if c.name == cell_name)
+    raised_kg: float = pack_mass_kg(cell, series * parallel)
+    lighter = [pack for pack in cycle_packs
+               if pack.name not in tried and pack.mass_kg < raised_kg and _holds(pack, draw)]
+    return min(lighter, key=lambda b: (b.mass_kg, b.name)) if lighter else None
+
+
+def repinned(raised: PackPin, state: ClosureState, cycle: Sequence[ClosureState], tried: frozenset[str]
+             ) -> Optional[tuple[ClosureState, PackPin, str]]:
+    """`repin` for the closure: the pass of `cycle` that had the pack (a ready kit first), the new pin and the note; None
+    when the pin is to be raised instead."""
+    packs = {s.bom.battery.name: s.bom.battery for s in cycle if s.bom.battery is not None}
+    pack = repin(raised, _draw_of(state.sizing), list(packs.values()), tried)
+    if pack is None:
+        return None
+    heavy = min((s for s in cycle if s.bom.battery is not None and s.bom.battery.name == pack.name),
+                key=lambda s: (s.next_built is None, s.refusal is not None))
+    cell, series, parallel = raised
+    note = (f"re-pinned {pack.name} ({pack.mass_kg:.3f} kg) of the same cycle, which holds the "
+            f"{_draw_of(state.sizing).delivered_wh:.0f} Wh a pinned pass needed, where the pin would have gained a "
+            f"string ({cell} {series}S{parallel}P)")
+    return heavy, (pack.cell_name, pack.series, pack.parallel), note
 
 
 def _alternates(cycle: Sequence[ClosureState]) -> str:
