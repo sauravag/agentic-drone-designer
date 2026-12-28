@@ -252,3 +252,22 @@ def test_g1_epp_hand_with_the_switch_on_closes_as_built() -> None:
         seed_data.seed_database(db)
         closed = size_as_built(CASES["g1_epp_hand"], dict(DESIGN_KNOBS["g1_epp_hand"]), allow, DEFAULT_FABRICATION, db)
     assert closed.sizing.mtow_kg > 0.0
+
+
+def test_packs_of_one_mass_are_a_tie_broken_by_the_cells_name() -> None:
+    """Task 13p ruling: EVE INR21700/50E and Molicel INR-21700-P50B are 71 g and 5.0 Ah each, so their 6S3P packs
+    weigh the same; packs within PACK_TIE_KG of the lightest are a tie, broken by the cell's name (the catalogue's
+    alphabetical order), never by the order the cells come in."""
+    from types import SimpleNamespace
+    from unittest import mock
+
+    from src.tools.database import packs
+    cells = [SimpleNamespace(name=n) for n in ("Molicel INR-21700-P50B", "EVE INR21700/50E", "Samsung INR21700-50E")]
+    masses = {"Molicel INR-21700-P50B": 1.406, "EVE INR21700/50E": 1.406 + 0.5 * packs.PACK_TIE_KG,
+              "Samsung INR21700-50E": 1.5}
+    with mock.patch.object(packs, "build_pack", lambda cell, *_: SimpleNamespace(mass_kg=masses[cell.name])):
+        for order in (cells, cells[::-1]):
+            assert packs.lightest_pack(order, 6, None, None)[0].name == "EVE INR21700/50E"  # type: ignore[arg-type]
+        masses["EVE INR21700/50E"] = 1.406 + 2.0 * packs.PACK_TIE_KG
+        assert packs.lightest_pack(cells, 6, None, None)[0].name == "Molicel INR-21700-P50B"  # type: ignore[arg-type]
+    assert "name" in packs.PACK_TIE_BASIS

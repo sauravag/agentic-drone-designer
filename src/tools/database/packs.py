@@ -178,11 +178,19 @@ def held_pack(pin: PackPin, series: int, draw: PackDraw, assumptions: DesignAssu
     return pack_of(cell, series, max(needed, parallel), assumptions)
 
 
+PACK_TIE_KG: Final[float] = 1e-6  # packs this close in mass are a tie (`lightest_pack`)
+PACK_TIE_BASIS: Final[str] = (
+    "Task 13p ruling: packs within PACK_TIE_KG (1 mg, far below the 0.1 g a datasheet mass is given to) of the lightest "
+    "weigh the same, and the tie goes to the cell's name in alphabetical order, never to the order the cells come in: "
+    "EVE INR21700/50E and Molicel INR-21700-P50B are 71 g and 5.0 Ah each")
+
+
 def lightest_pack(cells: Sequence[Cell], series: int, draw: PackDraw,
                   assumptions: DesignAssumptions) -> tuple[Cell, Battery]:
-    """The lightest rounded pack over `cells` at `series` for this draw (ties by cell name)."""
-    return min(rounded_packs(cells, series, draw, assumptions),
-               key=lambda item: (item[1].mass_kg, item[0].name))
+    """The lightest rounded pack over `cells` at `series` for this draw; a tie (PACK_TIE_BASIS) to the cell's name."""
+    packs = rounded_packs(cells, series, draw, assumptions)
+    least = min(pack.mass_kg for _, pack in packs)
+    return min((item for item in packs if item[1].mass_kg <= least + PACK_TIE_KG), key=lambda item: item[0].name)
 
 
 def rounded_packs(cells: Sequence[Cell], series: int, draw: PackDraw,
