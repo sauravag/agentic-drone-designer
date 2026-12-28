@@ -195,3 +195,73 @@ def test_the_build_sheet_says_how_the_cover_goes_on() -> None:
         assert words in said, words
     said = " ".join(flat_kit("g1_hand").kit.notes)
     assert "CD-R1 to CD-R4 and CD-L1 to CD-L4" in said and "glue CD-R1 on CD-R4 and CD-L1 on CD-L4" in said
+
+
+# ------------------------------------------------------------------------------------- a cheek in its place ---
+def _seat_parts(with_strip: bool) -> dict[str, KitPart]:
+    """Doublers and cheeks in (x, z) as `cover_doublers` and `nose_mount` draw them: g1's nose at 3.79 kg (Task 13p),
+    the cheeks ending at the wing box's fore former at 256 mm."""
+    from src.tools.fabrication.rib_outline import rect_face
+    found = {}
+    for side in "RL":
+        found[f"NC-{side}"] = KitPart(f"NC-{side}", "plate", rect_face(0.066, -0.035, 0.256, 0.035), bd.Location())
+        found[f"CD-{side}2"] = KitPart(f"CD-{side}2", "rib", rect_face(0.259, -0.043, 0.2934, 0.043), bd.Location())
+        found[f"CD-{side}3"] = KitPart(f"CD-{side}3", "plate", rect_face(0.3362, 0.0015, 0.3422, 0.043), bd.Location())
+        if with_strip:
+            found[f"CD-{side}1"] = KitPart(f"CD-{side}1", "plate", rect_face(0.250, 0.0015, 0.256, 0.043),
+                                           bd.Location())
+    return found
+
+
+def test_a_cheek_ending_at_the_fore_former_counts_as_its_strip() -> None:
+    """Task 13p: where the nose's cheeks end at the wing box's fore former, CD-R1 / CD-L1 would lie in their place
+    ("CD-R1 cannot get to its place: NC-R is in the way"). The kit leaves them out; the cheek, plate stock glued to the
+    cover in its whole length and to the former's face, is measured instead over the strip's length from the crutch up:
+    no more of it, though more of it is glued."""
+    from src.tools.fabrication import cover_joint
+    from src.tools.fabrication.flat_box import COVER_STRIP_M
+    from src.tools.fabrication.rib_outline import rect_face
+    from src.tools.sizing.pod_shape import PodShape
+    pod = PodShape.flat(0.104, 0.112, 0.741, 0.060)
+    former = [rect_face(-0.0505, 0.0, 0.0505, 0.0545)]
+
+    def crossed(_faces: object, _y: float, levels: tuple[float, float]) -> float:
+        return levels[1] - levels[0]
+    seats = [cover_joint.joint(pod, _seat_parts(strip), [former], former, crossed, S).fore for strip in (True, False)]
+    low = 0.5 * S.sheet_for("crutch").thickness_m
+    behind = 0.0344 * 0.086
+    assert seats[0].lap_m2 == pytest.approx(COVER_STRIP_M * (0.043 - low) + behind, rel=1e-9)
+    assert seats[1].lap_m2 == pytest.approx(COVER_STRIP_M * (0.035 - low) + behind, rel=1e-9)
+    assert seats[1].butt_m2 < seats[0].butt_m2  # the cheek stands 35 mm high against the former, the strip 43
+    bare = {k: v for k, v in _seat_parts(False).items() if not k.startswith("NC-")}
+    assert cover_joint.joint(pod, bare, [former], former, crossed, S).fore.lap_m2 == pytest.approx(behind, rel=1e-9)
+
+
+def test_the_strip_is_left_out_only_where_a_cheek_ends_at_the_fore_former(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    from src.tools.fabrication import cover_doublers, nose_mount
+    monkeypatch.setattr(nose_mount, "nose_places", lambda frame: SimpleNamespace(former_m=frame.end_m))
+
+    def frame(end_m: float, sheet: bool = False, blunt: bool = True) -> object:
+        return SimpleNamespace(end_m=end_m, layout=SimpleNamespace(pod=SimpleNamespace(has_blunt_nose=blunt)),
+                               mount=SimpleNamespace(x_min_m=0.256, has_cover_sheet=sheet))
+    assert cover_doublers.cheek_takes_strip(frame(0.256))
+    assert not cover_doublers.cheek_takes_strip(frame(0.236))  # the nose's own former, ahead of the box
+    assert not cover_doublers.cheek_takes_strip(frame(0.256, sheet=True))  # the longer sheet lies there too
+    assert not cover_doublers.cheek_takes_strip(frame(0.256, blunt=False))
+
+
+def test_the_build_sheet_and_the_order_name_the_doublers_that_are_cut() -> None:
+    """Without CD-R1 / CD-L1 the sheet with the sleeve's hole is still CD-R2, and the build sheet says the cheeks take
+    the strips' place."""
+    from types import SimpleNamespace
+    from src.tools.fabrication import joint_assembly
+    from src.tools.fabrication.flat_wing_box import _sheets_note
+    parts = [p for p in _seat_parts(False).values()]
+    moves = joint_assembly._at_the_cover(parts)
+    assert [m.labels for m in moves] == [("CD-R2", "CD-R3"), ("CD-L2", "CD-L3")]
+    assert "CD-R2 over the end of the sleeve" in moves[0].text
+    note = _sheets_note(SimpleNamespace(tab_sheets=2, fore_former="F-01"), parts, S)
+    assert "CD-R2 to CD-R3 and CD-L2 to CD-L3 lead" in note and "take the place of CD-R1 and CD-L1" in note
+    assert "CD-R1 to CD-R3" in _sheets_note(SimpleNamespace(tab_sheets=2, fore_former="F-01"),
+                                            list(_seat_parts(True).values()), S)

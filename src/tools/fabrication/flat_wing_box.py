@@ -137,13 +137,17 @@ def _sheets_note(geometry: TabGeometry, parts: Sequence[KitPart], settings: Fabr
     extra = sorted(p.label for p in parts if EXTRA_SHEET.match(p.label))
     if extra:
         text += f". Glue {' and '.join(extra)} to the front face of {geometry.fore_former}, the slots in line"
-    last = sum(part.label.startswith(COVER_PREFIXES[1]) for part in parts)
+    own = sorted(int(p.label[len(COVER_PREFIXES[1]):]) for p in parts if p.label.startswith(COVER_PREFIXES[1]))
+    first, last = own[0], own[-1]
     on_sheet = "glue CD-R1 on CD-R4 and CD-L1 on CD-L4 at their aft ends, " if last > COVER_DOUBLERS else ""
+    cheeks = ("" if first == 1 else " The nose's cheeks NC-R and NC-L end at the fore former and take the place of "
+              "CD-R1 and CD-L1: glue them to the cover and to the former's face.")
     corners = " and ".join(sorted(p.label for p in parts if p.label.startswith(tuple(CLEAT_PREFIXES.values()))))
     return (f"{text}. The strips {corners} go in the corners between the plates and the formers, on the plates' "
-            f"inner side. CD-R1 to CD-R{last} and CD-L1 to CD-L{last} lead the wing's lift from the formers into the "
-            f"balsa cover: {on_sheet}glue them to the formers' faces, flush with the formers' edges, and glue the "
-            "cover to all of them. Lay the cover's grain along the pod and use balsa of at least 160 kg/m3")
+            f"inner side. CD-R{first} to CD-R{last} and CD-L{first} to CD-L{last} lead the wing's lift from the "
+            f"formers into the balsa cover: {on_sheet}glue them to the formers' faces, flush with the formers' edges, "
+            f"and glue the cover to all of them.{cheeks} Lay the cover's grain along the pod and use balsa of at least "
+            "160 kg/m3")
 
 
 def _result_note(report: TabReport, has_test: bool = True) -> str:

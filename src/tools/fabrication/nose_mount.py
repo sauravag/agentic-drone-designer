@@ -33,7 +33,7 @@ from src.tools.fabrication.formers import Frame, overlaps, plane_location, stati
 from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.rib_outline import Hole, drill, rect_face, single_face
 from src.tools.fabrication.skin import section_face
-from src.tools.fabrication.tubes import FIT_EPS_M, StationRefusal
+from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, StationRefusal
 from src.units import MM_PER_M
 
 SIDES: Final[dict[int, str]] = {1: "R", -1: "L"}
@@ -191,10 +191,27 @@ def _servo_shelf(frame: Frame, servo: PlacedComponent) -> KitPart:
     return _flat(single_face(body.fuse(*tabs).clean().cut(hole), SHELF), SHELF, _shelf_foot_m(servo))
 
 
+def cheek_tabs_z_m(frame: Frame, at: NosePlaces) -> tuple[Span, ...]:
+    """The cheeks' tabs in the firewall (CHEEK_TABS_Z_M), each kept MIN_WEB_M clear of the steering servo shelf's tab
+    where the shelf's outer tab (SHELF_TABS_Y_M) comes within MIN_WEB_M of a cheek's inner face across the pod (Task
+    13p: on g1's 104 mm pod they met by 0.5 mm in the firewall). Both cheeks keep the same tabs."""
+    servo = _held(frame, SERVO_NAME)
+    if servo is None or SHELF_TABS_Y_M[-1][1] + MIN_WEB_M <= at.y_m[0] + FIT_EPS_M:
+        return CHEEK_TABS_Z_M
+    sheet = frame.settings.sheet_for(FAMILY).thickness_m
+    foot = _shelf_foot_m(servo)
+    low, high = foot - MIN_WEB_M, foot + sheet + MIN_WEB_M
+    kept = tuple((z0, min(z1, low)) if z0 < low else (max(z0, high), z1) for z0, z1 in CHEEK_TABS_Z_M)
+    if any(z1 - z0 < MIN_WEB_M for z0, z1 in kept):
+        raise KitUnavailable("the cheeks' tabs in the firewall have no room beside the steering servo's shelf",
+                             grows="width")
+    return kept
+
+
 def firewall(frame: Frame) -> tuple[KitPart, KitPart]:
     at, t, name = nose_places(frame), frame.bulkhead_t_m, FIREWALL_LABELS
     slots = [rect_face(min(s * at.y_m[0], s * (at.y_m[1] + t)), z0, max(s * at.y_m[0], s * (at.y_m[1] + t)), z1)
-             for s in SIDES for z0, z1 in CHEEK_TABS_Z_M]
+             for s in SIDES for z0, z1 in cheek_tabs_z_m(frame, at)]
     more, holes = _firewall_cuts(frame)
     sheet = single_face(section_face(frame.inner_section(at.firewall_m[0])).cut(*slots, *more), name[0])
     sheet = drill(sheet, holes, name[0]) if holes else sheet
@@ -205,7 +222,7 @@ def firewall(frame: Frame) -> tuple[KitPart, KitPart]:
 def _cheek(frame: Frame, at: NosePlaces, side: int) -> KitPart:
     label, half = f"{CHEEK_PREFIX}{SIDES[side]}", 0.5 * CHEEK_HEIGHT_M
     body = rect_face(at.firewall_m[1], -half, at.former_m, half)
-    tabs = [rect_face(at.firewall_m[0], z0, at.firewall_m[1], z1) for z0, z1 in CHEEK_TABS_Z_M]
+    tabs = [rect_face(at.firewall_m[0], z0, at.firewall_m[1], z1) for z0, z1 in cheek_tabs_z_m(frame, at)]
     half_t = 0.5 * frame.crutch_t_m
     relief = rect_face(at.former_m - RELIEF_M, -half_t, at.former_m + RELIEF_M, half_t)
     return _on_edge(single_face(body.fuse(*tabs).clean().cut(relief), label), label, side, at.y_m[1],

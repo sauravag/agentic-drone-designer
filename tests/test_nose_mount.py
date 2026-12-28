@@ -22,13 +22,14 @@ from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import camera_fit, components, stability  # noqa: E402
 from src.tools.aero_cad.cad_packer import PackingResult, pack_layout  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
-from src.tools.aero_cad.nose_gear import (NoseLeg, camera_ground_m, leg_clashes, nose_fittings,  # noqa: E402
+from src.tools.aero_cad.nose_gear import (SERVO_NAME, NoseLeg, camera_ground_m, leg_clashes, nose_fittings,  # noqa: E402
                                           nose_leg, tip_ground_m)  # noqa: E402
 from src.tools.aero_cad.placed import PlacedComponent, chin_payload, hung_camera_top_m  # noqa: E402
 from src.tools.fabrication import nose_checks, nose_loads, nose_mount  # noqa: E402
 from src.tools.gear import NOSE_INSIDE_M, NOSE_LEG_BAY_M, NOSE_LEG_SHARE  # noqa: E402
 from src.tools.fabrication.fuselage_parts import wing_box_mount  # noqa: E402
 from src.tools.fabrication.joint_scene import CLASH_M3, common_m3  # noqa: E402
+from src.tools.fabrication.rib_outline import common, rect_face  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, part_solid  # noqa: E402
 from src.tools.fabrication.kit_gate import default_station_layout  # noqa: E402
 from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
@@ -689,6 +690,36 @@ def test_a_camera_too_wide_for_its_hangers_says_the_pod_width_it_needs() -> None
     short = 0.042 + nose_mount.MIN_WEB_M - (0.045 - sheet)
     assert refused.value.grows == "width"
     assert refused.value.needed_m == pytest.approx(0.1024 + 2.0 * short, abs=1e-12)
+
+
+def _g1_nose(box_front_m: float, has_cover_sheet: bool = False) -> tuple[object, nose_mount.NosePlaces]:
+    """g1's nose at 3.79 kg as the kit cut it (Task 13p): a 104 mm pod, the cheeks' inner faces 47.5 mm out, the
+    steering servo's shelf at z -13.5 mm, the first former, the wing box's, at 256 mm."""
+    from types import SimpleNamespace
+    servo = PlacedComponent(SERVO_NAME, "box", 0.009, (0.0122, 0.023, 0.027), (0.054, 0.035, -0.016), False)
+    frame = SimpleNamespace(crutch_t_m=0.003, settings=S, components=(servo,),
+                            mount=SimpleNamespace(x_min_m=box_front_m, has_cover_sheet=has_cover_sheet))
+    return frame, nose_mount.NosePlaces((0.060, 0.066), 0.256, 0.216, (0.0475, 0.0505), None)
+
+
+def test_the_cheeks_tabs_keep_clear_of_the_servo_shelf_s_tab() -> None:
+    """Task 13p: on g1's 104 mm pod the shelf NV-1's outer tab (y 47 to 49.5 mm, z -13.5 to -10.5) went through the
+    firewall into the right cheek's lower tab (z -27 to -13) by 0.5 mm: "NV-1 cannot get to its place: NC-R is in the
+    way". The cheeks' tab beside it ends a web below the shelf's tab; on a pod wide enough the tabs stay as drawn."""
+    from types import SimpleNamespace
+    frame, at = _g1_nose(0.256)
+    foot = -0.0135
+    assert nose_mount._shelf_foot_m(frame.components[0]) == pytest.approx(foot, abs=1e-12)
+    (low, high) = nose_mount.cheek_tabs_z_m(frame, at)
+    assert low == pytest.approx((-0.027, foot - nose_mount.MIN_WEB_M), abs=1e-12) and high == (0.013, 0.027)
+    wide = dataclasses.replace(at, y_m=(0.0515, 0.0545))
+    assert nose_mount.cheek_tabs_z_m(frame, wide) == nose_mount.CHEEK_TABS_Z_M
+    no_servo = SimpleNamespace(**{**vars(frame), "components": ()})
+    assert nose_mount.cheek_tabs_z_m(no_servo, at) == nose_mount.CHEEK_TABS_Z_M
+    cheek = nose_mount._cheek(frame, at, 1)
+    # the checks of the tabs read them off the cheek as cut
+    spans = [z for span in nose_checks.tab_spans_m(cheek, at.firewall_m) for z in span]
+    assert spans == pytest.approx([-0.027, foot - nose_mount.MIN_WEB_M, 0.013, 0.027], abs=1e-9)
 
 
 @pytest.mark.parametrize("case", CASES)

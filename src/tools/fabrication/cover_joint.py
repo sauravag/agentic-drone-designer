@@ -11,8 +11,9 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.cover_doublers import PREFIXES, flat_top_m, inner_face_m
-from src.tools.fabrication.flat_box import COVER_SHEET_M
+from src.tools.fabrication.flat_box import COVER_SHEET_M, COVER_STRIP_M
 from src.tools.fabrication.kit import KitPart
+from src.tools.fabrication.nose_mount import CHEEK_PREFIX
 from src.tools.fabrication.load_case_basis import PLY_TENSILE_ALLOW_PA
 from src.tools.fabrication.rib_outline import common, rect_face, shape_area
 from src.tools.fabrication.side_plate_geometry import EDGE_STEP_M
@@ -79,6 +80,17 @@ def _neck_m(sheet: bd.Face) -> float:
     return sum(edge.length for piece in pieces for edge in piece.edges())
 
 
+def _cheek_end(cheek: Optional[KitPart], low_m: float, top_m: float) -> Optional[KitPart]:
+    """Where a blunt nose's cheek ends at the fore former, the strip ahead of it is left out (`cover_doublers.
+    cheek_takes_strip`): the cheek, plate stock glued to the cover in its whole length, counts in its place over the
+    strip's length from the crutch up, no more (Task 13p). None without a cheek."""
+    if cheek is None:
+        return None
+    end = cheek.outline.bounding_box().max.X
+    piece = common(cheek.outline, rect_face(end - COVER_STRIP_M, low_m, end, top_m))
+    return None if piece is None else dataclasses.replace(cheek, outline=piece.faces()[0])
+
+
 def joint(pod: PodShape, by_label: Mapping[str, KitPart], fore: Sequence[Sequence[bd.Face]], pin: Sequence[bd.Face],
           crossed: Crossed, settings: FabricationSettings) -> CoverJoint:
     """The formers' hold on the cover, the weaker side's figures. `fore`: the outlines of the fore former's sheets, from
@@ -106,6 +118,7 @@ def joint(pod: PodShape, by_label: Mapping[str, KitPart], fore: Sequence[Sequenc
     found: dict[int, tuple[Seat, Seat]] = {}
     for side, prefix in PREFIXES.items():
         ahead, behind, aft, sheet = (by_label.get(f"{prefix}{n}") for n in (1, 2, 3, 4))
+        ahead = ahead or _cheek_end(by_label.get(f"{CHEEK_PREFIX}{prefix[-1]}"), low, top)
         neck = 0.0 if behind is None else _neck_m(behind.outline) * settings.sheet_for(behind.family).thickness_m
         found[side] = (Seat(edge_m2(fore, side), (lap_m2(ahead) if sheet is None else lap_m2(sheet)) + lap_m2(behind),
                             butt_m2(ahead, fore[-1], side, 1) + butt_m2(sheet, fore[-1], side, 1)

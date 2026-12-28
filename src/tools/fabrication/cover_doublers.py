@@ -24,6 +24,7 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings, PartFamily
 from src.tools.clearances import MIN_WEB_M
 from src.tools.fabrication.flat_box import COVER_SHEET_M, COVER_STRIP_M, on_inner_face
+from src.tools.fabrication import nose_mount
 from src.tools.fabrication.formers import Frame
 from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.rib_outline import Hole, drill, rect_face, single_face
@@ -86,9 +87,18 @@ def _sheet(frame: Frame, whole_m: Span, past_crutch_m: Span) -> bd.Face:
     return single_face(rect_face(x0, -top, x1, top).cut(*beside), PREFIXES[1])
 
 
+def cheek_takes_strip(frame: Frame) -> bool:
+    """A blunt nose's cheeks end at the wing box's fore former, where `CD-R1` / `CD-L1` would lie in their place on the
+    cover (Task 13p): the cheeks, plate stock glued to the cover in their whole length and to the former, do the strips'
+    work, and `cover_joint` measures them for it. Not where the cover's longer sheet lies there too."""
+    if not frame.layout.pod.has_blunt_nose or frame.mount.has_cover_sheet:
+        return False
+    return abs(nose_mount.nose_places(frame).former_m - frame.mount.x_min_m) <= FIT_EPS_M
+
+
 def doublers(frame: Frame, sleeve_hole: Hole) -> list[KitPart]:
-    """Both sides' doublers. `sleeve_hole`: the sleeve's in the plane of the sheet, with room to push the
-    sheet straight on over the leaning sleeve."""
+    """Both sides' doublers, the first left out where a cheek takes its place (`cheek_takes_strip`). `sleeve_hole`: the
+    sleeve's in the plane of the sheet, with room to push the sheet straight on over the leaning sleeve."""
     m, face_y = frame.mount, inner_face_m(frame.layout.pod, frame.settings)
     low, top = 0.5 * frame.crutch_t_m, flat_top_m(frame.layout.pod)
     behind, *ahead = [_sheet(frame, *span) for span in _spans(frame)]
@@ -97,9 +107,11 @@ def doublers(frame: Frame, sleeve_hole: Hole) -> list[KitPart]:
             (drill(behind, (sleeve_hole,), PREFIXES[1]), SHEET_FAMILY, face_y),
             (rect_face(m.x_max_m, low, m.x_max_m + COVER_STRIP_M, top), STRIP_FAMILY, face_y),
             *((outline, SHEET_FAMILY, face_y) for outline in ahead)]
+    skipped = {1} if cheek_takes_strip(frame) else set()
     return [dataclasses.replace(on_inner_face(outline, f"{prefix}{n}", side, y,
                                               frame.settings.sheet_for(family).thickness_m), family=family)
-            for side, prefix in sorted(PREFIXES.items()) for n, (outline, family, y) in enumerate(rows, start=1)]
+            for side, prefix in sorted(PREFIXES.items()) for n, (outline, family, y) in enumerate(rows, start=1)
+            if n not in skipped]
 
 
 def sheet_middle_m(frame: Frame) -> float:

@@ -100,6 +100,16 @@ class NoseGeometry:
     crutch_m: float  # where the crutch starts
     apart_m: float  # the middles of the cheeks
     pod_m: tuple[float, float]  # the cover's thickness and the pod's height
+    tabs_m: tuple[tuple[float, float], ...] = nose.CHEEK_TABS_Z_M  # the cheeks' tabs in the firewall, as cut (z)
+
+
+def tab_spans_m(cheek: KitPart, firewall_m: tuple[float, float]) -> list[tuple[float, float]]:
+    """(bottom, top) of each of a cheek's tabs as cut, in the firewall from its front to its back face (aircraft x, z:
+    a cheek is drawn so), lowest first."""
+    box = cheek.outline.bounding_box()
+    found = common(cheek.outline, rect_face(firewall_m[0], box.min.Y, firewall_m[1] - LOOK_M, box.max.Y))
+    spans = [] if found is None else [(f.bounding_box().min.Y, f.bounding_box().max.Y) for f in found.faces()]
+    return sorted(spans)
 
 
 def geometry_of(parts: Sequence[KitPart], layout: AircraftLayout, settings: FabricationSettings) -> NoseGeometry:
@@ -109,9 +119,10 @@ def geometry_of(parts: Sequence[KitPart], layout: AircraftLayout, settings: Fabr
     inner = held[f"{nose.CHEEK_PREFIX}R"].location.position.Y - sheet
     cheek = held[f"{nose.CHEEK_PREFIX}R"].outline.bounding_box()
     crutch = min(p.location.position.X + p.outline.bounding_box().min.X for p in parts if p.family == "crutch")
+    tabs = tuple(tab_spans_m(held[f"{nose.CHEEK_PREFIX}R"], (front, front + thick)))
     return NoseGeometry(held, sheet, (thick, 2.0 * inner, walls[0].outline.bounding_box().size.Y),
                         (front + thick, cheek.max.X), crutch, 2.0 * inner + sheet,
-                        (settings.fuselage_cover_thickness_m, layout.pod.height_m))
+                        (settings.fuselage_cover_thickness_m, layout.pod.height_m), tabs)
 
 
 def _wood_at(part: KitPart, x_m: float) -> tuple[float, float]:
@@ -231,7 +242,7 @@ def _joint_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) ->
 def _tab_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) -> list[_Row]:
     """The cheeks' tabs in the firewall: pressed from above or below, and pulled out of it, where only their glue holds.
     A firewall pushed back bears on the cheeks' ends."""
-    deep, t, spans = at.firewall_m[0], at.sheet_m, nose.CHEEK_TABS_Z_M
+    deep, t, spans = at.firewall_m[0], at.sheet_m, at.tabs_m
     each_n = push.up_n / CHEEKS + push.turn_nm / at.apart_m
     high = min(b - a for a, b in spans)
     lever = sum(b + a for a, b in spans if a > 0.0) / sum(1 for a, _ in spans if a > 0.0)  # upper to lower tab
