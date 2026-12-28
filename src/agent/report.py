@@ -424,6 +424,23 @@ def cost_facts(cost: CostEstimate) -> dict[str, Any]:
             "cost_ground_kit": cost_presenters.ground_text(cost)}
 
 
+def aero_check_section(sizing: SizingOutput) -> list[str]:
+    """Task 13r: where sizing put its balance (AeroSandbox's lattice) and AeroSandbox's two cross-checks, with their
+    notes. Nothing for a record sized before them."""
+    b, a = sizing.balance, sizing.aero_check
+    if b is None or a is None:
+        return []
+    lines = [f"Neutral point {b.np_aft_of_wing_ac_mac:.3f} MAC aft of the wing's aerodynamic centre (AeroSandbox's "
+             f"vortex lattice on the lifting surfaces, {b.surfaces_np_aft_of_wing_ac_mac:.3f}, with the handbook pod "
+             f"term); sizing's CG, which places the gear and the battery, {b.cg_aft_of_wing_ac_mac:.3f} MAC aft of it: "
+             f"static margin {b.static_margin:.3f} (target {b.target_static_margin:.2f})",
+             f"Drag, sizing / AeroSandbox: cruise {a.cd_sizing_cruise:.4f} / {a.cd_asb_cruise:.4f}, loiter "
+             f"{a.cd_sizing_loiter:.4f} / {a.cd_asb_loiter:.4f}; wing CL_max {a.cl_max_sizing:.3f} / "
+             f"{a.cl_max_asb_wing:.3f}. Sizing's figures are the ones used",
+             *a.notes]
+    return ["### Balance and aerodynamic cross-check\n", "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
+
+
 def _sizing_rows(inputs: ReportInputs, sizing: SizingOutput) -> list[tuple[str, str]]:
     """The sizing table rows, with the run's booked VSPAERO drag correction shown as its own CD0 row."""
     return presenters.sizing_summary(sizing, presenters.correction_area_m2(inputs.sizing_overrides))
@@ -516,6 +533,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
     s += ["### Critic iterations\n", table(presenters.critic_rows(inputs.critic_log))]
     if inputs.sizing:
         s += [f"## {SECTION_SIZING}\n", pairs(_sizing_rows(inputs, inputs.sizing))]
+        s += aero_check_section(inputs.sizing)
         s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
         s += battery_section(inputs.sizing)

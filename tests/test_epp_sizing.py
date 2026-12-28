@@ -182,7 +182,7 @@ def test_reference_hand_launch_with_a_foam_wing_does_not_close_and_says_why() ->
 
 def test_drag_factor_multiplies_wing_and_tail_profile_drag_in_sizing(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[float] = []
-    real = aero_model.parasite_drag_coefficient
+    real = aero_model.parasite_drag_terms
 
     def spy(wing_area_m2, tail_area_m2, profile_cd, *rest, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
         seen.append(profile_cd)
@@ -196,7 +196,7 @@ def test_drag_factor_multiplies_wing_and_tail_profile_drag_in_sizing(monkeypatch
         raw.append(real_profile(*args))
         return raw[-1]
 
-    monkeypatch.setattr(mission_solver, "parasite_drag_coefficient", spy)
+    monkeypatch.setattr(mission_solver, "parasite_drag_terms", spy)  # Task 13r: the terms, then their sum
     monkeypatch.setattr(mission_solver, "profile_drag_cd", raw_spy)
     size_aircraft(_req("built_up", **LIGHT))
     assert seen[-1] == pytest.approx(raw[-1])  # built-up: the profile drag as computed

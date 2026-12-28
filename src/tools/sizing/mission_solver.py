@@ -20,6 +20,7 @@ from src.schemas.payload_catalog import payload_spec
 from src.schemas.payload_mount import is_internal_mount, requirement_mount
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import EPP_WING, OperationalRequirements
+from src.schemas.aero_check import AeroCrossCheck
 from src.schemas.state import ChoiceReason, SizingOutput, TrippedLimit
 from src.tools.sizing.aero_model import (
     AirfoilPolar,
@@ -29,7 +30,8 @@ from src.tools.sizing.aero_model import (
     induced_drag_factor,
     lift_to_drag,
     oswald_efficiency,
-    parasite_drag_coefficient,
+    ParasiteDrag,
+    parasite_drag_terms,
     reynolds_number,
     select_airfoil,
     surface_drag_factor,
@@ -49,8 +51,11 @@ from src.tools.sizing.kit_structure import KitStructure, kit_pod
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
 from src.tools.sizing.errors import MassSpiralError
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
-from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, WING_TAPER_RATIO, BoomSet, layout_spec
-from src.tools.sizing.balance import BalanceEstimate, balance_record, is_same_balance, sizing_balance
+from src.tools.sizing.layouts import (TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, WING_TAPER_RATIO, BoomSet, layout_spec,
+                                     tail_boom_root_m)
+from src.tools.sizing.aero_cross_check import CrossCheckInputs, FlightPoint, aero_cross_check
+from src.tools.sizing.balance import (BalanceEstimate, balance_record, is_same_balance, sizing_balance,
+                                     sizing_vlm_model)
 from src.tools.sizing.overrides import gust_rating_ms, validate_overrides as _validate_overrides
 from src.tools.sizing.propulsion_choice import choice_record, neither_closes, with_choice
 from src.tools.sizing.matcher_needs import component_needs  # noqa: F401 (re-exported: callers import it here)
@@ -258,7 +263,7 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
     root_delta: float = finish * wing_profile_drag_delta(design.cruise_polar.name, design.cruise_polar.reynolds,
                                                          laminar, p[ROOT_THICKNESS_SCALE_KEY], WING_TAPER_RATIO)
     pod: PodShape = _drag_pod(geom, design.built, design.kit_structure)
-    cd0: float = parasite_drag_coefficient(
+    drag: ParasiteDrag = parasite_drag_terms(
         geom.wing_area_m2, geom.tail_area_m2, profile_cd, pod,
         reynolds_number(rho_c, req.cruise_speed_ms, pod.length_m, mu_c),
         booms, VTOL_ROTOR_COUNT if is_quad else 0, rotor_d, wing_profile_delta=root_delta,
@@ -267,8 +272,8 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
             geom, spec, resolved_launch_method(req), _propeller_diameter_m(design), mtow), pod, mtow,
             req.cruise_speed_ms, rho_c, mu_c),
     )
-    cd0 += p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured drag-area gap (0 unless VSPAERO booked one)
-    return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk), mu_c, booms
+    cd0: float = drag.cd0 + p[CD0_CORRECTION_KEY] / geom.wing_area_m2  # measured gap (0 unless VSPAERO booked one)
+    return AeroState(geom, cd0, induced_drag_factor(p["aspect_ratio"]), rho_to, rho_c, disk, drag), mu_c, booms
 
 
 def _epp_foam(design: _Design, mtow: float, aero: AeroState) -> Optional[EppFoam]:
@@ -549,6 +554,20 @@ def _balance(ev: _Evaluation) -> BalanceEstimate:
                           req.service_ceiling_m, cl, design.lift_line)
 
 
+def _cross_check(ev: _Evaluation, cruise: FlightPoint, loiter: FlightPoint, cl_max: float) -> AeroCrossCheck:
+    """AeroSandbox's two notes on the settled design (`aero_cross_check`); sizing's own figures are not changed."""
+    d, req, geom = ev.design, ev.design.req, ev.aero.geom
+    booms = sizing_booms(geom, layout_spec(req.airframe_layout), _rotor_diameter_m(ev.aero.disk_area_m2),
+                         _propeller_diameter_m(d))
+    surfaces = sizing_vlm_model(geom, d.cruise_polar.name, d.params[ROOT_THICKNESS_SCALE_KEY],
+                                None if d.pod_pass is None else d.pod_pass.joint)
+    v_stall: float = math.sqrt(2.0 * ev.mtow_out * G0 / (RHO_SEA_LEVEL * geom.wing_area_m2 * cl_max))
+    return aero_cross_check(CrossCheckInputs(
+        surfaces, _drag_pod(geom, d.built, d.kit_structure), booms, tail_boom_root_m(geom.pod),
+        surface_laminar_fraction(resolved_launch_method(req)), ev.aero.drag, ev.aero.cd0, ev.aero.k, cruise, loiter,
+        req.service_ceiling_m, cl_max, v_stall))
+
+
 def _match_context(ev: _Evaluation) -> MatchContext:
     """What the propulsion matching needs from one converged pass (flight points, limits, hotel load; on a flat pod
     the wire each set needs, the pack it buys and the series counts the user's rule offers, `MatchContext.wiring_kg`,
@@ -712,6 +731,8 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         **record_fields(design.pod_pass),
         **_built_fields(design.built),
         balance=balance_record(_balance(ev), design.np_aft_mac, layout_spec(req.airframe_layout).static_margin.target),
+        aero_check=_cross_check(ev, FlightPoint(cl_cruise, req.cruise_speed_ms), FlightPoint(cl_loiter, v_loiter),
+                                cl_max),
     )
 
 

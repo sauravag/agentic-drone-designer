@@ -633,13 +633,13 @@ def test_profile_drag_is_free_transition_unless_a_laminar_fraction_is_given() ->
 
 def _profile_cd_used(case: str, monkeypatch: pytest.MonkeyPatch) -> tuple[SizingOutput, float]:
     seen: list[float] = []
-    real = mission_solver.parasite_drag_coefficient
+    real = mission_solver.parasite_drag_terms
 
     def spy(*args, **kwargs):  # (wing area, tail area, profile cd, ...; wing_profile_delta since Task 6e)
         seen.append(args[2])
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(mission_solver, "parasite_drag_coefficient", spy)
+    monkeypatch.setattr(mission_solver, "parasite_drag_terms", spy)  # Task 13r: the terms, then their sum
     return mission_solver.size_aircraft(CASES[case]), seen[-1]
 
 

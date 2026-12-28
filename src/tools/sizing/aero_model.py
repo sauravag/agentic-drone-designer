@@ -5,7 +5,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Final, Optional
+from typing import Any, Final, Optional
 
 import aerosandbox as asb
 import numpy as np
@@ -281,7 +281,29 @@ def fuselage_drag_ratio(pod: PodShape, reynolds: float, wing_area_m2: float) -> 
     return fuselage_drag_area_m2(pod, reynolds) / wing_area_m2
 
 
-def parasite_drag_coefficient(
+@dataclass(frozen=True)
+class ParasiteDrag:
+    """Sizing's CD0 by term, referenced to the wing area (`parasite_drag_terms`): the lifting surfaces' profile drag,
+    the pod's (its skin friction and its blunt nose's, `fuselage_drag_ratio`, of which `nose` is the nose's), the boom
+    tubes', the stopped lift rotors' (all four inside MISC_DRAG_FACTOR), and the camera's and the gear's outside it."""
+    lifting: float
+    fuselage: float
+    nose: float
+    booms: float
+    rotors: float
+    camera: float
+    gear: float
+
+    @property
+    def clean(self) -> float:
+        return self.lifting + self.fuselage + self.booms + self.rotors
+
+    @property
+    def cd0(self) -> float:
+        return MISC_DRAG_FACTOR * self.clean + self.camera + self.gear
+
+
+def parasite_drag_terms(
     wing_area_m2: float,
     tail_area_m2: float,
     profile_cd: float,
@@ -293,8 +315,8 @@ def parasite_drag_coefficient(
     wing_profile_delta: float = 0.0,
     camera_open_m2: float = 0.0,
     gear_drag_m2: float = 0.0,
-) -> float:
-    """CD0 referenced to wing area: lifting surfaces + fuselage + boom tubes + stopped lift rotors, times misc
+) -> ParasiteDrag:
+    """CD0 referenced to wing area by term: lifting surfaces + fuselage + boom tubes + stopped lift rotors, times misc
     factor. The booms see the fuselage's Reynolds number per metre, applied to their own length.
     `wing_profile_delta` is the blended root's addition to the wing's profile drag (`wing_profile_drag_delta`,
     referenced to the wing area; the tails keep the base polar). `camera_open_m2`: how much of a camera stands out of a
@@ -306,10 +328,15 @@ def parasite_drag_coefficient(
     boom_drag: float = sum(boom_drag_area_ratio(b, reynolds_per_m, wing_area_m2) for b in booms)
     rotors: float = rotor_count * STOPPED_ROTOR_DRAG_COEFF * rotor_diameter_m**2 / wing_area_m2
     clean: float = lifting + fuselage + boom_drag + rotors
-    gear: float = gear_drag_m2 / wing_area_m2
-    if camera_open_m2 <= 0.0:
-        return MISC_DRAG_FACTOR * clean + gear
-    return MISC_DRAG_FACTOR * clean + camera_drag_area_m2(camera_open_m2, clean * wing_area_m2) / wing_area_m2 + gear
+    camera: float = (0.0 if camera_open_m2 <= 0.0
+                     else camera_drag_area_m2(camera_open_m2, clean * wing_area_m2) / wing_area_m2)
+    return ParasiteDrag(lifting, fuselage, nose_drag_area_m2(pod) / wing_area_m2, boom_drag, rotors, camera,
+                        gear_drag_m2 / wing_area_m2)
+
+
+def parasite_drag_coefficient(*args: Any, **kwargs: Any) -> float:
+    """CD0 referenced to wing area (`parasite_drag_terms`, the same arguments)."""
+    return parasite_drag_terms(*args, **kwargs).cd0
 
 
 def lift_to_drag(cl: float, cd0: float, k: float) -> float:

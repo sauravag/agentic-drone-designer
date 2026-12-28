@@ -14,7 +14,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import PhaseResult
 from src.schemas.components import Cell
 from src.tools.database.packs import planning_mass_kg, planning_specific_energy_wh_kg
-from src.tools.sizing.aero_model import MISC_DRAG_FACTOR, AirfoilPolar, air_properties
+from src.tools.sizing.aero_model import MISC_DRAG_FACTOR, AirfoilPolar, ParasiteDrag, air_properties
 from src.tools.sizing.layouts import LayoutSpec
 from src.tools.sizing.genset_mass import GENSET_MARGINAL_KG_PER_W
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, MATCH_MARGIN, Geometry
@@ -81,6 +81,7 @@ class AeroState:
     rho_takeoff: float  # take-off site (altitude + ISA offset): hover, VTOL phases and the stall limit
     rho_cruise: float
     disk_area_m2: float  # total lift-rotor disk area; 0 for fixed-wing
+    drag: Optional[ParasiteDrag] = None  # CD0 by term (Task 13r: the AeroSandbox cross-check reads it); None by hand
 
 
 @dataclass(frozen=True)

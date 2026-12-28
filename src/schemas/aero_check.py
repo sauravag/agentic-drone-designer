@@ -1,11 +1,13 @@
-"""What sizing records from AeroSandbox (Task 13r): its balance estimate, which places sizing's centre of gravity (the
-gear, the battery station; `tools/sizing/balance.py`). Sizing's own drag, CL_max, power and energy are not taken from
-AeroSandbox.
+"""What sizing records from AeroSandbox (Task 13r): its balance estimate and its two cross-check notes.
+
+The balance estimate places sizing's centre of gravity (the gear, the battery station); the cross-checks only inform
+(`tools/sizing/balance.py`, `tools/sizing/aero_cross_check.py`). Sizing's own drag, CL_max, power and energy are not
+taken from AeroSandbox.
 """
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class _Frozen(BaseModel):
@@ -27,3 +29,15 @@ class SizingBalance(_Frozen):
     target_static_margin: float
     alpha_deg: float  # where the lattice ran: the cruise CL at the service ceiling
     source: Literal["asb_vlm"] = "asb_vlm"
+
+
+class AeroCrossCheck(_Frozen):
+    """AeroSandbox's figures beside sizing's, once at the settled design, and the notes they raise (never a gate)."""
+
+    cd_sizing_cruise: float = Field(gt=0.0)
+    cd_asb_cruise: float = Field(gt=0.0)
+    cd_sizing_loiter: float = Field(gt=0.0)
+    cd_asb_loiter: float = Field(gt=0.0)
+    cl_max_sizing: float = Field(gt=0.0)
+    cl_max_asb_wing: float = Field(gt=0.0)
+    notes: tuple[str, ...] = ()
