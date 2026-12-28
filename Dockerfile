@@ -15,7 +15,11 @@ ARG AVL_SHA256=0b588ecea9222f5b625d0af0c87ae31daf3cdba1532cf0bbb36f93d6e854849b
 ARG GPL2_SHA256=8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643
 
 # ---------------------------------------------------------------- base ---
-FROM ubuntu:22.04 AS base
+# The base pinned by digest (review 13p-b, M3): the multi-arch index of ubuntu:22.04 read 2026-12-29, whose arm64
+# image's first layer (sha256:a087c017...) is the one isr-forge:lock-13p was built on. python3.11 comes from the
+# deadsnakes PPA, which keeps only its newest build of each minor release, so its patch release cannot be pinned here
+# (an apt pin would fail the build once the PPA moves); the lock and tests/test_pinned_environment.py pin the packages.
+FROM ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f AS base
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends software-properties-common ca-certificates gnupg \
@@ -79,7 +83,9 @@ RUN cmake -DCMAKE_BUILD_TYPE=Release -DVSP_LIBRARY_PATH=/build/libs \
 # ------------------------------------------------ ArduPilot SITL (source) ---
 FROM base AS ardupilot-build
 ARG ARDUPILOT_TAG
-RUN pip install --no-cache-dir "empy==3.3.4" future lxml pexpect pymavlink
+# ArduPilot's build tools: empy and future pinned here (not in the runtime, so not in the lock: review 13p-b, M3;
+# future 1.0.0 is its last release), lxml, pexpect and pymavlink by the lock (PIP_CONSTRAINT).
+RUN pip install --no-cache-dir "empy==3.3.4" "future==1.0.0" lxml pexpect pymavlink
 RUN git clone --depth 1 --branch ${ARDUPILOT_TAG} --recurse-submodules --shallow-submodules \
       https://github.com/ArduPilot/ardupilot.git /src/ardupilot
 WORKDIR /src/ardupilot
@@ -122,7 +128,7 @@ RUN cd /src/avl/plotlib && cp config.make.gfortranDP config.make && make -f Make
 # --------------------------------------------------------------- runtime ---
 # The new web UI's static files. Built on the machine's own architecture (the output is the same on any), and only the
 # result is copied: the runtime image has no Node.
-FROM --platform=$BUILDPLATFORM node:22.24.0-bookworm-slim AS web-build
+FROM --platform=$BUILDPLATFORM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS web-build
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund

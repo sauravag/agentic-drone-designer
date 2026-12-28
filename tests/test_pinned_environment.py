@@ -87,3 +87,18 @@ def test_what_is_installed_is_the_lock_both_ways() -> None:
     missing = sorted(f"{name} {version}" for name, version in lock.items() if installed.get(name) != version)
     assert not extra, f"installed but not in requirements.lock at that version: {'; '.join(extra)}"
     assert not missing, f"in requirements.lock but not installed at that version: {'; '.join(missing)}"
+
+
+def test_every_base_image_is_pinned_by_digest() -> None:
+    """Review 13p-b, M3: a tag can move; a digest cannot (stages built from another stage name no image)."""
+    stages = {line.split()[-1] for line in (ROOT / "Dockerfile").read_text().splitlines()
+              if line.startswith("FROM ") and " AS " in line}
+    images = [line.split()[-3] for line in (ROOT / "Dockerfile").read_text().splitlines() if line.startswith("FROM ")]
+    unpinned = [image for image in images if image not in stages and "@sha256:" not in image]
+    assert not unpinned, f"base images without a digest: {unpinned}"
+
+
+def test_the_build_stage_s_own_packages_are_pinned() -> None:
+    """ArduPilot's empy and future are not in the runtime, so not in the lock: they are pinned where installed."""
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert '"empy==3.3.4" "future==1.0.0"' in dockerfile
