@@ -36,8 +36,7 @@ def test_every_row_has_a_source_a_date_and_a_revision() -> None:
 
 def test_draft_and_tentative_sheets_are_flagged() -> None:
     tentative = {c.name for c in CELLS if c.tentative}
-    assert tentative == {"Molicel INR-21700-M65A", "Molicel INR-21700-P45B", "Tenpower INR21700-60XG",
-                         "LG INR21700M58T"}  # M58T: its Rev 1.5 says it is not the final version
+    assert tentative == {"Molicel INR-21700-M65A", "Molicel INR-21700-P45B", "Tenpower INR21700-60XG"}
 
 
 def test_no_estimate_rows_are_left() -> None:
@@ -235,9 +234,22 @@ def test_the_automatic_choice_uses_final_sheets_of_cells_that_can_be_bought() ->
 
 def test_the_other_cells_the_research_read_are_entered() -> None:
     names = {c.name for c in CELLS}
-    for name in ("Amprius SA110", "Amprius SA112", "Amprius SA117", "LG INR18650 MJ1", "LG INR21700M58T",
-                 "EVE INR21700/50E", "Samsung INR21700-50E", "Ampace 21700A (JP40)"):
+    for name in ("Amprius SA110", "Amprius SA112", "Amprius SA117", "EVE INR21700/50E", "Samsung INR21700-50E",
+                 "Ampace 21700A (JP40)"):
         assert name in names
+
+
+def test_a_cell_whose_sheet_gives_no_continuous_rating_is_left_out() -> None:
+    """Fix round 2: a 'Max. Discharge Current' the sheet does not call continuous is no continuous rating, the same
+    reason as the P28A's 'Discharge Current Maximum' and the 53G's: LG MJ1 and LG M58T are left out with it."""
+    from src.tools.database.cells_catalog import EXCLUDED_CELLS
+
+    names = {c.name for c in CELLS}
+    for name in ("LG INR18650 MJ1", "LG INR21700M58T", "Molicel INR-18650-P28A"):
+        assert name not in names and "not stated as continuous" in EXCLUDED_CELLS[name]
+    for cell in CELLS:
+        if cell.chemistry == "li_ion":
+            assert "continuous" in cell.current_basis.lower(), cell.name
 
 
 def test_silicon_anode_cells_say_which_rules_are_borrowed() -> None:

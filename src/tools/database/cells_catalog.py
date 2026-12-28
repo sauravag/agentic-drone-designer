@@ -57,8 +57,6 @@ GREPOW_330: Final[str] = ("https://grepow.com/semi-solid-state-battery/330wh-kg-
                           "pack.html")
 TATTU_350: Final[str] = ("https://tattuworld.com/semi-solid-state-battery/semi-solid-350wh-kg-33000mah-44-4v-10c-12s-"
                          "battery.html")
-LG_MJ1: Final[str] = "https://cdn.shopify.com/s/files/1/0721/2761/1190/files/LG-MJ1.pdf"
-LG_M58T: Final[str] = "https://www.nkon.nl/fr/amfile/file/download/file/190/product/5299"
 EVE_50E: Final[str] = "https://www.nkon.nl/en/amfile/file/download/file/275/product/5496"
 SAMSUNG_50E: Final[str] = "https://shop.aceongroup.com/cdn/shop/files/RLII-CSI-1618_Samsung_50E_DATASHEET.pdf"
 AMPACE_21700A: Final[str] = ("https://www.18650batterystore.com/cdn/shop/files/PS-GC-Jumbo-Power_21700-Spec._Rev._A_"
@@ -175,18 +173,6 @@ LI_ION_CELLS: Final[tuple[Cell, ...]] = (
               (AMPRIUS_CATALOG, "AMP-TDS-SA117-R3", AMPRIUS_CATALOG_DATE), peak=(24.0, "Max Pulse (≤ 30 s) 24.0 A "
                                 "(4C)"),
               nominal_v=3.52),
-    _cylinder("LG INR18650 MJ1", "LG Chem", "energy",
-              (3.5, "3500 mAh nominal (3350 mAh minimum) at 0.2C to 2.5 V; energy 3.5 Ah x 3.635 V"), 12.72,
-              (49.0, "Approx. Max. 49.0 g"), (10.0, "Max. Discharge Current 10A (no conditions printed)"),
-              (65.3, 18.65),
-              (LG_MJ1, "Product Specification LRB-PS-CY3500_MJ1 Rev 1", "2016-06-30"), nominal_v=3.635),
-    _cylinder("LG INR21700M58T", "LG Energy Solution", "energy",
-              (5.57, "5570 mAh minimum (no typical printed), 20.0 Wh minimum"), 20.0, (73.2, "Max. 73.2 g"),
-              (12.5, "Max. Discharge Current 12,500 mA based on cell surface temperature -20 to 70 °C; 'should not be "
-                     "fully discharged with constant current of 12,500 mA ... without temperature and voltage limits'"),
-              (71.0, 21.8), (LG_M58T, "Product Specification 2021-LSD-MBD-b00020 Rev 1.5 (says it is not the final "
-                                      "version)", "2022-05-31"), peak=(15.0, "15 A for 15 s"), tentative=True,
-              nominal_v=3.59),
     _cylinder("EVE INR21700/50E", "EVE", "energy",
               (5.0, "5000 mAh nominal (4900 mAh minimum) at 0.2C to 2.5 V; energy 5.0 Ah x 3.65 V"), 18.25,
               (71.0, "69.0 ± 2.0 g"), (15.0, "Max Continuous Discharge current 15000 mA (no condition)"),
@@ -302,10 +288,6 @@ AVAILABILITY: Final[dict[str, tuple[str, str]]] = {
     "Tenpower INR21700-60XG": ("confirmed", NKON + "tenpower-inr21700-50xg-6000mah-60a.html (EUR 5.45, out of stock on "
                                "the day)"),
     "Samsung INR21700-40T": ("confirmed", NKON + "samsung-inr21700-40t5-4000mah-35a.html (EUR 2.99, in stock)"),
-    "LG INR18650 MJ1": ("confirmed", "https://imrbatteries.com/products/lg-mj1-18650-3500mah-10a-battery (USD 4.99) "
-                        "and https://www.nkon.nl/en/inr18650-mj1.html; search results, pages not opened"),
-    "LG INR21700M58T": ("confirmed", NKON + "inr21700-m58t-5570mah-12-5a.html (EUR 3.17, pre-order; the listing does "
-                        "not name LG)"),
     "EVE INR21700/50E": ("confirmed", NKON + "eve-inr21700-50e-5000mah-15a.html (EUR 2.82, pre-order)"),
     "Samsung INR21700-50E": ("confirmed", NKON + "samsung-inr21700-50e.html (EUR 3.45, in stock)"),
     "Ampace 21700A (JP40)": ("confirmed", NKON + "ampace-inr21700-jp40-4000mah-45a.html (EUR 3.25, in stock)"),
@@ -356,7 +338,15 @@ EXCLUDED_CELLS: Final[dict[str, str]] = {
     "Sony/Murata US18650VTC6": "the technical information states no continuous discharge current; average mass only",
     "Samsung INR21700-50S": "its mass is not in a Samsung document (retailer figures only)",
     "EVE INR21700/50PL": "125 A is stated as 'Maximum Discharge' with a 75-80 °C cut-off, not as continuous",
-    "Molicel INR-18650-P28A": "typical mass only, and 35 A is 'Discharge Current Maximum', not continuous",
+    "Molicel INR-18650-P28A": ("typical mass only, and 35 A is 'Discharge Current Maximum', not stated as "
+                               "continuous"),
+    # Fix round 2: the same rule as the P28A's and the 53G's. A maximum the sheet does not call continuous is not the
+    # continuous rating the automatic choice's ceiling needs (pack_rules.cell_current_a), and no such figure is read.
+    "LG INR18650 MJ1": ("10 A is 'Max. Discharge Current' with no conditions, not stated as continuous (Product "
+                        "Specification Rev 1, 2016-06-30)"),
+    "LG INR21700M58T": ("12.5 A is 'Max. Discharge Current' based on cell surface temperature, not stated as "
+                        "continuous: the sheet says it should not be fully discharged at 12.5 A without temperature "
+                        "and voltage limits (Rev 1.5, 2022-05-31, not the final version)"),
     "BAK N21700CG-50E": "its 15 A is stated '25 °C, not for cycle'",
     "Molicel INR-21700-P60C, P30S, P50S": "product page only (datasheet not opened)",
     "Tesla 4680 / any 4680 NMC cell": "no purchasable cell with a public datasheet",
