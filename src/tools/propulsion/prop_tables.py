@@ -24,6 +24,7 @@ stops converging (beyond zero thrust) a row repeats its last computed point with
 
 import contextlib
 import hashlib
+from importlib import metadata
 import json
 import logging
 import math
@@ -125,6 +126,16 @@ FPV_SITE_SPEED_OF_SOUND: Final[float] = 344.69
 FPV_THIN_RHO_EQ: Final[float] = (FPV_SITE_RHO * TABLE_MU / FPV_SITE_MU * FPV_SITE_SPEED_OF_SOUND
                                  / TABLE_SPEED_OF_SOUND / THIN_AXIS_MARGIN)
 FPV_GRID_SPEC: Final[str] = hashlib.sha1(repr((GRID_SPEC, FPV_THIN_RHO_EQ)).encode()).hexdigest()[:SPEC_HASH_LENGTH]
+
+
+# The libraries a table is computed with (review 13p-b, I1): the BEMT takes its section polars from NeuralFoil through
+# AeroSandbox and does its arithmetic in NumPy, and their results change between versions (AeroSandbox 4.2.10 against
+# 4.6.1 changed every one of the 152 tables the Mac and the image shared, under one key). Their versions key the cache
+# file and its payload, so a table from other versions is never read: it misses and is built again (the old file is
+# left where it is). Read at call time, so a test can stand in other versions.
+TABLE_LIBRARIES: Final[tuple[str, ...]] = ("aerosandbox", "neuralfoil", "numpy")
+LIBRARY_VERSIONS: Final[tuple[tuple[str, str], ...]] = tuple((name, metadata.version(name)) for name in TABLE_LIBRARIES)
+LIBRARY_SPEC: str = hashlib.sha1(repr(LIBRARY_VERSIONS).encode()).hexdigest()[:SPEC_HASH_LENGTH]
 
 
 @dataclass(frozen=True)
@@ -491,13 +502,15 @@ def _cache_path(diameter_m: float, pitch_m: float, n_blades: int = TWO_BLADES,
                 grid: Optional[TableGrid] = None) -> Path:
     """Two-blade tables keep their original name; any other count adds `_B<n>` before `.json`."""
     blades: str = "" if n_blades == TWO_BLADES else f"_B{n_blades}"
-    name: str = (f"prop_v{PROP_MODEL_VERSION}_{PROP_AIRFOIL}_g{_grid(grid).spec}_D{float(diameter_m)!r}_"
+    name: str = (f"prop_v{PROP_MODEL_VERSION}_{PROP_AIRFOIL}_g{_grid(grid).spec}_l{LIBRARY_SPEC}_"
+                 f"D{float(diameter_m)!r}_"
                  f"P{float(pitch_m)!r}{blades}.json")
     return cache_dir() / name
 
 
 def _to_payload(table: PropellerTable) -> dict[str, Any]:
-    return {"version": PROP_MODEL_VERSION, "airfoil": PROP_AIRFOIL, "grid": table.grid,
+    return {"version": PROP_MODEL_VERSION, "airfoil": PROP_AIRFOIL, "grid": table.grid, "libraries": LIBRARY_SPEC,
+            "library_versions": dict(LIBRARY_VERSIONS),
             "diameter_m": table.diameter_m, "pitch_m": table.pitch_m, "n_blades": table.n_blades,
             "j": list(table.j),
             "tip_mach": list(table.tip_mach), "rho_eq": list(table.rho_eq),
@@ -524,6 +537,7 @@ def _from_payload(payload: dict[str, Any], diameter_m: float, pitch_m: float,
     """Validate a loaded payload against this prop and grid; ValueError when stale or malformed. A payload without
     "n_blades" (written before blade counts were tabulated) is a two-blade table."""
     expected: dict[str, Any] = {"version": PROP_MODEL_VERSION, "airfoil": PROP_AIRFOIL, "grid": _grid(grid).spec,
+                                "libraries": LIBRARY_SPEC,
                                 "diameter_m": float(diameter_m), "pitch_m": float(pitch_m), "n_blades": n_blades,
                                 "ceiling_rule": _expected_ceiling_rule(payload)}
     defaults: dict[str, Any] = {"n_blades": TWO_BLADES, "ceiling_rule": None}

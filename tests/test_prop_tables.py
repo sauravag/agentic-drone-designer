@@ -404,6 +404,32 @@ def test_grid_constants_change_the_cache_key(isolated_cache: Path, counted_build
     assert len(counted_build) == 2 and len(_cache_files(isolated_cache)) == 2
 
 
+def test_a_table_built_under_other_library_versions_is_never_read(
+        isolated_cache: Path, counted_build: list[tuple[float, float]], monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review 13p-b, I1: the Mac's tables built with AeroSandbox 4.2.10 were read under 4.6.1 (same key). The key
+    and the payload carry the versions of the libraries a table is computed with."""
+    # Arrange: a table written under these versions
+    propeller_table(*SMALL_PROP)
+    (written,) = _cache_files(isolated_cache)
+    assert prop_tables.LIBRARY_SPEC in written.name
+    assert json.loads(written.read_text())["libraries"] == prop_tables.LIBRARY_SPEC
+    # Act: the same propeller under other versions (another key), and the old file renamed to that key
+    monkeypatch.setattr(prop_tables, "LIBRARY_SPEC", "0123456789")
+    other = prop_tables._cache_path(*SMALL_PROP)
+    other.write_text(written.read_text())
+    propeller_table.cache_clear()
+    propeller_table(*SMALL_PROP)
+    # Assert: not read (its payload says other versions): built again and written under the new versions
+    assert len(counted_build) == 2
+    assert json.loads(other.read_text())["libraries"] == "0123456789"
+
+
+def test_the_library_versions_are_the_installed_ones() -> None:
+    from importlib import metadata
+    assert dict(prop_tables.LIBRARY_VERSIONS) == {name: metadata.version(name) for name in prop_tables.TABLE_LIBRARIES}
+    assert {"aerosandbox", "neuralfoil", "numpy"} <= set(prop_tables.TABLE_LIBRARIES)
+
+
 def test_cache_file_name_carries_key_and_ignores_float_type(isolated_cache: Path,
                                                             counted_build: list[tuple[float, float]]) -> None:
     propeller_table(*SMALL_PROP)

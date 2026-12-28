@@ -37,7 +37,9 @@ def isolated_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
 
 def test_two_blade_cache_path_is_unchanged() -> None:
-    expected: str = f"prop_v{PROP_MODEL_VERSION}_{PROP_AIRFOIL}_g{GRID_SPEC}_D0.254_P0.1778.json"
+    # the library versions joined the key (review 13p-b, I1): the rest of the name is unchanged
+    expected: str = (f"prop_v{PROP_MODEL_VERSION}_{PROP_AIRFOIL}_g{GRID_SPEC}_l{prop_tables.LIBRARY_SPEC}_"
+                     "D0.254_P0.1778.json")
     assert _cache_path(0.254, 0.1778).name == expected
     assert _cache_path(0.254, 0.1778, TWO_BLADES).name == expected
 
@@ -183,7 +185,8 @@ def _size_key(diameter_m: float, pitch_m: float) -> str:
 def test_fixed_wing_cache_keys_are_unchanged() -> None:
     assert GRID_SPEC == LEGACY_GRID_SPEC
     for diameter_m, pitch_m in _fixed_wing_sizes():
-        legacy: str = f"prop_v1_naca4409_g{LEGACY_GRID_SPEC}_{_size_key(diameter_m, pitch_m)}.json"
+        legacy: str = (f"prop_v1_naca4409_g{LEGACY_GRID_SPEC}_l{prop_tables.LIBRARY_SPEC}_"
+                       f"{_size_key(diameter_m, pitch_m)}.json")  # the library versions joined the key (I1)
         assert _cache_path(diameter_m, pitch_m).name == legacy
 
 
