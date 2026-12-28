@@ -158,6 +158,24 @@ def test_what_the_strap_holds_by_hand() -> None:
     assert leg_pull_n(tall, 0.0, 100.0) == pytest.approx(62.5)
 
 
+def test_a_wider_strap_of_the_same_stock_when_the_narrow_one_does_not_hold() -> None:
+    """Task 13p: g1's 6S3P pack (1.38 kg) pulled the 20 mm strap's closure to 1.05 of its limit. The stock comes 20 and
+    25 mm wide with one closure shear (STRAP_BASIS); a strap is the narrowest of them that holds, and its closure, its
+    tearing and the tray's slots each carry the pull over its own width."""
+    from src.tools.fabrication.rib_outline import rect_face
+    assert slider_mounts.STRAP_WIDTHS_M == (0.020, 0.025) and "25 mm" in slider_mounts.STRAP_BASIS
+    item = PlacedComponent("battery", "box", 1.38, (0.131, 0.067, 0.070), (0.45, 0.0, 0.0))
+    plate = rect_face(-0.07, -0.0365, 0.07, 0.0365)
+    tray = Tray("P-battery", item, plate, 0.003, ((-0.05, 1e-4), (0.05, 1e-4)))
+    ends = [KitPart("TR-batteryF", "tray", rect_face(-0.07, -0.0355, -0.066, 0.0355), bd.Location())]
+    rows = [{c.name: c.ratio for c in slider_mounts._strap_checks(item, tray, ends, 0.0, 50.0, S, width)}
+            for width in slider_mounts.STRAP_WIDTHS_M]
+    for name in ("strap BS-1 where it closes, worn", "strap BS-1 torn", "slots of P-battery crushed by the strap"):
+        assert rows[1][name] == pytest.approx(rows[0][name] * 0.020 / 0.025, rel=1e-12)
+    assert slider_mounts._held_by(rows[0] | {"strap BS-1 where it closes, worn": 1.05}) is False
+    assert slider_mounts._held_by(rows[1]) is True
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_the_straps_figures_on_the_kit(case: str) -> None:
     """1.5 x the pull over 20 x 75 mm of closure at half of 70 kPa, which is what the source leaves after 100 closures,
