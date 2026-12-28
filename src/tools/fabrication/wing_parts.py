@@ -11,6 +11,7 @@ root rib also carries the R36 wing bolt hole, and the captive-nut plate `NP-R` /
 The tail's are in `tail_parts`.
 """
 
+import copy
 import dataclasses
 import functools
 import logging
@@ -519,7 +520,7 @@ def _servo_plate(wing: SurfacePlanform, y: float) -> KitPart:
     return KitPart(SERVO_PLATE_LABELS[0], "plate", outline, bd.Location((x, y, wing.z_at(y)), FLAT_ROTATION_DEG))
 
 
-def wing_ribs(
+def _wing_ribs(
     layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings
 ) -> tuple[KitPart, ...]:
     """Right-panel ribs `WR-01…` (+ aileron pieces `WR-kA`, servo plate `WR-SV`, pin boss `WR-PD` when needed),
@@ -532,3 +533,30 @@ def wing_ribs(
     nut = _nut_plate(layout, airfoil, spar, settings)
     nuts = (nut, _mirrored(nut, NUT_PLATE_LABELS[1], NUT_PLATE_LABELS[-1], settings))
     return tuple(right) + tuple(_mirrored(p, "WR-", "WL-", settings) for p in right) + nuts
+
+
+# Task 13n: the tail-boom tube choice builds a kit per stock tube on layouts that differ only in `tail_booms`
+# (`boom_choice.on_tube`), and every one of them cut the same wing ribs. In this module the layout is read only
+# through `layout.wing`, `layout.pod`, `layout.airfoil` and `layout.wing_section_at` (the wing and the root thickness
+# scale); `layout` is passed to no other module. So the ribs are reused on the layout with its tail booms blanked,
+# with the airfoil, the spar plan and the settings (all frozen and hashed by value). Each caller gets a deep copy.
+WING_RIB_CACHE_SIZE: Final[int] = 64
+_wing_ribs_of = functools.lru_cache(maxsize=WING_RIB_CACHE_SIZE)(_wing_ribs)
+
+
+def wing_ribs(
+    layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings
+) -> tuple[KitPart, ...]:
+    """`_wing_ribs`, reused across tail-boom tubes and passes (WING_RIB_CACHE_SIZE); a copy of its own."""
+    return copy.deepcopy(_wing_ribs_of(dataclasses.replace(layout, tail_booms=()), airfoil, spar, settings))
+
+
+wing_ribs.__wrapped__ = _wing_ribs  # type: ignore[attr-defined]  # the uncached ribs (tests)
+
+
+def clear_wing_rib_cache() -> None:
+    _wing_ribs_of.cache_clear()
+
+
+def wing_rib_cache_info() -> "functools._CacheInfo":
+    return _wing_ribs_of.cache_info()

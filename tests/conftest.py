@@ -128,6 +128,9 @@ def _fresh_spar_choice_cache() -> None:
     outlines = sys.modules.get("src.tools.fabrication.rib_outline")  # Task 13n: outlines reused by value
     if outlines is not None:
         outlines.clear_outline_cache()
+    ribs = sys.modules.get("src.tools.fabrication.wing_parts")
+    if ribs is not None:
+        ribs.clear_wing_rib_cache()
 
 
 @pytest.fixture(autouse=True, scope="module")

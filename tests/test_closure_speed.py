@@ -1,6 +1,8 @@
 """Task 13n: a faster as-built closure. Every cache returns what the uncached code returns, a changed input misses,
 an unchanged one hits, and a cached mutable result comes back as an equal but distinct object."""
 
+import pytest
+
 from src.tools.sizing import aero_model
 
 
@@ -88,3 +90,57 @@ def test_the_cached_outline_is_the_uncached_one() -> None:
     assert face is not rib_outline.airfoil_face(airfoil, 0.21)
     assert [tuple(v) for v in face.vertices()] == [tuple(v) for v in
                                                        rib_outline.airfoil_face.__wrapped__(airfoil, 0.21).vertices()]
+
+
+# ------------------------------------------------------------------ step 2: wing ribs reused across tail-boom tubes
+
+
+@pytest.fixture(scope="module")
+def g1_wing():  # type: ignore[no-untyped-def]
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from src.tools.aero_cad.airfoil_geometry import load_airfoil
+    from src.tools.aero_cad.layout import layout_from_sizing
+    from src.tools.fabrication.build_kit import stiffened_spar_plan
+    from src.tools.sizing.mission_solver import size_aircraft
+    from tests.reference_designs import CASES
+
+    sizing = size_aircraft(CASES["g1"], {})
+    layout = layout_from_sizing(sizing)
+    airfoil = load_airfoil(layout.airfoil)
+    return layout, airfoil, stiffened_spar_plan(sizing, layout, airfoil, DEFAULT_FABRICATION, strict_pin=False)
+
+
+def _rib_summary(parts):  # type: ignore[no-untyped-def]
+    return [(p.label, round(p.outline.area, 12), tuple(round(v, 9) for v in p.location.position)) for p in parts]
+
+
+def test_wing_ribs_on_another_tail_boom_tube_hit_and_come_back_distinct(g1_wing) -> None:  # type: ignore[no-untyped-def]
+    from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
+    from src.tools.fabrication import wing_parts
+    from src.tools.fabrication.boom_choice import on_tube
+
+    layout, airfoil, spar = g1_wing
+    wing_parts.clear_wing_rib_cache()
+    first = wing_parts.wing_ribs(layout, airfoil, spar, DEFAULT_FABRICATION)
+    other_tube = on_tube(layout, TubeStock(od_m=0.020, id_m=0.018))
+    again = wing_parts.wing_ribs(other_tube, airfoil, spar, DEFAULT_FABRICATION)
+    assert wing_parts.wing_rib_cache_info().hits == 1
+    assert again is not first and all(a.outline is not b.outline for a, b in zip(again, first))
+    assert _rib_summary(again) == _rib_summary(first)
+    assert _rib_summary(first) == _rib_summary(wing_parts.wing_ribs.__wrapped__(other_tube, airfoil, spar,
+                                                                                  DEFAULT_FABRICATION))
+
+
+def test_wing_ribs_miss_on_what_they_read(g1_wing) -> None:  # type: ignore[no-untyped-def]
+    import dataclasses
+
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from src.tools.fabrication import wing_parts
+
+    layout, airfoil, spar = g1_wing
+    wing_parts.clear_wing_rib_cache()
+    wing_parts.wing_ribs(layout, airfoil, spar, DEFAULT_FABRICATION)
+    wider = dataclasses.replace(layout, wing=dataclasses.replace(layout.wing, root_chord_m=layout.wing.root_chord_m * 1.05))
+    wing_parts.wing_ribs(wider, airfoil, spar, DEFAULT_FABRICATION)
+    wing_parts.wing_ribs(layout, airfoil, spar, DEFAULT_FABRICATION.model_copy(update={"le_side_m": 0.005}))
+    assert wing_parts.wing_rib_cache_info().misses == 3
