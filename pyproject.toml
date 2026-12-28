@@ -10,19 +10,21 @@ requires-python = ">=3.11"
 license = {text = "MIT"}
 dependencies = [
     "pydantic>=2.0",
-    "numpy>=1.26",
-    "scipy>=1.11",
+    # Pinned to the Docker image, the reference environment (ruling 2026-12-28, Task 13p): these versions feed the
+    # design's figures; tests/test_pinned_environment.py names a stale environment.
+    "numpy==2.4.6",
+    "scipy==1.17.1",
 ]
 
 [project.optional-dependencies]
 # Heavy physics/CAD stack: installed in Docker, needed from Milestone 2 onwards.
 physics = [
-    "aerosandbox>=4.2.10",
-    "neuralfoil",
-    "casadi",
+    "aerosandbox==4.6.1",  # pinned with numpy above: 4.2.10 gave g1 another pack than the image's 4.6.1
+    "neuralfoil==0.4.9",
+    "casadi==3.8.2",
     # Below 0.15: src/ also imports OCP directly (the CAD kernel's bindings), which 0.15 no longer installs. On 0.15
     # everything installs, then the app stops with "No module named 'OCP'".
-    "build123d>=0.13,<0.15",
+    "build123d==0.14.0",  # the kit's geometry and masses; pinned to the image's
     "ezdxf>=1.1",  # laser-cut kit DXF sheets (also a build123d dependency; imported directly)
     "jsbsim",
     "pymavlink",

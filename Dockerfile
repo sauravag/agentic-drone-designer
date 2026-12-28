@@ -48,8 +48,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libx11-dev libxext-dev libxft-dev libxinerama-dev libxcursor-dev libxrender-dev libxfixes-dev \
       libgl1-mesa-dev libglu1-mesa-dev swig unzip \
  && rm -rf /var/lib/apt/lists/*
-# NumPy must be importable at configure time or OpenVSP silently skips the Python API.
-RUN pip install --no-cache-dir numpy
+# NumPy must be importable at configure time or OpenVSP silently skips the Python API. The same pin as pyproject.toml
+# (tests/test_pinned_environment.py), so the build cannot drift from it.
+RUN pip install --no-cache-dir "numpy==2.4.6"
 # Bundled static libs (FLTK etc.) get linked into the Python API's shared objects; on aarch64 that
 # fails with R_AARCH64_ADR_PREL_PG_HI21 relocation errors unless they are position-independent.
 ENV CFLAGS="-fPIC" CXXFLAGS="-fPIC"
