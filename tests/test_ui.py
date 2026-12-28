@@ -1482,6 +1482,7 @@ def test_a_refused_edit_keeps_the_finish_line_and_a_new_run_replaces_it(tmp_path
     assert any(m.value.startswith("✓ Run #1") for m in at.markdown)  # drawn again after the refusal
     at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
     at.run()
+    _stop_at_sizing(monkeypatch)  # the finish line is under test, not the 1.5 h closure (over 300 s under load)
     at.button(key="rerun").click()
     at.run()
     assert at.session_state["finished_status"].label.startswith("Run #2: ")
