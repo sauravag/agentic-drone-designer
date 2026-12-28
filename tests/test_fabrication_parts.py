@@ -493,3 +493,16 @@ def test_vtail_panel_ribs_carry_their_panel_spar(vtail_g2, vtail_layout):
         hole = hole_diameters(by[label].outline)[0]
         assert tube.od_m + settings.fit_clearance_m <= hole <= tube.od_m + 0.001, label
     assert not any(label.startswith(("HR-", "HL-", "V-", "TM-")) for label in by)
+
+
+def test_an_inset_rib_whose_nose_offset_fails_at_one_cut_is_still_drawn():
+    """Review 13p-b, I3: g1 re-run at 1.5 h endurance stopped on `2D offset failed with distance -0.0015` at this rib
+    (SD7037, the D-box's 1.5 mm sheet): the kernel's rounded-corner offset failed. The outline is drawn (the corners
+    of the nose's offset meet as lines instead) and the inset stays where it was asked."""
+    from src.tools.fabrication.rib_outline import inset_airfoil_face
+
+    airfoil, chord, inset, web = load_airfoil("sd7037"), 0.11374087753992365, 0.0015, 0.022835219384980912
+    face = inset_airfoil_face(airfoil, chord, inset, web)
+    box = face.bounding_box()
+    # the nose stands at least the inset back, and less than one inset more where the offset's corners meet as lines
+    assert inset - 1e-6 <= box.min.X < 2.0 * inset and box.max.X == pytest.approx(chord, abs=1e-3)  # TE as drawn

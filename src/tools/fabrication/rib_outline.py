@@ -92,6 +92,26 @@ def without_slivers(face: bd.Face) -> bd.Face:
     return bd.Face(bd.Wire.make_polygon(points, close=True))
 
 
+# The nose's inward offset: rounded corners (Kind.ARC), as every kit was cut; where the kernel cannot take it, the
+# corners meet as the offset lines' intersection instead (Kind.INTERSECTION). An inward offset rounds only the outline's
+# reflex corners, so the two differ there by under the inset. Review 13p-b, I3: SD7037 at 113.7 mm with the 1.5 mm
+# D-box sheet (g1 re-run at 1.5 h endurance) failed with ARC at every cut tried ("2D offset failed"), not with
+# INTERSECTION.
+NOSE_OFFSET_KINDS: Final[tuple[bd.Kind, ...]] = (bd.Kind.ARC, bd.Kind.INTERSECTION)
+
+
+def _inset_nose(full: bd.Face, reach: float, inset_m: float, end_x_m: float) -> bd.Face:
+    """The nose cut 2 insets aft of the inset's end, offset inward by `inset_m` (NOSE_OFFSET_KINDS in turn)."""
+    nose_cut = without_slivers(largest_face(full.cut(rect_face(end_x_m + 2.0 * inset_m, -reach, reach, reach))))
+    failure: Optional[Exception] = None
+    for kind in NOSE_OFFSET_KINDS:
+        try:
+            return largest_face(bd.offset(nose_cut, amount=-inset_m, kind=kind))
+        except RuntimeError as exc:  # build123d: "2D offset failed with distance ..."
+            failure = exc
+    raise failure if failure is not None else RuntimeError("no offset kind was tried")
+
+
 def inset_airfoil_face(airfoil: AirfoilShape, chord_m: float, inset_m: float, end_x_m: float) -> bd.Face:
     """Airfoil with its skin inset by `inset_m` ahead of local x = `end_x_m` (the D-box sheet sits on the step).
 
@@ -102,8 +122,7 @@ def inset_airfoil_face(airfoil: AirfoilShape, chord_m: float, inset_m: float, en
     """
     reach = CUTTER_REACH_FACTOR * chord_m
     full = _airfoil_face_of(airfoil, chord_m)  # read only: every boolean below returns a new face
-    nose_cut = without_slivers(largest_face(full.cut(rect_face(end_x_m + 2.0 * inset_m, -reach, reach, reach))))
-    nose = largest_face(bd.offset(nose_cut, amount=-inset_m))
+    nose = _inset_nose(full, reach, inset_m, end_x_m)
     inset_nose = largest_face(nose.cut(rect_face(end_x_m, -reach, reach, reach)))
     aft = largest_face(full.cut(rect_face(-reach, -reach, end_x_m, reach)))
     return without_slivers(largest_face(inset_nose.fuse(aft).clean()))
