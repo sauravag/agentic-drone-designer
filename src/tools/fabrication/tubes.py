@@ -15,8 +15,9 @@ bears (R27/R32) and the anti-rotation pin that reacts the spar's root torque (R3
 the tail-boom check (R26) are in `tail_boom`. All values SI. Must not import from the schemas' consumers.
 
 Limitations:
-- R30: flight loads use q at max(V_A, the loiter speed). The wing's high-speed torsion is covered by the gust cases
-  (at V_C and V_Cmax); the tail loads (`tail_boom`) still use that max.
+- R30: flight loads use q at max(V_A, the loiter speed), V_A not above V_C and the speed not above V_D
+  (`manoeuvre_speed`, Task 13k). The wing's high-speed torsion is covered by the gust cases (at V_C and V_Cmax); the
+  tail loads (`tail_boom`) use the same flight pressure.
 """
 
 import math
@@ -32,9 +33,11 @@ from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
 from src.tools.clearances import MIN_WEB_M  # noqa: F401  (re-exported: its old home)
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
+from src.tools.fabrication.manoeuvre_speed import (  # noqa: F401  (re-exported: their old home)
+    DYNAMIC_PRESSURE_FACTOR, SEA_LEVEL_DENSITY_KG_M3, flight_dynamic_pressure_pa, manoeuvre_dynamic_pressure_pa,
+    manoeuvre_speed_ms, torsion_speed_ms)
 from src.tools.fabrication.refusals import KitUnavailable, PodSide, rollup_state  # noqa: F401  (re-exported)
 from src.tools.fabrication.spar_inserts import SparInsert, tube_size_label
-from src.tools.sizing.aero_model import air_properties
 from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
 from src.units import G0
 
@@ -58,8 +61,6 @@ HOVER_SHARE: Final[float] = 0.25  # each motor carries a quarter of the weight
 ROOT_SPAN_M: Final[float] = 0.0
 BOOM_DEFLECTION_FRACTION: Final[float] = 0.01  # R22: lift-boom tip deflection limit, fraction of its arm
 CANTILEVER_DEFLECTION_FACTOR: Final[float] = 3.0  # tip load: delta = P L^3 / (3 E I)
-DYNAMIC_PRESSURE_FACTOR: Final[float] = 0.5  # q = rho V^2 / 2
-SEA_LEVEL_DENSITY_KG_M3: Final[float] = air_properties(0.0)[0]  # SizingOutput.v_stall_ms is a sea-level speed
 AIRFOIL_CM0_DEFAULT: Final[float] = -0.10  # no airfoil Cm0 in SizingOutput: conservative for cambered UAV sections
 AC_CHORD_FRACTION: Final[float] = QUARTER_CHORD  # aerodynamic centre of the section
 TORQUE_INTEGRATION_STEPS: Final[int] = 400  # midpoint rule, tip to station
@@ -284,19 +285,6 @@ def _passes(tube: TubeStock, cases: tuple[LoadCase, ...], settings: FabricationS
 
 
 # -------------------------------------------------------------------------------- flight torque ---
-def manoeuvre_dynamic_pressure_pa(v_stall_ms: float, settings: FabricationSettings) -> float:
-    """q_max at the manoeuvre speed V_A = V_stall sqrt(n_limit), the full-deflection-at-CL_max case (R30)."""
-    v_a = v_stall_ms * math.sqrt(settings.n_limit)
-    return DYNAMIC_PRESSURE_FACTOR * SEA_LEVEL_DENSITY_KG_M3 * v_a**2
-
-
-def flight_dynamic_pressure_pa(sizing: SizingOutput, settings: FabricationSettings) -> float:
-    """q_max for flight torsion and tail loads: at V_A (R30), or at the loiter speed if that is faster (module
-    docstring: SizingOutput has no cruise or dash speed)."""
-    loiter = DYNAMIC_PRESSURE_FACTOR * SEA_LEVEL_DENSITY_KG_M3 * sizing.v_loiter_ms**2
-    return max(manoeuvre_dynamic_pressure_pa(sizing.v_stall_ms, settings), loiter)
-
-
 ChordsAt = Callable[[np.ndarray], np.ndarray]  # a planform's chord at an array of span stations
 
 
@@ -323,11 +311,12 @@ def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float
 def wing_gust_torques(cases: Iterable[WingGustCase], mtow_kg: float, semi_span_m: float,
                       chord_at: Callable[[float], float], settings: FabricationSettings,
                       chords_at: Optional[ChordsAt] = None) -> tuple[GustTorque, ...]:
-    """Each gust case with its wing torque: `aero_torque_nm` at the case's q with its load factor's lift."""
+    """Each gust case with its wing torque: `aero_torque_nm` at the case's q with its bending load factor's lift
+    (`WingGustCase.bending_load_factor`: the up or the down gust, the larger magnitude)."""
     def gust_torque(case: WingGustCase) -> GustTorque:
         def torque_at(y_m: float) -> float:
             return aero_torque_nm(mtow_kg, semi_span_m, chord_at, case.q_pa, y_m, settings, chords_at=chords_at,
-                                  load_factor=case.load_factor)
+                                  load_factor=case.bending_load_factor)
         return GustTorque(case, torque_at)
     return tuple(gust_torque(case) for case in cases)
 
@@ -341,9 +330,10 @@ def design_gust_cases(sizing: SizingOutput) -> tuple[WingGustCase, ...]:
 
 
 def gust_load_case(mtow_kg: float, semi_span_m: float, y_m: float, gust: GustTorque) -> LoadCase:
-    """(moment, torque) at station y under a wing gust: the elliptic moment of n_gust W / 2 and the gust's torque.
-    The up gust governs the bending magnitude: n > |2 - n| for every n > 1."""
-    return elliptic_moment_nm(mtow_kg, gust.case.load_factor, semi_span_m, y_m), gust.torque_at(y_m)
+    """(moment, torque) at station y under a wing gust: the elliptic moment of n_gust W / 2 and the gust's torque,
+    n_gust the larger magnitude of the up and the down gust (`WingGustCase.bending_load_factor`: with the up gust
+    capped by the wing's lift and the down gust not, Task 13k, the down gust can govern)."""
+    return elliptic_moment_nm(mtow_kg, gust.case.bending_load_factor, semi_span_m, y_m), gust.torque_at(y_m)
 
 
 def spar_gusts(torsion: Optional[SparTorsion]) -> tuple[GustTorque, ...]:

@@ -22,7 +22,8 @@ from src.tools.sizing.aero_model import VNE_TO_CRUISE
 __all__ = [
     "AEP83_EDITION", "CROSSWIND_KT", "CROSSWIND_KT_BASIS", "CROSSWIND_MS", "CROSSWIND_MS_BASIS",
     "DesignSpeeds", "FLUTTER_MARGIN_ON_VD", "FLUTTER_MARGIN_ON_VD_BASIS", "GUST_GRADIENT_CHORDS",
-    "GUST_GRADIENT_CHORDS_BASIS", "GUST_UDE_AT_VCMAX_MS", "GUST_UDE_AT_VCMAX_MS_BASIS", "GUST_UDE_AT_VC_MS",
+    "GUST_GRADIENT_CHORDS_BASIS", "GUST_LIFT_OVERSHOOT", "GUST_LIFT_OVERSHOOT_BASIS", "GUST_UDE_AT_VCMAX_MS",
+    "GUST_UDE_AT_VCMAX_MS_BASIS", "GUST_UDE_AT_VC_MS",
     "GUST_UDE_AT_VC_MS_BASIS", "ISA_SEA_LEVEL_PRESSURE_PA", "ISA_SEA_LEVEL_PRESSURE_PA_BASIS",
     "KG_DENOMINATOR_OFFSET", "KG_DENOMINATOR_OFFSET_BASIS", "KG_NUMERATOR", "KG_NUMERATOR_BASIS", "KNOT_MS",
     "KNOT_MS_BASIS", "TN4197_GE_FACTOR", "TN4197_GE_FACTOR_BASIS", "TN4197_PANEL_AR_RANGE",
@@ -48,6 +49,22 @@ GUST_UDE_AT_VCMAX_MS_BASIS: Final[str] = (
     "level to 6096 m; 'the same values should be used for lateral gust'. Ed A's value (later editions are not "
     "public). The optional linear reduction above 6096 m (to 3.8 m/s at 15,240 m) is not applied (conservative). "
     "CS-VLA 333(c) gives 7.62 m/s at V_D instead."
+)
+
+# The up-gust's cap by the wing's lift (Task 13k, the user's decision of 2026-12-28: "I agree to adopt the gust load
+# cap"). A deliberate change of design basis, not a fix: the Pratt formula is linear and has no maximum lift.
+GUST_LIFT_OVERSHOOT: Final[float] = 1.25
+GUST_LIFT_OVERSHOOT_BASIS: Final[str] = (
+    "EASA CS-22 Amendment 3 (Annex to ED Decision 2021/013/R, 15 September 2021), CS 22.341(b) (gust load factors): "
+    "'The value of n calculated from the expression given above need not exceed: n = 1.25 (V/V_S1)^2' [Amdt No: "
+    "22/3] (p. 39). Backed by NACA Report 997 (P. Donely, 1950), 'Maximum lift coefficient': for a model 'traversing "
+    "a sharp-edge gust at its steady-flow maximum lift coefficient, the maximum lift coefficient during the action of "
+    "the gust was not limited to the steady-flow value'; Farren's tests gave '30 to 50 percent above the steady-flow "
+    "value', and 'a conservative estimate for incompressible-flow conditions is an increase of about 25 percent over "
+    "the steady-flow value' (PDF p. 31). Both read from the gust investigation's downloads on 2026-12-28. AEP-83 Ed. A "
+    "UL5.3 allows 'an alternative compelling rationale' for its default gusts. CS-22 is written for sailplanes; the "
+    "1930s-50s data are at full-scale Reynolds numbers: no small-UAS or low-Reynolds data were found. V_S1 is taken "
+    "as the clean wing's stall speed at the mass the case is evaluated at (the sizing's CL_max)."
 )
 
 # ------------------------------------------------------------------------------------------------ design speeds ---
@@ -178,6 +195,7 @@ def figures() -> tuple[tuple[str, float, str], ...]:
         ("KG_NUMERATOR", KG_NUMERATOR, KG_NUMERATOR_BASIS),
         ("KG_DENOMINATOR_OFFSET", KG_DENOMINATOR_OFFSET, KG_DENOMINATOR_OFFSET_BASIS),
         ("GUST_GRADIENT_CHORDS", GUST_GRADIENT_CHORDS, GUST_GRADIENT_CHORDS_BASIS),
+        ("GUST_LIFT_OVERSHOOT", GUST_LIFT_OVERSHOOT, GUST_LIFT_OVERSHOOT_BASIS),
         ("KNOT_MS", KNOT_MS, KNOT_MS_BASIS),
         ("CROSSWIND_KT", CROSSWIND_KT, CROSSWIND_KT_BASIS),
         ("CROSSWIND_MS", CROSSWIND_MS, CROSSWIND_MS_BASIS),

@@ -564,8 +564,9 @@ def test_flight_dynamic_pressure_never_below_the_loiter_speed(kit_designs):
     slow_stall = sizing.model_copy(update={"v_stall_ms": 1.0})
     rho = air_properties(0.0)[0]
     assert flight_dynamic_pressure_pa(slow_stall, SETTINGS) == pytest.approx(0.5 * rho * sizing.v_loiter_ms**2)
-    assert flight_dynamic_pressure_pa(sizing, SETTINGS) == pytest.approx(
-        max(manoeuvre_dynamic_pressure_pa(sizing.v_stall_ms, SETTINGS), 0.5 * rho * sizing.v_loiter_ms**2))
+    assert flight_dynamic_pressure_pa(sizing, SETTINGS) == pytest.approx(  # V_A not above V_C (Task 13k)
+        max(manoeuvre_dynamic_pressure_pa(sizing.v_stall_ms, SETTINGS, sizing.v_cruise_ms),
+            0.5 * rho * sizing.v_loiter_ms**2))
 
 
 def _stiffened(kit_designs, case):

@@ -22,6 +22,10 @@ class GustLoadRecord(BaseModel):
     gust_ms: float = Field(description="Derived gust velocity U_de (m/s).")
     load_factor: float = Field(description="Up-gust load factor n (CS-VLA 341).")
     alleviation: float = Field(ge=0.0, description="Gust alleviation factor K_g.")
+    pratt_load_factor: Optional[float] = Field(
+        default=None, description="The uncapped CS-VLA 341 (Pratt) n; above `load_factor` when the lift cap applied.")
+    cl_needed: Optional[float] = Field(default=None, description="The CL the uncapped gust would need, n (M/S) g / q.")
+    cl_max: Optional[float] = Field(default=None, description="The clean wing's CL_max the cap is taken on.")
 
 
 class TailGustRecord(BaseModel):

@@ -240,7 +240,8 @@ def _tail_flutter_record(layout: AircraftLayout, surface: PlacedTailSurface, mem
 
 def _gust_record(case: WingGustCase) -> GustLoadRecord:
     return GustLoadRecord(case=case.label, speed_ms=case.speed_ms, gust_ms=case.gust_ms,
-                          load_factor=case.load_factor, alleviation=case.alleviation)
+                          load_factor=case.load_factor, alleviation=case.alleviation,
+                          pratt_load_factor=case.pratt_load_factor, cl_needed=case.cl_needed, cl_max=case.cl_max)
 
 
 def structure_checks(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,

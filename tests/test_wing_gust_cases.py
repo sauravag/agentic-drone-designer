@@ -87,9 +87,10 @@ def test_each_gust_adds_its_moment_and_torque(g1):
     cases = load_cases(m, b, y, None, torsion, SETTINGS, gusts=torsion.gusts)
     assert len(torsion.gusts) == 2 and len(cases) == 1 + len(torsion.gusts)
     vc = torsion.gusts[0]
-    assert cases[1] == (elliptic_moment_nm(m, vc.case.load_factor, b, y), vc.torque_at(y))
+    # each gust bends on the larger of its capped up and uncapped down load factor (Task 13k)
+    assert cases[1] == (elliptic_moment_nm(m, vc.case.bending_load_factor, b, y), vc.torque_at(y))
     for k, gust in enumerate(torsion.gusts, start=1):
-        assert cases[k] == (elliptic_moment_nm(m, gust.case.load_factor, b, y), gust.torque_at(y))
+        assert cases[k] == (elliptic_moment_nm(m, gust.case.bending_load_factor, b, y), gust.torque_at(y))
 
 
 def test_hover_cases_come_before_the_gusts():
@@ -303,7 +304,8 @@ EPP_AT_4_3_KG = dataclasses.replace(
     WingSparInputs(mtow_kg=2.3237523426311046, semi_span_m=1.1677421455811448, joint_y_m=0.056,
                    root_chord_m=0.2594982545735877, aspect_ratio=12.0, v_cruise_ms=18.0,
                    spar_thickness_ratio=0.09162093083582243, flight_q_pa=170.13877148864333,
-                   airfoil_name="sd7037"),  # g1_epp_hand's wing section (required since Task 9 fix round 1)
+                   airfoil_name="sd7037",  # g1_epp_hand's wing section (required since Task 9 fix round 1)
+                   cl_max=1.1791235672552),  # closed_designs/g1_epp_hand's CL_max (the gust cap, Task 13k)
     mtow_kg=4.3, semi_span_m=1.1677421455811448 * math.sqrt(4.3 / 2.3237523426311046),
     root_chord_m=0.2594982545735877 * math.sqrt(4.3 / 2.3237523426311046))
 

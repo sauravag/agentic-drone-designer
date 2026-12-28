@@ -244,7 +244,8 @@ def wing_pitching_moment(sizing: SizingOutput, layout: AircraftLayout, settings:
                          with_deflection: bool = True) -> SpanFunction:
     """The wing's limit pitching moment per unit span about the quarter chord at the R30 flight q: Cm0 plus full
     aileron throw."""
-    return _wing_moment(sizing, layout, flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings), with_deflection)
+    return _wing_moment(sizing, layout, flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings,
+                                                    sizing.v_cruise_ms), with_deflection)
 
 
 def _wing_case_loads(sizing: SizingOutput, layout: AircraftLayout,
@@ -257,7 +258,7 @@ def _wing_case_loads(sizing: SizingOutput, layout: AircraftLayout,
     loads = [(MANOEUVRE_CASE, lift,
               _with_lift_offset(wing_pitching_moment(sizing, layout, settings), lift, wing.chord_at))]
     for case in design_gust_cases(sizing):
-        gust_lift = elliptic_lift(case.load_factor * half_weight, wing.semi_span_m)
+        gust_lift = elliptic_lift(case.bending_load_factor * half_weight, wing.semi_span_m)  # up or down, larger
         moment = _wing_moment(sizing, layout, case.q_pa, with_deflection=True, speed_ms=case.speed_ms)
         loads.append((gust_case_name(case), gust_lift, _with_lift_offset(moment, gust_lift, wing.chord_at)))
     return loads
@@ -284,7 +285,8 @@ def tail_design_load_n(sizing: SizingOutput, name: str,
     surface = next((s for s in sizing.tail_surfaces if s.name == name), None)
     if surface is None:
         raise KitUnavailable(f"EPP foam checks: the sizing record has no tail surface {name}")
-    loads = tail_panel_case_loads(surface, design_gust_cases(sizing), sizing.v_stall_ms, sizing.v_loiter_ms, settings)
+    loads = tail_panel_case_loads(surface, design_gust_cases(sizing), sizing.v_stall_ms, sizing.v_loiter_ms, settings,
+                                  sizing.v_cruise_ms)
     case, load = max(loads, key=lambda item: (item[1], item[0] is None))
     return load, case
 
@@ -297,7 +299,8 @@ def _tail_surface_loads(sizing: SizingOutput, layout: AircraftLayout, surface: P
     load_n, gust = tail_design_load_n(sizing, surface.name, settings)
     lift = elliptic_lift(load_n, plan.semi_span_m)
     if gust is None:
-        case, q, speed = MANOEUVRE_CASE, flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings), _speed_ms(sizing)
+        q = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings, sizing.v_cruise_ms)
+        case, speed = MANOEUVRE_CASE, _speed_ms(sizing)
     else:
         case, q, speed = gust_case_name(gust), gust.q_pa, gust.speed_ms
     cm0 = _cm0(TAIL_AIRFOIL_NAME, speed, (plan.root_chord_m + plan.tip_chord_m) / 2.0)
