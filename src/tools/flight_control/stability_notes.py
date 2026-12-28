@@ -152,7 +152,8 @@ def natural_motions_note(sizing: SizingOutput, aero: AeroStabilityOutput, cad: C
     if not motions:
         return None
     head = ("Natural motions in level powered flight (the AVL study's linear model on the flight model's derivatives, "
-            "AVL's rate terms at each speed; MIL-F-8785C Class I levels): ")
+            "AVL's rate terms at each speed, the thrust held constant with speed, which a real propeller's falling "
+            "thrust would damp a little more in the phugoid; MIL-F-8785C Class I levels): ")
     text = head + " ".join(motions_line(pm) for pm in motions) + f" {PILOTED_NOTE}."
     near = next(pm for pm in motions if pm.point.name == "near_stall").motions.spiral
     if near.re > 0 and near.time_to_double_or_halve_s < FAST_SPIRAL_S:
