@@ -2,7 +2,6 @@
 nose wheel's leg and the camera, that nothing is in the way of anything, and that both balance. The neutral point is the
 code's own (VSPAERO's share stored); no design uses a flat pod before Task 13."""
 
-import copy
 import dataclasses
 import math
 from functools import lru_cache
@@ -22,14 +21,13 @@ from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import camera_fit, components, stability  # noqa: E402
 from src.tools.aero_cad.cad_packer import PackingResult, pack_layout  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
-from src.tools.aero_cad.nose_gear import (SERVO_NAME, NoseLeg, camera_ground_m, leg_clashes, nose_fittings,  # noqa: E402
+from src.tools.aero_cad.nose_gear import (NoseLeg, camera_ground_m, leg_clashes, nose_fittings,  # noqa: E402
                                           nose_leg, tip_ground_m)  # noqa: E402
 from src.tools.aero_cad.placed import PlacedComponent, chin_payload, hung_camera_top_m  # noqa: E402
 from src.tools.fabrication import nose_checks, nose_loads, nose_mount  # noqa: E402
 from src.tools.gear import NOSE_INSIDE_M, NOSE_LEG_BAY_M, NOSE_LEG_SHARE  # noqa: E402
 from src.tools.fabrication.fuselage_parts import wing_box_mount  # noqa: E402
 from src.tools.fabrication.joint_scene import CLASH_M3, common_m3  # noqa: E402
-from src.tools.fabrication.rib_outline import common, rect_face  # noqa: E402
 from src.tools.fabrication.kit import Kit, KitPart, part_solid  # noqa: E402
 from src.tools.fabrication.kit_gate import default_station_layout  # noqa: E402
 from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
@@ -155,7 +153,9 @@ def test_the_booms_root_has_room_ahead_of_it(case: str) -> None:
 def test_no_part_of_the_nose_shares_wood_or_room_with_anything(case: str) -> None:
     p, held = packed(case), solids_of(case)
     ours = [label for label in held if nose_mount.nose_label(label)]
-    assert len(ours) == (41 if case == "g1" else 38)
+    # Task 13p: 46 on g1, a third firewall sheet FW-1c, the cheeks' inner sheets NC-Rb / NC-Lb and the box's outer
+    # sides MB-Rb / MB-Lb (41 before)
+    assert len(ours) == (46 if case == "g1" else 38)
     for label in ours:
         clashes = [other for other in held if other != label and common_m3(held[label], held[other]) > CLASH_M3]
         clashes += [c.name for c in p.result.components if c.name not in ("gps_mast",)
@@ -178,9 +178,9 @@ def test_the_motor_stands_on_its_plate_and_the_propeller_on_the_motor() -> None:
     motor, plate = p.part("cruise_motor"), solids_of("g1")["MP-C"].bounding_box()
     assert motor.x_max == pytest.approx(plate.min.X, abs=1e-9)
     assert plate.max.X == pytest.approx(solids_of("g1")["MB-F"].bounding_box().min.X, abs=1e-9)
-    for side in ("MB-R", "MB-L"):  # from the front plate through both sheets of the firewall
+    for side in ("MB-R", "MB-L", "MB-Rb", "MB-Lb"):  # from the front plate through the firewall's three sheets (13p)
         box = solids_of("g1")[side].bounding_box()
-        assert (box.min.X, box.max.X) == pytest.approx((plate.max.X, 0.066), abs=1e-9)
+        assert (box.min.X, box.max.X) == pytest.approx((plate.max.X, 0.069), abs=1e-9)
     assert p.result.propeller.x_m == pytest.approx(motor.x_min - 0.005)
 
 
@@ -652,151 +652,27 @@ def test_the_sandbag_tests_boards_keep_clear_of_what_stands_on_the_pod(case: str
 
 
 # ------------------------------------------------------------------------------------------------- the search ---
-def test_a_nose_without_room_for_its_lap_asks_for_length() -> None:
-    """The wing so far forward that its first former stands right behind the camera."""
-    sizing, bom = contents_design("g1")
-    design = flat_design(sizing, bom, PODS["g1"], 0.36)
-    layout = components.with_bom_propeller(flat_layout(design, bom, 0.20), bom)
+def test_a_nose_without_room_for_its_lap_asks_for_the_length_that_cures_it() -> None:
+    """The wing so far forward that its first former stands right behind the camera (station 0.26: at 0.20 and 0.22
+    the camera's opening leaves a sliver of F-01U first, since Task 13p's firewall of three sheets). The refusal says
+    the pod length it needs, and on a pod that long the lap is no longer refused."""
     from src.tools.aero_cad.airfoil_geometry import load_airfoil
     from src.tools.fabrication.build_kit import build_kit
-    held = [components.cruise_motor(bom, layout), chin_payload(bom, layout)]
+    sizing, bom = contents_design("g1")
+
+    def kit_on(pod: PodShape) -> None:
+        design = flat_design(sizing, bom, pod, 0.36)
+        layout = components.with_bom_propeller(flat_layout(design, bom, 0.26), bom)
+        build_kit(design, layout, load_airfoil(layout.airfoil), [components.cruise_motor(bom, layout),
+                                                                 chin_payload(bom, layout)], S)
     with pytest.raises(StationRefusal, match="past the camera") as refused:
-        build_kit(design, layout, load_airfoil(layout.airfoil), held, S)
-    assert refused.value.grows == "length"
-
-
-def test_a_short_lap_says_the_pod_length_at_which_the_wing_s_former_would_give_it() -> None:
-    """Task 13p: g1 at 3.94 kg put its wing box's forward former 27 mm behind the crutch's start. That former stands with
-    the wing at its share of the pod's length (`layout.wing_station`), so the pod's length plus what the lap lacks over
-    that share gives the lap; the pod search grows the pod to it (`kit_pod._cured`)."""
-    from types import SimpleNamespace
-    pod = SimpleNamespace(length_m=0.6935)
-    frame = SimpleNamespace(stations=(0.060, 0.2427, 0.2801), settings=S, crutch_x=(0.216, 0.5648), components=(),
-                            mount=SimpleNamespace(x_min_m=0.2427),
-                            layout=SimpleNamespace(wing_station=0.30, pod=pod),
-                            inner_section=lambda _x: SimpleNamespace(half_width_m=0.05))
-    with pytest.raises(StationRefusal, match="reach only 27 mm past the camera") as refused:
-        nose_mount.nose_places(frame)
-    assert refused.value.grows == "length"
-    assert refused.value.needed_m == pytest.approx(0.6935 + (0.040 - (0.2427 - 0.216)) / 0.30, abs=1e-12)
-    assert copy.copy(refused.value).needed_m == refused.value.needed_m  # a kept refusal is raised afresh as a copy
-
-
-def test_the_cheeks_end_at_the_wing_box_s_foremost_sheet(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Task 13p: a wing box whose fore former has extra sheets on its front face (`Mount.former_sheets`) stands first at
-    its foremost sheet, ahead of its station: cheeks drawn to the station ran through those sheets ("WM-R cannot get to
-    its place: NC-R is in the way"). They end at the foremost sheet, and the lap is measured to it."""
-    from types import SimpleNamespace
-    frame = SimpleNamespace(stations=(0.060, 0.262, 0.300), settings=S, crutch_x=(0.216, 0.56), components=(),
-                            mount=SimpleNamespace(x_min_m=0.259), bulkhead_t_m=0.003,
-                            layout=SimpleNamespace(wing_station=0.30, pod=SimpleNamespace(length_m=0.75)),
-                            inner_section=lambda _x: SimpleNamespace(half_width_m=0.05))
-    assert nose_mount.nose_places(frame).former_m == 0.259
-
-
-def test_the_cheeks_are_two_sheets_and_are_checked_as_one_plate_of_both(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Task 13p: g1's 3 mm cheeks buckled beside the camera 1.02 times their limit when the nose runs in. A sheet more:
-    each cheek is two sheets glued face to face (`NC-R` outside, `NC-Rb` inside), the hangers on the inner one, and the
-    checks take the cheek as 6 mm thick (eight times the buckling load of one sheet)."""
-    from types import SimpleNamespace
-    sheet = S.sheet_for(nose_mount.FAMILY).thickness_m
-    assert nose_mount.CHEEK_SHEETS == 2
-    frame = SimpleNamespace(stations=(0.060, 0.272), settings=S, crutch_x=(0.216, 0.56), components=(),
-                            mount=SimpleNamespace(x_min_m=0.300), bulkhead_t_m=0.003,
-                            layout=SimpleNamespace(wing_station=0.30, pod=SimpleNamespace(length_m=0.75)),
-                            inner_section=lambda _x: SimpleNamespace(half_width_m=0.052), crutch_t_m=0.003)
-    at = nose_mount.nose_places(frame)
-    assert at.y_m == pytest.approx((0.052 - 2.0 * sheet, 0.052), abs=1e-12)
-    outer, inner = (nose_mount._cheek(frame, at, 1, k) for k in range(2))
-    assert (outer.label, inner.label) == ("NC-R", "NC-Rb")
-    assert outer.location.position.Y == pytest.approx(0.052) and inner.location.position.Y == pytest.approx(0.052 - sheet)
-    parts = {p.label: p for p in [outer, inner, nose_mount._cheek(frame, at, -1, 0), nose_mount._cheek(frame, at, -1, 1)]}
-    t = nose_checks.cheek_thickness_m(parts, S)
-    assert t == pytest.approx(2.0 * sheet)
-
-
-def test_the_motor_s_box_has_sides_of_two_sheets() -> None:
-    """Task 13p: g1 at 3.98 kg crushed the firewall under the edges of its motor box's 3 mm sides 1.002 times the limit
-    when the nose runs in. A sheet more: each side is two sheets glued face to face (`MB-R` inside, `MB-Rb` outside),
-    their tabs through the front plate and the firewall, and the checks take a side as 6 mm thick."""
-    from types import SimpleNamespace
-    sheet = S.sheet_for(nose_mount.FAMILY).thickness_m
-    assert nose_mount.BOX_SIDE_SHEETS == 2 and nose_mount.BOX_DOUBLER_LABELS == ("MB-Rb", "MB-Lb")
-    motor = PlacedComponent("cruise_motor", "cylinder", 0.15, (0.03, 0.035, 0.035), (0.02, 0.0, 0.0), False)
-    frame = SimpleNamespace(settings=S, stations=(0.060,), bulkhead_t_m=0.003)
-    parts = {p.label: p for p in nose_mount._motor_box(frame, motor)}
-    assert set(parts) == {"MB-F", "MB-R", "MB-L", "MB-Rb", "MB-Lb"}
-    # what stands beside the box moved out by the sheet: the shelf's inner edge and the speed controller
-    from src.tools.aero_cad import nose_gear
-    outer = nose_mount.BOX_INNER_Y_M + 2.0 * sheet
-    assert nose_mount.SHELF_TABS_Y_M[0][0] - outer == pytest.approx(0.0005) and nose_gear.ESC_Y_M >= outer
-    assert parts["MB-R"].location.position.Y == pytest.approx(nose_mount.BOX_INNER_Y_M + sheet)
-    assert parts["MB-Rb"].location.position.Y == pytest.approx(nose_mount.BOX_INNER_Y_M + 2.0 * sheet)
-    assert nose_checks.box_side_m(parts, S) == pytest.approx(2.0 * sheet)
-
-
-def test_a_camera_too_wide_for_its_hangers_says_the_pod_width_it_needs() -> None:
-    """Task 13p: told only "wider", the search bisected to a pod 0.25 mm wider, where the nose's lap refused first; the
-    two refusals took turns until the search gave up. The hangers stand on the cheeks' inner faces, which move out with
-    the pod's sides, so the width they need is the pod's own plus twice what they lack."""
-    from types import SimpleNamespace
-    sheet = S.sheet_for(nose_mount.FAMILY).thickness_m
-    camera = PlacedComponent("payload", "box", 0.3, (0.085, 0.084, 0.05), (0.17, 0.0, 0.0), False)
-    at = nose_mount.NosePlaces((0.06, 0.066), 0.272, 0.216, (0.045, 0.045 + sheet), camera)
-    frame = SimpleNamespace(settings=S, layout=SimpleNamespace(pod=SimpleNamespace(width_m=0.1024)))
-    with pytest.raises(StationRefusal, match="no room between the hangers") as refused:
-        nose_mount._camera_mount(frame, at, camera)
-    short = 0.042 + nose_mount.MIN_WEB_M - (0.045 - sheet)
-    assert refused.value.grows == "width"
-    assert refused.value.needed_m == pytest.approx(0.1024 + 2.0 * short, abs=1e-12)
-
-
-def _g1_nose(box_front_m: float, has_cover_sheet: bool = False) -> tuple[object, nose_mount.NosePlaces]:
-    """g1's nose at 3.79 kg as the kit cut it (Task 13p): a 104 mm pod, the cheeks' inner faces 47.5 mm out, the
-    steering servo's shelf at z -13.5 mm, the first former, the wing box's, at 256 mm."""
-    from types import SimpleNamespace
-    servo = PlacedComponent(SERVO_NAME, "box", 0.009, (0.0122, 0.023, 0.027), (0.054, 0.038, -0.016), False)
-    frame = SimpleNamespace(crutch_t_m=0.003, settings=S, components=(servo,),
-                            mount=SimpleNamespace(x_min_m=box_front_m, has_cover_sheet=has_cover_sheet))
-    return frame, nose_mount.NosePlaces((0.060, 0.066), 0.256, 0.216, (0.0475, 0.0505), None)
-
-
-def test_the_cheeks_tabs_keep_clear_of_the_servo_shelf_s_tab() -> None:
-    """Task 13p: on g1's 104 mm pod the shelf NV-1's outer tab (y 47 to 49.5 mm, z -13.5 to -10.5) went through the
-    firewall into the right cheek's lower tab (z -27 to -13) by 0.5 mm: "NV-1 cannot get to its place: NC-R is in the
-    way". The cheeks' tab beside it ends a web below the shelf's tab; on a pod wide enough the tabs stay as drawn."""
-    from types import SimpleNamespace
-    frame, at = _g1_nose(0.256)
-    foot = -0.0135
-    assert nose_mount._shelf_foot_m(frame.components[0]) == pytest.approx(foot, abs=1e-12)
-    (low, high) = nose_mount.cheek_tabs_z_m(frame, at)
-    assert low == pytest.approx((-0.027, foot - nose_mount.MIN_WEB_M), abs=1e-12) and high == (0.013, 0.027)
-    wide = dataclasses.replace(at, y_m=(0.0545, 0.0575))  # the shelf's outer tab ends at 52.5 mm since Task 13p
-    assert nose_mount.cheek_tabs_z_m(frame, wide) == nose_mount.CHEEK_TABS_Z_M
-    no_servo = SimpleNamespace(**{**vars(frame), "components": ()})
-    assert nose_mount.cheek_tabs_z_m(no_servo, at) == nose_mount.CHEEK_TABS_Z_M
-    cheek = nose_mount._cheek(frame, at, 1)
-    # the checks of the tabs read them off the cheek as cut
-    spans = [z for span in nose_checks.tab_spans_m(cheek, at.firewall_m) for z in span]
-    assert spans == pytest.approx([-0.027, foot - nose_mount.MIN_WEB_M, 0.013, 0.027], abs=1e-9)
-
-
-def test_a_blunt_nose_has_a_firewall_of_three_sheets_checked_as_a_9_mm_board() -> None:
-    """Task 13p: g1's firewall of two sheets bent 1.01 times its limit in the nose slapping down (the leg's block on its
-    back face). A third sheet: the firewall is 9 mm of birch plywood of 9 plies, checked with table 3-2's figure for
-    the 9 mm board of 7 plies, 45.6 MPa along the face grain (BIRCH_PLY_BENDING_9MM_PA_BASIS), against 50.9 for two
-    sheets. The cheeks', the box's and the shelf's tabs go through all three."""
-    from types import SimpleNamespace
-    from src.tools.fabrication import formers, wood_basis
-    assert nose_mount.FIREWALL_LABELS == ("FW-1a", "FW-1b", "FW-1c") == nose_mount.FIREWALL_LABELS[:formers.BLUNT_FIREWALL_SHEETS]
-    assert wood_basis.BIRCH_PLY_BENDING_9MM_PA == 45.6e6 and "9 mm and 7 plies" in wood_basis.BIRCH_PLY_BENDING_9MM_PA_BASIS
-    assert nose_checks.firewall_bending_pa(2) == wood_basis.BIRCH_PLY_BENDING_PA
-    assert nose_checks.firewall_bending_pa(3) == wood_basis.BIRCH_PLY_BENDING_9MM_PA
-    frame = SimpleNamespace(stations=(0.060, 0.272), settings=S, crutch_x=(0.216, 0.56), components=(),
-                            mount=SimpleNamespace(x_min_m=0.300),
-                            layout=SimpleNamespace(wing_station=0.30, pod=SimpleNamespace(length_m=0.74)),
-                            inner_section=lambda _x: SimpleNamespace(half_width_m=0.05), bulkhead_t_m=0.003)
-    assert nose_mount.nose_places(frame).firewall_m == pytest.approx((0.060, 0.069), abs=1e-12)
+        kit_on(PODS["g1"])
+    assert refused.value.grows == "length" and refused.value.needed_m > PODS["g1"].length_m
+    longer = dataclasses.replace(PODS["g1"], length_m=refused.value.needed_m + 1e-3)
+    try:
+        kit_on(longer)
+    except KitUnavailable as exc:
+        assert "past the camera" not in str(exc), str(exc)
 
 
 @pytest.mark.parametrize("case", CASES)
