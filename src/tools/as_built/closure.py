@@ -717,16 +717,18 @@ size_as_built: Final[_SizeAsBuilt] = _SizeAsBuilt()
 # ------------------------------------------------------------------------------------ CAD re-run ---
 def size_from_cad(req: OperationalRequirements, overrides: Optional[Mapping[str, float]],
                   assumptions: DesignAssumptions, settings: FabricationSettings, db_path: Path,
-                  cad_ledger: Mapping[str, float], pod: PodShape) -> ClosedDesign:
+                  cad_ledger: Mapping[str, float], pod: PodShape,
+                  wing_station: Optional[float] = None) -> ClosedDesign:
     """`req` sized on the CAD ledger and pod (module docstring): the host closure (cached) gives the pod anchor, frozen
-    from its first pass. ValueError when the host built no kit (there is no kit ledger to replace). A re-sized design
+    from its first pass; sizing's balance runs at the CAD's `wing_station` when given (review of Task 13r, I2).
+    ValueError when the host built no kit (there is no kit ledger to replace). A re-sized design
     past the Group 2 kit cap is reported in its own group without a kit (K-71, `_cap_result`)."""
     host = size_as_built(req, overrides, assumptions, settings, db_path)
     if host.built is None:
         raise ValueError(f"CAD re-run: the host closure built no kit ({host.notes[0]})")
     routed_for = host.sizing.propulsion_match.set_key if host.sizing.propulsion_match is not None else None
     # the host's propulsion set, wing joint and tail boom's tube, which the CAD's kit was built with
-    cad = replace(host.built, items=cad_ledger, pod=pod, wiring_set=routed_for)
+    cad = replace(host.built, items=cad_ledger, pod=pod, wiring_set=routed_for, wing_station=wing_station)
     # the rule's own settings that the host closed on (a held battery class, a stepped root)
     sizing = size_aircraft(req, {**dict(overrides or {}), **host.rule_overrides}, assumptions,
                            _without(cad, CAD_UNCOMPARED_KEYS), pack_pin=host.pack_pin)

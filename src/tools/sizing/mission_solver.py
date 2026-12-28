@@ -54,8 +54,8 @@ from src.tools.sizing.errors import SizingDivergenceError  # re-exported: caller
 from src.tools.sizing.layouts import (TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, WING_TAPER_RATIO, BoomSet, layout_spec,
                                      tail_boom_root_m)
 from src.tools.sizing.aero_cross_check import CrossCheckInputs, FlightPoint, aero_cross_check
-from src.tools.sizing.balance import (BalanceEstimate, balance_record, is_same_balance, sizing_balance,
-                                     sizing_vlm_model)
+from src.tools.sizing.balance import (BalanceEstimate, balance_record, balance_station, drag_pod as _drag_pod,
+                                     is_same_balance, sizing_balance, sizing_vlm_model)
 from src.tools.sizing.overrides import gust_rating_ms, validate_overrides as _validate_overrides
 from src.tools.sizing.propulsion_choice import choice_record, neither_closes, with_choice
 from src.tools.sizing.matcher_needs import component_needs  # noqa: F401 (re-exported: callers import it here)
@@ -212,17 +212,6 @@ def _lift_disk_area_m2(mtow: float, design: _Design) -> float:
 def _propeller_diameter_m(design: _Design) -> Optional[float]:
     """The matched cruise propeller's diameter (None on pass 0: sizing's weight-based estimate)."""
     return design.hardware.cruise_propeller_diameter_m if design.hardware else None
-
-
-def _drag_pod(geom: Geometry, built: Optional[BuiltMass], kit: Optional[KitStructure] = None) -> PodShape:
-    """The pod the fuselage drag sees: the built pod when there is one (kit-fix 5.2: mass and drag only; `geom.pod`
-    stays the sized one, so the gear does not move), else the kit-structure model's pod (the sized pod at the kit's
-    floor width) when sized on it."""
-    if built is not None:
-        return built.pod
-    if kit is not None:
-        return kit_pod(geom.pod, kit)
-    return geom.pod
 
 
 def _with_built(breakdown: dict[str, float], built: Optional[BuiltMass],
@@ -546,12 +535,14 @@ def _seeded(design: _Design, pack: Optional[Battery], is_flat: bool) -> _Design:
 
 
 def _balance(ev: _Evaluation) -> BalanceEstimate:
-    """The neutral point of the evaluation's geometry (`balance`), at its cruise CL at the service ceiling."""
+    """The neutral point of the evaluation's geometry (`balance`), at its cruise CL at the service ceiling, on the
+    pod the drag sees at the CAD's wing station on a CAD re-run (review of Task 13r, I2)."""
     design, req = ev.design, ev.design.req
     cl: float = ev.mtow_out * G0 / (0.5 * ev.aero.rho_cruise * req.cruise_speed_ms**2 * ev.aero.geom.wing_area_m2)
     return sizing_balance(ev.aero.geom, design.cruise_polar.name, design.params[ROOT_THICKNESS_SCALE_KEY],
                           None if design.pod_pass is None else design.pod_pass.joint, req.cruise_speed_ms,
-                          req.service_ceiling_m, cl, design.lift_line)
+                          req.service_ceiling_m, cl, design.lift_line, _drag_pod(ev.aero.geom, design.built,
+                          design.kit_structure), balance_station(design.built))
 
 
 def _cross_check(ev: _Evaluation, cruise: FlightPoint, loiter: FlightPoint, cl_max: float) -> AeroCrossCheck:
@@ -560,7 +551,8 @@ def _cross_check(ev: _Evaluation, cruise: FlightPoint, loiter: FlightPoint, cl_m
     booms = sizing_booms(geom, layout_spec(req.airframe_layout), _rotor_diameter_m(ev.aero.disk_area_m2),
                          _propeller_diameter_m(d))
     surfaces = sizing_vlm_model(geom, d.cruise_polar.name, d.params[ROOT_THICKNESS_SCALE_KEY],
-                                None if d.pod_pass is None else d.pod_pass.joint)
+                                None if d.pod_pass is None else d.pod_pass.joint,
+                                _drag_pod(geom, d.built, d.kit_structure), balance_station(d.built))
     v_stall: float = math.sqrt(2.0 * ev.mtow_out * G0 / (RHO_SEA_LEVEL * geom.wing_area_m2 * cl_max))
     return aero_cross_check(CrossCheckInputs(
         surfaces, _drag_pod(geom, d.built, d.kit_structure), booms, tail_boom_root_m(geom.pod),
@@ -730,7 +722,9 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         **material_and_launch,
         **record_fields(design.pod_pass),
         **_built_fields(design.built),
-        balance=balance_record(_balance(ev), design.np_aft_mac, layout_spec(req.airframe_layout).static_margin.target),
+        balance=balance_record(_balance(ev), design.np_aft_mac, layout_spec(req.airframe_layout).static_margin.target,
+                               pod_width_m=_drag_pod(ev.aero.geom, design.built, design.kit_structure).width_m,
+                               wing_station=balance_station(design.built)),
         aero_check=_cross_check(ev, FlightPoint(cl_cruise, req.cruise_speed_ms), FlightPoint(cl_loiter, v_loiter),
                                 cl_max),
     )

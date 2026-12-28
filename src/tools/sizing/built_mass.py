@@ -47,6 +47,8 @@ class BuiltMass:
     kit_refusal: Optional[str] = field(default=None, compare=False)
     # The width cap of the pod search behind that refusal: a pass whose search may reach wider searches again.
     kit_search_cap_m: Optional[float] = field(default=None, compare=False)
+    # The wing station the CAD balanced at (a CAD re-run's ledger): sizing's balance runs there. None: the default.
+    wing_station: Optional[float] = None
 
     def __post_init__(self) -> None:
         unknown = sorted(set(self.items) - set(BUILT_KEYS))

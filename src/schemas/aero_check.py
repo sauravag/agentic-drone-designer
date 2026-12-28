@@ -28,6 +28,10 @@ class SizingBalance(_Frozen):
     static_margin: float
     target_static_margin: float
     alpha_deg: float  # where the lattice ran: the cruise CL at the service ceiling
+    pod_width_m: float = 0.0  # the pod it ran on: the one the drag sees, built or kit-model (review of Task 13r, I2)
+    wing_station: float = 0.30  # where it ran: `layouts.DEFAULT_WING_STATION`, or the CAD's on a CAD re-run
+    lattice_bias_mac: tuple[float, float] = (0.02, 0.04)  # `balance.LATTICE_BIAS_MAC`, stated, not corrected
+    lattice_bias_basis: str = ""
     source: Literal["asb_vlm"] = "asb_vlm"
 
 

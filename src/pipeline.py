@@ -99,7 +99,7 @@ CAD_RESIZE_MESSAGE: Final[str] = ("The kit or pod at the balanced wing station d
 SITL_MESSAGE: Final[str] = "Generating ArduPilot parameters and flying the SITL take-off and doublet test"
 RunT = TypeVar("RunT")
 # Re-sizes on a CAD ledger and pod (`closure.size_from_cad` with the run's inputs bound)
-Resize = Callable[[Mapping[str, float], PodShape], ClosedDesign]
+Resize = Callable[[Mapping[str, float], PodShape, Optional[float]], ClosedDesign]  # the ledger, pod, wing station
 AeroCad = tuple[ClosedDesign, Optional[AeroStabilityOutput], Optional[CADArtifacts]]
 FIRST_CAD_SUFFIX: Final[str] = ".first-cad"  # the run folder's copy while a CAD re-run might be discarded (K-60)
 DISCARDED_CAD_SUFFIX: Final[str] = ".discarded-cad"  # the re-run's folder while the first CAD's is swapped back in
@@ -414,7 +414,7 @@ def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress
     progress(CAD_RESIZE_MESSAGE)
     snapshot = False
     try:
-        resized = resize(ledger, pod)
+        resized = resize(ledger, pod, first[2].wing_station if first[2] is not None else None)
         _snapshot(out_dir)
         snapshot = True
         aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
