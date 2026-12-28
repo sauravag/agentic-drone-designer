@@ -20,7 +20,8 @@ the pod that has to grow (`KitUnavailable.grows`). Only that side does, by as li
 to the size it needs when the check knows it, else in growing steps and back by halves. The other sides follow the
 contents. While a refusal is being cured only the check that made it is asked again, so the whole kit is seldom built
 more than once. The battery has no rule here: it stands beside the wing's tubes, never under them. A refusal that asks
-for length ends the search (the balance search tries longer pods). So does one that no pod up to MAX_POD_GROWTH cures,
+for length is cured only when it says the length it needs (the nose's lap beside a wing box at the default station,
+Task 13p; the contents end to end); one that does not say ends the search (the balance search tries longer pods). So does one that no pod up to MAX_POD_GROWTH cures,
 and one that has nothing to do with the pod's size (a motor the nose cannot hold): no side is grown in vain. The pod
 found then carries the reason (`KitPod.refusal`), and the closure books no kit.
 """
@@ -308,12 +309,14 @@ class _FlatDesign:
     settings: FabricationSettings
     fit_overwrap: bool
 
-    def pod_at(self, width_m: float = 0.0, height_m: float = 0.0) -> PodShape:
-        """The smallest pod for the contents that is at least so wide and so high, and never smaller than sizing's."""
+    def pod_at(self, width_m: float = 0.0, height_m: float = 0.0, length_m: float = 0.0) -> PodShape:
+        """The smallest pod for the contents that is at least so wide, so high and so long, and never smaller than
+        sizing's."""
         contents = components.pod_contents(self.sizing, self.bom)
         pod = pod_for(contents, kit_eligible(self.sizing), min_width_m=width_m).grown_to(sized_pod(self.sizing))
-        return pod if height_m <= pod.height_m else PodShape.flat(pod.width_m, height_m, pod.length_m,
-                                                                             pod.nose_length_m)
+        if height_m <= pod.height_m and length_m <= pod.length_m:
+            return pod
+        return PodShape.flat(pod.width_m, max(height_m, pod.height_m), max(length_m, pod.length_m), pod.nose_length_m)
 
 
 def _slider_refusal(design: _FlatDesign, pod: PodShape) -> Optional[PodRefusal]:
@@ -394,17 +397,24 @@ def _cured_size_m(is_refused_at: Callable[[float], bool], size_m: float, cap_m: 
     return None
 
 
-def _cured(design: _FlatDesign, pod: PodShape, asked: tuple[float, float], check: _Check, refusal: PodRefusal,
-           caps: tuple[float, float]) -> Optional[tuple[float, float]]:
-    """The (width, height) to ask for next, so that `check` no longer refuses the pod for this reason; None when no pod
-    within the `caps` cures it, or when neither side has to do with it."""
-    if refusal.grows is None or refusal.grows == "length":
+Asked = tuple[float, float, float]  # the least (width, height, length) asked of the pod
+
+
+def _cured(design: _FlatDesign, pod: PodShape, asked: Asked, check: _Check, refusal: PodRefusal,
+           caps: Asked) -> Optional[Asked]:
+    """The (width, height, length) to ask for next, so that `check` no longer refuses the pod for this reason; None when
+    no pod within the `caps` cures it, or when no side has to do with it. A length is grown only to what the refusal
+    says it needs (the nose's lap, the contents end to end); one that does not say ends the search (module docstring)."""
+    if refusal.grows is None:
         return None
+    if refusal.grows == "length":
+        needed = refusal.needed_m
+        return None if needed is None or needed > caps[2] else (asked[0], asked[1], max(needed, asked[2]))
     is_width = refusal.grows == "width"
     cap_m, now_m = (caps[0], pod.width_m) if is_width else (caps[1], pod.height_m)
 
-    def sizes(size_m: float) -> tuple[float, float]:
-        return (size_m, asked[1]) if is_width else (asked[0], size_m)
+    def sizes(size_m: float) -> Asked:
+        return (size_m, asked[1], asked[2]) if is_width else (asked[0], size_m, asked[2])
 
     def is_refused_at(size_m: float) -> bool:
         found = check(design, design.pod_at(*sizes(size_m)))
@@ -439,8 +449,8 @@ def flat_width_cap_m(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricati
 def _smallest_flat_pod(design: _FlatDesign, anchor_m: Optional[float],
                        checks: Sequence[_Check]) -> tuple[PodShape, Optional[PodRefusal]]:
     """The search of a flat pod (module docstring), and what still refuses the pod it ends on."""
-    asked, pod = (0.0, 0.0), design.pod_at()
-    caps = _width_cap_m(design, anchor_m, pod), MAX_POD_GROWTH * pod.height_m
+    asked, pod = (0.0, 0.0, 0.0), design.pod_at()
+    caps = _width_cap_m(design, anchor_m, pod), MAX_POD_GROWTH * pod.height_m, MAX_POD_GROWTH * pod.length_m
     found, cures = _first_refusal(design, pod, checks), 0
     while found is not None:
         following = _cured(design, pod, asked, *found, caps) if cures < MAX_CURES else None

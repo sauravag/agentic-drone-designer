@@ -189,8 +189,8 @@ class PodRefusal:
 def refusal_of(exc: Exception) -> PodRefusal:
     """What `exc`, a `KitUnavailable` or a `PusherBoomClearanceError`, says. The latter's boom ends ahead of its root:
     no wider or taller pod cures that."""
-    return PodRefusal(str(exc), getattr(exc, "grows", "length"), cause=getattr(exc, "cause", None),
-                      capacity=refusal_capacity(exc))
+    return PodRefusal(str(exc), getattr(exc, "grows", "length"), getattr(exc, "needed_m", None),
+                      cause=getattr(exc, "cause", None), capacity=refusal_capacity(exc))
 
 
 def not_ready(kit: Kit) -> Optional[PodRefusal]:

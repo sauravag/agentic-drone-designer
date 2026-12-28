@@ -2,6 +2,7 @@
 nose wheel's leg and the camera, that nothing is in the way of anything, and that both balance. The neutral point is the
 code's own (VSPAERO's share stored); no design uses a flat pod before Task 13."""
 
+import copy
 import dataclasses
 import math
 from functools import lru_cache
@@ -656,6 +657,38 @@ def test_a_nose_without_room_for_its_lap_asks_for_length() -> None:
     with pytest.raises(StationRefusal, match="past the camera") as refused:
         build_kit(design, layout, load_airfoil(layout.airfoil), held, S)
     assert refused.value.grows == "length"
+
+
+def test_a_short_lap_says_the_pod_length_at_which_the_wing_s_former_would_give_it() -> None:
+    """Task 13p: g1 at 3.94 kg put its wing box's forward former 27 mm behind the crutch's start. That former stands with
+    the wing at its share of the pod's length (`layout.wing_station`), so the pod's length plus what the lap lacks over
+    that share gives the lap; the pod search grows the pod to it (`kit_pod._cured`)."""
+    from types import SimpleNamespace
+    pod = SimpleNamespace(length_m=0.6935)
+    frame = SimpleNamespace(stations=(0.060, 0.2427, 0.2801), settings=S, crutch_x=(0.216, 0.5648), components=(),
+                            layout=SimpleNamespace(wing_station=0.30, pod=pod),
+                            inner_section=lambda _x: SimpleNamespace(half_width_m=0.05))
+    with pytest.raises(StationRefusal, match="reach only 27 mm past the camera") as refused:
+        nose_mount.nose_places(frame)
+    assert refused.value.grows == "length"
+    assert refused.value.needed_m == pytest.approx(0.6935 + (0.040 - (0.2427 - 0.216)) / 0.30, abs=1e-12)
+    assert copy.copy(refused.value).needed_m == refused.value.needed_m  # a kept refusal is raised afresh as a copy
+
+
+def test_a_camera_too_wide_for_its_hangers_says_the_pod_width_it_needs() -> None:
+    """Task 13p: told only "wider", the search bisected to a pod 0.25 mm wider, where the nose's lap refused first; the
+    two refusals took turns until the search gave up. The hangers stand on the cheeks' inner faces, which move out with
+    the pod's sides, so the width they need is the pod's own plus twice what they lack."""
+    from types import SimpleNamespace
+    sheet = S.sheet_for(nose_mount.FAMILY).thickness_m
+    camera = PlacedComponent("payload", "box", 0.3, (0.085, 0.084, 0.05), (0.17, 0.0, 0.0), False)
+    at = nose_mount.NosePlaces((0.06, 0.066), 0.272, 0.216, (0.045, 0.045 + sheet), camera)
+    frame = SimpleNamespace(settings=S, layout=SimpleNamespace(pod=SimpleNamespace(width_m=0.1024)))
+    with pytest.raises(StationRefusal, match="no room between the hangers") as refused:
+        nose_mount._camera_mount(frame, at, camera)
+    short = 0.042 + nose_mount.MIN_WEB_M - (0.045 - sheet)
+    assert refused.value.grows == "width"
+    assert refused.value.needed_m == pytest.approx(0.1024 + 2.0 * short, abs=1e-12)
 
 
 @pytest.mark.parametrize("case", CASES)

@@ -523,6 +523,31 @@ def test_a_wing_box_off_the_section_never_widens_the_pod(monkeypatch: pytest.Mon
     assert off.grows == "length" == off.with_message("longer text").grows
 
 
+def test_a_length_refusal_that_knows_its_length_gets_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 13p: the nose's cheeks too short beside a wing box that stands with the wing at the pod's default station
+    say the length at which they would reach (`nose_mount.nose_places`); the search grows the pod to it at once,
+    within MAX_POD_GROWTH, and the other sides stay."""
+    plain = _search(monkeypatch, lambda _pod: None)[1].pod
+    wanted = plain.length_m + 0.045
+
+    def refusal(pod: PodShape) -> Optional[Any]:
+        if pod.length_m < wanted - 1e-9:
+            return kit_gate.PodRefusal("the nose's side plates reach only 27 mm", "length", wanted)
+        return None
+    start, result, asked = _search(monkeypatch, refusal)
+    assert result.refusal is None
+    assert result.pod.length_m == pytest.approx(wanted, abs=1e-9)
+    assert (result.pod.width_m, result.pod.height_m) == (plain.width_m, plain.height_m)
+    assert len(asked) == 2  # the pod refused, then the pod cured
+
+
+def test_a_length_refusal_past_the_cap_ends_the_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    plain = _search(monkeypatch, lambda _pod: None)[1].pod
+    too_long = kit_pod.MAX_POD_GROWTH * plain.length_m + 0.01
+    _, result, asked = _search(monkeypatch, lambda pod: kit_gate.PodRefusal("short", "length", too_long))
+    assert result.pod == plain and len(asked) == 1 and result.refusal is not None
+
+
 @pytest.mark.parametrize(("grows", "side"), [("width", "width_m"), ("height", "height_m")])
 def test_growth_stops_at_the_cap_with_the_kits_own_reason(monkeypatch: pytest.MonkeyPatch, caplog: Any, grows: str,
                                                           side: str) -> None:

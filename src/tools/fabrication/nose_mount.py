@@ -96,9 +96,17 @@ def nose_places(frame: Frame) -> NosePlaces:
     if former - start < LEAST_LAP_M - FIT_EPS_M:
         lap_mm = (former - start) * MM_PER_M
         raise StationRefusal(f"the nose's side plates reach only {lap_mm:.0f} mm past the camera to the first former "
-                             f"and need {LEAST_LAP_M * MM_PER_M:.0f} mm", grows="length")
+                             f"and need {LEAST_LAP_M * MM_PER_M:.0f} mm", grows="length",
+                             needed_m=_lap_length_m(frame, LEAST_LAP_M - (former - start)))
     return NosePlaces((front, front + 2.0 * frame.bulkhead_t_m), former, start, (outer - sheet, outer),
                       camera_of(frame.components))
+
+
+def _lap_length_m(frame: Frame, short_m: float) -> float:
+    """The pod's length at which a lap `short_m` too short is long enough: the first former that ends it so soon is the
+    wing box's (a regular one stands FORMER_LAP_M behind the crutch's start, `nose_former_m`), which stands with the
+    wing at its share of the pod's length (`layout.wing_station`), while the camera and the crutch's start stay."""
+    return frame.layout.pod.length_m + short_m / frame.layout.wing_station
 
 
 def crutch_notches(frame: Frame) -> list[bd.Face]:
@@ -227,8 +235,10 @@ def _hangers_x_m(camera: PlacedComponent) -> tuple[Span, Span]:
 def _camera_mount(frame: Frame, at: NosePlaces, camera: PlacedComponent) -> list[KitPart]:
     sheet, top = frame.settings.sheet_for(FAMILY).thickness_m, camera.center_m[2] + 0.5 * camera.size_m[2]
     inner, outer = at.y_m[0] - sheet, at.y_m[0]
-    if abs(camera.center_m[1]) + 0.5 * camera.size_m[1] + MIN_WEB_M > inner + FIT_EPS_M:
-        raise StationRefusal("the camera has no room between the hangers of its plate", grows="width")
+    short_m = abs(camera.center_m[1]) + 0.5 * camera.size_m[1] + MIN_WEB_M - inner
+    if short_m > FIT_EPS_M:  # the hangers stand on the cheeks, which move out with the pod's sides
+        raise StationRefusal("the camera has no room between the hangers of its plate", grows="width",
+                             needed_m=frame.layout.pod.width_m + 2.0 * short_m)
     aside = 0.5 * (HANGER_WIDTH_M - HANGER_TAB_M)
     found, slots = [], []
     for side, name in SIDES.items():
