@@ -326,23 +326,32 @@ class _Loop(Generic[E]):
     buses: Optional[BusClosure]
 
     def settle(self, evaluation: E) -> MatchedSizing[E]:
-        try:
-            ended: _Passes[E] = self.passes(evaluation)
-        except (PropulsionMatchError, SizingDivergenceError) as exc:
+        """The passes, then the bus closure. A refusal with a last design that could be sized falls back to the other
+        buses; one without (the pass limit, a cycle that does not resolve) propagates from `passes` as it is."""
+        ended: Union[_Passes[E], _RefusedPass] = self._attempt(evaluation)
+        if isinstance(ended, _RefusedPass):
             if self.buses is None or self.mtow_of is None:
-                raise
-            return self.fall_back(exc, self.buses, self.mtow_of)
+                raise ended.refusal
+            return self.fall_back(ended, self.buses, self.mtow_of)
         if self.buses is None or self.mtow_of is None:
             return ended.result
         return self.close_on_buses(ended, self.buses, self.mtow_of)
 
-    def fall_back(self, refusal: Exception, buses: BusClosure, mtow_of: Callable[[E], float]) -> MatchedSizing[E]:
+    def _attempt(self, evaluation: E) -> Union[_Passes[E], "_RefusedPass"]:
+        try:
+            return self.passes(evaluation)
+        except _RefusedPass as refused:
+            return refused
+
+    def fall_back(self, refused_pass: "_RefusedPass", buses: BusClosure,
+                  mtow_of: Callable[[E], float]) -> MatchedSizing[E]:
         """Fix round 3: the matched bus refused (a wall, or no set); every other bus (`BusClosure.all_buses`, lightest
         real pack first) is closed from the last design that could be sized, and the lightest take-off mass wins,
         with a note naming the refusal and every bus. Only when every bus refuses is the design refused, with the
         matched bus's refusal."""
-        start: E = getattr(refusal, "last_evaluation")
-        refused_set: Optional[PropulsionMatch] = getattr(refusal, "refused_match", None)
+        refusal: Exception = refused_pass.refusal
+        start: E = refused_pass.last_evaluation
+        refused_set: Optional[PropulsionMatch] = refused_pass.refused_match
         closed: list[MatchedSizing[E]] = []
         refused: list[str] = []
         for bus in buses.all_buses(start, refused_set):
@@ -373,7 +382,7 @@ class _Loop(Generic[E]):
             try:
                 found: PropulsionMatch = self.match(self.context_for(evaluation))
             except PropulsionMatchError as exc:
-                raise _refused(exc, evaluation, None)
+                raise _RefusedPass(exc, evaluation, None) from exc
             found_at: float = self.mtow_of(evaluation) if self.mtow_of is not None else math.nan
             if history and _same_record(history[-1], found, self.rel_tol):
                 return _Passes(MatchedSizing(evaluation, history[-1], pass_no - 1))
@@ -386,7 +395,7 @@ class _Loop(Generic[E]):
             try:
                 sized: E = self.size_pass(efficiencies_from(found, self.seed), found)
             except (PropulsionMatchError, SizingDivergenceError) as exc:
-                raise _refused(exc, evaluation, found)
+                raise _RefusedPass(exc, evaluation, found) from exc
             evaluation = sized
             history = (*history, found)
             visits = (*visits, _Visit(found, found_at, evaluation))
@@ -448,15 +457,20 @@ class _Loop(Generic[E]):
         on_one: _Loop[E] = replace(self, context_for=lambda ev: buses.restrict(self.context_for(ev), bus), buses=None)
         try:
             return on_one.passes(start).result
-        except (PropulsionMatchError, SizingDivergenceError) as exc:
+        except (PropulsionMatchError, SizingDivergenceError, _RefusedPass) as exc:
             return f"{_bus_text(bus)}: {exc}"
 
 
-def _refused(exc: Exception, last: Any, refused: Optional[PropulsionMatch]) -> Exception:
-    """The refusal with the last design that could be sized and the set that refused, for `_Loop.fall_back`."""
-    exc.last_evaluation = last  # type: ignore[attr-defined]
-    exc.refused_match = refused  # type: ignore[attr-defined]
-    return exc
+class _RefusedPass(Exception):
+    """A refusal inside the passes that has a last design that could be sized (fix round 4): it carries that design
+    and the set that refused beside the refusal, for `_Loop.fall_back`, and leaves the refusal itself unchanged.
+    Its message is the refusal's. It never leaves `_Loop`: `settle` falls back, or re-raises the refusal."""
+
+    def __init__(self, refusal: Exception, last_evaluation: Any, refused_match: Optional[PropulsionMatch]) -> None:
+        super().__init__(str(refusal))
+        self.refusal: Exception = refusal
+        self.last_evaluation: Any = last_evaluation
+        self.refused_match: Optional[PropulsionMatch] = refused_match
 
 
 def _unique(candidates: list[MatchedSizing[E]], mtow_of: Callable[[E], float]) -> list[MatchedSizing[E]]:
