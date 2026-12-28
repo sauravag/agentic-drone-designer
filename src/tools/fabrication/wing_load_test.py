@@ -419,8 +419,8 @@ def _one_sided_note(test: LoadTest) -> str:
 def no_load_test_note(reason: NoBlock) -> str:
     return (f"{NO_TEST_TITLE}. This wing has one tube and a pin where the makers of comparable aircraft use two tubes, "
             f"and the pod's side of it is unproven. This sheet has no sandbag test for this kit, because {reason}. Do "
-            "not rest the pod on a former that a hatch cuts open, and do not fly before the joint has been tested "
-            "another way")
+            "not rest the pod on a former that a hatch cuts open. The kit can be built; test the joint another way "
+            "before its first flight")
 
 
 def load_test_notes(test: LoadTest, blocks: Sequence[str] = ()) -> tuple[str, str, str]:

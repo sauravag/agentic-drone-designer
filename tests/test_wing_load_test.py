@@ -260,7 +260,7 @@ def test_a_kit_with_a_cut_former_where_the_block_would_end_gets_no_test(monkeypa
     result = next(note for note in kit.notes if "Not checked where the wing joins the pod" in note)
     assert NO_TEST_WARNING in result
     assert {kit.notes[0], kit.notes[1]} == {note, result} and note.startswith("Load test: none on this sheet")
-    assert reason in note and "do not fly before the joint has been tested another way" in note
+    assert reason in note and "test the joint another way before its first flight" in note
     assert "hardwood block" not in " ".join(kit.notes)
 
 
@@ -422,3 +422,11 @@ def test_the_missing_sandbag_test_reads_as_a_note_not_a_refusal() -> None:
     assert NO_TEST_WARNING in text and NO_TEST_WARNING.startswith("Note:")
     assert "do not" not in NO_TEST_WARNING.lower() and "can be built" in NO_TEST_WARNING
     assert "sandbag test" in NO_TEST_WARNING and "before its first flight" in NO_TEST_WARNING
+
+
+def test_the_load_test_note_without_a_test_reads_as_a_note_too() -> None:
+    """The second form (the sheet's load-test note) per the same ruling: a condition on flying, not a refusal."""
+    from src.tools.fabrication.wing_load_test import no_load_test_note
+    text = no_load_test_note(NoBlock("no whole former"))
+    assert "do not fly" not in text.lower() and "The kit can be built; test the joint another way before its first " \
+        "flight" in text and "no whole former" in text
