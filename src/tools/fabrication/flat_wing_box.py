@@ -191,9 +191,10 @@ FORE_GLUE_ROW: Final[str] = "fore former's glue to the cover"  # `cover_joint`
 
 def cheek_cover_row(cheek_ahead: bool, nose: Sequence[tabs.TabCheck],
                     box: Sequence[tabs.TabCheck]) -> Optional[tabs.TabCheck]:
-    """Where a cheek stands in for the strip, one glue line takes the nose's load and the fore former's: both arise
-    in flight at the limit load factor, so their worst ratios are added (the same allowable, balsa's rolling shear).
-    None where no cheek stands in."""
+    """Where a cheek stands in for the strip, one glue line takes the nose's load and the fore former's. Their worst
+    ratios are added (the same allowable, balsa's rolling shear) whatever load case each worst comes from, which may
+    differ (the row names both): the sum is conservative where the two worst cases do not arise together. None where
+    no cheek stands in."""
     if not cheek_ahead:
         return None
     worst = [max((c for c in rows if c.name == name), key=lambda c: c.ratio, default=None)
