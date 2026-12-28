@@ -20,9 +20,11 @@ import logging
 import multiprocessing
 import os
 import pickle
+import threading
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Executor, Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from multiprocessing.connection import wait as wait_for
 from dataclasses import dataclass
 from typing import Final, Generic, Optional, TypeVar
 
@@ -31,6 +33,8 @@ logger: logging.Logger = logging.getLogger(__name__)
 WORKERS_ENV: Final[str] = "ISR_FORGE_WORKERS"
 MAX_DEFAULT_WORKERS: Final[int] = 8  # a shared machine: leave cores to the rest
 START_METHOD: Final[str] = "spawn"
+PARENT_POLL_S: Final[float] = 1.0  # how often a worker also checks that its parent's process id has not changed
+PARENT_GONE_EXIT_CODE: Final[int] = 70  # a worker that ends because its parent is gone (EX_SOFTWARE)
 
 A = TypeVar("A")
 R = TypeVar("R")
@@ -76,13 +80,38 @@ class PoolScope:
     def pool(self) -> Executor:
         if self.executor is None:
             self.executor = ProcessPoolExecutor(max_workers=self.workers,
-                                                mp_context=multiprocessing.get_context(START_METHOD))
+                                                mp_context=multiprocessing.get_context(START_METHOD),
+                                                initializer=end_with_parent)
         return self.executor
 
     def shut_down(self) -> None:
         if self.executor is not None:
             self.executor.shutdown(wait=True, cancel_futures=True)
         self.is_shut_down = True
+
+
+def end_with_parent() -> None:
+    """Each worker's initializer (fix round 1, I1): a daemon thread that ends the worker as soon as its parent is gone,
+    however the parent ended (SIGKILL included, which no handler in the parent can catch).
+
+    The worker waits on its parent sentinel (`multiprocessing.parent_process().sentinel`): with spawn, on macOS and
+    Linux alike, that is the read end of the pipe the parent sent the worker's start-up data down, whose write end
+    only the parent holds, so it reads end-of-file the moment the parent's process ends. The pool's own queues do not
+    serve: every worker holds their write ends too, so a worker blocked on them never sees its parent go. As a
+    second guard the thread also checks, every PARENT_POLL_S, that the worker's parent process id has not changed
+    (an orphan is adopted by PID 1 or by a container's subreaper). Once the workers are gone, multiprocessing's
+    resource tracker reads end-of-file on its own pipe and ends too."""
+    parent = multiprocessing.parent_process()
+    if parent is None:  # not a spawned worker (a test calling it directly): nothing to watch
+        return
+    threading.Thread(target=_watch_parent, args=(parent.sentinel, os.getppid()), name="parent-watch",
+                     daemon=True).start()
+
+
+def _watch_parent(sentinel: int, parent_pid: int) -> None:
+    while not wait_for([sentinel], timeout=PARENT_POLL_S) and os.getppid() == parent_pid:
+        pass
+    os._exit(PARENT_GONE_EXIT_CODE)  # no clean-up: the parent that would collect this worker's results is gone
 
 
 _SCOPE: contextvars.ContextVar[Optional[PoolScope]] = contextvars.ContextVar("worker_pool_scope", default=None)
