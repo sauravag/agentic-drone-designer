@@ -53,6 +53,7 @@ from src.tools.flight_control.runtime import (ARDUPLANE_BINARY, MAX_OVERSHOOT, M
 from src.tools.flight_control.perturbation import NOMINAL_CASE, PERTURBED_CASES, perturbed_model
 from src.tools.flight_control.aero_coefficients import FORMULA_ESTIMATE_NOTE
 from src.tools.flight_control.roll_sensitivity import roll_gain_sensitivity
+from src.tools.flight_control.stability_notes import roll_ff_note
 from src.tools.flight_control.sitl_bridge import Home, JsonPhysicsBridge
 from src.tools.flight_control.step_metrics import StepAnalysisError, StepResponse, altitude_loss_m, analyse_step
 from src.tools.sizing import layouts
@@ -604,6 +605,8 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
         _fail_unflown(req, attempts, params, notes, out_dir, model.is_quadplane,
                       _gust_thresholds(model, params, config))
     best, best_log, best_params, best_number = _shipped_attempt(flown)
+    ff_cut = pg.roll_ff_factor(model, best.gain_scale)
+    notes = (*notes, *((ff_note,) if (ff_note := roll_ff_note(ff_cut)) else ()))
     report_path.write_text(json.dumps(_report(attempts, best_log, best_params, best_number,
                                               _gust_thresholds(model, best_params, config)), indent=2))
     param_path: Path = pg.write_param_file(best_params, out_dir / PARAM_FILE, header=_param_header(req, best, notes))
@@ -611,7 +614,8 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
     aileron = None if cad.avl is None else cad.avl.point("cruise").control("aileron")
     sensitivity = roll_gain_sensitivity(model, None if aileron is None else aileron.cl_roll, best.gain_scale)
     artifacts = _artifacts(best, len(attempts), param_path, report_path, script_path, config)
-    return artifacts.model_copy(update={"roll_sensitivity": sensitivity})
+    return artifacts.model_copy(update={"roll_sensitivity": sensitivity,
+                                        "roll_ff_factor": ff_cut if model.aero.from_avl else None})
 
 
 def _artifacts(best: AttemptResult, attempts: int, param_path: Path, report_path: Path, script_path: Path,

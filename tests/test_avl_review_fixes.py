@@ -182,8 +182,11 @@ def test_the_natural_motions_note_says_the_thrust_falls_with_speed() -> None:
 # ------------------------------------------------------------------ I4: the roll gain sensitivity
 
 
-def test_the_roll_gain_sensitivity_counts_a_30_percent_cl_p_band_and_avls_aileron_power() -> None:
-    from src.tools.flight_control.roll_sensitivity import CL_P_BAND, roll_gain_sensitivity
+def test_the_roll_gain_sensitivity_counts_a_20_percent_cl_p_band_and_avls_aileron_power() -> None:
+    """Task 13p ruling: the band is +-20 %, a labelled stand-in (AVL is inviscid; the airfoil model's section lift slope
+    for the SD7037 spans about 0.97 to 1.2 x 2 pi between Re 2.4e5 and 1.2e5; the wing's twist under load is not
+    modelled; no source sizes them). The 30 % was the old strip-theory formula's error, which AVL replaced."""
+    from src.tools.flight_control.roll_sensitivity import CL_P_BAND, CL_P_BAND_BASIS, roll_gain_sensitivity
 
     # Arrange
     req, sizing, bom, aero, cad = with_avl("g1")
@@ -192,12 +195,40 @@ def test_the_roll_gain_sensitivity_counts_a_30_percent_cl_p_band_and_avls_ailero
     # Act
     check = roll_gain_sensitivity(model, avl_cl_da, 1.0)
     # Assert
-    assert CL_P_BAND == 0.30
+    assert CL_P_BAND == 0.20 and "stand-in" in CL_P_BAND_BASIS and "SD7037" in CL_P_BAND_BASIS
     by_cl_p = {round(p.cl_p / model.aero.cl_p, 6): p for p in check.plants if p.counted}
-    assert set(by_cl_p) == {1.0, 0.7, 1.3}
+    assert set(by_cl_p) == {1.0, 0.8, 1.2}
     assert by_cl_p[1.0].cl_delta_a == avl_cl_da
-    assert by_cl_p[0.7].overshoot > by_cl_p[1.3].overshoot  # weaker damping, more overshoot
+    assert by_cl_p[0.8].overshoot > by_cl_p[1.2].overshoot  # weaker damping, more overshoot
     assert check.passed == all(p.passed for p in check.plants if p.counted)
+
+
+@pytest.mark.parametrize("case", ["g1", "g1_epp_hand"])
+def test_the_roll_feed_forward_is_cut_by_the_least_step_that_holds_the_weak_damping_end(case: str) -> None:
+    """Task 13p ruling: the gain scale moves P and I, never the feed-forward, and with less real roll damping the
+    feed-forward (-L_p / L_da) over-drives the roll rate. So FF is the model's, cut by the smallest of the steps
+    ROLL_FF_STEP down to ROLL_FF_FLOOR for which the Cl_p 20 % weaker plant overshoots at most MAX_OVERSHOOT; P and I
+    stay as the formula and the scale give them."""
+    from src.tools.flight_control import roll_step
+    from src.tools.flight_control.runtime import MAX_OVERSHOOT
+
+    req, sizing, bom, aero, cad = with_avl(case)
+    model = build_flight_model(req, sizing, bom, aero, cad)
+    factor = pg.roll_ff_factor(model, 1.0)
+    full = pg.fixed_wing_gains(model, 1.0, roll_ff=1.0)
+    written = pg.fixed_wing_gains(model, 1.0)
+    assert written["RLL_RATE_FF"] == pytest.approx(factor * full["RLL_RATE_FF"], rel=1e-12)
+    assert (written["RLL_RATE_P"], written["RLL_RATE_I"]) == (full["RLL_RATE_P"], full["RLL_RATE_I"])
+    steps = roll_step.ff_factors()
+    assert steps[0] == 1.0 and steps[-1] == pytest.approx(roll_step.ROLL_FF_FLOOR) and factor in steps
+
+    def weak(f: float) -> float:
+        gains = pg.fixed_wing_gains(model, 1.0, roll_ff=f)
+        return roll_step.weak_damping_overshoot(model, roll_step.RollGains(
+            gains["RLL_RATE_FF"], gains["RLL_RATE_P"], gains["RLL_RATE_I"]), pg.AP_FULL_SCALE_DEG)
+    k = steps.index(factor)
+    assert weak(factor) <= MAX_OVERSHOOT or factor == steps[-1]
+    assert all(weak(f) > MAX_OVERSHOOT for f in steps[:k])
 
 
 def test_the_roll_gain_sensitivity_says_what_it_cannot_catch() -> None:
@@ -251,3 +282,20 @@ def test_the_natural_motions_take_the_run_s_pusher_installation_factor() -> None
         update={"pusher_efficiency_factor": 0.8 * DEFAULT_ASSUMPTIONS.pusher_efficiency_factor})
     changed = point_airframes(sizing, aero, cad, bom, lower)
     assert plain[0].thrust_slope_n_per_ms != changed[0].thrust_slope_n_per_ms
+
+
+def test_the_parameter_file_and_the_report_say_what_feed_forward_cut_was_taken() -> None:
+    from src.agent.report_stability import stability_section
+    from src.schemas.state import FCSArtifacts
+    from src.tools.flight_control.roll_step import ROLL_FF_BASIS
+    from src.tools.flight_control.stability_notes import roll_ff_note
+
+    note = roll_ff_note(0.95)
+    assert "RLL_RATE_FF" in note and "0.95" in note and ROLL_FF_BASIS in note
+    assert roll_ff_note(1.0) is None
+    req, sizing, bom, aero, cad = with_avl("g1")
+    fcs = FCSArtifacts(param_path="p", sitl_report_path="r", rc_loss_script_path="s", passed=True, roll_overshoot=0.1,
+                       pitch_overshoot=0.1, roll_settling_s=1.0, pitch_settling_s=1.0, roll_steady_state_error=0.0,
+                       pitch_steady_state_error=0.0, max_transition_altitude_loss_m=0.0, gain_scale=1.0, attempts=1,
+                       roll_ff_factor=0.95)
+    assert note in "".join(stability_section(sizing, aero, cad, fcs, req.cruise_speed_ms, bom))

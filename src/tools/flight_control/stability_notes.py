@@ -24,6 +24,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.avl import AvlPoint, AvlResult
 from src.schemas.components import SelectedBOM
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, RollSensitivity, SizingOutput
+from src.tools.flight_control.roll_step import ROLL_FF_BASIS
 from src.tools.aero_cad.stability import cruise_lift_coefficient
 from src.tools.avl.modes import (LinearAirframe, Mode, NaturalMotions, body_inertia, natural_motions,
                                  trim_thrust_n)
@@ -230,6 +231,14 @@ def roll_sensitivity_lines(check: RollSensitivity) -> list[str]:
     """One line per plant of the roll gain sensitivity (`roll_sensitivity`)."""
     return [f"{p.plant}: Cl_p {p.cl_p:.3f}, Cl_da {p.cl_delta_a:.3f}, overshoot {p.overshoot:.0%}, 90 % in "
             f"{p.rise_s:.2f} s ({'within' if p.passed else 'outside'} the band)" for p in check.plants]
+
+
+def roll_ff_note(factor: Optional[float]) -> Optional[str]:
+    """What the written roll feed-forward was cut to and why; None when it was not cut."""
+    if factor is None or factor >= 1.0:
+        return None
+    return (f"RLL_RATE_FF is {factor:.2f} of the model's -L_p / L_da: {ROLL_FF_BASIS}. Traded: a slower roll "
+            "response on the model's own plant")
 
 
 def roll_sensitivity_warning(check: RollSensitivity) -> str:

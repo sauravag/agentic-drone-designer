@@ -19,8 +19,9 @@ the M3 VSPAERO derivatives and the as-built CAD mass properties, in SI units:
 
 Because the autopilot gains and the SITL plant both read this model, the SITL test checks the closed
 loop (rate/angle controllers, actuator lag, inertia coupling, transition), not the derivative estimates; the roll
-gain sensitivity (`roll_sensitivity`) flies the tuned roll loop on plants with AVL's aileron power and a Cl_p 30 %
-off either way: a sensitivity of the gains, which cannot catch a wrong derivative.
+gain sensitivity (`roll_sensitivity`) flies the tuned roll loop on plants with AVL's aileron power and a Cl_p 20 %
+off either way (a labelled stand-in, `roll_step.CL_P_BAND_BASIS`; the roll feed-forward is cut for the weak end,
+`roll_step.ff_factor`): a sensitivity of the gains, which cannot catch a wrong derivative.
 """
 
 import math

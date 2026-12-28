@@ -10,8 +10,8 @@ from src.tools.aero_cad.stability import cruise_lift_coefficient
 from src.tools.avl.model import AVL_POD_BASIS, MESH_BASIS
 from src.tools.flight_control.aero_coefficients import (CL_DELTA_A_BASIS, CN_DELTA_A_BASIS, FORMULA_ESTIMATE_NOTE,
                                                         REFERENCE_CHORD_BASIS, AeroCoefficients, aero_coefficients)
-from src.tools.flight_control.stability_notes import (MIL_BASIS, natural_motions_note, roll_sensitivity_lines,
-                                                      trim_travel_note)
+from src.tools.flight_control.stability_notes import (MIL_BASIS, natural_motions_note, roll_ff_note,
+                                                      roll_sensitivity_lines, trim_travel_note)
 from src.tools.sizing.aero_model import air_properties
 
 SECTION_STABILITY: Final[str] = "Stability and control (flight model)"
@@ -66,8 +66,10 @@ def stability_section(sizing: Optional[SizingOutput], aero: Optional[AeroStabili
                    else natural_motions_note(sizing, aero, cad, bom, assumptions) or "")
         s += ["### Trim travel\n", trim_travel_note(cad.avl) + "\n", "### Natural motions\n", motions + "\n",
               f"Levels: {MIL_BASIS}.\n"]
-    if fcs is not None and fcs.roll_sensitivity is not None:
-        lines = roll_sensitivity_lines(fcs.roll_sensitivity)
+    cut = None if fcs is None else roll_ff_note(fcs.roll_ff_factor)
+    if fcs is not None and (fcs.roll_sensitivity is not None or cut):
+        plants = () if fcs.roll_sensitivity is None else roll_sensitivity_lines(fcs.roll_sensitivity)
+        lines = [*plants, *([cut] if cut else [])]
         s += ["### Roll gain sensitivity\n", "\n".join(f"- {line}" for line in lines)
               + "\n"]
     return s

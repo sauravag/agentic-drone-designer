@@ -52,6 +52,7 @@ from src.tools.flight_control.control_channels import (ELEVATOR_SURFACE, LIFT_MO
                                                        ControlChannel, servo_outputs)
 from src.tools.flight_control.flight_model import (ROTOR_TORQUE_PER_THRUST_DIAMETER, SERVO_TIME_CONSTANT_S,
                                                    FlightModel, transition_time_s)
+from src.tools.flight_control import roll_step
 from src.tools.flight_control.propulsion_plant import charged_cell_voltage_v, pack_series
 
 ParamSet = dict[str, float]
@@ -151,7 +152,15 @@ def pitch_effector(model: FlightModel) -> tuple[float, float]:
             min(left.max_deflection_rad, right.max_deflection_rad))
 
 
-def fixed_wing_gains(model: FlightModel, gain_scale: float = 1.0) -> ParamSet:
+def roll_ff_factor(model: FlightModel, gain_scale: float = 1.0) -> float:
+    """The cut the written RLL_RATE_FF takes (`roll_step.ff_factor`), at this gain scale."""
+    full = fixed_wing_gains(model, gain_scale, roll_ff=1.0)
+    gains = roll_step.RollGains(full["RLL_RATE_FF"], full["RLL_RATE_P"], full["RLL_RATE_I"])
+    return roll_step.ff_factor(model, gains, AP_FULL_SCALE_DEG)
+
+
+def fixed_wing_gains(model: FlightModel, gain_scale: float = 1.0, roll_ff: Optional[float] = None) -> ParamSet:
+    """The rate gains of both axes; RLL_RATE_FF cut by `roll_ff`, by default `roll_ff_factor`'s."""
     a, v = model.aero, model.v_cruise_ms
     qs: float = model.dynamic_pressure(v) * model.wing_area_m2
     b, c = model.wingspan_m, model.reference_chord_m  # the MAC (`aero_coefficients.REFERENCE_CHORD_BASIS`)
@@ -168,7 +177,10 @@ def fixed_wing_gains(model: FlightModel, gain_scale: float = 1.0) -> ParamSet:
     gains: ParamSet = {"RLL2SRV_TCONST": ANGLE_TIME_CONSTANT_S, "PTCH2SRV_TCONST": ANGLE_TIME_CONSTANT_S}
     gains |= _rate_gains("RLL_RATE", -l_p / l_da, l_p, l_da, max_defl["aileron"], gain_scale)
     gains |= _rate_gains("PTCH_RATE", ff_pitch, m_q, m_de, max_pitch_defl, gain_scale)
-    return gains
+    if roll_ff is None:
+        roll_ff = roll_step.ff_factor(model, roll_step.RollGains(gains["RLL_RATE_FF"], gains["RLL_RATE_P"],
+                                                                 gains["RLL_RATE_I"]), AP_FULL_SCALE_DEG)
+    return gains | {"RLL_RATE_FF": roll_ff * gains["RLL_RATE_FF"]}
 
 
 def ruddervator_params(model: FlightModel) -> ParamSet:

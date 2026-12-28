@@ -521,6 +521,9 @@ class FCSArtifacts(_Frozen):
     # The roll gain sensitivity (`roll_sensitivity`); None, and left out of the record, without AVL or in older
     # records.
     roll_sensitivity: Optional[RollSensitivity] = Field(None, exclude_if=lambda value: value is None)
+    # The cut the written RLL_RATE_FF took for the weak-damping end (`roll_step.ff_factor`, Task 13p); None, and left
+    # out of the record, without AVL or in older records.
+    roll_ff_factor: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
 
 
 class RunLineage(_Frozen):

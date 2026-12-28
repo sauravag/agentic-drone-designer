@@ -70,7 +70,8 @@ def test_the_roll_gains_fall_with_avls_roll_damping() -> None:
     # Act
     new = build_flight_model(req, sizing, bom, aero, cad)
     # Assert: FF = -L_p / L_da, so it moves with Cl_p alone (Cl_da is VSPAERO's in both)
-    ratio = pg.fixed_wing_gains(new)["RLL_RATE_FF"] / pg.fixed_wing_gains(old)["RLL_RATE_FF"]
+    # (before the cut for the weak-damping end, Task 13p: `roll_step.ff_factor`)
+    ratio = pg.fixed_wing_gains(new, roll_ff=1.0)["RLL_RATE_FF"] / pg.fixed_wing_gains(old, roll_ff=1.0)["RLL_RATE_FF"]
     assert ratio == pytest.approx(new.aero.cl_p / old.aero.cl_p, rel=1e-9)
     assert ratio < 0.8  # strip theory's roll damping was about 30 % too strong (the AVL study)
 
