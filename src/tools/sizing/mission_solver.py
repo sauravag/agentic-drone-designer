@@ -9,19 +9,18 @@ Every number is deterministic physics; no LLM estimates (SRS rule 2).
 import logging
 import math
 from dataclasses import dataclass, replace
-from typing import Any, Final, Optional
+from typing import Final, Optional
 
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, Chemistry, DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.components import Battery, Payload
-from src.schemas.knobs import (CD0_CORRECTION_KEY, GUST_RATING_KEY, MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS,
-                               OVERRIDE_DEFAULTS, ROOT_THICKNESS_SCALE_KEY)
+from src.schemas.knobs import CD0_CORRECTION_KEY, MIN_POD_DIAMETER_KEY, ROOT_THICKNESS_SCALE_KEY
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.payload_mount import is_internal_mount, requirement_mount
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import EPP_WING, OperationalRequirements
-from src.schemas.state import ChoiceReason, PropulsionChoice, SizingOutput, TrippedLimit
+from src.schemas.state import ChoiceReason, SizingOutput, TrippedLimit
 from src.tools.sizing.aero_model import (
     AirfoilPolar,
     air_properties,
@@ -43,15 +42,17 @@ from src.tools.database.packs import (PackLimitError, PackPin, class_cells, held
                                       one_string_fewer, rounded_packs)
 from src.tools.gear import GearGeometry, cuts_nose_leg, kit_gear
 from src.tools.gear_drag import sizing_gear_drag_m2
-from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
-                                              PropulsionMatchError)
+from src.tools.propulsion.match_types import MatchContext
 from src.tools.sizing.battery_rule import offered_for
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.kit_structure import KitStructure, kit_pod
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
-from src.tools.sizing.errors import MassSpiralError, NeitherPowertrainError
+from src.tools.sizing.errors import MassSpiralError
 from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, WING_TAPER_RATIO, BoomSet, layout_spec
+from src.tools.sizing.balance import BalanceEstimate, balance_record, is_same_balance, sizing_balance
+from src.tools.sizing.overrides import gust_rating_ms, validate_overrides as _validate_overrides
+from src.tools.sizing.propulsion_choice import choice_record, neither_closes, with_choice
 from src.tools.sizing.matcher_needs import component_needs  # noqa: F401 (re-exported: callers import it here)
 from src.tools.sizing.mass_model import (
     Geometry,
@@ -64,7 +65,7 @@ from src.tools.sizing.mass_model import (
     sizing_booms,
     sizing_gear,
 )
-from src.tools.sizing.pack_loop import PackSizing, pack_output_fields, size_with_pack
+from src.tools.sizing.pack_loop import PackSizing, pack_output_fields, size_with_pack, with_solver_notes
 from src.tools.sizing.pod_pass import (MAX_POD_PASSES, PodPass, pack_for_pod, pod_for_pass, record_fields,
                                         round_pod_reason, same_pod)
 from src.tools.sizing.output_fields import built_fields as _built_fields, dod_group as _group  # noqa: F401
@@ -97,7 +98,6 @@ from src.tools.sizing.fixed_point import NoBracketError, Point, Probe, Walls, br
 from src.tools.sizing.bus_closure import matcher_buses
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
-from src.tools.sizing import topology
 from src.tools.sizing.topology import VTOL_ROTOR_COUNT  # re-exported: cad_packer and wiring_runs import it here
 from src.tools.sizing.topology import (Airframe, LaunchMethod, Propulsion, effective_max_stall_speed_ms,
                                        resolved_launch_method, select_airframe, select_propulsion,
@@ -144,6 +144,8 @@ class _Design:
     kit_structure: Optional[KitStructure] = None  # the kit-structure model (later-queue A; None: the generic model)
     pod_pass: Optional[PodPass] = None  # the flat pod held through the mass iteration (None: round, by the weight)
     pack_pin: Optional[PackPin] = None  # the pack a closure pinned (`packs.held_pack`; None: the lightest is picked)
+    np_aft_mac: float = 0.0  # the neutral point the pass places its CG from (Task 13r, `balance`); the seed's first
+    lift_line: Optional[tuple[float, float]] = None  # the lattice's last (CL0, CL_alpha), where its next run starts
 
 
 @dataclass(frozen=True)
@@ -165,22 +167,6 @@ class _Evaluation:
     pack_passes: Optional[int] = None  # sizings the pack loop took to settle `design.pack` (None without a pack)
     pack_notes: tuple[str, ...] = ()  # the pack loop's notes (a pack cycle)
     solver_notes: tuple[str, ...] = ()  # the mass root find's (a part choice's jump with no root, `fixed_point`)
-
-
-def _validate_overrides(overrides: dict[str, float]) -> dict[str, float]:
-    for key, value in overrides.items():
-        if key not in OVERRIDE_BOUNDS:
-            raise ValueError(f"Unknown sizing override {key!r}; allowed: {sorted(OVERRIDE_BOUNDS)}")
-        low, high = OVERRIDE_BOUNDS[key]
-        if not (isinstance(value, (int, float)) and math.isfinite(value) and low <= value <= high):
-            raise ValueError(f"Sizing override {key}={value!r} outside physical bounds [{low}, {high}]")
-    return {**OVERRIDE_DEFAULTS, **{k: float(v) for k, v in overrides.items()}}
-
-
-def gust_rating_ms(params: dict[str, float]) -> Optional[float]:
-    """The design's gust rating (`knobs.GUST_RATING_KEY`; Task 6 decision A), or None for the full standard gust."""
-    rating = params.get(GUST_RATING_KEY, 0.0)
-    return rating if rating > 0.0 else None
 
 
 def _wing_area_m2(mtow: float, design: _Design, rho_to: float, rho_c: float) -> float:
@@ -258,6 +244,7 @@ def _aero_state(mtow: float, design: _Design) -> tuple[AeroState, float, tuple[B
                          p["tail_volume_h"], p["tail_volume_v"], p["fuselage_length_factor"], spec,
                          min_pod_width_m=p[MIN_POD_DIAMETER_KEY],  # the rule-only minimum pod width (Task 6f2)
                          flat=None if design.pod_pass is None else design.pod_pass.sizes)
+    geom = replace(geom, np_aft_of_wing_ac_mac=design.np_aft_mac)  # sizing's CG (`mass_model.sizing_cg_x_m`)
     is_quad: bool = design.airframe == "quadplane_vtol"
     disk: float = _lift_disk_area_m2(mtow, design)
     rotor_d: float = _rotor_diameter_m(disk)
@@ -517,8 +504,7 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid", price)
     design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
                      hardware, pack, built, kit_structure, pack_pin=pack_pin)
-    if is_flat:
-        design = replace(design, pod_pass=pod_for_pass(_checked_eval(_seed_mtow_kg(design), design), pack))
+    design = _seeded(design, pack, is_flat)
     visited: list[_Design] = []
     passes: int = MAX_POD_PASSES if is_flat else MAX_AIRFOIL_PASSES
     for _ in range(passes):
@@ -526,17 +512,41 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
         ev = _converge(design)
         name: str = select_airfoil(ev.wing_reynolds)
         pod: Optional[PodPass] = pod_for_pass(ev, pack) if is_flat else None
+        found: BalanceEstimate = _balance(ev)
         if _is_self_consistent(ev, name):
-            if same_pod(pod, design.pod_pass):
+            if same_pod(pod, design.pod_pass) and is_same_balance(design.np_aft_mac, found.np_aft_of_wing_ac_mac):
                 return ev
-            design = replace(design, pod_pass=pod)  # the polars stay: their rounded Re would keep the pod swinging
+            # the polars stay: their rounded Re would keep the pod swinging
+            design = replace(design, pod_pass=pod, np_aft_mac=found.np_aft_of_wing_ac_mac, lift_line=found.lift_line)
             continue
-        design = replace(design, pod_pass=pod, cruise_polar=_polar_at(name, ev.wing_reynolds),
-                         stall_polar=_polar_at(name, ev.stall_reynolds))
+        design = replace(design, pod_pass=pod, np_aft_mac=found.np_aft_of_wing_ac_mac, lift_line=found.lift_line,
+                         cruise_polar=_polar_at(name, ev.wing_reynolds), stall_polar=_polar_at(name, ev.stall_reynolds))
     conservative = min(visited, key=lambda d: d.stall_polar.cl_max_3d)
     logger.warning("Airfoil selection did not settle in %d passes; using conservative %s (CLmax %.3f)",
                    passes, conservative.stall_polar.name, conservative.stall_polar.cl_max_3d)
     return _converge(conservative)
+
+
+def _seeded(design: _Design, pack: Optional[Battery], is_flat: bool) -> _Design:
+    """The pass's first flat pod and neutral point, from the seed mass's evaluation (round pod: none if that fails)."""
+    try:
+        seed: _Evaluation = _checked_eval(_seed_mtow_kg(design), design)
+    except SizingDivergenceError:
+        if is_flat:
+            raise
+        return design
+    found: BalanceEstimate = _balance(seed)
+    return replace(design, pod_pass=pod_for_pass(seed, pack) if is_flat else None,
+                   np_aft_mac=found.np_aft_of_wing_ac_mac, lift_line=found.lift_line)
+
+
+def _balance(ev: _Evaluation) -> BalanceEstimate:
+    """The neutral point of the evaluation's geometry (`balance`), at its cruise CL at the service ceiling."""
+    design, req = ev.design, ev.design.req
+    cl: float = ev.mtow_out * G0 / (0.5 * ev.aero.rho_cruise * req.cruise_speed_ms**2 * ev.aero.geom.wing_area_m2)
+    return sizing_balance(ev.aero.geom, design.cruise_polar.name, design.params[ROOT_THICKNESS_SCALE_KEY],
+                          None if design.pod_pass is None else design.pod_pass.joint, req.cruise_speed_ms,
+                          req.service_ceiling_m, cl, design.lift_line)
 
 
 def _match_context(ev: _Evaluation) -> MatchContext:
@@ -647,11 +657,6 @@ def _check_settled(ev: _Evaluation) -> None:
     _wiring_kg(ev.design, ev.wiring, strict=True)
 
 
-def _with_solver_notes(fields: dict[str, Any], notes: tuple[str, ...]) -> dict[str, Any]:
-    """The pack's record fields with the root find's notes added to the sizing notes."""
-    return fields if not notes else {**fields, "sizing_notes": (*fields.get("sizing_notes", ()), *notes)}
-
-
 def _to_output(ev: _Evaluation) -> SizingOutput:
     req, design, aero, storage = ev.design.req, ev.design, ev.aero, ev.storage
     geom = aero.geom
@@ -700,12 +705,13 @@ def _to_output(ev: _Evaluation) -> SizingOutput:
         avionics_set=design.avionics, estimated_wiring_kg=ev.empty_breakdown["wiring"],
         regulated_rails=rails, estimated_regulator_kg=regulator_kg,
         propulsion_match=design.match,
-        **_with_solver_notes(pack_output_fields(design.pack, ev.pack_passes, ev.pack_notes,
+        **with_solver_notes(pack_output_fields(design.pack, ev.pack_passes, ev.pack_notes,
                                                 design.match.cell_name if design.match is not None else None),
                              ev.solver_notes),
         **material_and_launch,
         **record_fields(design.pod_pass),
         **_built_fields(design.built),
+        balance=balance_record(_balance(ev), design.np_aft_mac, layout_spec(req.airframe_layout).static_margin.target),
     )
 
 
@@ -756,7 +762,7 @@ def _size_booked(
                                                round_pod, pack_pin))
         electric_mtow_kg = electric.mtow_kg
         if select_propulsion(req, electric.mtow_kg) == "electric":
-            return _with_choice(electric, _choice("electric", None, electric_mtow_kg, None))
+            return with_choice(electric, choice_record("electric", None, electric_mtow_kg, None))
         reason = "outside_electric_envelope"
         tripped = tripped_electric_limit(req, electric.mtow_kg)
         logger.info("Electric design (%.1f kg) is outside the electric envelope; sizing series-hybrid",
@@ -768,30 +774,5 @@ def _size_booked(
         hybrid = _to_output(_size_powertrain(req, airframe, "series_hybrid", params, assumptions, built, kit_structure,
                                              round_pod, pack_pin))
     except SizingDivergenceError as exc:
-        raise _neither_closes(electric_failure, exc) from (electric_failure or exc)
-    return _with_choice(hybrid, _choice("series_hybrid", reason, electric_mtow_kg, tripped))
-
-
-def _choice(chosen: Propulsion, reason: Optional[ChoiceReason], electric_mtow_kg: Optional[float],
-            limit_tripped: Optional[TrippedLimit]) -> PropulsionChoice:
-    """The record of an auto choice, with the electric limits as they stand at sizing time. Read through `topology`
-    as `select_propulsion` reads them, so the record holds the limits the decision used (final review M5)."""
-    return PropulsionChoice(chosen=chosen, reason=reason, electric_mtow_kg=electric_mtow_kg,
-                            limit_tripped=limit_tripped, max_mtow_kg=topology.ELECTRIC_MAX_MTOW_KG,
-                            max_endurance_h=topology.ELECTRIC_MAX_ENDURANCE_H)
-
-
-def _with_choice(sizing: SizingOutput, choice: PropulsionChoice) -> SizingOutput:
-    """`sizing` carrying the record of why auto picked its powertrain."""
-    return sizing.model_copy(update={"propulsion_choice": choice})
-
-
-def _neither_closes(electric: Optional[SizingDivergenceError],
-                    hybrid: SizingDivergenceError) -> SizingDivergenceError:
-    """The auto-propulsion failure, carrying both powertrains' reasons when electric failed too (later-queue Task 15:
-    since small hybrids match real gensets, the hybrid can fail on a mass limit, and the message must still name the
-    electric design's own mass). When the hybrid fallback failed on propulsion matching it stays a
-    PropulsionMatchError (so the critic can point at the propulsion stage)."""
-    reasons: str = f"electric: {electric}; series hybrid: {hybrid}" if electric is not None else str(hybrid)
-    kind = NeitherPowertrainMatchError if isinstance(hybrid, PropulsionMatchError) else NeitherPowertrainError
-    return kind(f"Neither powertrain closes the mission: {reasons}")
+        raise neither_closes(electric_failure, exc) from (electric_failure or exc)
+    return with_choice(hybrid, choice_record("series_hybrid", reason, electric_mtow_kg, tripped))

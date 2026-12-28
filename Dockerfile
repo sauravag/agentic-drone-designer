@@ -201,6 +201,12 @@ RUN ln -s /opt/avl/avl /usr/local/bin/avl \
  && if ldd /usr/local/bin/avl | grep "not found"; then echo "missing libs for avl" && exit 1; fi
 ENV ISR_FORGE_AVL_SAMPLE_DIR=/opt/avl/runs
 
+# One BLAS thread a process (Task 13r). The image's OpenBLAS starts a thread per host CPU whatever the container's CPU
+# limit, and on the small solves of AeroSandbox's vortex lattice they wait on each other: a 4 x 4 lattice took
+# 0.23-0.38 s here (1.0-1.1 s with --cpus 3) against 0.02 s with one thread, the same as on the Mac (12 x 12: 1.8-8 s
+# against 0.6-0.8 s). The app's parallel work is its process pool (`src/tools/parallel.py`), not BLAS threads.
+ENV OPENBLAS_NUM_THREADS=1
+
 RUN useradd --create-home --uid 1000 forge && chown -R forge:forge /app "$PROP_TABLE_CACHE_DIR"
 USER forge
 

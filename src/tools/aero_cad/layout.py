@@ -46,7 +46,7 @@ from src.tools.sizing.layouts import (  # noqa: F401  (re-exported for the kit)
 )
 from src.tools.sizing.pod_record import sized_pod, wing_joint_of
 from src.tools.sizing.pod_shape import POD_PROFILE, PodShape
-from src.tools.sizing.wing_seat import SOCKET_OD_STEP_MAX_M, wing_z_root_m
+from src.tools.sizing.wing_seat import SOCKET_OD_STEP_MAX_M, WingJoint, wing_z_root_m
 
 WING_DIHEDRAL_DEG: Final[float] = 3.0
 WING_STATION_BOUNDS: Final[tuple[float, float]] = (0.10, 0.70)
@@ -225,29 +225,36 @@ def fuselage_radius_at(layout: AircraftLayout, x_m: float) -> float:
     return layout.pod.section_at(x_m).half_width_m
 
 
-def _wing_z_root_m(sizing: SizingOutput, pod: PodShape, root_chord_m: float) -> float:
+def wing_root_z_m(pod: PodShape, airfoil: str, root_thickness_scale: float, root_chord_m: float,
+                  joint: Optional[WingJoint]) -> float:
     """The wing root's height on the pod (`wing_seat`). A round pod's does not depend on the airfoil, which is then not
     looked up: an old record may name one this installation does not know. In a flat pod the design's own joint sets it;
     without one (no kit) the fattest sleeve the root can need does, since the spar's tube lies inside the root."""
     if pod.is_round:
         return wing_z_root_m(pod, 0.0, 0.0, WING_DIHEDRAL_DEG)
-    airfoil: AirfoilShape = load_airfoil(sizing.airfoil)
-    camber_z_m: float = camber_at(airfoil, SPAR_CHORD_STATION) * root_chord_m
-    joint = wing_joint_of(sizing)
+    shape: AirfoilShape = load_airfoil(airfoil)
+    camber_z_m: float = camber_at(shape, SPAR_CHORD_STATION) * root_chord_m
     if joint is None:
-        thickness_m: float = sizing.root_thickness_scale * airfoil.thickness_ratio * root_chord_m
+        thickness_m: float = root_thickness_scale * shape.thickness_ratio * root_chord_m
         return wing_z_root_m(pod, thickness_m + SOCKET_OD_STEP_MAX_M, camber_z_m, WING_DIHEDRAL_DEG)
     return wing_z_root_m(pod, joint.socket_od_m, camber_z_m, WING_DIHEDRAL_DEG, joint.wood_over_m, joint.boss_m)
 
 
-def _main_wing(sizing: SizingOutput, wing_station: float, pod: PodShape) -> SurfacePlanform:
-    semi: float = sizing.wingspan_m / 2
-    root: float = trapezoid_root_chord_m(sizing.wing_area_m2, sizing.wingspan_m, WING_TAPER_RATIO)
+def wing_planform(wing_area_m2: float, wingspan_m: float, wing_station: float, pod: PodShape, z_root_m: float
+                  ) -> SurfacePlanform:
+    """The CAD wing (taper WING_TAPER_RATIO, dihedral WING_DIHEDRAL_DEG) with its leading edge at `wing_station` of
+    the pod's length and its root at `z_root_m` (`wing_root_z_m`)."""
+    root: float = trapezoid_root_chord_m(wing_area_m2, wingspan_m, WING_TAPER_RATIO)
     return SurfacePlanform(
-        x_le_root_m=wing_station * pod.length_m, z_root_m=_wing_z_root_m(sizing, pod, root),
-        semi_span_m=semi, root_chord_m=root, tip_chord_m=WING_TAPER_RATIO * root,
-        dihedral_deg=WING_DIHEDRAL_DEG, is_symmetric=True,
+        x_le_root_m=wing_station * pod.length_m, z_root_m=z_root_m, semi_span_m=wingspan_m / 2, root_chord_m=root,
+        tip_chord_m=WING_TAPER_RATIO * root, dihedral_deg=WING_DIHEDRAL_DEG, is_symmetric=True,
     )
+
+
+def _main_wing(sizing: SizingOutput, wing_station: float, pod: PodShape) -> SurfacePlanform:
+    root: float = trapezoid_root_chord_m(sizing.wing_area_m2, sizing.wingspan_m, WING_TAPER_RATIO)
+    z_root: float = wing_root_z_m(pod, sizing.airfoil, sizing.root_thickness_scale, root, wing_joint_of(sizing))
+    return wing_planform(sizing.wing_area_m2, sizing.wingspan_m, wing_station, pod, z_root)
 
 
 def _tail_planform(area: float, full_span: float, taper: float, x_ac: float, symmetric: bool, dihedral_deg: float,
@@ -276,8 +283,9 @@ def _legacy_tail_surfaces(sizing: SizingOutput) -> tuple[TailSurface, ...]:
     )
 
 
-def _place_tail(sizing: SizingOutput, wing: SurfacePlanform, pod: PodShape) -> tuple[PlacedTailSurface, ...]:
-    surfaces = sizing.tail_surfaces or _legacy_tail_surfaces(sizing)
+def place_tail_surfaces(surfaces: tuple[TailSurface, ...], wing: SurfacePlanform, pod: PodShape
+                        ) -> tuple[PlacedTailSurface, ...]:
+    """Each tail surface with its MAC quarter-chord its arm behind the wing's AC (`_tail_planform`)."""
     placed: list[PlacedTailSurface] = []
     for t in surfaces:
         is_vertical: bool = math.isclose(t.dihedral_deg, VERTICAL_DIHEDRAL_DEG)
@@ -287,6 +295,10 @@ def _place_tail(sizing: SizingOutput, wing: SurfacePlanform, pod: PodShape) -> t
             planform = dataclasses.replace(planform, dihedral_deg=t.dihedral_deg)
         placed.append(PlacedTailSurface(t.name, t.control, planform, is_vertical))
     return tuple(placed)
+
+
+def _place_tail(sizing: SizingOutput, wing: SurfacePlanform, pod: PodShape) -> tuple[PlacedTailSurface, ...]:
+    return place_tail_surfaces(sizing.tail_surfaces or _legacy_tail_surfaces(sizing), wing, pod)
 
 
 def tail_trailing_edge_m(tail: tuple[PlacedTailSurface, ...]) -> float:

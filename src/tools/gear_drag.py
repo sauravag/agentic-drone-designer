@@ -198,14 +198,15 @@ def sizing_gear_drag_m2(launch: str, gear: GearGeometry, pod: PodShape, mtow_kg:
 def layout_gear_drag_m2(layout: "AircraftLayout", sizing: "SizingOutput", speed_ms: float, rho: float,
                         mu: float) -> float:
     """The same for a laid-out aircraft (the OpenVSP path): the gear of the sized airframe with the layout's own
-    propeller and tail, the centre of gravity where sizing puts it, the layout's target static margin ahead of the
-    wing's aerodynamic centre (`mass_model.sizing_cg_x_m`): the leaves' stock steps make the gear's drag sensitive to
-    it (Task 13f)."""
+    propeller and tail, the centre of gravity where sizing puts it (`mass_model.sizing_cg_x_m`: the layout's target
+    static margin ahead of the neutral point the record's balance was sized on, Task 13r; the wing's AC for a record
+    before it): the leaves' stock steps make the gear's drag sensitive to it (Task 13f)."""
     from src.tools.sizing.layouts import layout_spec
     from src.tools.gear import PropellerDisc
     from src.tools.sizing.mass_model import as_built_gear
     prop, wing = layout.propeller, layout.wing
-    x_cg = wing.x_ac_m - layout_spec(sizing.airframe_layout).static_margin.target * wing.mac_m
+    np_mac: float = 0.0 if sizing.balance is None else sizing.balance.sized_on_np_aft_of_wing_ac_mac
+    x_cg = wing.x_ac_m + (np_mac - layout_spec(sizing.airframe_layout).static_margin.target) * wing.mac_m
     from src.tools.tail_contact import tail_point_of
     gear = as_built_gear(sizing, x_cg, PropellerDisc(prop.x_m, prop.z_m, prop.diameter_m),
                          tail_point_of(layout, sizing.launch_method))

@@ -6,6 +6,7 @@ from typing import Annotated, Final, Literal, NotRequired, Optional, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.schemas.aero_check import SizingBalance
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.avl import AvlResult
@@ -258,6 +259,9 @@ class SizingOutput(_Frozen):
     tail_arm_note: Optional[str] = Field(None, exclude_if=lambda value: value is None)
     tail_boom_od_m: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
     tail_boom_id_m: Optional[NonNegative] = Field(None, exclude_if=lambda value: value is None)
+    # Task 13r: sizing's balance estimate (where it put the CG the gear and the battery station read;
+    # `schemas/aero_check.py`). None, and left out of the record, before it.
+    balance: Optional[SizingBalance] = Field(None, exclude_if=lambda value: value is None)
 
     @property
     def tail_boom_tube_m(self) -> Optional[tuple[float, float]]:

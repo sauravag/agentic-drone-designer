@@ -133,3 +133,11 @@ def pack_output_fields(pack: Optional[Battery], passes: Optional[int], notes: tu
         f"the matched bus voltages, sag check, currents and ratings are unchanged)",)
     return {"battery_pack_name": pack.name, "battery_cell_name": pack.cell_name, "battery_series": pack.series,
             "battery_parallel": pack.parallel, "pack_passes": passes, "sizing_notes": (summary, *cell_note, *notes)}
+
+
+def with_solver_notes(fields: dict[str, object], notes: tuple[str, ...]) -> dict[str, object]:
+    """The pack's record fields (`pack_output_fields`) with the mass root find's notes added to the sizing notes."""
+    if not notes:
+        return fields
+    kept = fields.get("sizing_notes", ())
+    return {**fields, "sizing_notes": (*(kept if isinstance(kept, tuple) else ()), *notes)}

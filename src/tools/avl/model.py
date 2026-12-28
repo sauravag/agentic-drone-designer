@@ -93,23 +93,56 @@ def _etas(control_eta: tuple[float, float]) -> tuple[float, ...]:
     return (0.0, control_eta[0], control_eta[1], 1.0)
 
 
-def _surface(name: str, plan: SurfacePlanform, airfoil: str, incidence_deg: float, wing_semi_m: float,
-             control_eta: tuple[float, float], controls: list[str], vertical: bool) -> list[str]:
-    """A surface from its root to its tip along its dihedral (a fin straight up), its sections at the ends of the
-    control, the control on the sections that bound it (AVL interpolates the hinge between them)."""
-    lines = [f"#{'=' * 60}", "SURFACE", name, f"{CHORDWISE_VORTICES} 1.0"]
-    if not vertical:
-        lines += ["YDUPLICATE", "0.0"]
+@dataclass(frozen=True)
+class SectionPoint:
+    """One section of a surface: its leading edge (CAD axes), chord, and its eta along the span (0 root, 1 tip)."""
+
+    x_m: float
+    y_m: float
+    z_m: float
+    chord_m: float
+    eta: float
+
+
+def section_points(plan: SurfacePlanform, control_eta: tuple[float, float], vertical: bool) -> tuple[SectionPoint, ...]:
+    """A surface's sections from its root to its tip along its dihedral (a fin straight up), at the ends of its
+    control: the geometry the AVL model and AeroSandbox's lattice (`aero_cad.asb_vlm`) are both built on."""
     cos_d, sin_d = (0.0, 1.0) if vertical else (math.cos(math.radians(plan.dihedral_deg)),
                                                 math.sin(math.radians(plan.dihedral_deg)))
-    etas = _etas(control_eta)
-    for i, eta in enumerate(etas):
+    points: list[SectionPoint] = []
+    for eta in _etas(control_eta):
         s = eta * plan.semi_span_m
         chord = plan.root_chord_m + (plan.tip_chord_m - plan.root_chord_m) * eta
         x = plan.x_le_root_m + s * math.tan(math.radians(plan.sweep_deg))
-        n_span = _strips((etas[i + 1] - eta) * plan.semi_span_m, wing_semi_m) if i + 1 < len(etas) else 0
+        points.append(SectionPoint(x, s * cos_d, plan.z_root_m + s * sin_d, chord, eta))
+    return tuple(points)
+
+
+def tail_incidence_deg(tail: PlacedTailSurface, nose_down_deg: float) -> float:
+    """A tail surface's incidence: a fin none, a V-tail panel the tail-trim turn about its own hinge line
+    (`TailTrim.panel_deg`), a horizontal tail the whole turn, nose down. ValueError for a surface with no rule."""
+    if tail.is_vertical:
+        return 0.0
+    if tail.control == "ruddervator":
+        return -nose_down_deg * math.cos(math.radians(tail.planform.dihedral_deg))
+    if tail.control == ELEVATOR:
+        return -nose_down_deg
+    raise ValueError(f"AVL model: no rule for a tail surface {tail.name!r} with control {tail.control!r}")
+
+
+def _surface(name: str, plan: SurfacePlanform, airfoil: str, incidence_deg: float, wing_semi_m: float,
+             control_eta: tuple[float, float], controls: list[str], vertical: bool) -> list[str]:
+    """A surface's sections (`section_points`), the control on the sections that bound it (AVL interpolates the
+    hinge between them)."""
+    lines = [f"#{'=' * 60}", "SURFACE", name, f"{CHORDWISE_VORTICES} 1.0"]
+    if not vertical:
+        lines += ["YDUPLICATE", "0.0"]
+    points = section_points(plan, control_eta, vertical)
+    for i, point in enumerate(points):
+        eta = point.eta
+        n_span = _strips((points[i + 1].eta - eta) * plan.semi_span_m, wing_semi_m) if i + 1 < len(points) else 0
         in_control = control_eta[0] - ETA_TOL <= eta <= control_eta[1] + ETA_TOL
-        lines += _section(x, s * cos_d, plan.z_root_m + s * sin_d, chord, incidence_deg, n_span, airfoil,
+        lines += _section(point.x_m, point.y_m, point.z_m, point.chord_m, incidence_deg, n_span, airfoil,
                           controls if in_control else [])
     return lines
 
@@ -128,19 +161,16 @@ def _tail_lines(layout: AircraftLayout, nose_down_deg: float) -> list[str]:
     semi = layout.wing.semi_span_m
     lines: list[str] = []
     for tail in layout.tail_surfaces:
-        plan = tail.planform
+        plan, incidence = tail.planform, tail_incidence_deg(tail, nose_down_deg)
         if tail.is_vertical:
-            lines += _surface("Fin", plan, TAIL_AIRFOIL_NAME, 0.0, semi, TAIL_CONTROL_ETA,
+            lines += _surface("Fin", plan, TAIL_AIRFOIL_NAME, incidence, semi, TAIL_CONTROL_ETA,
                               _control(RUDDER, hinge, 1.0), vertical=True)
         elif tail.control == "ruddervator":
-            panel = nose_down_deg * math.cos(math.radians(plan.dihedral_deg))  # `TailTrim.panel_deg`
-            lines += _surface("Vtail", plan, TAIL_AIRFOIL_NAME, -panel, semi, TAIL_CONTROL_ETA,
+            lines += _surface("Vtail", plan, TAIL_AIRFOIL_NAME, incidence, semi, TAIL_CONTROL_ETA,
                               [*_control(RV_PITCH, hinge, 1.0), *_control(RV_YAW, hinge, -1.0)], vertical=False)
-        elif tail.control == ELEVATOR:
-            lines += _surface("Htail", plan, TAIL_AIRFOIL_NAME, -nose_down_deg, semi, TAIL_CONTROL_ETA,
-                              _control(ELEVATOR, hinge, 1.0), vertical=False)
         else:
-            raise ValueError(f"AVL model: no rule for a tail surface {tail.name!r} with control {tail.control!r}")
+            lines += _surface("Htail", plan, TAIL_AIRFOIL_NAME, incidence, semi, TAIL_CONTROL_ETA,
+                              _control(ELEVATOR, hinge, 1.0), vertical=False)
     return lines
 
 

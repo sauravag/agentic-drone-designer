@@ -115,6 +115,10 @@ class Geometry:
     # what the propeller rules scale with (`prop_reference_diameter_m`); None for a geometry read back from a record
     prop_reference_m: Optional[float] = None
     tail_boom_tube_m: Optional[tuple[float, float]] = None  # the design's own, outside and inside (`boom_choice`)
+    # Task 13r: the neutral point, MACs aft of the wing's AC at DEFAULT_WING_STATION, that sizing's CG is placed from
+    # (`sizing_cg_x_m`; sizing sets it from its balance estimate, `balance`). 0, the neutral point at the wing's AC,
+    # for a geometry built by hand.
+    np_aft_of_wing_ac_mac: float = 0.0
 
     @property
     def fuselage_length_m(self) -> float:
@@ -337,10 +341,13 @@ def _sizing_propeller(geom: Geometry, spec: LayoutSpec, matched_m: Optional[floa
 
 
 def sizing_cg_x_m(geom: Geometry, spec: LayoutSpec) -> float:
-    """Sizing's CG station: the layout's target static margin ahead of the wing AC at DEFAULT_WING_STATION (the gear
-    and the wiring estimate's battery station share it)."""
-    _, _, x_ac = _default_station_wing_m(geom)
-    return x_ac - spec.static_margin.target * geom.mean_chord_m
+    """Sizing's CG station: the layout's target static margin ahead of the neutral point (`geom.np_aft_of_wing_ac_mac`
+    aft of the wing AC at DEFAULT_WING_STATION), both in the wing's mean aerodynamic chord, as the CAD packer balances
+    (Task 13r; before it, the margin was taken ahead of the wing AC in mean chords). The gear and the wiring
+    estimate's battery station share it."""
+    root, _, x_ac = _default_station_wing_m(geom)
+    mac: float = trapezoid_mac_m(root, WING_TAPER_RATIO)
+    return x_ac + (geom.np_aft_of_wing_ac_mac - spec.static_margin.target) * mac
 
 
 def sizing_propeller_x_m(geom: Geometry, spec: LayoutSpec, matched_m: Optional[float] = None) -> float:
@@ -361,8 +368,8 @@ def _sizing_tail_point(geom: Geometry, spec: LayoutSpec, propeller_diameter_m: O
 def sizing_gear(geom: Geometry, spec: LayoutSpec, launch: LaunchMethod,
                 propeller_diameter_m: Optional[float] = None, mtow_kg: Optional[float] = None) -> GearGeometry:
     """Landing gear from sizing's own estimates: the wing at DEFAULT_WING_STATION, the CG at the layout's target
-    static margin ahead of the wing AC, and the propeller disc `_sizing_propeller` gives (the matched diameter when
-    one is given). `mtow_kg`: a runway aircraft's main legs become leaves (`gear.GearInputs`)."""
+    static margin ahead of the neutral point (`sizing_cg_x_m`), and the propeller disc `_sizing_propeller` gives (the
+    matched diameter when one is given). `mtow_kg`: a runway aircraft's main legs become leaves (`gear.GearInputs`)."""
     propeller: PropellerDisc = _sizing_propeller(geom, spec, propeller_diameter_m)
     x_cg: float = sizing_cg_x_m(geom, spec)
     return landing_gear(GearInputs(launch, geom.pod, geom.mean_chord_m, geom.wingspan_m, x_cg, propeller,
