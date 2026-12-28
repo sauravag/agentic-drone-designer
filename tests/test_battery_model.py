@@ -294,3 +294,11 @@ def test_a_silicon_or_unconfirmed_cell_says_so_in_the_report() -> None:
 
     notes = " ".join(battery_notes("Amprius SA08 pouch", 3600.0))
     assert "silicon" in notes and "stand-in" in notes and "unconfirmed" in notes
+
+
+def test_the_tattu_30000_row_takes_the_heaviest_printed_mass() -> None:
+    """Fix round 3: the maximum-mass rule the other rows follow. Printed: the maker's page 3494 +- 30 g, the seller's
+    page 3673 +- 20 g and 3505 +- 100 g: the row takes 3693 g and names the page."""
+    row = next(c for c in CELLS if c.name == "Tattu G-Tech 30000mAh 6S 25C cell")
+    assert row.mass_kg * 6 == pytest.approx(3.693, abs=1e-6)
+    assert "genstattu.com" in row.mass_basis and "3673" in row.mass_basis and "3494" in row.mass_basis

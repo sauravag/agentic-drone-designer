@@ -93,10 +93,11 @@ def _cylinder(name: str, maker: str, cell_class: str, ah: tuple[float, str], wh:
 def _pack_share(name: str, chemistry: str, cells: int, pack: tuple[float, float, float],
                 box_mm: tuple[float, float, float], current: tuple[float, str], source: tuple[str, str, str],
                 volts: tuple[float, float] = (3.7, 4.2), peak: Peak = None, extra_note: str = "",
-                tolerance_g: float = 0.0) -> Cell:
+                tolerance_g: float = 0.0, mass_source: str = "") -> Cell:
     """A named pack's per-cell share. `pack`: (Ah, Wh, mass g) as stated (Wh computed as Ah x nominal V where the
     page gives none); its box split along its shortest side; `volts`: (nominal, charged) per cell. The mass is the
-    page's maximum: its stated mass + `tolerance_g` where it prints one."""
+    page's maximum: its stated mass + `tolerance_g` where it prints one; `mass_source` names the page it is from when
+    that is not the row's source."""
     ah, wh, stated_g = pack
     grams: float = stated_g + tolerance_g
     long, mid, short = sorted(box_mm, reverse=True)
@@ -107,7 +108,8 @@ def _pack_share(name: str, chemistry: str, cells: int, pack: tuple[float, float,
                 capacity_ah=ah, capacity_basis=f"pack {ah:g} Ah {cells}S, {wh:g} Wh",
                 mass_kg=round(grams / cells * G, 9),
                 mass_basis=(f"stated pack mass {stated_g:g} ± {tolerance_g:g} g, its maximum {grams:g} g / {cells}"
-                            if tolerance_g else f"stated pack mass {grams:g} g (no tolerance printed) / {cells}"),
+                            if tolerance_g else f"stated pack mass {grams:g} g (no tolerance printed) / {cells}")
+                + (f"; {mass_source}" if mass_source else ""),
                 max_current_a=current[0],
                 current_basis=current[1], peak_current_a=peak[0] if peak else None,
                 peak_current_basis=peak[1] if peak else None, length_m=round(long * MM, 7),
@@ -221,10 +223,15 @@ LIPO_CELLS: Final[tuple[Cell, ...]] = (
                 (80.0, "stated pack max continuous discharge current 80 A (3.6C)"),
                 (TATTU_PLUS_22000, WEB_PAGE, READ_ON), peak=(120.0, "pulse 120 A"),
                 extra_note="a smart pack: its electronics are in the stated mass; charge 4.2 V per cell stated"),
-    _pack_share("Tattu G-Tech 30000mAh 6S 25C cell", "lipo", 6, (30.0, 666.0, 3494.0), (216, 125, 61),
+    _pack_share("Tattu G-Tech 30000mAh 6S 25C cell", "lipo", 6, (30.0, 666.0, 3673.0), (216, 125, 61),
                 (750.0, "label, no pack limit stated: 25C x 30 Ah as printed (the maker says its C-ratings describe "
                         "the cells only; no pack limit is invented)"),
-                (TATTU_6S_30000, WEB_PAGE, READ_ON), extra_note=LIPO_CHARGE_STAND_IN, tolerance_g=30.0),
+                (TATTU_6S_30000, WEB_PAGE, READ_ON), extra_note=LIPO_CHARGE_STAND_IN, tolerance_g=20.0,
+                mass_source=("the heaviest of three printed masses (fix round 3, the maximum-mass rule): the "
+                             "seller's page https://genstattu.com/tattu-30000mah-22-2v-25c-6s1p-lipo-battery-"
+                             "pack.html, "
+                             "opened 2026-12-28, prints 3673 ± 20 g and 3505 ± 100 g; the maker's page (the row's "
+                             "source) 3494 ± 30 g")),
 )
 
 # ------------------------------------------------------------- high-voltage LiPo and semi-solid (asked for) ---
