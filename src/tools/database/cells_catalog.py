@@ -312,13 +312,15 @@ AVAILABILITY: Final[dict[str, tuple[str, str]]] = {
     "Gens Ace G-Tech 2200mAh 3S 25C cell": ("confirmed", GENS_ACE_2200_3S + " (USD 24.11)"),
     "Tattu G-Tech 5200mAh 4S 35C cell": ("unconfirmed", "only an eBay seller's listing was seen (search result)"),
     "Tattu 6000mAh 6S 35C cell": ("unconfirmed", "only eBay sellers' listings were seen (search results)"),
-    "Tattu G-Tech 10000mAh 6S 30C cell": ("confirmed", GENSTATTU + "ta-30c-10000-6s1p-ec5.html (USD 216.99, search "
-                                          "result)"),
+    "Tattu G-Tech 10000mAh 6S 30C cell": ("confirmed", GENSTATTU + "ta-30c-10000-6s1p-ec5.html (page opened "
+                                          "2026-12-28: 'Tattu 10000mAh 6S 22.2V Lipo Battery | EC5 Plug | UAV "
+                                          "Classic', USD 216.99, out of stock on the day)"),
     "Tattu Plus 16000mAh 6S 15C cell": ("confirmed", TATTU_PLUS_16000 + " (USD 360.99)"),
     "Tattu Plus 22000mAh 6S 25C cell": ("confirmed", TATTU_PLUS_22000 + " (USD 486.99)"),
     "Tattu G-Tech 30000mAh 6S 25C cell": ("confirmed", GENSTATTU + "tattu-30000mah-22-2v-25c-6s1p-lipo-battery-pack."
-                                          "html "
-                                          "(USD 532.99, search result)"),
+                                          "html (page opened 2026-12-28: 'Tattu 30000mAh 6S 22.2V Lipo Battery | "
+                                          "AS150+XT150 | UAV Classic', USD 532.99, 71 in stock; it prints 3673 ± 20 g "
+                                          "and 3505 ± 100 g, against the maker's 3494 ± 30 g the row takes)"),
     "Tattu HV 22000mAh 6S 25C cell": ("confirmed", TATTU_HV_22000 + " (USD 210)"),
     "Tattu HV 23000mAh 6S 25C cell": ("unconfirmed", "known only from the maker's 2020 news article"),
     "Tattu HV 25000mAh 6S 10C cell": ("unconfirmed", "known only from the maker's 2020 news article"),
