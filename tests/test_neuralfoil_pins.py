@@ -23,3 +23,19 @@ def test_neuralfoil_still_gives_the_pinned_figure(airfoil: str, reynolds: float,
     assert found == pytest.approx(PINNED[(airfoil, reynolds, what)], rel=REL_TOL), (
         f"{airfoil} {what} at Re {reynolds:.2g}: {found!r}; an AeroSandbox or NeuralFoil upgrade changes sizing's "
         "figures and needs the re-baseline (requirements.lock)")
+
+
+# Review of Task 13r, M4: the lattice result that now places sizing's CG, pinned on the balance tests' wing and tail
+# (SD7037, A 10, a 0.65 m tail arm; cruise CL 0.6 at 18 m/s and 500 m), at AeroSandbox 4.6.1. Linear algebra, not a
+# fitted model: a looser tolerance than the polars' covers the last bits of another BLAS.
+PINNED_NP_AFT_OF_WING_AC_MAC: float = 0.24090789583243938
+LATTICE_REL_TOL = 1e-7
+
+
+def test_the_lattice_still_gives_the_pinned_neutral_point() -> None:
+    from src.tools.sizing.balance import sizing_balance
+    from tests.test_sizing_balance import _geometry
+    found = sizing_balance(_geometry(), "sd7037", 1.0, None, speed_ms=18.0, altitude_m=500.0, cl=0.6)
+    assert found.np_aft_of_wing_ac_mac == pytest.approx(PINNED_NP_AFT_OF_WING_AC_MAC, rel=LATTICE_REL_TOL), (
+        f"the lattice's neutral point is {found.np_aft_of_wing_ac_mac!r}: an AeroSandbox upgrade moves sizing's CG and "
+        "needs the re-baseline (requirements.lock)")

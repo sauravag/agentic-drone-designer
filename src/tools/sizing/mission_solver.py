@@ -501,13 +501,15 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     design = _seeded(design, pack, is_flat)
     visited: list[_Design] = []
     passes: int = MAX_POD_PASSES if is_flat else MAX_AIRFOIL_PASSES
+    airfoil_settled: bool = False
     for _ in range(passes):
         visited.append(design)
         ev = _converge(design)
         name: str = select_airfoil(ev.wing_reynolds)
         pod: Optional[PodPass] = pod_for_pass(ev, pack) if is_flat else None
         found: BalanceEstimate = _balance(ev)
-        if _is_self_consistent(ev, name):
+        airfoil_settled = _is_self_consistent(ev, name)
+        if airfoil_settled:
             if same_pod(pod, design.pod_pass) and is_same_balance(design.np_aft_mac, found.np_aft_of_wing_ac_mac):
                 return ev
             # the polars stay: their rounded Re would keep the pod swinging
@@ -515,6 +517,10 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
             continue
         design = replace(design, pod_pass=pod, np_aft_mac=found.np_aft_of_wing_ac_mac, lift_line=found.lift_line,
                          cruise_polar=_polar_at(name, ev.wing_reynolds), stall_polar=_polar_at(name, ev.stall_reynolds))
+    if airfoil_settled:  # review of Task 13r, M3: the airfoil held; the pod or the neutral point did not settle
+        logger.warning("the neutral point or the flat pod did not settle in %d passes (the airfoil %s did): the last "
+                       "pass is kept, on a neutral point %.3f MAC aft of the wing's AC", passes, name, design.np_aft_mac)
+        return _converge(design)
     conservative = min(visited, key=lambda d: d.stall_polar.cl_max_3d)
     logger.warning("Airfoil selection did not settle in %d passes; using conservative %s (CLmax %.3f)",
                    passes, conservative.stall_polar.name, conservative.stall_polar.cl_max_3d)

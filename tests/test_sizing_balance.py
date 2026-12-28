@@ -119,3 +119,80 @@ def test_sizing_on_a_built_pod_and_a_cad_station_balances_there():
     assert plain.balance.pod_width_m == pytest.approx(plain.fuselage_diameter_m)
     assert on_built.balance.pod_width_m == pytest.approx(wider.width_m)
     assert on_built.balance.wing_station == pytest.approx(0.35)
+
+
+def test_a_balance_that_never_settles_says_so_and_keeps_its_airfoil(monkeypatch, caplog):
+    """Review of Task 13r, M3: a neutral point that keeps moving is not an airfoil that did not settle: its own plain
+    message, and the airfoil the passes agreed on is kept."""
+    import logging
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+    from src.tools.sizing import mission_solver
+    from tests.reference_designs import CASES
+    # Arrange: a neutral point that swings 0.05 MAC every pass
+    real = mission_solver._balance
+    swing = iter(range(1000))
+
+    def swinging(ev):  # type: ignore[no-untyped-def]
+        found = real(ev)
+        return dataclasses.replace(found, np_aft_of_wing_ac_mac=found.np_aft_of_wing_ac_mac + 0.05 * (next(swing) % 2))
+    monkeypatch.setattr(mission_solver, "_balance", swinging)
+    # Act
+    with caplog.at_level(logging.WARNING, logger=mission_solver.__name__):
+        sizing = mission_solver.size_aircraft(CASES["g1_hand"], {}, DEFAULT_ASSUMPTIONS)
+    # Assert
+    said = " ".join(r.getMessage() for r in caplog.records)
+    assert "neutral point or the flat pod did not settle" in said
+    assert "Airfoil selection did not settle" not in said
+    assert sizing.mtow_kg > 0.0
+
+
+# ------------------------------------------------------------------ review of Task 13r, M6: against a hand-worked wing
+
+
+HAND_WING_AC_TOL_MAC = 0.05  # an untwisted, unswept straight-tapered wing's neutral point is its quarter-MAC
+HAND_TAIL_TERM_REL = 0.25  # the textbook tail term (Helmbold slopes, the elliptic downwash 2a/(pi A)) is that good
+
+
+def _helmbold(aspect_ratio: float) -> float:
+    return 2.0 * math.pi * aspect_ratio / (2.0 + math.sqrt(aspect_ratio**2 + 4.0))
+
+
+def test_the_lattice_against_a_hand_worked_wing_and_tail():
+    # Arrange: the test geometry's wing (A 10) and tail (S_t 0.06 m2 on a 0.65 m arm, A_t = b_t^2 / S_t)
+    from src.tools.aero_cad.asb_vlm import vlm_at_cl
+    geom = _geometry()
+    model = sizing_vlm_model(geom, "sd7037", 1.0, None)
+    alone = dataclasses.replace(model, tails=())
+    htail = next(t for t in model.tails if not t.is_vertical).planform
+    tail_aspect = (2.0 * htail.semi_span_m) ** 2 / geom.horizontal_tail_area_m2
+    a_w, a_t = _helmbold(geom.aspect_ratio), _helmbold(tail_aspect)
+    volume = geom.horizontal_tail_area_m2 * geom.tail_arm_m / (geom.wing_area_m2 * model.cref_m)
+    hand_tail = volume * a_t / a_w * (1.0 - 2.0 * a_w / (math.pi * geom.aspect_ratio))
+    # Act
+    def aft(m):  # type: ignore[no-untyped-def]
+        return (vlm_at_cl(m, 18.0, 500.0, 0.6).x_np_m - model.wing.x_ac_m) / model.cref_m
+    wing_np, both_np = aft(alone), aft(model)
+    # Assert
+    assert abs(wing_np) < HAND_WING_AC_TOL_MAC
+    assert both_np - wing_np == pytest.approx(hand_tail, rel=HAND_TAIL_TERM_REL)
+
+
+def test_the_cg_the_pass_places_reads_the_neutral_point_it_settles_on(monkeypatch):
+    """M6: a neutral point 0.1 MAC further aft is the one the record's CG, the wiring estimate and the gear drag are
+    taken from (the pass re-settles on it)."""
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+    from src.tools.sizing import mission_solver
+    from tests.reference_designs import CASES
+    # Arrange
+    base = mission_solver.size_aircraft(CASES["g1"], {}, DEFAULT_ASSUMPTIONS)
+    real = mission_solver._balance
+    monkeypatch.setattr(mission_solver, "_balance", lambda ev: dataclasses.replace(
+        real(ev), np_aft_of_wing_ac_mac=real(ev).np_aft_of_wing_ac_mac + 0.1))
+    # Act
+    moved = mission_solver.size_aircraft(CASES["g1"], {}, DEFAULT_ASSUMPTIONS)
+    # Assert: settled on the moved point, and the CG-placed quantities moved with it
+    assert moved.balance.sized_on_np_aft_of_wing_ac_mac == pytest.approx(moved.balance.np_aft_of_wing_ac_mac,
+                                                                         abs=BALANCE_REFRESH_TOL_MAC)
+    assert moved.balance.cg_aft_of_wing_ac_mac > base.balance.cg_aft_of_wing_ac_mac + 0.05
+    assert moved.estimated_wiring_kg != base.estimated_wiring_kg
+    assert moved.cd0 != base.cd0  # the gear's drag follows the gear the CG places
