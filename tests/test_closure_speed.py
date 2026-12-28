@@ -471,3 +471,26 @@ def test_the_tube_kits_built_ahead_give_the_sequential_choice(monkeypatch, catal
     assert ahead[0] == sequential[0]
     assert ahead[1] == sequential[1]
 
+
+# ------------------------------------------------------------------ step 5: the quick weighing, measured only
+
+
+def test_a_pass_that_builds_a_kit_records_its_quick_and_built_weight(caplog) -> None:  # type: ignore[no-untyped-def]
+    import logging
+    from types import SimpleNamespace
+
+    from src.tools.as_built import quick_weight
+    from src.tools.sizing.built_mass import BuiltMass
+    from src.tools.sizing.pod_shape import PodShape
+
+    sizing = SimpleNamespace(empty_mass_breakdown={"wing": 0.50, "fuselage": 0.40, "avionics": 0.2})
+    built = BuiltMass({"wing": 0.55, "fuselage": 0.38}, PodShape.round_pod(0.13, 0.9), 0.13,
+                      tail_boom_tube_m=(0.012, 0.010), kit_refusal="not ready")
+    with caplog.at_level(logging.DEBUG, logger=quick_weight.__name__):
+        quick_weight.record_weighing(sizing, built, True)  # type: ignore[arg-type]
+        quick_weight.record_weighing(sizing, None, False)  # type: ignore[arg-type]
+    (record,) = [r for r in caplog.records if hasattr(r, "weighing")]
+    found = record.weighing
+    assert found.items == (("wing", 0.50, 0.55), ("fuselage", 0.40, 0.38))
+    assert abs(found.quick_kg - 0.90) < 1e-12 and abs(found.built_kg - 0.93) < 1e-12
+    assert found.tail_boom_tube_m == (0.012, 0.010) and found.kit_refusal == "not ready" and found.first_pass

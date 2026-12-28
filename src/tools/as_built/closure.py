@@ -58,6 +58,7 @@ from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.as_built.pack_pin import _pack_pin, _pinned_note, raised_pin  # noqa: F401
 from src.tools.as_built.pass_memo import closure_scope, sized_once
+from src.tools.as_built.quick_weight import record_weighing
 from src.tools.parallel import pool_scope
 from src.tools.as_built.root_step import is_root_cured, root_note, stepped_root
 from src.tools.as_built.pod_growth import overwrap_pod_growth
@@ -283,6 +284,7 @@ def _pass(inputs: _Inputs, sized_on: Optional[BuiltMass], anchor_m: Optional[flo
     if kit_model is not None:
         sizing, bom, kit_pod_m = kit_model
     built, refusal, capacity = _kit_verdict(sizing, bom, anchor, inputs.settings, sized_on)
+    record_weighing(sizing, built, sized_on is None)  # measured only (Task 13n step 5)
     cap = pod_search_start_m(sizing, bom, anchor) * MAX_POD_GROWTH
     return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap, kit_pod_m, capacity)
 
