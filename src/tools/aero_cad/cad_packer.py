@@ -532,6 +532,13 @@ def _as_built_ledger(final: _Airframe, mass_items: Sequence[mp.MassItem]) -> Opt
     return ledger_from_entries(final.kit_entries, gear, wiring)
 
 
+def kit_sizing_at(sizing: SizingOutput, as_built_kg: float) -> SizingOutput:
+    """The record the kit is checked with (review 13p-b, M1): sizing's, or at the as-built mass when that is the larger,
+    so the wing box's and the spar's loads (`tubes.plate_loads`, from the record's take-off mass) are the as-built
+    ones, as the nose's and the strap's already are (they weigh the placed parts)."""
+    return sizing if as_built_kg <= sizing.mtow_kg else sizing.model_copy(update={"mtow_kg": as_built_kg})
+
+
 def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
                 oml_step: Path, settings: FabricationSettings = DEFAULT_FABRICATION) -> PackingResult:
     """Place every part, slide battery + avionics bay for static margin, build the mass properties.
@@ -554,6 +561,10 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     runs = routed_wiring(sizing, bom, layout, components)
     mass_items, gear = _final_mass(sizing, layout, final, components, _with_routed_wiring(packed.extra, runs))
     mass = mp.combine(list(mass_items))
+    if final.kit is not None and mass.mass_kg > sizing.mtow_kg:  # M1: the kit again, at the as-built mass (once)
+        final = _airframe(kit_sizing_at(sizing, mass.mass_kg), layout, airfoil, oml, components, settings, target_gear)
+        mass_items, gear = _final_mass(sizing, layout, final, components, _with_routed_wiring(packed.extra, runs))
+        mass = mp.combine(list(mass_items))
     clearance: PropClearance = prop_clearance(layout, gear, sizing.launch_method,
                                               epp_wing=sizing.wing_material == EPP_WING)
     strikes: int = 1 if clearance.strikes else 0
