@@ -2,10 +2,12 @@
 
 The AeroSandbox study (2026-12-28, sections 5.1-5.2) found its `AeroBuildup` no better founded than sizing's own drag
 and CL_max (the same NeuralFoil and Götten basis), so it replaces nothing; but a large disagreement is worth a note:
-(a) drag at the cruise and loiter lift coefficients: AeroBuildup's on the parts it models (wing, tails, pod, tail boom)
-    plus sizing's own terms for what it does not model (the blunt nose and stopped lift rotors inside the misc factor,
-    the factor's share on AeroBuildup's parts, the camera and the gear, and any booked VSPAERO correction), against
-    sizing's CD0 + k CL^2;
+(a) drag at the cruise and loiter lift coefficients, like with like (Task 13q): AeroBuildup's on the parts it models
+    (DRAG_COMPARED: the bare wing and tails, the pod less its blunt nose, the centre tail boom) against sizing's for the
+    same parts, with every term AeroBuildup does not model (DRAG_NOT_COMPARED: the lift booms, the bare-foam factor,
+    the nose, the stopped rotors, the camera, the gear, the misc factor, any booked VSPAERO correction) on sizing's
+    side of both figures: AeroBuildup's figure is sizing's CD0 + k CL^2 with sizing's part of it replaced. Each point is
+    taken at its own CL (the study fitted a polar over the mission's CLs instead);
 (b) the wing alone's CL_max, untrimmed at sizing's stall speed at sea level: AeroBuildup's below sizing's (sizing's
     stall speed would then be optimistic) or far above it.
 The model is the lifting surfaces sizing's balance uses (`balance.sizing_vlm_model`), with the pod as a body of its own
@@ -36,6 +38,12 @@ CL_MAX_NOTE_BASIS: Final[str] = (
     "a stand-in: AeroBuildup's wing-alone CL_max ran 6-10 % above sizing's 0.90 x the 2D maximum on g1, g1_epp_hand "
     "and g2 (study, section 5.2); below sizing's, sizing's stall speed would not be the conservative one, and more "
     "than 15 % above it is outside the spread measured")
+DRAG_COMPARED: Final[str] = (
+    "the profile drag of the bare wing and tails, the pod less its blunt nose and the centre tail boom (AeroBuildup's "
+    "own, against sizing's), each at the flight point's CL with the induced drag")
+DRAG_NOT_COMPARED: Final[str] = (
+    "the lift booms, the bare-foam (EPP) surface factor's share, the blended root, the blunt nose, the "
+    "stopped lift rotors, the camera, the gear, the misc factor and any booked VSPAERO correction")
 STALL_SWEEP_DEG: Final[tuple[float, float, float]] = (0.0, 22.0, 1.0)  # the study's range, coarse steps first
 STALL_REFINE_DEG: Final[float] = 0.25  # then this step within one coarse step of the best
 SECANT_STEPS: Final[int] = 16
@@ -67,6 +75,31 @@ class CrossCheckInputs:
     ceiling_m: float
     cl_max: float
     v_stall_ms: float  # equivalent (sea-level) stall speed
+    surface_factor: float = 1.0  # sizing's bare-foam profile factor (`aero_model.surface_drag_factor`)
+
+
+def modelled_cd0(drag: ParasiteDrag, surface_factor: float) -> float:
+    """Sizing's CD0 for the parts AeroBuildup models, before the misc factor (DRAG_COMPARED): the wing and tails'
+    profile drag at the base finish without the blended root's delta (the bare-foam factor `surface_factor`, 1.0 on a
+    film-covered wing, multiplies both), the pod less its blunt nose, and the centre tail boom (the boom terms less
+    the lift booms')."""
+    return ((drag.lifting - drag.root_delta) / surface_factor + drag.fuselage - drag.nose + drag.booms
+            - drag.lift_booms)
+
+
+def unmodelled_cd0(drag: ParasiteDrag, cd0: float, surface_factor: float) -> float:
+    """Every term of sizing's CD0 that AeroBuildup does not model (DRAG_NOT_COMPARED), as sizing books it: what stays
+    on sizing's side of both figures."""
+    return cd0 - MISC_DRAG_FACTOR * modelled_cd0(drag, surface_factor)
+
+
+def cd_with_sizing_terms(out: dict[str, Any], cd0: float, drag: ParasiteDrag, surface_factor: float,
+                         q_s: float) -> float:
+    """AeroBuildup's CD on the parts it models, taken through the misc factor as sizing's own parts are (its induced
+    drag outside it), plus sizing's terms for everything else (`unmodelled_cd0`): when AeroBuildup gives exactly
+    sizing's figure for its parts, this is sizing's CD."""
+    induced: float = float(out["D_induced"]) / q_s
+    return MISC_DRAG_FACTOR * (float(out["CD"]) - induced) + induced + unmodelled_cd0(drag, cd0, surface_factor)
 
 
 def drag_note(point: str, cd_sizing: float, cd_asb: float) -> Optional[str]:
@@ -76,8 +109,9 @@ def drag_note(point: str, cd_sizing: float, cd_asb: float) -> Optional[str]:
         return None
     side: str = "above" if gap > 0 else "below"
     return (f"AeroSandbox's drag at {point} ({cd_asb:.4f}, AeroBuildup on the wing, tails, pod and boom with sizing's "
-            f"own gear, rotor, camera and misc terms) is {abs(gap):.0%} {side} sizing's ({cd_sizing:.4f}); sizing's "
-            f"figure is kept. The band is {DRAG_NOTE_REL:.0%}, {DRAG_NOTE_BASIS}")
+            f"own terms for the rest) is {abs(gap):.0%} {side} sizing's ({cd_sizing:.4f}); sizing's figure is kept. "
+            f"Compared: {DRAG_COMPARED}; on sizing's side of both figures: {DRAG_NOT_COMPARED}. The band is "
+            f"{DRAG_NOTE_REL:.0%}, {DRAG_NOTE_BASIS}")
 
 
 def cl_max_note(cl_max_sizing: float, cl_max_asb: float) -> Optional[str]:
@@ -147,16 +181,6 @@ def _at_cl(plane: asb.Airplane, point: FlightPoint, altitude_m: float, laminar: 
     return out1
 
 
-def _cd_asb(out: dict[str, Any], inputs: CrossCheckInputs, q_s: float) -> float:
-    """AeroBuildup's CD with sizing's other terms (module docstring): its profile part (all but its induced drag)
-    takes the misc factor as sizing's own parts do; what sizing books beyond those parts is added as it books it."""
-    induced: float = float(out["D_induced"]) / q_s
-    d = inputs.drag
-    modelled: float = d.lifting + d.fuselage - d.nose + d.booms
-    others: float = inputs.cd0 - MISC_DRAG_FACTOR * modelled
-    return MISC_DRAG_FACTOR * (float(out["CD"]) - induced) + induced + others
-
-
 def _wing_cl_max(plane: asb.Airplane, inputs: CrossCheckInputs) -> float:
     """The largest CL of the wing alone over STALL_SWEEP_DEG, refined to STALL_REFINE_DEG around the best."""
     wing = plane.deepcopy()
@@ -181,7 +205,8 @@ def aero_cross_check(inputs: CrossCheckInputs) -> AeroCrossCheck:
     for name, point in (("cruise", inputs.cruise), ("loiter", inputs.loiter)):
         q_s = 0.5 * rho * point.speed_ms**2 * inputs.surfaces.sref_m2
         out = _at_cl(plane, point, inputs.ceiling_m, inputs.laminar_fraction)
-        figures[name] = (inputs.cd0 + inputs.k * point.cl**2, _cd_asb(out, inputs, q_s))
+        figures[name] = (inputs.cd0 + inputs.k * point.cl**2,
+                         cd_with_sizing_terms(out, inputs.cd0, inputs.drag, inputs.surface_factor, q_s))
     cl_max_asb: float = _wing_cl_max(plane, inputs)
     notes = [drag_note(name, *figures[name]) for name in ("cruise", "loiter")]
     notes.append(cl_max_note(inputs.cl_max, cl_max_asb))

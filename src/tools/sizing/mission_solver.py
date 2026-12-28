@@ -565,7 +565,7 @@ def _cross_check(ev: _Evaluation, cruise: FlightPoint, loiter: FlightPoint, cl_m
     return aero_cross_check(CrossCheckInputs(
         surfaces, _drag_pod(geom, d.built, d.kit_structure), booms, tail_boom_root_m(geom.pod),
         surface_laminar_fraction(resolved_launch_method(req)), ev.aero.drag, ev.aero.cd0, ev.aero.k, cruise, loiter,
-        req.service_ceiling_m, cl_max, v_stall))
+        req.service_ceiling_m, cl_max, v_stall, surface_drag_factor(req.wing_material)))
 
 
 def _match_context(ev: _Evaluation) -> MatchContext:

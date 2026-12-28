@@ -34,3 +34,45 @@ def test_a_cl_max_at_or_a_little_above_sizing_s_raises_no_note(ratio: float) -> 
 def test_a_cl_max_far_above_sizing_s_raises_a_note() -> None:
     note = cl_max_note(CL_MAX_SIZING, (1.0 + 1.1 * CL_MAX_ABOVE_NOTE_REL) * CL_MAX_SIZING)
     assert note is not None and "above" in note
+
+
+# ------------------------------------------------------------------ Task 13q: the drag note compares like with like
+
+
+def _drag(lift_booms: float):  # type: ignore[no-untyped-def]
+    from src.tools.sizing.aero_model import ParasiteDrag
+    return ParasiteDrag(lifting=0.0115, fuselage=0.0040, nose=0.0005, booms=0.0030, rotors=0.0010, camera=0.0004,
+                        gear=0.0, lift_booms=lift_booms, root_delta=0.0006)
+
+
+@pytest.mark.parametrize("surface_factor, lift_booms", [(1.0, 0.0), (1.15, 0.0), (1.0, 0.0022), (1.15, 0.0022)])
+def test_an_aerobuildup_equal_to_sizing_s_modelled_parts_gives_sizing_s_own_drag(surface_factor: float,
+                                                                                lift_booms: float) -> None:
+    """Every term AeroBuildup does not model (the lift booms, the bare-foam factor, rotors, camera, gear, the misc
+    factor) stays on sizing's side of both figures: an AeroBuildup that gives exactly what sizing books for the parts it
+    models (bare wing and tails, the pod less its blunt nose, the centre tail boom) gives sizing's own CD."""
+    from src.tools.sizing.aero_cross_check import modelled_cd0, unmodelled_cd0
+    # Arrange
+    drag = _drag(lift_booms)
+    cd0, induced, q_s = drag.cd0, 0.0123, 1.0
+    out = {"CD": modelled_cd0(drag, surface_factor) + induced, "D_induced": induced * q_s}
+    # Act
+    from src.tools.sizing.aero_cross_check import cd_with_sizing_terms
+    cd_asb = cd_with_sizing_terms(out, cd0, drag, surface_factor, q_s)
+    # Assert
+    assert cd_asb == pytest.approx(cd0 + induced, rel=1e-12)
+    assert unmodelled_cd0(drag, cd0, surface_factor) >= 0.0
+
+
+def test_lift_booms_and_the_foam_finish_are_not_among_the_parts_compared() -> None:
+    from src.tools.sizing.aero_cross_check import modelled_cd0
+    plain, with_both = modelled_cd0(_drag(0.0), 1.0), modelled_cd0(_drag(0.0022), 1.15)
+    assert with_both == pytest.approx((0.0115 - 0.0006) / 1.15 + 0.0040 - 0.0005 + 0.0030 - 0.0022)
+    assert plain == pytest.approx(0.0115 - 0.0006 + 0.0040 - 0.0005 + 0.0030)
+
+
+def test_the_note_s_basis_names_the_terms_compared() -> None:
+    note = drag_note("cruise", CD_SIZING, 1.2 * CD_SIZING)
+    assert note is not None
+    for term in ("lift booms", "bare-foam", "blended root", "misc"):
+        assert term in note

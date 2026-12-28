@@ -293,6 +293,8 @@ class ParasiteDrag:
     rotors: float
     camera: float
     gear: float
+    lift_booms: float = 0.0  # the lift booms' share of `booms` (no AeroBuildup counterpart: `aero_cross_check`)
+    root_delta: float = 0.0  # the blended root's share of `lifting` (`wing_profile_delta`; none in AeroBuildup)
 
     @property
     def clean(self) -> float:
@@ -326,12 +328,14 @@ def parasite_drag_terms(
     fuselage: float = fuselage_drag_ratio(pod, fuselage_reynolds, wing_area_m2)
     reynolds_per_m: float = fuselage_reynolds / pod.length_m
     boom_drag: float = sum(boom_drag_area_ratio(b, reynolds_per_m, wing_area_m2) for b in booms)
+    lift_booms: float = sum(boom_drag_area_ratio(b, reynolds_per_m, wing_area_m2)
+                            for b in booms if b.name == "lift_booms")
     rotors: float = rotor_count * STOPPED_ROTOR_DRAG_COEFF * rotor_diameter_m**2 / wing_area_m2
     clean: float = lifting + fuselage + boom_drag + rotors
     camera: float = (0.0 if camera_open_m2 <= 0.0
                      else camera_drag_area_m2(camera_open_m2, clean * wing_area_m2) / wing_area_m2)
     return ParasiteDrag(lifting, fuselage, nose_drag_area_m2(pod) / wing_area_m2, boom_drag, rotors, camera,
-                        gear_drag_m2 / wing_area_m2)
+                        gear_drag_m2 / wing_area_m2, lift_booms, wing_profile_delta)
 
 
 def parasite_drag_coefficient(*args: Any, **kwargs: Any) -> float:
