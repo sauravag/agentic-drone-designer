@@ -17,6 +17,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import FCSArtifacts, PlantCaseResult
 from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
 from tests.ui_helpers import quick as _quick
+from tests.ui_helpers import shared_catalog
 
 APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
 
@@ -151,8 +152,11 @@ def test_app_runs_a_sizing_only_design_headlessly(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
     monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
-    # 300 s, as the other UI tests that run a closure: the default form runs g1's full flat-kit closure (Task 13e: root
-    # step and kit), 113 s alone at a load of 10 (Task 13b fix round 1), inside the 200 s picker aim
+    # The ONE UI test on the real default g1 run, cold (its own catalogue, so no closure cached by another test): the
+    # whole app from the form to the files. 300 s: g1's default closure (Task 13p: a ready kit in 2-3 passes, 146-232 s
+    # at loads of 8-21 on 1-8 workers; its own target, 200 s, is test_g1_closure_time's) and the report. Every other
+    # test that designs through the form shares one catalogue (`ui_helpers.shared_catalog`), so the closure of a
+    # mission another test has closed is served from the closure's cache.
     at = AppTest.from_file(str(APP_PATH), default_timeout=300)
     at.run()
     assert not at.exception
@@ -179,7 +183,7 @@ def test_app_designs_from_a_description_when_claude_is_configured(tmp_path: Path
     monkeypatch.setattr(agent_service, "llm_problem", lambda: None)
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM())
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
-    monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
+    monkeypatch.setenv("ISR_FORGE_DB", str(shared_catalog()))
     # a whole design run: about 160 s alone, more beside other work
     at = AppTest.from_file(str(APP_PATH), default_timeout=600)
     at.run()
@@ -201,7 +205,7 @@ def _llm_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> object:
 
     monkeypatch.setattr(agent_service, "llm_problem", lambda: None)
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
-    monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
+    monkeypatch.setenv("ISR_FORGE_DB", str(shared_catalog()))
     at = AppTest.from_file(str(APP_PATH), default_timeout=60)
     at.run()
     return at
@@ -273,7 +277,7 @@ def test_app_shows_the_clarification_question(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setattr(agent_service, "make_llm",
                         lambda: ScriptedLLM(draft=SRS_DRAFT.model_copy(update={"payload_mass": None})))
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
-    monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
+    monkeypatch.setenv("ISR_FORGE_DB", str(shared_catalog()))
     at = AppTest.from_file(str(APP_PATH), default_timeout=60)
     at.run()
     at.button(key="submit_prompt").click()
@@ -410,7 +414,7 @@ def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: Operati
     monkeypatch.setattr(agent_service, "llm_problem", lambda: None if llm is not None else NO_LLM_PROBLEM)
     monkeypatch.setattr(agent_service, "make_llm", lambda: llm)
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
-    monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
+    monkeypatch.setenv("ISR_FORGE_DB", str(shared_catalog()))
     at = AppTest.from_file(str(APP_PATH), default_timeout=300)
     at.run()
     _quick(at)
