@@ -6,9 +6,11 @@ the M3 VSPAERO derivatives and the as-built CAD mass properties, in SI units:
 * Static/control derivatives come from VSPAERO. VSPAERO references moments to the wing aerodynamic
   centre, so pitch stiffness is re-based on the as-built CG: Cm_alpha = -CL_alpha * SM. The other
   moment derivatives move by ~0.1 MAC, negligible next to the tail arm, and are used as-is.
-* Damping derivatives (Clp, Cmq, Cnr, ...) are not in the VSPAERO run matrix; they are estimated
-  with standard strip-theory / tail-volume (DATCOM-style) formulas from the sized geometry, with the tail volumes
-  from the tail surfaces' projected (effective) areas, so a V-tail damps like its horizontal and vertical shares.
+* Rate and cross derivatives (Cl_p, Cl_r, Cn_p, Cn_r, Cn_da, CY_beta, CY_p, CY_r, CY_dr, Cl_dr, CL_q, Cm_q, a V-tail's
+  per-panel roll and side force) are not in the VSPAERO run matrix: they come from the one AVL run after the CAD stage
+  (`CADArtifacts.avl`, at the cruise trim, body axes). Without it (outside Docker) they are estimated with strip-theory
+  / tail-volume (DATCOM-style) formulas and assumed constants, and the model says so. Every derivative's source is
+  recorded (`AeroCoefficients.sources`, `aero_coefficients`).
 * The cruise thrust acts at the propeller hub the CAD stage placed (nose tractor or boom-end pusher), pointing forward.
 * Propulsion (spec 6.6): every propeller is a `Propulsor` (propeller tables + motor winding + ESC on the pack bus,
   `propulsion_plant`), so thrust follows throttle -> voltage -> rpm at the simulated airspeed, saturating at the
@@ -16,7 +18,8 @@ the M3 VSPAERO derivatives and the as-built CAD mass properties, in SI units:
   catalogue rating), and ArduPilot's Q_M_THST_EXPO / Q_M_THST_HOVER are fitted to that same curve.
 
 Because the autopilot gains and the SITL plant both read this model, the SITL test checks the closed
-loop (rate/angle controllers, actuator lag, inertia coupling, transition), not the derivative estimates.
+loop (rate/angle controllers, actuator lag, inertia coupling, transition), not the derivative estimates; the roll
+cross-check (`roll_check`) flies the tuned roll loop on the other source's plant, which can catch a wrong one.
 """
 
 import math
@@ -27,18 +30,19 @@ from typing import Final, Literal, Optional
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.components import SelectedBOM
 from src.schemas.requirements import OperationalRequirements
-from src.schemas.state import (AeroStabilityOutput, CADArtifacts, ControlSurfaceDerivatives, SizingOutput,
-                               effective_tail_areas)
-from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_TAPER_RATIO, layout_from_sizing
+from src.schemas.state import AeroStabilityOutput, CADArtifacts, ControlSurfaceDerivatives, SizingOutput
+from src.tools.aero_cad.layout import DEFAULT_WING_STATION, layout_from_sizing
 from src.tools.aero_cad.stability import cruise_lift_coefficient
+from src.tools.flight_control.aero_coefficients import (  # noqa: F401 (re-exported)
+    ADVERSE_YAW_FACTOR, FUSELAGE_DAMPING_FACTOR, HTAIL_ASPECT_RATIO, ROLL_YAW_CL_FACTOR_CLR, ROLL_YAW_CL_FACTOR_CNP,
+    TAIL_EFFICIENCY, VTAIL_EFFECTIVE_ASPECT, AeroCoefficients, aero_coefficients, avl_panel_terms, tail_areas_m2)
 from src.tools.flight_control.control_channels import (AILERON_MAX_RAD, ELEVATOR_MAX_RAD,  # noqa: F401 (re-exported)
                                                        RUDDER_MAX_RAD, ControlChannel, channels_with_steering,
                                                        control_channels)
 from src.tools.flight_control.propulsion_plant import plant_propulsor
 from src.tools.gear import GearGeometry, PropellerDisc
 from src.tools.propulsion.propulsor import Propulsor
-from src.tools.sizing.aero_model import VNE_TO_CRUISE, air_properties, helmbold_lift_slope, induced_drag_factor, speed_of_sound_ms
-from src.tools.structures.gust_loads import FIN_END_PLATE_FACTOR
+from src.tools.sizing.aero_model import VNE_TO_CRUISE, air_properties, speed_of_sound_ms
 from src.tools.sizing.topology import HAND_LAUNCH_SPEED_MS
 from src.tools.sizing.layouts import layout_spec
 from src.tools.sizing.mass_model import as_built_gear
@@ -47,13 +51,6 @@ from src.tools.sizing.pod_shape import PodShape
 from src.units import G0
 
 SITL_ALTITUDE_M: Final[float] = 0.0  # SITL flies near sea level; gains are scheduled with airspeed
-HTAIL_ASPECT_RATIO: Final[float] = 4.0  # matches the M3 layout
-VTAIL_EFFECTIVE_ASPECT: Final[float] = FIN_END_PLATE_FACTOR * 1.5  # Raymer end-plate factor x fin AR
-TAIL_EFFICIENCY: Final[float] = 0.9  # dynamic-pressure ratio at the tail
-FUSELAGE_DAMPING_FACTOR: Final[float] = 1.1  # fuselage/wing contribution to Cmq (Nelson)
-ROLL_YAW_CL_FACTOR_CLR: Final[float] = 0.25  # Clr ~ CL/4 (strip theory)
-ROLL_YAW_CL_FACTOR_CNP: Final[float] = -0.125  # Cnp ~ -CL/8 (strip theory)
-ADVERSE_YAW_FACTOR: Final[float] = -0.2  # Cn_delta_a ~ -0.2 CL Cl_delta_a
 SERVO_TIME_CONSTANT_S: Final[float] = 0.05
 MOTOR_LAG_BASE_S: Final[float] = 0.03  # first-order spin-up time constant = base + slope * diameter
 MOTOR_LAG_PER_DIAMETER_S_M: Final[float] = 0.06
@@ -70,33 +67,6 @@ MAX_TRANSITION_S: Final[float] = 60.0
 
 class FlightModelError(ValueError):
     """The design cannot be flown (e.g. no thrust margin to accelerate, or lift rotors below weight)."""
-
-
-@dataclass(frozen=True)
-class AeroCoefficients:
-    """Body-axis non-dimensional derivatives about the as-built CG (per rad)."""
-
-    cl0: float
-    cl_alpha: float
-    cl_max: float
-    cl_q: float
-    cd0: float
-    k_induced: float
-    cl_delta_e: float
-    cm0: float
-    cm_alpha: float
-    cm_q: float
-    cm_delta_e: float
-    cy_beta: float
-    cl_beta: float
-    cl_p: float
-    cl_r: float
-    cl_delta_a: float
-    cn_beta: float
-    cn_p: float
-    cn_r: float
-    cn_delta_r: float
-    cn_delta_a: float
 
 
 @dataclass(frozen=True)
@@ -216,51 +186,6 @@ class FlightModel:
         return (self.cruise_lift_coefficient(speed_ms) - self.aero.cl0) / self.aero.cl_alpha
 
 
-def tail_areas_m2(sizing: SizingOutput) -> tuple[float, float]:
-    """(horizontal, vertical) projected tail areas from the tail surfaces; a record that predates them carries the
-    same effective areas in its legacy fields."""
-    if sizing.tail_surfaces:
-        return effective_tail_areas(sizing.tail_surfaces)
-    return sizing.horizontal_tail_area_m2, sizing.vertical_tail_area_m2
-
-
-def _damping(sizing: SizingOutput, aero: AeroStabilityOutput, cl_cruise: float) -> dict[str, float]:
-    """Strip-theory and tail-volume damping derivatives (Nelson / DATCOM approximations)."""
-    s, b, c, arm = sizing.wing_area_m2, sizing.wingspan_m, sizing.mean_chord_m, sizing.tail_arm_m
-    a_h: float = helmbold_lift_slope(HTAIL_ASPECT_RATIO)
-    a_v: float = helmbold_lift_slope(VTAIL_EFFECTIVE_ASPECT)
-    s_h, s_v = tail_areas_m2(sizing)
-    v_h: float = s_h * arm / (s * c)
-    v_v: float = s_v * arm / (s * b)
-    taper: float = WING_TAPER_RATIO
-    return {
-        "cl_q": 2 * TAIL_EFFICIENCY * a_h * v_h,
-        "cl_delta_e": -aero.cm_delta_e_per_rad * c / arm,  # tail lift that produces Cm_delta_e
-        "cm_q": -2 * TAIL_EFFICIENCY * a_h * v_h * (arm / c) * FUSELAGE_DAMPING_FACTOR,
-        "cl_p": -(aero.cl_alpha_per_rad / 12) * (1 + 3 * taper) / (1 + taper),
-        "cn_r": -2 * TAIL_EFFICIENCY * a_v * v_v * (arm / b) - aero.cd0 / 4,
-        "cy_beta": -TAIL_EFFICIENCY * a_v * s_v / s,
-        "cl_r": ROLL_YAW_CL_FACTOR_CLR * cl_cruise,
-        "cn_p": ROLL_YAW_CL_FACTOR_CNP * cl_cruise,
-        "cn_delta_a": ADVERSE_YAW_FACTOR * cl_cruise * aero.cl_delta_a_per_rad,
-    }
-
-
-def _coefficients(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts,
-                  cl_cruise: float) -> AeroCoefficients:
-    cm_alpha: float = -aero.cl_alpha_per_rad * cad.static_margin
-    alpha_trim: float = (cl_cruise - aero.cl0) / aero.cl_alpha_per_rad
-    return AeroCoefficients(
-        cl0=aero.cl0, cl_alpha=aero.cl_alpha_per_rad, cl_max=sizing.cl_max, cd0=aero.cd0,
-        k_induced=induced_drag_factor(sizing.aspect_ratio),
-        cm0=-cm_alpha * alpha_trim,  # tail incidence set so the cruise point trims with zero elevator
-        cm_alpha=cm_alpha, cm_delta_e=aero.cm_delta_e_per_rad,
-        cl_beta=aero.cl_beta_per_rad, cl_delta_a=aero.cl_delta_a_per_rad,
-        cn_beta=aero.cn_beta_per_rad, cn_delta_r=aero.cn_delta_r_per_rad,
-        **_damping(sizing, aero, cl_cruise),
-    )
-
-
 def motor_lag_s(diameter_m: float) -> float:
     return MOTOR_LAG_BASE_S + MOTOR_LAG_PER_DIAMETER_S_M * diameter_m
 
@@ -288,12 +213,12 @@ def _lift_rotors(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutp
 TRACTOR_SURFACES: Final[tuple[str, ...]] = ("aileron", "elevator", "rudder")
 
 
-def _model_surfaces(aero: AeroStabilityOutput) -> tuple[ControlSurfaceDerivatives, ...]:
+def _model_surfaces(aero: AeroStabilityOutput, cad: CADArtifacts) -> tuple[ControlSurfaceDerivatives, ...]:
     """Per-surface derivatives the flight model keeps. The tractor triple stays on the aggregated (measured plus
-    estimated) derivatives so its parameters and JSBSim file are unchanged; other surface sets are used as recorded."""
+    AVL or estimated) derivatives; other surface sets are used as recorded, with AVL's cross terms when it ran."""
     if tuple(r.name for r in aero.control_surfaces) == TRACTOR_SURFACES:
         return ()
-    return aero.control_surfaces
+    return avl_panel_terms(aero.control_surfaces, cad.avl)
 
 
 def _wing_tip_z_m(sizing: SizingOutput) -> float:
@@ -342,7 +267,7 @@ def build_flight_model(req: OperationalRequirements, sizing: SizingOutput, bom: 
         ixz_kgm2=cad.ixz_kgm2, x_cg_m=cad.x_cg_m, static_margin=cad.static_margin,
         wing_area_m2=sizing.wing_area_m2, wingspan_m=sizing.wingspan_m,
         mean_chord_m=sizing.mean_chord_m, pod=sized_pod(sizing), tail_arm_m=sizing.tail_arm_m,
-        aero=_coefficients(sizing, aero, cad, cl_cruise),
+        aero=aero_coefficients(sizing, aero, cad, cl_cruise),
         v_stall_ms=sizing.v_stall_ms, v_cruise_ms=req.cruise_speed_ms, v_ne_ms=VNE_TO_CRUISE * req.cruise_speed_ms,
         rho_kgm3=rho, mu_pa_s=mu, speed_of_sound_ms=sound, cruise_propulsor=cruise,
         cruise_prop_diameter_m=bom.cruise_propeller.diameter_m,
@@ -351,7 +276,7 @@ def build_flight_model(req: OperationalRequirements, sizing: SizingOutput, bom: 
         lift_motor_lag_s=motor_lag_s(bom.vtol_propeller.diameter_m) if bom.vtol_propeller else 0.0,
         gear=gear, launch=sizing.launch_method,
         throw_speed_ms=recorded_throw_speed_ms(sizing.hand_launch_throw_speed_ms),
-        wing_tip_z_m=_wing_tip_z_m(sizing), surfaces=_model_surfaces(aero),
+        wing_tip_z_m=_wing_tip_z_m(sizing), surfaces=_model_surfaces(aero, cad),
         propeller_x_m=propeller.x_m, propeller_z_m=propeller.z_m,
     )
     _check_flyable(model)

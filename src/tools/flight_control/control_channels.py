@@ -28,6 +28,7 @@ RUDDER_SURFACE: Final[str] = "rudder"
 ELEVATOR_SURFACE: Final[str] = "elevator"
 RUDDERVATOR_SURFACES: Final[tuple[str, str]] = ("ruddervator_left", "ruddervator_right")
 MAX_SERVO_OUTPUT: Final[int] = 16
+MIXING_GAIN: Final[float] = 0.5  # ArduPilot's default V-tail/elevon mix, written explicitly (`param_generator`)
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class SurfaceDerivatives:
     cl_roll: float = 0.0  # rolling moment
     cm: float = 0.0
     cn: float = 0.0
+    cy: float = 0.0  # side force (AVL's; 0 without it)
 
 
 @dataclass(frozen=True)
@@ -78,7 +80,7 @@ def _channel(record: ControlSurfaceDerivatives) -> ControlChannel:
         raise ValueError(f"unknown control surface {record.name!r}; known: {sorted(SURFACE_SPECS)}")
     return ControlChannel(record.name, spec.servo, spec.servo_function, spec.bridge_sign, spec.max_deflection_rad,
                           SurfaceDerivatives(cl=record.cl_per_rad, cl_roll=record.cl_roll_per_rad,
-                                             cm=record.cm_per_rad, cn=record.cn_per_rad),
+                                             cm=record.cm_per_rad, cn=record.cn_per_rad, cy=record.cy_per_rad),
                           steers_nose_wheel=record.name == RUDDER_SURFACE)
 
 
@@ -89,8 +91,8 @@ def _tractor_records(aero: AeroCoefficients) -> tuple[ControlSurfaceDerivatives,
                                   cn_per_rad=aero.cn_delta_a),
         ControlSurfaceDerivatives(name="elevator", cl_per_rad=aero.cl_delta_e, cl_roll_per_rad=0.0,
                                   cm_per_rad=aero.cm_delta_e, cn_per_rad=0.0),
-        ControlSurfaceDerivatives(name=RUDDER_SURFACE, cl_per_rad=0.0, cl_roll_per_rad=0.0, cm_per_rad=0.0,
-                                  cn_per_rad=aero.cn_delta_r),
+        ControlSurfaceDerivatives(name=RUDDER_SURFACE, cl_per_rad=0.0, cl_roll_per_rad=aero.cl_delta_r, cm_per_rad=0.0,
+                                  cn_per_rad=aero.cn_delta_r, cy_per_rad=aero.cy_delta_r),
     )
 
 

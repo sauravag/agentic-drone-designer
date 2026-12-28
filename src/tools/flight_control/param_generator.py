@@ -46,7 +46,8 @@ from src.schemas.components import SelectedBOM
 from src.schemas.state import SizingOutput
 from src.tools.database.packs import loaded_min_voltage_v
 from src.tools.flight_control.avionics_params import avionics_comments, avionics_params, sitl_avionics_overrides
-from src.tools.flight_control.control_channels import (ELEVATOR_SURFACE, LIFT_MOTOR_SERVOS, RUDDERVATOR_SURFACES,
+from src.tools.flight_control.control_channels import (ELEVATOR_SURFACE, LIFT_MOTOR_SERVOS, MIXING_GAIN,  # noqa: F401
+                                                       RUDDERVATOR_SURFACES,
                                                        STEERING_SURFACE, THROTTLE_SERVO, THROTTLE_SERVO_FUNCTION,
                                                        ControlChannel, servo_outputs)
 from src.tools.flight_control.flight_model import (ROTOR_TORQUE_PER_THRUST_DIAMETER, SERVO_TIME_CONSTANT_S,
@@ -100,7 +101,6 @@ QUAD_SERVO_NUMBERS: Final[tuple[int, ...]] = LIFT_MOTOR_SERVOS  # outputs reserv
 QUAD_MOTOR_FIRST_FUNCTION: Final[int] = 33
 QUAD_SERVO_FUNCTIONS: Final[dict[str, int]] = {
     f"SERVO{servo}_FUNCTION": QUAD_MOTOR_FIRST_FUNCTION + i for i, servo in enumerate(QUAD_SERVO_NUMBERS)}
-MIXING_GAIN: Final[float] = 0.5  # ArduPilot's default V-tail/elevon mix, written explicitly
 
 
 class ParamGenerationError(ValueError):

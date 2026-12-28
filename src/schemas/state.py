@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
+from src.schemas.avl import AvlResult
 from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
@@ -309,6 +310,8 @@ class ControlSurfaceDerivatives(_Frozen):
     cl_roll_per_rad: float
     cm_per_rad: float
     cn_per_rad: float
+    # Side force per rad; VSPAERO's run does not measure it, so 0 (and left out of the record) unless AVL gave it.
+    cy_per_rad: float = Field(0.0, exclude_if=lambda value: value == 0.0)
 
 
 class AeroStabilityOutput(_Frozen):
@@ -406,6 +409,13 @@ class CADArtifacts(_Frozen):
     # drawn, None when they pass. Records saved before the check have neither field: `kit_readiness` reads both.
     side_plates_checked: bool = Field(False, exclude_if=lambda value: not value)
     side_plate_fault: Optional[str] = Field(None, exclude_if=lambda value: value is None)
+    # The balanced layout's wing station and the as-built CG height (CAD axes, z up), which the AVL run uses; None (left
+    # out of the record) in records saved before them.
+    wing_station: Optional[Finite] = Field(None, exclude_if=lambda value: value is None)
+    z_cg_m: Optional[Finite] = Field(None, exclude_if=lambda value: value is None)
+    # The one AVL run after the CAD stage (`src.tools.avl`): the flight model's rate and cross derivatives, the trims
+    # and the natural motions come from it. None (left out of the record) when AVL did not run.
+    avl: Optional[AvlResult] = Field(None, exclude_if=lambda value: value is None)
 
 
 class PlantCaseResult(_Frozen):
@@ -460,6 +470,28 @@ class GustCaseResult(_Frozen):
     altitude_residual_m: Optional[float] = Field(None, exclude_if=lambda value: value is None)
 
 
+class RollCrossPlant(_Frozen):
+    """The written roll gains flown on one roll plant (`roll_check`): its Cl_p and Cl_da and the rate step's result."""
+
+    plant: str
+    cl_p: float
+    cl_delta_a: float
+    overshoot: NonNegative  # of the commanded roll rate, fraction
+    rise_s: NonNegative  # to 90 % of it
+    passed: bool
+    counted: bool  # whether the check's verdict counts this plant (a sensitivity is reported only)
+
+
+class RollCrossCheck(_Frozen):
+    """The roll cross-check (`roll_check`): the gains' own plant, the all-AVL plant (counted) and a sensitivity;
+    `passed` is the counted plants'."""
+
+    plants: tuple[RollCrossPlant, ...]
+    passed: bool
+    overshoot_limit: NonNegative
+    rise_limit_s: Positive
+
+
 class FCSArtifacts(_Frozen):
     param_path: str
     sitl_report_path: str
@@ -485,6 +517,8 @@ class FCSArtifacts(_Frozen):
     # The V_C gust a gust-rated design flew instead of AEP-83 UL5.3's (its `SizingOutput.gust_rating_ms`, user ruling
     # 2026-12-20). None, and left out of the record, for the standard's gust and in records saved before it.
     gust_rating_flown_ms: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    # The roll cross-check (`roll_check`); None, and left out of the record, without AVL or in older records.
+    roll_cross_check: Optional[RollCrossCheck] = Field(None, exclude_if=lambda value: value is None)
 
 
 class RunLineage(_Frozen):
