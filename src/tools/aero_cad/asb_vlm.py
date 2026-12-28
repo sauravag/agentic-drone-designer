@@ -34,6 +34,10 @@ VLM_MESH_BASIS: Final[str] = (
     "4 x 4 panels (chordwise x spanwise on each section): from 4 x 4 to 16 x 20 the AeroSandbox study's neutral point "
     "moved 0.7-0.8 mm (under 0.005 MAC) on g1, g1_epp_hand and g2, CL_alpha 0.15 %, Cl_p 0.3 %, Cn_beta 1.1 % "
     "(AeroSandbox 4.6.1, 2026-12-28)")
+# The once-per-CAD fallback's mesh (review of Task 13r, M1): Cn_p is not converged at 4 x 4 (g1_epp_hand -0.0224;
+# -0.0206 at 8 x 8 and at 12 x 12; AVL -0.0193), and 8 x 8 costs about 0.1 s once a CAD. The balance stays 4 x 4.
+FALLBACK_PANELS: Final[tuple[int, int]] = (8, 8)  # chordwise, spanwise on each section
+Panels = tuple[int, int]
 VLM_SOURCE: Final[str] = "asb_vlm"
 CACHE_SIZE: Final[int] = 4096  # distinct geometries and flight conditions kept per process
 ALPHA_PROBE_DEG: Final[float] = 0.0  # the lattice is linear in alpha: one run here gives CL0 and CL_alpha
@@ -113,11 +117,11 @@ def airplane(model: VlmModel) -> asb.Airplane:
                         s_ref=model.sref_m2, c_ref=model.cref_m, b_ref=model.bref_m)
 
 
-def _run(plane: asb.Airplane, speed_ms: float, altitude_m: float, alpha_deg: float, rates: bool) -> dict[str, Any]:
+def _run(plane: asb.Airplane, speed_ms: float, altitude_m: float, alpha_deg: float, rates: bool,
+         panels: Panels = (VLM_CHORDWISE_PANELS, VLM_SPANWISE_PANELS)) -> dict[str, Any]:
     """One lattice solution with its alpha derivatives, and with `rates` its sideslip and rate derivatives too."""
     point = asb.OperatingPoint(atmosphere=asb.Atmosphere(altitude=altitude_m), velocity=speed_ms, alpha_deg=alpha_deg)
-    analysis = asb.VortexLatticeMethod(plane, point, spanwise_resolution=VLM_SPANWISE_PANELS,
-                                       chordwise_resolution=VLM_CHORDWISE_PANELS)
+    analysis = asb.VortexLatticeMethod(plane, point, spanwise_resolution=panels[1], chordwise_resolution=panels[0])
     return analysis.run_with_stability_derivatives(alpha=True, beta=rates, p=rates, q=rates, r=rates)
 
 
@@ -127,29 +131,31 @@ def _alpha_for(cl: float, lift_line: tuple[float, float]) -> float:
 
 @lru_cache(maxsize=CACHE_SIZE)
 def vlm_at_cl(model: VlmModel, speed_ms: float, altitude_m: float, cl: float,
-              lift_line: Optional[tuple[float, float]] = None) -> VlmLift:
+              lift_line: Optional[tuple[float, float]] = None,
+              panels: Panels = (VLM_CHORDWISE_PANELS, VLM_SPANWISE_PANELS)) -> VlmLift:
     """The lattice at the alpha that gives `cl` (controls at zero). Without a lift line, one run at ALPHA_PROBE_DEG
     gives it; with one (the previous lattice of the same pass, `VlmLift.lift_line`), the run at the alpha it gives
     stands when within LIFT_LINE_CL_REL_TOL of `cl`, else its own slope corrects it once (LIFT_LINE_BASIS). Memoised
     on the exact inputs (each worker process has its own cache; the lattice is deterministic)."""
     plane = airplane(model)
     if lift_line is None:
-        probe = _run(plane, speed_ms, altitude_m, ALPHA_PROBE_DEG, rates=False)
+        probe = _run(plane, speed_ms, altitude_m, ALPHA_PROBE_DEG, rates=False, panels=panels)
         lift_line = float(probe["CL"]) - float(probe["CLa"]) * math.radians(ALPHA_PROBE_DEG), float(probe["CLa"])
     alpha_deg: float = _alpha_for(cl, lift_line)
-    out = _run(plane, speed_ms, altitude_m, alpha_deg, rates=False)
+    out = _run(plane, speed_ms, altitude_m, alpha_deg, rates=False, panels=panels)
     if abs(float(out["CL"]) - cl) > LIFT_LINE_CL_REL_TOL * abs(cl):
         alpha_deg += math.degrees((cl - float(out["CL"])) / float(out["CLa"]))
-        out = _run(plane, speed_ms, altitude_m, alpha_deg, rates=False)
+        out = _run(plane, speed_ms, altitude_m, alpha_deg, rates=False, panels=panels)
     return VlmLift(alpha_deg=alpha_deg, cl=float(out["CL"]), cl_alpha=float(out["CLa"]), cm_alpha=float(out["Cma"]),
                    x_np_m=float(out["x_np"]))
 
 
 @lru_cache(maxsize=CACHE_SIZE)
-def vlm_rates_at_cl(model: VlmModel, speed_ms: float, altitude_m: float, cl: float) -> VlmRates:
-    """The sideslip and rate derivatives at the alpha `vlm_at_cl` finds for `cl`."""
-    alpha_deg: float = vlm_at_cl(model, speed_ms, altitude_m, cl).alpha_deg
-    out = _run(airplane(model), speed_ms, altitude_m, alpha_deg, rates=True)
+def vlm_rates_at_cl(model: VlmModel, speed_ms: float, altitude_m: float, cl: float,
+                    panels: Panels = (VLM_CHORDWISE_PANELS, VLM_SPANWISE_PANELS)) -> VlmRates:
+    """The sideslip and rate derivatives at the alpha `vlm_at_cl` finds for `cl`, on `panels`."""
+    alpha_deg: float = vlm_at_cl(model, speed_ms, altitude_m, cl, panels=panels).alpha_deg
+    out = _run(airplane(model), speed_ms, altitude_m, alpha_deg, rates=True, panels=panels)
     return VlmRates(alpha_deg=alpha_deg, cl_beta=float(out["Clb"]), cn_beta=float(out["Cnb"]),
                     cy_beta=float(out["CYb"]), cl_p=float(out["Clp"]), cn_p=float(out["Cnp"]), cl_r=float(out["Clr"]),
                     cn_r=float(out["Cnr"]), cl_q=float(out["CLq"]), cm_q=float(out["Cmq"]))

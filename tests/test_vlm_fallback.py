@@ -60,3 +60,26 @@ def test_with_avl_the_model_is_unchanged_and_names_no_lattice() -> None:
     # Assert
     assert cad.asb_vlm is None and all(a.source_of(name) == AVL for name in AVL_TERMS)
     assert estimate_note(a) is None
+
+
+# ------------------------------------------------------------------ review of Task 13r, M1 and M5
+
+
+def test_the_fallback_runs_the_lattice_at_its_finer_mesh() -> None:
+    """M1: the 4 x 4 mesh is not converged for Cn_p (g1_epp_hand -0.0224 at 4 x 4, -0.0206 at 8 x 8 and 12 x 12, AVL
+    -0.0193); the once-per-CAD fallback runs 8 x 8, the in-loop balance stays 4 x 4."""
+    from src.tools.aero_cad.asb_vlm import FALLBACK_PANELS
+    record = vlm_rates_record(fixture_run_inputs("g1_epp_hand"))
+    assert (record.chordwise_panels, record.spanwise_panels) == FALLBACK_PANELS == (8, 8)
+
+
+def test_with_avl_the_flight_model_is_byte_for_byte_the_one_without_a_lattice_record() -> None:
+    """M5: with AVL the lattice changes nothing: the whole flight model, not only its source labels."""
+    # Arrange
+    req, sizing, bom, aero, cad = with_avl("g1")
+    with_record = cad.model_copy(update={"asb_vlm": vlm_rates_record(fixture_run_inputs("g1"))})
+    # Act
+    plain = build_flight_model(req, sizing, bom, aero, cad)
+    other = build_flight_model(req, sizing, bom, aero, with_record)
+    # Assert
+    assert repr(other) == repr(plain)
