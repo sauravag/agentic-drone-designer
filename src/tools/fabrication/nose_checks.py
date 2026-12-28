@@ -114,6 +114,13 @@ class NoseGeometry:
         return self.box_t_m or self.sheet_m
 
 
+GLUED_PLATES_BASIS: Final[str] = (
+    "Task 13p: a cheek of two 3 mm sheets and a motor-box side of two are glued face to face over their whole area and "
+    "checked as one plate of the two thicknesses together (bending, shear, crushing, and buckling with t^3): full "
+    "bonding is assumed (epoxy over every face, no slip between the sheets); the plywood figures stay the thin "
+    "sheet's")
+
+
 def box_side_m(parts: Mapping[str, KitPart], settings: FabricationSettings) -> float:
     """A side of the motor's box, its sheets glued face to face (`nose_mount.BOX_SIDE_SHEETS`), as cut."""
     sheets = [label for label in parts if label.startswith(nose.BOX_LABELS[1])]

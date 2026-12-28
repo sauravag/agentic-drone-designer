@@ -54,8 +54,11 @@ BIRCH_PLY_BENDING_PA_BASIS: Final[str] = (
 BIRCH_PLY_BENDING_9MM_PA: Final[float] = 45.6e6
 BIRCH_PLY_BENDING_9MM_PA_BASIS: Final[str] = (
     f"{FINNISH_PLY}, table 3-2, birch plywood of 9 mm and 7 plies: characteristic bending strength 45.6 MPa with the "
-    "grain of the face plies along the span (across it 32.1), read again 2026-12-28 (Task 13p). Applied to three 3 mm "
-    "sheets glued into one panel, the grain of all three along the span, as BIRCH_PLY_BENDING_PA is to two")
+    "grain of the face plies along the span (across it 32.1), read again 2026-12-28 (Task 13p) on the handbook's printed "
+    "page 19 (the PDF's 18th page), the table headed 'Table 3-2. Birch plywood'. Applied on the gross section (the "
+    "section modulus of the full 9 mm) to three 3 mm sheets of 3 plies glued face to face, 9 plies against the board's "
+    "7, the face grain of every sheet along the span, as BIRCH_PLY_BENDING_PA is to two; full bonding over the faces "
+    "assumed")
 
 BIRCH_PLY_PLANAR_SHEAR_PA: Final[float] = 3.20e6
 BIRCH_PLY_PLANAR_SHEAR_PA_BASIS: Final[str] = (

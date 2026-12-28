@@ -328,15 +328,24 @@ def _with_kit_model_note(closed: ClosedDesign, first: ClosureState) -> ClosedDes
     return replace(closed, notes=notes)
 
 
+# The two refusals that state the length they need (`kit_pod._cured`, Task 13p): the nose's lap and the contents' row.
+LENGTH_REASONS: Final[str] = (
+    "the nose's cheeks must lap the crutch 40 mm past the camera to the first former, which stands with the wing, or "
+    "the contents must stand end to end")
+
+
 def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int, pod_flight: bool = False) -> str:
     budget = budget_note(kit_model=_on_foam(state.sizing), pod_flight=pod_flight,
                          flat=not sized_pod(state.sizing).is_round)
     if built is None or state.pod_cap_m is None:
         return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget}"
     kit, made = ("kit built", "built") if state.refusal is None else ("kit cut but not ready", "cut")
+    sized_m = sized_pod(state.sizing).length_m
+    longer = (f"; pod lengthened {sized_m * MM_PER_M:.0f} -> {built.pod.length_m * MM_PER_M:.0f} mm by the kit's "
+              f"checks: {LENGTH_REASONS}" if built.pod.length_m > sized_m + POD_DIAMETER_TOLERANCE_M else "")
     return (f"structure: {kit} at the default wing station; pod {built.pod_anchor_m * MM_PER_M:.1f} mm sized/COTS "
             f"-> {built.pod.width_m * MM_PER_M:.1f} mm {made} (cap {MAX_POD_GROWTH:g}x max(COTS-fit, anchor) = "
-            f"{state.pod_cap_m * MM_PER_M:.1f} mm); {passes} closure pass(es); {budget}")
+            f"{state.pod_cap_m * MM_PER_M:.1f} mm){longer}; {passes} closure pass(es); {budget}")
 
 
 def _kit_fields(built: BuiltMass) -> dict[str, object]:

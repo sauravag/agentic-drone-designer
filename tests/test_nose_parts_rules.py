@@ -147,3 +147,11 @@ def test_a_blunt_nose_has_a_firewall_of_three_sheets_checked_as_a_9_mm_board() -
                             layout=SimpleNamespace(wing_station=0.30, pod=SimpleNamespace(length_m=0.74)),
                             inner_section=lambda _x: SimpleNamespace(half_width_m=0.05), bulkhead_t_m=0.003)
     assert nose_mount.nose_places(frame).firewall_m == pytest.approx((0.060, 0.069), abs=1e-12)
+
+
+def test_the_laminates_say_what_they_assume() -> None:
+    """Review of Task 13p, item 5: a pair of glued sheets checked as one plate, and three as the 9 mm board."""
+    from src.tools.fabrication import wood_basis
+    assert "full bonding" in nose_checks.GLUED_PLATES_BASIS and "t^3" in nose_checks.GLUED_PLATES_BASIS
+    basis = wood_basis.BIRCH_PLY_BENDING_9MM_PA_BASIS
+    assert "page 19" in basis and "gross section" in basis and "9 plies" in basis

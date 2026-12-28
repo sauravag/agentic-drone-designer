@@ -32,3 +32,14 @@ def test_a_kit_that_is_not_ready_is_cut_but_not_ready() -> None:
 def test_the_source_of_a_kit_that_is_not_ready_is_its_cut_kit() -> None:
     # the record's structure source names where the masses come from: the ledger of the kit as cut
     assert closure.KIT_SOURCE == "kit"
+
+
+def test_a_pod_the_kit_lengthened_says_so_and_why() -> None:
+    """Review of Task 13p, item 5: g1's pod search grew the pod from 697 to 757 mm for the nose's lap, and the note
+    named the width only."""
+    sizing = SimpleNamespace(wing_material=BUILT_UP_WING, pod=record_of(POD))
+    state = SimpleNamespace(sizing=sizing, refusal=None, pod_cap_m=0.18)
+    longer = PodShape.flat(0.110, 0.114, 0.757, 0.06)
+    note = closure._structure_note(state, BuiltMass({"fuselage": 0.6}, longer, 0.12), 2)  # type: ignore[arg-type]
+    assert "pod lengthened 715 -> 757 mm by the kit's checks" in note and "40 mm" in note
+    assert "lengthened" not in _note(None)
