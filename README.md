@@ -681,7 +681,8 @@ Each run writes `outputs/<UTC timestamp>-<mission>/`:
 
 | File | Contents |
 |---|---|
-| `design_report.md` | requirements and assumptions, critic gates and iterations, sizing, energy budget, parts and cost, VSPAERO results, CAD and inertia, as built vs sized, SITL results, warnings |
+| `design_report.md` | requirements and assumptions, critic gates and iterations, sizing, energy budget, parts and cost, VSPAERO results, the stability section (every flight-model derivative with its source, AVL's pitch trim travel and natural motions, the roll cross-check), CAD and inertia, as built vs sized, SITL results, warnings |
+| `avl/` | the AVL run: its input files (`design.avl`, `design.mass`, the airfoils), its stability-derivative listings for the three trims and its output (`avl_stdout.txt`) |
 | `design_report.pdf` | the same report typeset, with figures: a three-view of the packed aircraft, the mission power profile, the drag polars and the SITL roll/pitch responses. A missing or failed figure is left out; if the PDF cannot be written, the run logs why and keeps the Markdown report. |
 | `bom.json`, `cost.json` | selected COTS parts and the cost estimate |
 | `oml.step`, `oml.vsp3`, `assembly.step` | outer mould line, and the internal structure with packed components |
@@ -722,6 +723,13 @@ built when you download and exists only inside the zip.
 - The design wind is a steady headwind on ingress and egress only; loiter and climb ignore it, and gusts are not
   modelled. Hot-and-high settings (take-off altitude, ISA offset) set hover, VTOL and stall density; SITL still flies
   a standard day.
+- **Stability and control from AVL.** One AVL run after the CAD stage (Docker only) gives the flight model its roll
+  and yaw rate and cross derivatives (Cl_p, Cl_r, Cn_p, Cn_r, adverse yaw, side force terms, CL_q, Cm_q), which the
+  ArduPilot roll and pitch gains use, a pitch trim note at cruise, 1.1 V_S and CL_max, and the natural motions beside
+  MIL-F-8785C's levels (written for piloted aircraft: information, not a gate). The neutral point, lift slope and
+  control powers stay VSPAERO's with the handbook pod terms: AVL is no better authority on the pod. A trim needing
+  more pitch travel than the controls give refuses the kit. Outside Docker the derivatives are formula estimates and
+  the report says so. AVL sees no viscous losses, propeller slipstream, stall or pod effect on the wing.
 - SITL perturbs roll and pitch only: ±30 % aileron/elevator power and damping, ±20 % inertia, and both static-margin
   limits. Yaw and the VTOL rotors are not perturbed, and the VTOL transition is checked on the nominal flight only.
 
@@ -766,3 +774,14 @@ Third-party components keep their own licenses. The 3D viewer bundles three.js (
 `src/viewer/vendor/LICENSE`). The Docker image builds OpenVSP (NASA Open Source Agreement 1.3), ArduPilot (GPL-3.0)
 and JSBSim (LGPL-2.1) from their sources; they are not part of this repository, and redistributing the image means
 following their terms.
+
+### Attributions
+
+- **AVL** (Athena Vortex Lattice) 3.52, by Mark Drela and Harold Youngren, MIT, released under the GNU General Public
+  License, version 2 or (at your option) any later version: <https://web.mit.edu/drela/Public/web/avl/>. The Docker
+  image contains this GPL program, built from its unmodified source (the tarball `avl3.52.tgz`, checked against the
+  SHA-256 in the Dockerfile), plus a stub for its plot library: `docker/avl/Xwin2_null.c` replaces the plot library's
+  X11 back-end with functions that do nothing, so AVL builds without X11; ISR-Forge never plots. The image keeps the
+  source tarball, the stub, AVL's licence notice and its plot library's LGPL text in `/opt/avl/`, so anyone who
+  receives the image also has the source it was built from. Neither AVL's source nor its binary is part of this
+  repository.
