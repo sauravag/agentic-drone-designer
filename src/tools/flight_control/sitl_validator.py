@@ -52,7 +52,7 @@ from src.tools.flight_control.runtime import (ARDUPLANE_BINARY, MAX_OVERSHOOT, M
                                               SitlValidationError, sitl_available)
 from src.tools.flight_control.perturbation import NOMINAL_CASE, PERTURBED_CASES, perturbed_model
 from src.tools.flight_control.aero_coefficients import FORMULA_ESTIMATE_NOTE
-from src.tools.flight_control.roll_check import roll_cross_check
+from src.tools.flight_control.roll_sensitivity import roll_gain_sensitivity
 from src.tools.flight_control.sitl_bridge import Home, JsonPhysicsBridge
 from src.tools.flight_control.step_metrics import StepAnalysisError, StepResponse, altitude_loss_m, analyse_step
 from src.tools.sizing import layouts
@@ -609,9 +609,9 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
     param_path: Path = pg.write_param_file(best_params, out_dir / PARAM_FILE, header=_param_header(req, best, notes))
     script_path: Path = _write_rc_loss_script(out_dir, model.is_quadplane)
     aileron = None if cad.avl is None else cad.avl.point("cruise").control("aileron")
-    cross = roll_cross_check(model, sizing, aero, None if aileron is None else aileron.cl_roll, best.gain_scale)
+    sensitivity = roll_gain_sensitivity(model, None if aileron is None else aileron.cl_roll, best.gain_scale)
     artifacts = _artifacts(best, len(attempts), param_path, report_path, script_path, config)
-    return artifacts.model_copy(update={"roll_cross_check": cross})
+    return artifacts.model_copy(update={"roll_sensitivity": sensitivity})
 
 
 def _artifacts(best: AttemptResult, attempts: int, param_path: Path, report_path: Path, script_path: Path,

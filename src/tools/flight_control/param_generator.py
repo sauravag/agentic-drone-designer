@@ -154,7 +154,7 @@ def pitch_effector(model: FlightModel) -> tuple[float, float]:
 def fixed_wing_gains(model: FlightModel, gain_scale: float = 1.0) -> ParamSet:
     a, v = model.aero, model.v_cruise_ms
     qs: float = model.dynamic_pressure(v) * model.wing_area_m2
-    b, c = model.wingspan_m, model.mean_chord_m
+    b, c = model.wingspan_m, model.reference_chord_m  # the MAC (`aero_coefficients.REFERENCE_CHORD_BASIS`)
     max_defl: dict[str, float] = {c.surface: c.max_deflection_rad for c in model.channels}  # the JSBSim limits
     if "aileron" not in max_defl:
         raise ParamGenerationError("roll rate gains need an aileron channel")

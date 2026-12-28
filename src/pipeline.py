@@ -52,7 +52,7 @@ from src.tools.database.seed_data import DEFAULT_DB_PATH, ensure_catalog
 from src.tools.sizing.genset_mass import is_estimate_genset
 from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
-from src.tools.flight_control.stability_notes import roll_cross_check_warning
+from src.tools.flight_control.stability_notes import roll_sensitivity_warning
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M,
                                               SitlValidationError, sitl_available)
@@ -223,8 +223,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                      f"{MAX_TRANSITION_ALT_LOSS_M:g} m).")
     if aero is not None:
         notes.extend(_ld_notes(sizing, aero))
-    if fcs is not None and fcs.roll_cross_check is not None and not fcs.roll_cross_check.passed:
-        notes.append(roll_cross_check_warning(fcs.roll_cross_check))
+    if fcs is not None and fcs.roll_sensitivity is not None and not fcs.roll_sensitivity.passed:
+        notes.append(roll_sensitivity_warning(fcs.roll_sensitivity))
     if cad is not None:
         agreement = as_built_agreement(sizing, cad, req, bom)
         if agreement.warning or (agreement.blocks and show_blocking):  # the pipeline has no critic to show it

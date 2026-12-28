@@ -20,6 +20,7 @@ from src.tools.aero_cad.stability import ReferenceGeometry, fuselage_cm_alpha_pe
 from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.avl.model import AvlInputs, AvlMass, is_v_tail
 from src.tools.avl.run import AvlRunInputs, avl_available, run_avl
+from src.tools.avl.session import AvlRunError
 from src.tools.flight_control.control_channels import ELEVATOR_MAX_RAD, MIXING_GAIN, RUDDERVATOR_MAX_RAD
 from src.tools.sizing.aero_model import air_properties
 
@@ -55,14 +56,14 @@ def pitch_travel_deg(v_tail: bool) -> float:
 
 def avl_after_cad(sizing: SizingOutput, layout: AircraftLayout, aero: AeroStabilityOutput, mass: MassProperties,
                   out_dir: Path) -> Optional[AvlResult]:
-    """The design's AVL record, its files in `<out_dir>/avl/`; None without AVL or without a cruise speed."""
+    """The design's AVL record, its files in `<out_dir>/avl/`; None without AVL (outside the Docker image). Inside it,
+    a sizing record without a cruise speed raises `AvlRunError` (fix round 1): AVL is there and must run."""
     if not avl_available():
         logger.warning("[Tool] avl: %s; the flight model's rate and cross derivatives are formula estimates",
                        NOT_RUN_NOTE)
         return None
     if sizing.v_cruise_ms is None:
-        logger.warning("[Tool] avl: the sizing record has no cruise speed; AVL not run")
-        return None
+        raise AvlRunError("the sizing record has no cruise speed, so AVL cannot trim the cruise point")
     result = run_avl(avl_inputs(sizing, layout, aero, mass, sizing.v_cruise_ms), out_dir / AVL_DIR)
     logger.info("[Tool] avl: three trims in %.1f s", result.seconds)
     return result

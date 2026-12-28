@@ -9,10 +9,15 @@ or `absent`: not modelled, 0).
   Cn_r, Cn_da (adverse yaw), CY_beta, CY_p, CY_r, CY_dr, Cl_dr, CL_q, Cm_q, and a V-tail's per-panel cross terms (each
   panel's roll and side force). These replace the strip-theory roll damping, which the study found 29-31 % too strong,
   and the assumed constants Cl_r = CL/4, Cn_p = -CL/8 and Cn_da = -0.2 CL Cl_da, off by 29-55 %.
+* Reference chord (fix round 1): every pitch-moment coefficient and the pitch rate q c / 2V are on the wing's mean
+  aerodynamic chord (`REFERENCE_CHORD_BASIS`, `reference_chord_m`).
+* Body axes (fix round 1): VSPAERO's Cl_beta and Cn_beta (taken at alpha 0) are turned to body axes at the cruise
+  trim alpha, as AVL's terms are; the adverse yaw Cn_da is formed with the model's own Cl_da (`CN_DELTA_A_BASIS`).
 * Without AVL (outside the Docker image) the formulas below stand, every one of them marked `formula` or `assumed`, the
   terms only AVL gives are `absent`, and the model says so (`FORMULA_ESTIMATE_NOTE`): it never mixes the two sets.
 """
 
+import math
 from dataclasses import dataclass, replace
 from typing import Final, Optional
 
@@ -20,6 +25,8 @@ from src.schemas.avl import AvlControl, AvlPoint, AvlResult
 from src.schemas.state import (AeroStabilityOutput, CADArtifacts, ControlSurfaceDerivatives, SizingOutput,
                                effective_tail_areas)
 from src.tools.aero_cad.layout import WING_TAPER_RATIO
+from src.tools.avl.run import body_moment_pair
+from src.tools.sizing.layouts import trapezoid_mac_m
 from src.tools.sizing.aero_model import helmbold_lift_slope, induced_drag_factor
 from src.tools.structures.gust_loads import FIN_END_PLATE_FACTOR
 
@@ -37,10 +44,20 @@ FORMULA: Final[str] = "formula"
 ASSUMED: Final[str] = "assumed"
 ABSENT: Final[str] = "absent"
 CL_DELTA_A_BASIS: Final[str] = (
-    "Cl_da is VSPAERO's, not AVL's: both are inviscid lattices, and AVL's is 17 % higher on g1 and g1_epp_hand (the "
-    "AVL study, 2026-12-28; cause not isolated). A real aileron loses effectiveness in its boundary layer at these "
-    "Reynolds numbers (1.2-2.5e5), so the lower figure is the nearer one, and it keeps every control power from one "
-    "source. With AVL's figure the roll feed-forward would be 15 % lower")
+    "Cl_da is VSPAERO's, not AVL's, so that every control power (aileron, elevator, rudder) comes from one source. "
+    "AVL's is 17 % higher on g1 and g1_epp_hand (the AVL study, 2026-12-28); both are inviscid lattices and the gap is "
+    "unexplained, so which is closer to the real aileron is not known. The roll gain sensitivity flies the roll gains "
+    "on AVL's figure too and counts it (`roll_sensitivity`). With AVL's figure the roll feed-forward would be 15 % "
+    "lower")
+CN_DELTA_A_BASIS: Final[str] = (
+    "Cn_da (adverse yaw) is AVL's yawing moment per aileron in stability axes, turned to body axes at the cruise trim "
+    "alpha together with the model's own Cl_da (VSPAERO's), so the two aileron moments are one pair. AVL's lattice is "
+    "inviscid: it has no profile-drag part of the adverse yaw, so the real value is more negative than this")
+REFERENCE_CHORD_BASIS: Final[str] = (
+    "Every pitch-moment coefficient (Cm0, Cm_alpha, Cm_q, Cm_de) and the pitch rate q c / 2V are referenced to the "
+    "wing's mean aerodynamic chord: AVL's Cref is the MAC (CL_q, Cm_q), VSPAERO's moments and the static margin are on "
+    "the MAC (Cm_alpha, Cm_de), so the model's chord is the MAC too (the JSBSim plant's cbar, the gains, the natural "
+    "motions). With taper 0.5 the MAC is 1.037 x the mean chord S / b, which they used before (fix round 1)")
 FORMULA_ESTIMATE_NOTE: Final[str] = (
     "AVL has not run (it is installed only in the Docker image): the flight model's roll and yaw rate and cross "
     "derivatives, CY_beta, CL_q and Cm_q are estimates from formulas (strip theory and assumed constants, which the "
@@ -103,9 +120,29 @@ def tail_areas_m2(sizing: SizingOutput) -> tuple[float, float]:
     return sizing.horizontal_tail_area_m2, sizing.vertical_tail_area_m2
 
 
+def reference_chord_m(sizing: SizingOutput) -> float:
+    """The model's reference chord: the mean aerodynamic chord of the sized trapezoid wing (`REFERENCE_CHORD_BASIS`;
+    its root chord from S / b and the taper)."""
+    return trapezoid_mac_m(2.0 * sizing.mean_chord_m / (1.0 + WING_TAPER_RATIO), WING_TAPER_RATIO)
+
+
+def body_beta_terms(aero: AeroStabilityOutput, alpha_rad: float) -> tuple[float, float]:
+    """VSPAERO's (Cl_beta, Cn_beta), taken at alpha 0, in body axes at `alpha_rad` (`avl.run.body_moment_pair`)."""
+    return body_moment_pair(aero.cl_beta_per_rad, aero.cn_beta_per_rad, alpha_rad)
+
+
+def body_adverse_yaw(point: AvlPoint, cl_delta_a: float) -> float:
+    """Body-axis Cn_da from AVL's aileron at `point` with the model's Cl_da (`CN_DELTA_A_BASIS`): AVL's body-axis
+    pair turned back to stability axes, then its yaw turned to body axes beside `cl_delta_a`."""
+    alpha = math.radians(point.alpha_deg)
+    aileron = _control(point, "aileron")
+    yaw_stability = -math.sin(alpha) * aileron.cl_roll + math.cos(alpha) * aileron.cn
+    return math.sin(alpha) * cl_delta_a + math.cos(alpha) * yaw_stability
+
+
 def formula_terms(sizing: SizingOutput, aero: AeroStabilityOutput, cl_cruise: float) -> dict[str, float]:
     """Strip-theory and tail-volume damping derivatives (Nelson / DATCOM approximations) and the assumed constants."""
-    s, b, c, arm = sizing.wing_area_m2, sizing.wingspan_m, sizing.mean_chord_m, sizing.tail_arm_m
+    s, b, c, arm = sizing.wing_area_m2, sizing.wingspan_m, reference_chord_m(sizing), sizing.tail_arm_m
     a_h: float = helmbold_lift_slope(HTAIL_ASPECT_RATIO)
     a_v: float = helmbold_lift_slope(VTAIL_EFFECTIVE_ASPECT)
     s_h, s_v = tail_areas_m2(sizing)
@@ -142,11 +179,11 @@ def rudder_terms(point: AvlPoint) -> tuple[float, float]:
     return -yaw.cy, -yaw.cl_roll
 
 
-def avl_terms(point: AvlPoint) -> dict[str, float]:
-    """The derivatives the flight model takes from AVL, at one AVL point."""
+def avl_terms(point: AvlPoint, cl_delta_a: float) -> dict[str, float]:
+    """The derivatives the flight model takes from AVL, at one AVL point (Cn_da with the model's `cl_delta_a`)."""
     cy_dr, cl_dr = rudder_terms(point)
     return {"cl_p": point.cl_p, "cl_r": point.cl_r, "cn_p": point.cn_p, "cn_r": point.cn_r,
-            "cn_delta_a": _control(point, "aileron").cn, "cy_beta": point.cy_beta, "cy_p": point.cy_p,
+            "cn_delta_a": body_adverse_yaw(point, cl_delta_a), "cy_beta": point.cy_beta, "cy_p": point.cy_p,
             "cy_r": point.cy_r, "cy_delta_r": cy_dr, "cl_delta_r": cl_dr, "cl_q": point.cl_q, "cm_q": point.cm_q}
 
 
@@ -155,18 +192,21 @@ def aero_coefficients(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADA
     """The model's coefficients: AVL's rate and cross terms at cruise when AVL ran, else the formulas."""
     cm_alpha: float = -aero.cl_alpha_per_rad * cad.static_margin
     alpha_trim: float = (cl_cruise - aero.cl0) / aero.cl_alpha_per_rad
+    cl_beta, cn_beta = aero.cl_beta_per_rad, aero.cn_beta_per_rad  # without AVL: no trim alpha of its own
     if cad.avl is None:
         terms, sources = formula_terms(sizing, aero, cl_cruise), FORMULA_SOURCES
     else:
-        terms, sources = avl_terms(cad.avl.point("cruise")), {name: AVL for name in AVL_TERMS}
+        cruise = cad.avl.point("cruise")
+        terms, sources = avl_terms(cruise, aero.cl_delta_a_per_rad), {name: AVL for name in AVL_TERMS}
+        cl_beta, cn_beta = body_beta_terms(aero, math.radians(cruise.alpha_deg))
     return AeroCoefficients(
         cl0=aero.cl0, cl_alpha=aero.cl_alpha_per_rad, cl_max=sizing.cl_max, cd0=aero.cd0,
         k_induced=induced_drag_factor(sizing.aspect_ratio),
         cm0=-cm_alpha * alpha_trim,  # tail incidence set so the cruise point trims with zero elevator
         cm_alpha=cm_alpha, cm_delta_e=aero.cm_delta_e_per_rad,
-        cl_delta_e=-aero.cm_delta_e_per_rad * sizing.mean_chord_m / sizing.tail_arm_m,  # tail lift behind Cm_de
-        cl_beta=aero.cl_beta_per_rad, cl_delta_a=aero.cl_delta_a_per_rad,
-        cn_beta=aero.cn_beta_per_rad, cn_delta_r=aero.cn_delta_r_per_rad,
+        cl_delta_e=-aero.cm_delta_e_per_rad * reference_chord_m(sizing) / sizing.tail_arm_m,  # tail lift behind Cm_de
+        cl_beta=cl_beta, cl_delta_a=aero.cl_delta_a_per_rad,
+        cn_beta=cn_beta, cn_delta_r=aero.cn_delta_r_per_rad,
         sources=tuple(sorted({**COMMON_SOURCES, **sources}.items())), **terms,
     )
 
@@ -191,7 +231,7 @@ def avl_panel_terms(surfaces: tuple[ControlSurfaceDerivatives, ...],
 
 def with_formula_terms(coefficients: AeroCoefficients, sizing: SizingOutput, aero: AeroStabilityOutput,
                        cl_cruise: float) -> AeroCoefficients:
-    """The same coefficients with the formula set in place of AVL's (the independent plant of `roll_check`)."""
+    """The same coefficients with the formula set in place of AVL's (the plant AVL was absent from)."""
     sources = {**dict(coefficients.sources), **FORMULA_SOURCES}
     return replace(coefficients, sources=tuple(sorted(sources.items())),
                    **formula_terms(sizing, aero, cl_cruise))

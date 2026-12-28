@@ -681,7 +681,7 @@ Each run writes `outputs/<UTC timestamp>-<mission>/`:
 
 | File | Contents |
 |---|---|
-| `design_report.md` | requirements and assumptions, critic gates and iterations, sizing, energy budget, parts and cost, VSPAERO results, the stability section (every flight-model derivative with its source, AVL's pitch trim travel and natural motions, the roll cross-check), CAD and inertia, as built vs sized, SITL results, warnings |
+| `design_report.md` | requirements and assumptions, critic gates and iterations, sizing, energy budget, parts and cost, VSPAERO results, the stability section (every flight-model derivative with its source, AVL's pitch trim travel and natural motions, the roll gain sensitivity), CAD and inertia, as built vs sized, SITL results, warnings |
 | `avl/` | the AVL run: its input files (`design.avl`, `design.mass`, the airfoils), its stability-derivative listings for the three trims and its output (`avl_stdout.txt`) |
 | `design_report.pdf` | the same report typeset, with figures: a three-view of the packed aircraft, the mission power profile, the drag polars and the SITL roll/pitch responses. A missing or failed figure is left out; if the PDF cannot be written, the run logs why and keeps the Markdown report. |
 | `bom.json`, `cost.json` | selected COTS parts and the cost estimate |

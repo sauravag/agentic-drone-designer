@@ -1,7 +1,9 @@
 """Rigid-body natural motions of a linear-derivative aircraft in level powered flight (the AVL study's model).
 
 The aerodynamics are linear in alpha, beta and the non-dimensional rates about a trimmed level-flight point, in body
-axes (x forward, z down). Thrust is constant along body x and balances drag at trim; gravity acts on the body mass, and
+axes (x forward, z down). Thrust acts along body x and balances drag at trim; away from the trim speed it changes at the
+propulsor's own slope at the trim throttle (`thrust_slope_n_per_ms`, fix round 1; 0 holds it constant, as the study
+did, which leaves the phugoid less damped than a real propeller does); gravity acts on the body mass, and
 AVL's apparent air mass adds to the translational inertia along each axis. The 8-state nonlinear equations
 (u v w p q r phi theta) are differentiated numerically about the trim and the eigenvalues of the Jacobian classified by
 their eigenvectors (lateral: v, p, r, phi). Why this and not AVL's own MODE: AVL linearises about a glide (thrust zero,
@@ -36,6 +38,7 @@ class LinearAirframe:
     d: Mapping[str, float] = field(default_factory=dict)  # CL0 at alpha0 is solved; derivatives per rad
     k_induced: float = 0.0  # drag CD0 + k CL^2
     added_mass: tuple[float, float, float] = (0.0, 0.0, 0.0)  # AVL's apparent air mass along x, y, z (kg)
+    thrust_slope_n_per_ms: float = 0.0  # dT/dV at the trim throttle (N per m/s; a propeller's is negative)
 
 
 @dataclass(frozen=True)
@@ -70,6 +73,11 @@ def body_inertia(ixx: float, iyy: float, izz: float, ixz: float) -> np.ndarray:
     return np.array([[ixx, 0.0, -ixz], [0.0, iyy, 0.0], [-ixz, 0.0, izz]])
 
 
+def trim_thrust_n(a: LinearAirframe) -> float:
+    """The thrust that holds level flight at the airframe's trim point."""
+    return _trim(a)[1]
+
+
 def _trim(a: LinearAirframe) -> tuple[float, float]:
     """(CL at trim, thrust) in level flight at the trim attitude theta0 = alpha0."""
     qs = 0.5 * a.rho * a.speed**2 * a.s
@@ -95,7 +103,7 @@ def _rates(a: LinearAirframe, x: np.ndarray, cl0: float, thrust: float) -> np.nd
     c_pitch = d["Cma"] * da + d["Cmq"] * qh
     c_yaw = d["Cnb"] * beta + d["Cnp"] * ph + d["Cnr"] * rh
     qs = 0.5 * a.rho * speed**2 * a.s
-    fx = qs * (-cd * math.cos(alpha) + cl * math.sin(alpha)) + thrust
+    fx = qs * (-cd * math.cos(alpha) + cl * math.sin(alpha)) + thrust + a.thrust_slope_n_per_ms * (speed - a.speed)
     fz = qs * (-cd * math.sin(alpha) - cl * math.cos(alpha))
     g, m = a.g, a.mass_kg
     mx, my, mz = (m / (m + added) for added in a.added_mass)

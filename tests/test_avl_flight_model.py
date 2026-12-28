@@ -1,6 +1,6 @@
 """Task 13m: the flight model takes its rate and cross derivatives from the AVL record, records each derivative's
 source, never mixes the AVL and formula sets, and the ArduPilot gains, the JSBSim plant, the stability notes, the kit's
-readiness and the roll cross-check follow (stored AVL output, tests/avl_fixtures.py)."""
+readiness and the roll gain sensitivity follow (stored AVL output, tests/avl_fixtures.py)."""
 
 import math
 import xml.etree.ElementTree as ET
@@ -11,10 +11,10 @@ import pytest
 from src.schemas.kit_readiness import kit_fault, trim_fault
 from src.tools.avl.modes import Mode
 from src.tools.flight_control import param_generator as pg
-from src.tools.flight_control.aero_coefficients import AVL, AVL_TERMS, FORMULA_SOURCES, VSPAERO
+from src.tools.flight_control.aero_coefficients import AVL, AVL_TERMS, FORMULA_SOURCES, VSPAERO, body_adverse_yaw
 from src.tools.flight_control.flight_model import build_flight_model
 from src.tools.flight_control.jsbsim_exporter import export_jsbsim
-from src.tools.flight_control.roll_check import roll_cross_check
+from src.tools.flight_control.roll_sensitivity import roll_gain_sensitivity
 from src.tools.flight_control.stability_notes import (FAST_SPIRAL_S, dutch_roll_level, natural_motions_note,
                                                       phugoid_level, point_motions, spiral_level, trim_travel_note)
 from tests.avl_fixtures import load_design, with_avl
@@ -30,7 +30,7 @@ def test_with_avl_the_model_takes_every_rate_and_cross_term_from_avl_at_cruise()
     assert (a.cl_p, a.cl_r, a.cn_p, a.cn_r, a.cy_beta, a.cy_p, a.cy_r, a.cl_q, a.cm_q) == (
         cruise.cl_p, cruise.cl_r, cruise.cn_p, cruise.cn_r, cruise.cy_beta, cruise.cy_p, cruise.cy_r, cruise.cl_q,
         cruise.cm_q)
-    assert a.cn_delta_a == cruise.control("aileron").cn
+    assert a.cn_delta_a == body_adverse_yaw(cruise, aero.cl_delta_a_per_rad)  # with the model's Cl_da (fix round 1)
     assert (a.cy_delta_r, a.cl_delta_r) == (cruise.control("rudder").cy, cruise.control("rudder").cl_roll)
     assert all(a.source_of(name) == AVL for name in AVL_TERMS)
     assert a.source_of("cl_delta_a") == VSPAERO and a.cl_delta_a == aero.cl_delta_a_per_rad  # control power kept
@@ -119,8 +119,8 @@ def test_the_natural_motions_are_the_five_classic_ones_at_cruise_and_near_stall(
     # Arrange
     req, sizing, bom, aero, cad = with_avl("g1_epp_hand")
     # Act
-    motions = point_motions(sizing, aero, cad)
-    note = natural_motions_note(sizing, aero, cad)
+    motions = point_motions(sizing, aero, cad, bom)
+    note = natural_motions_note(sizing, aero, cad, bom)
     # Assert
     assert [m.point.name for m in motions] == ["cruise", "near_stall"]
     cruise = motions[0].motions
@@ -140,23 +140,23 @@ def test_the_levels_follow_mil_f_8785c_class_i() -> None:
     assert phugoid_level(phugoid) == "Level 2"
 
 
-def test_the_roll_cross_check_flies_the_written_gains_on_the_all_avl_plant() -> None:
+def test_the_roll_gain_sensitivity_flies_the_written_gains_on_avls_aileron_power_and_a_cl_p_band() -> None:
     # Arrange
     req, sizing, bom, aero, cad = with_avl("g1")
     model = build_flight_model(req, sizing, bom, aero, cad)
     avl_cl_da = cad.avl.point("cruise").control("aileron").cl_roll
     # Act
-    check = roll_cross_check(model, sizing, aero, avl_cl_da, 1.0)
+    check = roll_gain_sensitivity(model, avl_cl_da, 1.0)
     # Assert
-    own, all_avl, strip = check.plants
-    assert all_avl.counted and not own.counted and not strip.counted
-    assert all_avl.cl_delta_a == avl_cl_da and all_avl.overshoot > own.overshoot  # more aileron power, more overshoot
-    assert strip.rise_s > own.rise_s  # strip theory's stronger damping slows the response
-    assert check.passed == all_avl.passed
+    own, avl_aileron, weak, strong = check.plants
+    assert avl_aileron.counted and weak.counted and strong.counted and not own.counted
+    assert avl_aileron.cl_delta_a == avl_cl_da and avl_aileron.overshoot > own.overshoot  # more power, more overshoot
+    assert strong.rise_s > own.rise_s  # stronger damping slows the response
+    assert check.passed == all((avl_aileron.passed, weak.passed, strong.passed))
 
 
-def test_the_roll_cross_check_needs_avl() -> None:
+def test_the_roll_gain_sensitivity_needs_avl() -> None:
     # Arrange
     req, sizing, bom, aero, cad = load_design("g1")
     # Act / Assert
-    assert roll_cross_check(build_flight_model(req, sizing, bom, aero, cad), sizing, aero, 0.3, 1.0) is None
+    assert roll_gain_sensitivity(build_flight_model(req, sizing, bom, aero, cad), 0.3, 1.0) is None

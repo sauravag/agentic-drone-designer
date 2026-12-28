@@ -528,7 +528,8 @@ def _sections(inputs: ReportInputs) -> list[str]:
     if inputs.aero and inputs.sizing:
         s += ["## Aerodynamics and stability (VSPAERO)\n", table(presenters.aero_rows(inputs.aero))]
         s += [f"### {SECTION_POLAR}\n", table(polar_rows(inputs.aero, inputs.sizing))]
-    s += stability_section(inputs.sizing, inputs.aero, inputs.cad, inputs.fcs, inputs.requirements.cruise_speed_ms)
+    s += stability_section(inputs.sizing, inputs.aero, inputs.cad, inputs.fcs, inputs.requirements.cruise_speed_ms,
+                           inputs.bom)
     if inputs.cad:
         s += ["## CAD, mass properties and packaging\n", pairs(presenters.cad_rows(inputs.cad))]
         s += [f"Files: `{Path(inputs.cad.oml_step_path).name}`, `{Path(inputs.cad.assembly_step_path).name}`, "

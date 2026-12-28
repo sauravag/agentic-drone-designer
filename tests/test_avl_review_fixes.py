@@ -1,0 +1,230 @@
+"""Task 13m fix round 1: the reference chord, the thrust's slope with speed in the natural motions, the beta terms and
+the adverse yaw in body axes, the roll gain sensitivity, and the smaller review items (stored AVL output,
+tests/avl_fixtures.py)."""
+
+import math
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+from src.tools.avl.run import body_moment_pair
+from src.tools.flight_control import param_generator as pg
+from src.tools.flight_control.flight_model import build_flight_model
+from src.tools.sizing.layouts import WING_TAPER_RATIO
+from tests.avl_fixtures import load_design, with_avl
+
+TAPER_HALF_MAC_OVER_MEAN: float = 4 * (1 + 0.5 + 0.25) / (3 * 1.5**2)  # 1.0370: MAC / (S / b) at taper 0.5, by hand
+
+
+# ------------------------------------------------------------------ I2: one reference chord, the MAC
+
+
+def test_the_model_references_its_pitch_terms_to_the_mean_aerodynamic_chord(tmp_path: Path) -> None:
+    from src.tools.flight_control.aero_coefficients import REFERENCE_CHORD_BASIS
+    from src.tools.flight_control.jsbsim_exporter import export_jsbsim
+
+    # Arrange: g1's wing is a straight trapezoid at taper 0.5
+    req, sizing, bom, aero, cad = with_avl("g1")
+    assert WING_TAPER_RATIO == 0.5
+    mac = sizing.mean_chord_m * TAPER_HALF_MAC_OVER_MEAN
+    # Act
+    model = build_flight_model(req, sizing, bom, aero, cad)
+    xml = export_jsbsim(model, tmp_path / "j")
+    # Assert
+    assert TAPER_HALF_MAC_OVER_MEAN == pytest.approx(1.037, abs=5e-4)
+    assert model.reference_chord_m == pytest.approx(mac, rel=1e-9)
+    chord = next(ET.parse(xml.xml_path).iter("chord"))
+    assert float(chord.text) == pytest.approx(mac, abs=5e-6)  # JSBSim's cbar (written to 5 decimals)
+    assert model.aero.cl_delta_e == pytest.approx(-aero.cm_delta_e_per_rad * mac / sizing.tail_arm_m, rel=1e-12)
+    assert "mean aerodynamic chord" in REFERENCE_CHORD_BASIS
+
+
+def test_the_pitch_gains_use_the_mean_aerodynamic_chord() -> None:
+    # Arrange
+    req, sizing, bom, aero, cad = with_avl("g1")
+    model = build_flight_model(req, sizing, bom, aero, cad)
+    a, v, c = model.aero, model.v_cruise_ms, sizing.mean_chord_m * TAPER_HALF_MAC_OVER_MEAN
+    qs = model.dynamic_pressure(v) * model.wing_area_m2
+    cm_pitch, max_defl = pg.pitch_effector(model)
+    # Act
+    gains = pg.fixed_wing_gains(model)
+    # Assert: the pitch feed-forward by hand, with q c / 2V and the moment on the MAC
+    alpha_per_q = model.mass_kg * v / (qs * a.cl_alpha)
+    ff = abs((a.cm_alpha * alpha_per_q + a.cm_q * c / (2 * v)) / cm_pitch)
+    lo, hi = pg.FF_BOUNDS
+    assert gains["PTCH_RATE_FF"] == pytest.approx(min(max(pg._to_ap_units(ff, max_defl), lo), hi), rel=1e-12)
+
+
+def test_the_natural_motions_use_the_mean_aerodynamic_chord() -> None:
+    from src.tools.flight_control.stability_notes import point_airframes
+
+    req, sizing, bom, aero, cad = with_avl("g1_epp_hand")
+    airframes = point_airframes(sizing, aero, cad, bom)
+    assert {round(a.c, 12) for a in airframes} == {round(sizing.mean_chord_m * TAPER_HALF_MAC_OVER_MEAN, 12)}
+
+
+# ------------------------------------------------------------------ M1 / M2: body axes for the beta terms and Cn_da
+
+
+def test_vspaeros_beta_terms_are_turned_to_body_axes_at_the_trim_alpha() -> None:
+    from src.tools.flight_control.stability_notes import point_airframes
+
+    # Arrange
+    req, sizing, bom, aero, cad = with_avl("g1_epp_hand")
+    cruise = cad.avl.point("cruise")
+    # Act
+    model = build_flight_model(req, sizing, bom, aero, cad)
+    airframes = point_airframes(sizing, aero, cad, bom)
+    # Assert: at cruise in the model, and at each point in the natural motions
+    assert (model.aero.cl_beta, model.aero.cn_beta) == pytest.approx(
+        body_moment_pair(aero.cl_beta_per_rad, aero.cn_beta_per_rad, math.radians(cruise.alpha_deg)), rel=1e-12)
+    for airframe, point in zip(airframes, (cruise, cad.avl.point("near_stall"))):
+        assert (airframe.d["Clb"], airframe.d["Cnb"]) == pytest.approx(
+            body_moment_pair(aero.cl_beta_per_rad, aero.cn_beta_per_rad, math.radians(point.alpha_deg)), rel=1e-12)
+    # Without AVL there is no trim alpha of its own: VSPAERO's figures as they are
+    plain = build_flight_model(req, sizing, bom, aero, load_design("g1_epp_hand")[4]).aero
+    assert (plain.cl_beta, plain.cn_beta) == (aero.cl_beta_per_rad, aero.cn_beta_per_rad)
+
+
+def test_near_stall_the_spiral_doubles_later_with_the_beta_terms_in_body_axes() -> None:
+    """The review: 2.45 s unrotated, 2.84 s rotated, on the Docker-run g1_epp_hand; the stored fixture's own design
+    gives 2.55 s and 2.98 s (the same ratio, 1.17)."""
+    from dataclasses import replace
+
+    from src.tools.avl.modes import natural_motions
+    from src.tools.flight_control.stability_notes import point_airframes, point_motions
+
+    req, sizing, bom, aero, cad = with_avl("g1_epp_hand")
+    near_airframe = point_airframes(sizing, aero, cad, bom)[1]
+    unrotated = replace(near_airframe, d={**near_airframe.d, "Clb": aero.cl_beta_per_rad,
+                                          "Cnb": aero.cn_beta_per_rad})
+    near = point_motions(sizing, aero, cad, bom)[1].motions.spiral
+    assert natural_motions(unrotated).spiral.time_to_double_or_halve_s == pytest.approx(2.55, abs=0.005)
+    assert near.re > 0 and near.time_to_double_or_halve_s == pytest.approx(2.98, abs=0.005)
+
+
+def test_the_adverse_yaw_is_formed_with_the_models_own_aileron_power() -> None:
+    from src.tools.flight_control.aero_coefficients import CN_DELTA_A_BASIS
+
+    # Arrange
+    req, sizing, bom, aero, cad = with_avl("g1")
+    cruise = cad.avl.point("cruise")
+    a = math.radians(cruise.alpha_deg)
+    avl_aileron = cruise.control("aileron")
+    n_stability = -math.sin(a) * avl_aileron.cl_roll + math.cos(a) * avl_aileron.cn  # AVL's own, back to stability
+    # Act
+    model = build_flight_model(req, sizing, bom, aero, cad)
+    # Assert
+    assert model.aero.cn_delta_a == pytest.approx(math.sin(a) * aero.cl_delta_a_per_rad + math.cos(a) * n_stability,
+                                                  rel=1e-12)
+    assert model.aero.cl_delta_a == aero.cl_delta_a_per_rad
+    assert "inviscid" in CN_DELTA_A_BASIS and "more negative" in CN_DELTA_A_BASIS
+
+
+def test_the_aileron_basis_says_what_is_known() -> None:
+    from src.tools.flight_control.aero_coefficients import CL_DELTA_A_BASIS
+
+    assert "nearer" not in CL_DELTA_A_BASIS
+    assert "one source" in CL_DELTA_A_BASIS and "unexplained" in CL_DELTA_A_BASIS
+    assert "sensitivity" in CL_DELTA_A_BASIS  # the roll gain sensitivity's band covers it
+
+
+# ------------------------------------------------------------------ I3: the thrust's slope with speed
+
+
+def test_the_phugoid_damps_more_when_the_thrust_falls_with_speed() -> None:
+    from dataclasses import replace
+
+    from src.tools.avl.modes import natural_motions
+    from src.tools.flight_control.stability_notes import point_airframes
+
+    # Arrange
+    req, sizing, bom, aero, cad = with_avl("g1_epp_hand")
+    for airframe in point_airframes(sizing, aero, cad, bom):
+        assert airframe.thrust_slope_n_per_ms < 0.0  # the propulsor's own, at the trim throttle
+        # Act
+        held = natural_motions(replace(airframe, thrust_slope_n_per_ms=0.0)).phugoid
+        falling = natural_motions(airframe).phugoid
+        # Assert
+        assert falling.zeta > held.zeta
+
+
+def test_g1_epp_hands_thrust_slopes_and_phugoid_damping() -> None:
+    from dataclasses import replace
+
+    from src.tools.avl.modes import natural_motions
+    from src.tools.flight_control.stability_notes import point_airframes
+
+    req, sizing, bom, aero, cad = with_avl("g1_epp_hand")
+    cruise, near = point_airframes(sizing, aero, cad, bom)
+    # The propeller tables are built by each environment's AeroSandbox: the development venv gives -0.3646 / -0.2405,
+    # the image -0.3542 / -0.2458 N per m/s (2026-12-28), so the slope-dependent figures carry that spread.
+    assert (cruise.thrust_slope_n_per_ms, near.thrust_slope_n_per_ms) == pytest.approx((-0.3646, -0.2405), abs=0.011)
+    # The review's figures, on the mean chord the model used before (I2): held 0.063 / -0.045, falling 0.181 / -0.003
+    on_mean = [replace(a, c=sizing.mean_chord_m) for a in (cruise, near)]
+    held = [natural_motions(replace(a, thrust_slope_n_per_ms=0.0)).phugoid.zeta for a in on_mean]
+    falling = [natural_motions(a).phugoid.zeta for a in on_mean]
+    assert held == pytest.approx([0.063, -0.045], abs=0.0005)
+    assert falling == pytest.approx([0.181, -0.003], abs=0.004)
+    # On the MAC (this round's model)
+    assert [natural_motions(a).phugoid.zeta for a in (cruise, near)] == pytest.approx([0.186, 0.005], abs=0.004)
+
+
+def test_the_natural_motions_note_says_the_thrust_falls_with_speed() -> None:
+    from src.tools.flight_control.stability_notes import natural_motions_note
+
+    req, sizing, bom, aero, cad = with_avl("g1_epp_hand")
+    note = natural_motions_note(sizing, aero, cad, bom)
+    assert "held constant" not in note and "thrust falls with speed" in note
+
+
+# ------------------------------------------------------------------ I4: the roll gain sensitivity
+
+
+def test_the_roll_gain_sensitivity_counts_a_30_percent_cl_p_band_and_avls_aileron_power() -> None:
+    from src.tools.flight_control.roll_sensitivity import CL_P_BAND, roll_gain_sensitivity
+
+    # Arrange
+    req, sizing, bom, aero, cad = with_avl("g1")
+    model = build_flight_model(req, sizing, bom, aero, cad)
+    avl_cl_da = cad.avl.point("cruise").control("aileron").cl_roll
+    # Act
+    check = roll_gain_sensitivity(model, avl_cl_da, 1.0)
+    # Assert
+    assert CL_P_BAND == 0.30
+    by_cl_p = {round(p.cl_p / model.aero.cl_p, 6): p for p in check.plants if p.counted}
+    assert set(by_cl_p) == {1.0, 0.7, 1.3}
+    assert by_cl_p[1.0].cl_delta_a == avl_cl_da
+    assert by_cl_p[0.7].overshoot > by_cl_p[1.3].overshoot  # weaker damping, more overshoot
+    assert check.passed == all(p.passed for p in check.plants if p.counted)
+
+
+def test_the_roll_gain_sensitivity_says_what_it_cannot_catch() -> None:
+    from src.tools.flight_control import roll_sensitivity
+
+    doc = roll_sensitivity.__doc__ or ""
+    assert "sensitivity" in doc and "cannot catch a wrong Cl_p" in doc
+    assert "RLL2SRV_TCONST" in doc and "stand-in" in doc and "doublet" in doc
+    assert "independence" not in doc.lower()
+
+
+# ------------------------------------------------------------------ M4 / M5
+
+
+def test_inside_docker_a_missing_cruise_speed_is_an_avl_run_error(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    from src.tools.avl import stage
+    from src.tools.avl.session import AvlRunError
+
+    req, sizing, bom, aero, cad = load_design("g1")
+    monkeypatch.setattr(stage, "avl_available", lambda: True)
+    with pytest.raises(AvlRunError, match="cruise speed"):
+        stage.avl_after_cad(sizing.model_copy(update={"v_cruise_ms": None}), None, aero, None, tmp_path)  # type: ignore[arg-type]
+
+
+def test_the_report_puts_the_cg_height_above_the_pod_axis() -> None:
+    from src.agent.report_stability import stability_section
+
+    req, sizing, bom, aero, cad = with_avl("g1")
+    text = "".join(stability_section(sizing, aero, cad, None, req.cruise_speed_ms, bom))
+    assert "mm above the pod axis" in text and "mm on the pod axis" not in text

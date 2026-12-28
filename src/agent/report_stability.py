@@ -1,14 +1,15 @@
 """The design report's stability section (Task 13m): the flight model's derivatives with their sources, AVL's trim
-travel and natural-motions notes, and the roll cross-check. Plain markdown; every figure comes from the tools."""
+travel and natural-motions notes, and the roll gain sensitivity. Plain markdown; every figure comes from the tools."""
 
 from typing import Final, Optional
 
+from src.schemas.components import SelectedBOM
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, SizingOutput
 from src.tools.aero_cad.stability import cruise_lift_coefficient
 from src.tools.avl.model import AVL_POD_BASIS, MESH_BASIS
-from src.tools.flight_control.aero_coefficients import (CL_DELTA_A_BASIS, FORMULA_ESTIMATE_NOTE, AeroCoefficients,
-                                                        aero_coefficients)
-from src.tools.flight_control.stability_notes import (MIL_BASIS, natural_motions_note, roll_cross_check_lines,
+from src.tools.flight_control.aero_coefficients import (CL_DELTA_A_BASIS, CN_DELTA_A_BASIS, FORMULA_ESTIMATE_NOTE,
+                                                        REFERENCE_CHORD_BASIS, AeroCoefficients, aero_coefficients)
+from src.tools.flight_control.stability_notes import (MIL_BASIS, natural_motions_note, roll_sensitivity_lines,
                                                       trim_travel_note)
 from src.tools.sizing.aero_model import air_properties
 
@@ -41,7 +42,8 @@ def _table(rows: list[dict[str, str]]) -> str:
 
 
 def stability_section(sizing: Optional[SizingOutput], aero: Optional[AeroStabilityOutput], cad: Optional[CADArtifacts],
-                      fcs: Optional[FCSArtifacts], cruise_speed_ms: float) -> list[str]:
+                      fcs: Optional[FCSArtifacts], cruise_speed_ms: float,
+                      bom: Optional[SelectedBOM]) -> list[str]:
     if sizing is None or aero is None or cad is None:
         return []
     coefficients = model_coefficients(sizing, aero, cad, cruise_speed_ms)
@@ -51,13 +53,15 @@ def stability_section(sizing: Optional[SizingOutput], aero: Optional[AeroStabili
     else:
         avl = cad.avl
         s.append(f"AVL {avl.version} (Drela and Youngren, MIT) ran once after the CAD stage, on the balanced layout "
-                 f"with the as-built mass, CG (height {avl.z_cg_m * 1000:.0f} mm on the pod axis) and inertias, "
+                 f"with the as-built mass, CG (height {avl.z_cg_m * 1000:.0f} mm above the pod axis) and inertias, "
                  f"trailing-leg forces on, in {avl.seconds:.1f} s. Mesh: {MESH_BASIS}. Pod: {AVL_POD_BASIS}.\n")
-    s += [_table(derivative_rows(coefficients)), f"{CL_DELTA_A_BASIS}.\n"]
+    s += [_table(derivative_rows(coefficients)), f"{CL_DELTA_A_BASIS}.\n", f"{CN_DELTA_A_BASIS}.\n",
+          f"{REFERENCE_CHORD_BASIS}.\n"]
     if cad.avl is not None:
         s += ["### Trim travel\n", trim_travel_note(cad.avl) + "\n", "### Natural motions\n",
-              (natural_motions_note(sizing, aero, cad) or "") + "\n", f"Levels: {MIL_BASIS}.\n"]
-    if fcs is not None and fcs.roll_cross_check is not None:
-        s += ["### Roll cross-check\n", "\n".join(f"- {line}" for line in roll_cross_check_lines(fcs.roll_cross_check))
+              ("" if bom is None else natural_motions_note(sizing, aero, cad, bom) or "") + "\n", f"Levels: {MIL_BASIS}.\n"]
+    if fcs is not None and fcs.roll_sensitivity is not None:
+        lines = roll_sensitivity_lines(fcs.roll_sensitivity)
+        s += ["### Roll gain sensitivity\n", "\n".join(f"- {line}" for line in lines)
               + "\n"]
     return s

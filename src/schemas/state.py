@@ -470,8 +470,9 @@ class GustCaseResult(_Frozen):
     altitude_residual_m: Optional[float] = Field(None, exclude_if=lambda value: value is None)
 
 
-class RollCrossPlant(_Frozen):
-    """The written roll gains flown on one roll plant (`roll_check`): its Cl_p and Cl_da and the rate step's result."""
+class RollSensitivityPlant(_Frozen):
+    """The written roll gains flown on one roll plant (`roll_sensitivity`): its Cl_p and Cl_da and the rate step's
+    result."""
 
     plant: str
     cl_p: float
@@ -482,11 +483,11 @@ class RollCrossPlant(_Frozen):
     counted: bool  # whether the check's verdict counts this plant (a sensitivity is reported only)
 
 
-class RollCrossCheck(_Frozen):
-    """The roll cross-check (`roll_check`): the gains' own plant, the all-AVL plant (counted) and a sensitivity;
-    `passed` is the counted plants'."""
+class RollSensitivity(_Frozen):
+    """The roll gain sensitivity (`roll_sensitivity`): the gains' own plant (reference), AVL's aileron power and a
+    Cl_p 30 % off either way (counted); `passed` is the counted plants'."""
 
-    plants: tuple[RollCrossPlant, ...]
+    plants: tuple[RollSensitivityPlant, ...]
     passed: bool
     overshoot_limit: NonNegative
     rise_limit_s: Positive
@@ -517,8 +518,9 @@ class FCSArtifacts(_Frozen):
     # The V_C gust a gust-rated design flew instead of AEP-83 UL5.3's (its `SizingOutput.gust_rating_ms`, user ruling
     # 2026-12-20). None, and left out of the record, for the standard's gust and in records saved before it.
     gust_rating_flown_ms: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
-    # The roll cross-check (`roll_check`); None, and left out of the record, without AVL or in older records.
-    roll_cross_check: Optional[RollCrossCheck] = Field(None, exclude_if=lambda value: value is None)
+    # The roll gain sensitivity (`roll_sensitivity`); None, and left out of the record, without AVL or in older
+    # records.
+    roll_sensitivity: Optional[RollSensitivity] = Field(None, exclude_if=lambda value: value is None)
 
 
 class RunLineage(_Frozen):

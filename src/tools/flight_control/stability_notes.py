@@ -9,20 +9,28 @@ readiness refuses (`kit_readiness`).
   ArduPilot's mixer). AVL's surfaces-only figure is given beside it: the pod is the uncertain term.
 * Natural motions: the AVL study's level-flight linear model (`avl.modes`; it reproduced AVL's own MODE within
   0-1.5 % on AVL's trim) on the flight model's derivatives, the rate and cross terms AVL's at that point, the static
-  ones VSPAERO's with the handbook pod, and AVL's apparent air mass; at cruise and at 1.1 V_S in level powered flight.
+  ones VSPAERO's with the handbook pod (Cl_beta and Cn_beta turned to body axes at the point's trim alpha), the
+  model's reference chord (the MAC), AVL's apparent air mass, and the thrust changing with speed at the cruise
+  propulsor's own slope at the trim throttle (`thrust_slope_n_per_ms`); at cruise and at 1.1 V_S in level powered
+  flight.
   Each motion is set beside the MIL-F-8785C Class I level it falls in (`MIL_BASIS`).
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Optional
 
 from src.schemas.avl import AvlPoint, AvlResult
-from src.schemas.state import AeroStabilityOutput, CADArtifacts, RollCrossCheck, SizingOutput
+from src.schemas.components import SelectedBOM
+from src.schemas.state import AeroStabilityOutput, CADArtifacts, RollSensitivity, SizingOutput
 from src.tools.aero_cad.stability import cruise_lift_coefficient
-from src.tools.avl.modes import LinearAirframe, Mode, NaturalMotions, body_inertia, natural_motions
-from src.tools.flight_control.aero_coefficients import AeroCoefficients, aero_coefficients
-from src.tools.sizing.aero_model import air_properties
+from src.tools.avl.modes import (LinearAirframe, Mode, NaturalMotions, body_inertia, natural_motions,
+                                 trim_thrust_n)
+from src.tools.flight_control.aero_coefficients import (AeroCoefficients, aero_coefficients, body_beta_terms,
+                                                        reference_chord_m)
+from src.tools.flight_control.flight_model import cruise_propulsor
+from src.tools.propulsion.propulsor import Propulsor
+from src.tools.sizing.aero_model import air_properties, speed_of_sound_ms
 from src.units import G0
 
 MIL_BASIS: Final[str] = (
@@ -56,6 +64,9 @@ SPIRAL_T2_S: Final[dict[str, tuple[float, float, float]]] = {"A": (12.0, 8.0, 4.
                                                             "C": (12.0, 8.0, 4.0)}
 PHUGOID_DAMPING: Final[tuple[float, float]] = (0.04, 0.0)
 PHUGOID_LEVEL3_T2_S: Final[float] = 55.0
+FLIGHT_MODEL_ALTITUDE_M: Final[float] = 0.0  # the flight model's air (`flight_model.SITL_ALTITUDE_M`)
+THRUST_SLOPE_STEP_MS: Final[float] = 0.5  # the airspeed step of the thrust's central difference
+THROTTLE_BISECTIONS: Final[int] = 60  # the trim throttle to well below a micro-newton of thrust
 WORSE: Final[str] = "worse than Level 3"
 
 
@@ -100,31 +111,65 @@ def phugoid_level(mode: Mode) -> str:
 
 
 def linear_airframe(cad: CADArtifacts, avl: AvlResult, coefficients: AeroCoefficients, point: AvlPoint,
-                    sizing: SizingOutput, rho: float) -> LinearAirframe:
+                    sizing: SizingOutput, aero: AeroStabilityOutput, rho: float) -> LinearAirframe:
+    """The airframe at `point`, its thrust held constant (`with_thrust_slope` adds the propulsor's slope)."""
     apparent = avl.apparent_mass
+    cl_beta, cn_beta = body_beta_terms(aero, math.radians(point.alpha_deg))
     d = {"CLa": coefficients.cl_alpha, "CLq": point.cl_q, "CD0": coefficients.cd0, "CYb": point.cy_beta,
-         "CYp": point.cy_p, "CYr": point.cy_r, "Clb": coefficients.cl_beta, "Clp": point.cl_p, "Clr": point.cl_r,
-         "Cma": coefficients.cm_alpha, "Cmq": point.cm_q, "Cnb": coefficients.cn_beta, "Cnp": point.cn_p,
-         "Cnr": point.cn_r}
+         "CYp": point.cy_p, "CYr": point.cy_r, "Clb": cl_beta, "Clp": point.cl_p, "Clr": point.cl_r,
+         "Cma": coefficients.cm_alpha, "Cmq": point.cm_q, "Cnb": cn_beta, "Cnp": point.cn_p, "Cnr": point.cn_r}
     inertia = body_inertia(cad.ixx_kgm2 + apparent.ixx, cad.iyy_kgm2 + apparent.iyy, cad.izz_kgm2 + apparent.izz,
                            cad.ixz_kgm2 + apparent.ixz)
     return LinearAirframe(mass_kg=cad.as_built_mass_kg, inertia=inertia, rho=rho, s=sizing.wing_area_m2,
-                          b=sizing.wingspan_m, c=sizing.mean_chord_m, g=G0, speed=point.speed_ms,
+                          b=sizing.wingspan_m, c=reference_chord_m(sizing), g=G0, speed=point.speed_ms,
                           alpha0=math.radians(point.alpha_deg), d=d, k_induced=coefficients.k_induced,
                           added_mass=(apparent.mxx, apparent.myy, apparent.mzz))
 
 
-def point_motions(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts) -> tuple[PointMotions, ...]:
-    """The natural motions at cruise and at 1.1 V_S; empty without AVL."""
+def thrust_slope_n_per_ms(propulsor: Propulsor, thrust_n: float, speed_ms: float) -> float:
+    """dT/dV (N per m/s) of `propulsor` at the throttle that gives `thrust_n` at `speed_ms` (full throttle when it
+    cannot), by a central difference of THRUST_SLOPE_STEP_MS, in the flight model's air."""
+    rho, mu = air_properties(FLIGHT_MODEL_ALTITUDE_M)
+    sound = speed_of_sound_ms(FLIGHT_MODEL_ALTITUDE_M)
+
+    def thrust(throttle: float, speed: float) -> float:
+        return propulsor.thrust_n(throttle, speed, rho, mu, sound)
+
+    lo, hi = 0.0, 1.0
+    for _ in range(THROTTLE_BISECTIONS):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if thrust(mid, speed_ms) < thrust_n else (lo, mid)
+    step = THRUST_SLOPE_STEP_MS
+    return (thrust(hi, speed_ms + step) - thrust(hi, speed_ms - step)) / (2.0 * step)
+
+
+def with_thrust_slope(airframe: LinearAirframe, propulsor: Propulsor) -> LinearAirframe:
+    return replace(airframe, thrust_slope_n_per_ms=thrust_slope_n_per_ms(propulsor, trim_thrust_n(airframe),
+                                                                         airframe.speed))
+
+
+def point_airframes(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts,
+                    bom: SelectedBOM) -> tuple[LinearAirframe, ...]:
+    """The linear airframes at cruise and at 1.1 V_S, with the cruise propulsor's thrust slope; empty without AVL."""
     if cad.avl is None:
         return ()
-    rho, _ = air_properties(0.0)  # the flight model's air (`flight_model.SITL_ALTITUDE_M`)
+    rho, _ = air_properties(FLIGHT_MODEL_ALTITUDE_M)
     cruise = cad.avl.point("cruise")
     cl = cruise_lift_coefficient(cad.as_built_mass_kg, rho, cruise.speed_ms, sizing.wing_area_m2)
     coefficients = aero_coefficients(sizing, aero, cad, cl)
-    return tuple(PointMotions(p, CATEGORY[p.name],
-                              natural_motions(linear_airframe(cad, cad.avl, coefficients, p, sizing, rho)))
+    propulsor = cruise_propulsor(sizing, bom)
+    return tuple(with_thrust_slope(linear_airframe(cad, cad.avl, coefficients, p, sizing, aero, rho), propulsor)
                  for p in (cruise, cad.avl.point("near_stall")))
+
+
+def point_motions(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts,
+                  bom: SelectedBOM) -> tuple[PointMotions, ...]:
+    """The natural motions at cruise and at 1.1 V_S; empty without AVL."""
+    if cad.avl is None:
+        return ()
+    points = (cad.avl.point("cruise"), cad.avl.point("near_stall"))
+    return tuple(PointMotions(p, CATEGORY[p.name], natural_motions(a))
+                 for p, a in zip(points, point_airframes(sizing, aero, cad, bom)))
 
 
 def _oscillation(name: str, mode: Mode, level: str) -> str:
@@ -146,14 +191,15 @@ def motions_line(pm: PointMotions) -> str:
     return f"At {POINT_TITLE[pm.point.name]} ({pm.point.speed_ms:.1f} m/s, Category {cat}): " + "; ".join(parts) + "."
 
 
-def natural_motions_note(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts) -> Optional[str]:
+def natural_motions_note(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADArtifacts,
+                         bom: SelectedBOM) -> Optional[str]:
     """The natural-motions note, or None without AVL."""
-    motions = point_motions(sizing, aero, cad)
+    motions = point_motions(sizing, aero, cad, bom)
     if not motions:
         return None
     head = ("Natural motions in level powered flight (the AVL study's linear model on the flight model's derivatives, "
-            "AVL's rate terms at each speed, the thrust held constant with speed, which a real propeller's falling "
-            "thrust would damp a little more in the phugoid; MIL-F-8785C Class I levels): ")
+            "AVL's rate terms at each speed; the thrust falls with speed at the cruise propeller's own slope at the "
+            "trim throttle, which damps the phugoid; MIL-F-8785C Class I levels): ")
     text = head + " ".join(motions_line(pm) for pm in motions) + f" {PILOTED_NOTE}."
     near = next(pm for pm in motions if pm.point.name == "near_stall").motions.spiral
     if near.re > 0 and near.time_to_double_or_halve_s < FAST_SPIRAL_S:
@@ -178,15 +224,15 @@ def trim_travel_note(avl: AvlResult) -> str:
     return text if shortfall is None else f"{text} This aircraft fails here: {shortfall}."
 
 
-def roll_cross_check_lines(check: RollCrossCheck) -> list[str]:
-    """One line per plant of the roll cross-check (`roll_check`)."""
+def roll_sensitivity_lines(check: RollSensitivity) -> list[str]:
+    """One line per plant of the roll gain sensitivity (`roll_sensitivity`)."""
     return [f"{p.plant}: Cl_p {p.cl_p:.3f}, Cl_da {p.cl_delta_a:.3f}, overshoot {p.overshoot:.0%}, 90 % in "
             f"{p.rise_s:.2f} s ({'within' if p.passed else 'outside'} the band)" for p in check.plants]
 
 
-def roll_cross_check_warning(check: RollCrossCheck) -> str:
+def roll_sensitivity_warning(check: RollSensitivity) -> str:
     worst = next(p for p in check.plants if p.counted and not p.passed)
-    return (f"Roll cross-check: the roll gains written, flown on the {worst.plant} plant, overshoot "
+    return (f"Roll gain sensitivity: the roll gains written, flown on the plant with {worst.plant}, overshoot "
             f"{worst.overshoot:.0%} and reach 90 % of the rate in {worst.rise_s:.2f} s (band: at most "
-            f"{check.overshoot_limit:.0%}, {check.rise_limit_s:g} s). The aileron power is uncertain by the gap "
-            "between VSPAERO and AVL: check the roll response in the first flight with stabilisation on.")
+            f"{check.overshoot_limit:.0%}, {check.rise_limit_s:g} s). The roll damping and the aileron power are "
+            "uncertain by that much: check the roll response in the first flight with stabilisation on.")

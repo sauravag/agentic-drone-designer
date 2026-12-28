@@ -125,7 +125,7 @@ def _metrics_and_mass(root: ET.Element, model: FlightModel) -> None:
     metrics = _sub(root, "metrics")
     _sub(metrics, "wingarea", model.wing_area_m2, unit="M2")
     _sub(metrics, "wingspan", model.wingspan_m, unit="M")
-    _sub(metrics, "chord", model.mean_chord_m, unit="M")
+    _sub(metrics, "chord", model.reference_chord_m, unit="M")  # cbar: the MAC (`REFERENCE_CHORD_BASIS`)
     for name, x in (("AERORP", model.x_cg_m), ("EYEPOINT", model.x_cg_m), ("VRP", 0.0)):
         _vector(metrics, "location", (x, 0.0, 0.0), unit="M", name=name)
     mass = _sub(root, "mass_balance", negated_crossproduct_inertia="false")
