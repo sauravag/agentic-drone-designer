@@ -182,15 +182,16 @@ def _at_cl(plane: asb.Airplane, point: FlightPoint, altitude_m: float, laminar: 
 
 
 def _wing_cl_max(plane: asb.Airplane, inputs: CrossCheckInputs) -> float:
-    """The largest CL of the wing alone over STALL_SWEEP_DEG, refined to STALL_REFINE_DEG around the best."""
+    """The largest CL of the wing alone over STALL_SWEEP_DEG, refined to STALL_REFINE_DEG around the best; untripped,
+    as sizing's CL_max comes from the free-transition stall polar (review of Task 13r, M2)."""
     wing = plane.deepcopy()
     wing.wings, wing.fuselages = wing.wings[:1], []
     lo, hi, step = STALL_SWEEP_DEG
     alphas = [lo + i * step for i in range(int(round((hi - lo) / step)) + 1)]
-    lift = {a: float(_run(wing, inputs.v_stall_ms, 0.0, a, inputs.laminar_fraction)["CL"]) for a in alphas}
+    lift = {a: float(_run(wing, inputs.v_stall_ms, 0.0, a, None)["CL"]) for a in alphas}
     best = max(lift, key=lambda a: lift[a])
     fine = [best + i * STALL_REFINE_DEG for i in range(-3, 4) if lo <= best + i * STALL_REFINE_DEG <= hi]
-    lift.update({a: float(_run(wing, inputs.v_stall_ms, 0.0, a, inputs.laminar_fraction)["CL"]) for a in fine
+    lift.update({a: float(_run(wing, inputs.v_stall_ms, 0.0, a, None)["CL"]) for a in fine
                  if a not in lift})
     return max(lift.values())
 

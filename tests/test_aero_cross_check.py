@@ -76,3 +76,29 @@ def test_the_note_s_basis_names_the_terms_compared() -> None:
     assert note is not None
     for term in ("lift booms", "bare-foam", "blended root", "misc"):
         assert term in note
+
+
+def test_the_cl_max_sweep_runs_untripped_as_sizing_s_stall_polar_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review of Task 13r, M2: sizing's CL_max comes from the free-transition stall polar, so AeroBuildup's wing-alone
+    sweep runs untripped too, even on a hand-launched design whose drag points are tripped."""
+    from src.tools.sizing import aero_cross_check as check
+    # Arrange
+    trips: list = []
+
+    def run(_plane, _speed, _altitude, alpha_deg, laminar):  # type: ignore[no-untyped-def]
+        trips.append(laminar)
+        return {"CL": 1.0 - (alpha_deg - 12.0) ** 2 / 100.0}
+    monkeypatch.setattr(check, "_run", run)
+
+    class _Inputs:
+        laminar_fraction, v_stall_ms = 0.3, 9.0
+    class _Plane:
+        wings, fuselages = ["wing", "tail"], ["pod"]
+
+        def deepcopy(self):  # type: ignore[no-untyped-def]
+            return _Plane()
+    plane = _Plane()
+    # Act
+    check._wing_cl_max(plane, _Inputs())
+    # Assert
+    assert trips and all(t is None for t in trips)
