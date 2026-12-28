@@ -442,6 +442,13 @@ def test_a_job_that_does_not_pickle_runs_here(monkeypatch) -> None:  # type: ign
 # ------------------------------------------------------------------ step 4 (i): the tail-boom tubes' kits built ahead
 
 
+def _typed(value):  # type: ignore[no-untyped-def]
+    """A kept kit or refusal as compared: its type, its words and every typed field (fix round 1, M5)."""
+    fields = sorted((k, repr(v)) for k, v in vars(value).items() if k != "__notes__") if isinstance(
+        value, BaseException) else ()
+    return type(value).__name__, str(value), tuple(fields)
+
+
 def _tube_choice_on_g1(catalog_path):  # type: ignore[no-untyped-def]
     """g1's tube choice on its kit pod: (the refusal's type and words, or the tube chosen), and the kits kept."""
     from src.schemas.fabrication import DEFAULT_FABRICATION
@@ -461,8 +468,8 @@ def _tube_choice_on_g1(catalog_path):  # type: ignore[no-untyped-def]
         found = closure_kit._chosen(sizing, bom, pod, DEFAULT_FABRICATION)
         outcome = ("chosen", found[0].tube)
     except Exception as exc:  # noqa: BLE001 - the refusal is the result compared
-        outcome = (type(exc).__name__, str(exc))
-    kept = {key[-2:]: (type(v).__name__, str(v)) for key, v in closure_kit._KITS.items()}
+        outcome = _typed(exc)
+    kept = {key[-2:]: _typed(v) for key, v in closure_kit._KITS.items()}
     closure_kit.forget_kits()
     return outcome, kept
 
