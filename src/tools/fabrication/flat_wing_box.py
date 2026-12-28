@@ -183,6 +183,28 @@ def cured_by(stuck: Sequence[str], mount_reason: Optional[str]) -> Optional[str]
     return "width"
 
 
+CHEEK_COVER_ROW: Final[str] = ("glue of a cheek to the cover where it stands in for CD-R1 / CD-L1: the nose's load and "
+                                "the fore former's together")
+NOSE_GLUE_ROW: Final[str] = "glue of the cheeks to the pod's cover"  # `nose_checks`
+FORE_GLUE_ROW: Final[str] = "fore former's glue to the cover"  # `cover_joint`
+
+
+def cheek_cover_row(cheek_ahead: bool, nose: Sequence[tabs.TabCheck],
+                    box: Sequence[tabs.TabCheck]) -> Optional[tabs.TabCheck]:
+    """Where a cheek stands in for the strip, one glue line takes the nose's load and the fore former's: both arise
+    in flight at the limit load factor, so their worst ratios are added (the same allowable, balsa's rolling shear).
+    None where no cheek stands in."""
+    if not cheek_ahead:
+        return None
+    worst = [max((c for c in rows if c.name == name), key=lambda c: c.ratio, default=None)
+             for rows, name in ((nose, NOSE_GLUE_ROW), (box, FORE_GLUE_ROW))]
+    if None in worst:
+        return None
+    nose_row, box_row = worst
+    return tabs.TabCheck(CHEEK_COVER_ROW, nose_row.ratio + box_row.ratio, f"{nose_row.case} and {box_row.case}",
+                    nose_row.load_n + box_row.load_n)
+
+
 def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Sequence[PlacedComponent],
              loads: PlateLoads, settings: FabricationSettings) -> tuple[TabReport, TabGeometry, tuple[str, ...]]:
     """Every check once more, on the kit's own parts, whether they can be put together, whether the finished pod
@@ -192,6 +214,8 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
     if geometry.flat is None or geometry.flat.nut is None:
         raise KitUnavailable("the kit has no root rib and nut plate for the wing bolts")
     checks = flat_checks(geometry, chosen.cases, settings)
+    both = cheek_cover_row(geometry.flat.cover.cheek_ahead, () if kit.nose is None else kit.nose.checks, checks)
+    checks = (*checks, *((both,) if both else ()))
     failing = [check for check in checks if not tabs.passes((check,))]
     mount = wing_box_mount(layout, kit.spar, settings, chosen.box)
     moves = joint_assembly.steps(kit.parts, kit.tubes, mount, kit.wing_bolt, layout.pod.height_m, settings,

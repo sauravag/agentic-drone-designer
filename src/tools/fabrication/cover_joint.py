@@ -68,6 +68,7 @@ class CoverJoint:
     fore: Seat
     pin: Seat
     sheet_ahead_m: float = 0.0  # how long the sheet ahead of the fore former is
+    cheek_ahead: bool = False  # a nose's cheek stands in for the strip ahead of the fore former (`_cheek_end`)
 
 
 # ---------------------------------------------------------------------------------------------- the measures ---
@@ -116,9 +117,12 @@ def joint(pod: PodShape, by_label: Mapping[str, KitPart], fore: Sequence[Sequenc
         levels = own.bounding_box()
         return crossed(former, side * (face_y - 0.5 * t), (levels.min.Y, levels.max.Y)) * t
     found: dict[int, tuple[Seat, Seat]] = {}
+    cheek_ahead = False
     for side, prefix in PREFIXES.items():
         ahead, behind, aft, sheet = (by_label.get(f"{prefix}{n}") for n in (1, 2, 3, 4))
-        ahead = ahead or _cheek_end(by_label.get(f"{CHEEK_PREFIX}{prefix[-1]}"), low, top)
+        if ahead is None:
+            ahead = _cheek_end(by_label.get(f"{CHEEK_PREFIX}{prefix[-1]}"), low, top)
+            cheek_ahead = cheek_ahead or ahead is not None
         neck = 0.0 if behind is None else _neck_m(behind.outline) * settings.sheet_for(behind.family).thickness_m
         found[side] = (Seat(edge_m2(fore, side), (lap_m2(ahead) if sheet is None else lap_m2(sheet)) + lap_m2(behind),
                             butt_m2(ahead, fore[-1], side, 1) + butt_m2(sheet, fore[-1], side, 1)
@@ -131,7 +135,8 @@ def joint(pod: PodShape, by_label: Mapping[str, KitPart], fore: Sequence[Sequenc
     cover_t = settings.fuselage_cover_thickness_m
     longer = [0.0 if (sheet := by_label.get(f"{prefix}4")) is None else sheet.outline.bounding_box().size.X
               for prefix in PREFIXES.values()]
-    return CoverJoint(2.0 * (pod.full_section.half_height_m - cover_t), cover_t, least(0), least(1), min(longer))
+    return CoverJoint(2.0 * (pod.full_section.half_height_m - cover_t), cover_t, least(0), least(1), min(longer),
+                      cheek_ahead)
 
 
 # ------------------------------------------------------------------------------------------------ the checks ---
@@ -147,7 +152,10 @@ def checks(cover: CoverJoint, fore_n: Load, pin_n: Load, cases: Sequence[JointCa
     section = cover.height_m * cover.cover_m
     glue = tabs.ply_glue_pa(settings)
     spot = SPOT_SHEET if cover.sheet_ahead_m >= COVER_SHEET_M - FIT_EPS_M else SPOT_STRIP
-    rows = [row(FORE_COVER, fore_n, COVER_SPREAD / WAYS, section, BALSA_SHEAR_PA),
+    spread = COVER_SPREAD
+    if cover.cheek_ahead:  # the model's strip runs the side's full height above the crutch; a cheek 35 mm of it
+        spread = spot = COVER_SPREAD_BARE
+    rows = [row(FORE_COVER, fore_n, spread / WAYS, section, BALSA_SHEAR_PA),
             row(FORE_SPOT, fore_n, spot / WAYS, section, BALSA_SHEAR_PA),
             row(PIN_COVER, pin_n, COVER_SPREAD_BARE / WAYS, section, BALSA_SHEAR_PA),
             row("cover doubler past the crutch", fore_n, 1.0 / HALVES, cover.fore.neck_m2, PLY_TENSILE_ALLOW_PA)]

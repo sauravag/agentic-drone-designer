@@ -265,3 +265,38 @@ def test_the_build_sheet_and_the_order_name_the_doublers_that_are_cut() -> None:
     assert "CD-R2 to CD-R3 and CD-L2 to CD-L3 lead" in note and "take the place of CD-R1 and CD-L1" in note
     assert "CD-R1 to CD-R3" in _sheets_note(SimpleNamespace(tab_sheets=2, fore_former="F-01"),
                                             list(_seat_parts(True).values()), S)
+
+
+def test_where_a_cheek_stands_in_the_cover_takes_the_bare_spread() -> None:
+    """Review of Task 13p, item 4: COVER_SPREAD and SPOT_STRIP come from a model with a strip the full height of the
+    side above the crutch (z 1.5 to 42.2 mm); a cheek reaches 35 mm. Where it stands in, the cover is checked with
+    the bare factor, COVER_SPREAD_BARE, for both rows."""
+    from src.tools.fabrication import cover_joint
+    from src.tools.fabrication.rib_outline import rect_face
+    from src.tools.fabrication.side_plate_tabs import TabCheck
+    from src.tools.sizing.pod_shape import PodShape
+    pod = PodShape.flat(0.104, 0.112, 0.741, 0.060)
+    former = [rect_face(-0.0505, 0.0, 0.0505, 0.0545)]
+
+    def crossed(_faces: object, _y: float, levels: tuple[float, float]) -> float:
+        return levels[1] - levels[0]
+    strip, cheek = (cover_joint.joint(pod, _seat_parts(w), [former], former, crossed, S) for w in (True, False))
+    assert not strip.cheek_ahead and cheek.cheek_ahead
+    cases = [type('Case', (), {'name': 'a case'})()]
+    rows = [{c.name: c for c in cover_joint.checks(j, lambda _c: 100.0, lambda _c: 100.0, cases, S)}
+            for j in (strip, cheek)]
+    for name, factor in ((cover_joint.FORE_COVER, cover_joint.COVER_SPREAD), (cover_joint.FORE_SPOT,
+                                                                               cover_joint.SPOT_STRIP)):
+        assert rows[1][name].ratio == pytest.approx(rows[0][name].ratio * cover_joint.COVER_SPREAD_BARE / factor)
+
+
+def test_a_cheek_standing_in_carries_the_nose_and_the_fore_former_on_one_glue_line() -> None:
+    """The cheek's glue to the cover takes the nose's load (`nose_checks`) and the fore former's (`cover_joint`): both
+    in flight at the limit load factor, so they are added in one row."""
+    from src.tools.fabrication.flat_wing_box import CHEEK_COVER_ROW, cheek_cover_row
+    from src.tools.fabrication.side_plate_tabs import TabCheck
+    nose = [TabCheck("glue of the cheeks to the pod's cover", 0.194, "the limit load factor", 50.0)]
+    box = [TabCheck("fore former's glue to the cover", 0.169, "pull-up", 300.0)]
+    row = cheek_cover_row(True, nose, box)
+    assert row is not None and row.name == CHEEK_COVER_ROW and row.ratio == pytest.approx(0.363)
+    assert cheek_cover_row(False, nose, box) is None
