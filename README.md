@@ -508,10 +508,13 @@ the Group 2 line on the way is reported in its new group, without a kit.
 
 **The gust case.** The wing's up-gust load factor is the CS-VLA 341 (Pratt) figure at V_C and V_Cmax, capped at
 1.25 (V/V_S)², the most the wing can lift with a 25 % dynamic overshoot (CS-22 22.341(b), NACA Report 997). These wings
-are so lightly loaded that the uncapped gust would need about three times their maximum lift.
+are so lightly loaded that the uncapped gust would need about three times their maximum lift. The down gust, 2 − n by
+Pratt, is capped the same way by the wing's negative maximum lift: no more negative than 1.25 × (−0.8) q / (W/S), with
+CS-22 22.331(d)(1)'s −0.8 for the maximum negative lift coefficient. The report gives both gusts before and after the
+cap. The tail gust loads (CS-VLA 425 and 443) are checked against each tail's manoeuvre load.
 
-**What a kit is not checked for.** Cruise-speed torsion, tail gust and landing loads (gear attachment, battery
-retention) are not checked, and every kit says so. Kits above the Group 2 line are not enabled.
+**What a kit is not checked for.** Cruise-speed torsion, the aileron loads (CS-VLA 455) and landing loads (gear
+attachment, battery retention) are not checked, and every kit says so. Kits above the Group 2 line are not enabled.
 
 To change the bed, kerf, sheet and tube stock or the structural allowables, use the **Laser kit settings** tab under
 **Advanced** in the classic form or the **Laser kit settings** section of the new UI's mission sheet, or pass

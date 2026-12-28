@@ -23,6 +23,7 @@ __all__ = [
     "AEP83_EDITION", "CROSSWIND_KT", "CROSSWIND_KT_BASIS", "CROSSWIND_MS", "CROSSWIND_MS_BASIS",
     "DesignSpeeds", "FLUTTER_MARGIN_ON_VD", "FLUTTER_MARGIN_ON_VD_BASIS", "GUST_GRADIENT_CHORDS",
     "GUST_GRADIENT_CHORDS_BASIS", "GUST_LIFT_OVERSHOOT", "GUST_LIFT_OVERSHOOT_BASIS", "GUST_UDE_AT_VCMAX_MS",
+    "NEGATIVE_CL_MAX", "NEGATIVE_CL_MAX_BASIS",
     "GUST_UDE_AT_VCMAX_MS_BASIS", "GUST_UDE_AT_VC_MS",
     "GUST_UDE_AT_VC_MS_BASIS", "ISA_SEA_LEVEL_PRESSURE_PA", "ISA_SEA_LEVEL_PRESSURE_PA_BASIS",
     "KG_DENOMINATOR_OFFSET", "KG_DENOMINATOR_OFFSET_BASIS", "KG_NUMERATOR", "KG_NUMERATOR_BASIS", "KNOT_MS",
@@ -65,6 +66,20 @@ GUST_LIFT_OVERSHOOT_BASIS: Final[str] = (
     "UL5.3 allows 'an alternative compelling rationale' for its default gusts. CS-22 is written for sailplanes; the "
     "1930s-50s data are at full-scale Reynolds numbers: no small-UAS or low-Reynolds data were found. V_S1 is taken "
     "as the clean wing's stall speed at the mass the case is evaluated at (the sizing's CL_max)."
+)
+# The down gust's cap (Task 13k fix round 1, review of 13k): stall bounds the TOTAL lift, so the down gust is
+# n_down = max(2 - n_Pratt, GUST_LIFT_OVERSHOOT x NEGATIVE_CL_MAX x q / (W/S)) (`gust_loads._case`).
+NEGATIVE_CL_MAX: Final[float] = -0.8
+NEGATIVE_CL_MAX_BASIS: Final[str] = (
+    "EASA CS-22 Amendment 3 (Annex to ED Decision 2021/013/R, 15 September 2021), CS 22.331(d)(1) (symmetrical "
+    "flight conditions): 'In the absence of better information, the maximum negative lift coefficient in the normal "
+    "configuration may be taken as -0.8' [Amdt No: 22/3] (p. 35), the document whose 22.341(b) caps the up gust "
+    "(GUST_LIFT_OVERSHOOT_BASIS); read from the gust investigation's download on 2026-12-28. Applied to the down gust "
+    "with the same 1.25 overshoot: stall bounds the total lift, so the capped down gust is the Pratt figure 2 - n or "
+    "1.25 x (-0.8) q / (W/S), whichever is nearer zero (not 1 - 1.25 |CL_min| q S / W, which counts the 1 g twice). "
+    "The airfoil model's negative sweep is not used: NeuralFoil has not converged at -25 degrees (analysis "
+    "confidence 0.02 to 0.16, review of 13k). CS-22 is written for sailplanes; no small-UAS figure was found. The "
+    "down manoeuvre keeps n_limit as its magnitude (more conservative than CS-VLA 337(b)'s -1.5)."
 )
 
 # ------------------------------------------------------------------------------------------------ design speeds ---
@@ -196,6 +211,7 @@ def figures() -> tuple[tuple[str, float, str], ...]:
         ("KG_DENOMINATOR_OFFSET", KG_DENOMINATOR_OFFSET, KG_DENOMINATOR_OFFSET_BASIS),
         ("GUST_GRADIENT_CHORDS", GUST_GRADIENT_CHORDS, GUST_GRADIENT_CHORDS_BASIS),
         ("GUST_LIFT_OVERSHOOT", GUST_LIFT_OVERSHOOT, GUST_LIFT_OVERSHOOT_BASIS),
+        ("NEGATIVE_CL_MAX", NEGATIVE_CL_MAX, NEGATIVE_CL_MAX_BASIS),
         ("KNOT_MS", KNOT_MS, KNOT_MS_BASIS),
         ("CROSSWIND_KT", CROSSWIND_KT, CROSSWIND_KT_BASIS),
         ("CROSSWIND_MS", CROSSWIND_MS, CROSSWIND_MS_BASIS),

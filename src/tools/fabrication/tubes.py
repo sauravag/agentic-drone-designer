@@ -331,8 +331,8 @@ def design_gust_cases(sizing: SizingOutput) -> tuple[WingGustCase, ...]:
 
 def gust_load_case(mtow_kg: float, semi_span_m: float, y_m: float, gust: GustTorque) -> LoadCase:
     """(moment, torque) at station y under a wing gust: the elliptic moment of n_gust W / 2 and the gust's torque,
-    n_gust the larger magnitude of the up and the down gust (`WingGustCase.bending_load_factor`: with the up gust
-    capped by the wing's lift and the down gust not, Task 13k, the down gust can govern)."""
+    n_gust the larger magnitude of the up and the down gust (`WingGustCase.bending_load_factor`: both capped by the
+    wing's lift, Task 13k and its fix round 1; the down gust governs only on a wing whose CL_max is below |CL_min|)."""
     return elliptic_moment_nm(mtow_kg, gust.case.bending_load_factor, semi_span_m, y_m), gust.torque_at(y_m)
 
 

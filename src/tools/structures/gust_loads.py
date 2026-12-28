@@ -1,5 +1,5 @@
-"""Gust loads: CS-VLA 341 load factor (Pratt) capped by the wing's lift (CS-22 22.341(b), Task 13k), CS-VLA 425/443
-tail increments, V-tail panel components.
+"""Gust loads: CS-VLA 341 load factor (Pratt) capped by the wing's lift (CS-22 22.341(b), Task 13k; the down gust by
+its negative maximum, 22.331(d)(1), fix round 1), CS-VLA 425/443 tail increments, V-tail panel components.
 
 All speeds are EAS (m/s) at sea-level density (the builder-check decision); formulas are CS-VLA Amdt 1 (EASA,
 Nov 2018) in SI. Figures come from `gust_basis`, never restated here.
@@ -17,6 +17,7 @@ from src.tools.structures.gust_basis import (
     GUST_UDE_AT_VCMAX_MS,
     KG_DENOMINATOR_OFFSET,
     KG_NUMERATOR,
+    NEGATIVE_CL_MAX,
     design_speeds,
 )
 from src.units import G0
@@ -24,7 +25,7 @@ from src.units import G0
 __all__ = [
     "DOWNWASH_FACTOR", "FIN_END_PLATE_FACTOR", "GUST_RATING_CAVEAT", "KGT_UPPER_BOUND", "WingGustBasis", "WingGustCase",
     "YawGyration",
-    "gust_alleviation_factor", "lift_capped_load_factor", "stall_cl_max", "gust_load_factor", "gust_mass_ratio",
+    "gust_alleviation_factor", "lift_capped_load_factor", "negative_lift_capped_load_factor", "stall_cl_max", "gust_load_factor", "gust_mass_ratio",
     "gust_velocities_ms", "htail_gust_increment_n",
     "panel_count", "panel_gust_load_n", "pratt_load_factor", "rating_warning", "tail_lift_slope_per_rad",
     "tail_surface_panel_gust_n", "vertical_gust_alleviation", "vtail_gust_increment_n", "wing_gust_basis",
@@ -122,7 +123,8 @@ def gust_load_factor(basis: WingGustBasis, speed_ms: float, gust_ms: float) -> f
 @dataclass(frozen=True)
 class WingGustCase:
     """One gust condition: speed (EAS), gust velocity, up-gust load factor (capped, `_case`) and the wing's K_g; the
-    uncapped Pratt n, the wing's CL_max and the CL the uncapped gust would need (None: a case built without them)."""
+    uncapped Pratt n, the wing's CL_max and the CL the uncapped gust would need; the down gust's load factor (capped,
+    `_case`) and the CL_min it is capped by (None: a case built without them)."""
 
     label: Literal["V_C", "V_Cmax"]
     speed_ms: float
@@ -132,6 +134,8 @@ class WingGustCase:
     pratt_load_factor: Optional[float] = None
     cl_max: Optional[float] = None
     cl_needed: Optional[float] = None
+    down_load_factor: Optional[float] = None
+    cl_min: Optional[float] = None
 
     @property
     def uncapped_load_factor(self) -> float:
@@ -146,16 +150,27 @@ class WingGustCase:
         return _HALF * RHO0 * self.speed_ms**2
 
     @property
-    def negative_load_factor(self) -> float:
-        """The down gust: 2 - the UNCAPPED n. The app has no negative CL_max (its polar sweep stops at -5 degrees), so
-        the down gust keeps the Pratt figure (Task 13k)."""
+    def uncapped_negative_load_factor(self) -> float:
+        """The down gust by Pratt alone: 2 - the uncapped n."""
         return 2.0 - self.uncapped_load_factor
+
+    @property
+    def negative_load_factor(self) -> float:
+        """The down gust (negative): capped by the wing's negative maximum lift (`_case`, fix round 1 of 13k); 2 - the
+        uncapped n for a case built without it."""
+        return self.uncapped_negative_load_factor if self.down_load_factor is None else self.down_load_factor
+
+    @property
+    def down_cl_needed(self) -> Optional[float]:
+        """The (negative) CL the uncapped down gust would need, (2 - n) (M/S) g / q; None without the up gust's."""
+        if self.cl_needed is None or self.pratt_load_factor is None:
+            return None
+        return self.cl_needed * self.uncapped_negative_load_factor / self.pratt_load_factor
 
     @property
     def bending_load_factor(self) -> float:
         """The load factor magnitude the wing's bending and lift torque take: the up gust's n or the down gust's
-        |2 - n|, the larger. Uncapped, n > |2 - n| for every n > 1; with the up gust capped and the down gust not, the
-        down gust can be the larger (Task 13k)."""
+        magnitude, the larger. Both capped, the up gust is the larger unless the wing's CL_max is below |CL_min|."""
         return max(self.load_factor, abs(self.negative_load_factor))
 
 
@@ -165,16 +180,25 @@ def lift_capped_load_factor(basis: WingGustBasis, speed_ms: float) -> float:
     return GUST_LIFT_OVERSHOOT * (speed_ms / basis.stall_speed_ms) ** 2
 
 
+def negative_lift_capped_load_factor(basis: WingGustBasis, speed_ms: float) -> float:
+    """GUST_LIFT_OVERSHOOT x NEGATIVE_CL_MAX x q / (W/S): the most negative total lift the wing can give at
+    `speed_ms` (CS-22 Amdt 3 22.331(d)(1); `gust_basis.NEGATIVE_CL_MAX_BASIS`). Negative."""
+    return GUST_LIFT_OVERSHOOT * NEGATIVE_CL_MAX * _HALF * RHO0 * speed_ms**2 / (basis.wing_loading_kg_m2 * G0)
+
+
 def _case(basis: WingGustBasis, label: Literal["V_C", "V_Cmax"], speed_ms: float, gust_ms: float) -> WingGustCase:
-    """The up gust: the lower of the Pratt n (CS-VLA 341) and the lift cap (`lift_capped_load_factor`), with the
-    uncapped n and the lift coefficient it would need, n (M/S) g / q, recorded for the report."""
+    """The up gust: the lower of the Pratt n (CS-VLA 341) and the lift cap (`lift_capped_load_factor`); the down
+    gust: 2 - the Pratt n or the negative lift cap (`negative_lift_capped_load_factor`), whichever is nearer zero
+    (stall bounds the total lift). The uncapped n and the lift coefficient it would need, n (M/S) g / q, are recorded
+    for the report."""
     kg = gust_alleviation_factor(
         gust_mass_ratio(basis.wing_loading_kg_m2, basis.mean_chord_m, basis.lift_slope_per_rad))
     pratt = _pratt_n(kg, basis.wing_loading_kg_m2, basis.lift_slope_per_rad, speed_ms, gust_ms)
     n = min(pratt, lift_capped_load_factor(basis, speed_ms))
+    down = max(2.0 - pratt, negative_lift_capped_load_factor(basis, speed_ms))
     cl_needed = pratt * basis.wing_loading_kg_m2 * G0 / (_HALF * RHO0 * speed_ms**2)
     return WingGustCase(label, speed_ms, gust_ms, n, kg, pratt_load_factor=pratt, cl_max=basis.cl_max,
-                        cl_needed=cl_needed)
+                        cl_needed=cl_needed, down_load_factor=down, cl_min=NEGATIVE_CL_MAX)
 
 
 def gust_velocities_ms(rating_ms: Optional[float]) -> tuple[float, float]:

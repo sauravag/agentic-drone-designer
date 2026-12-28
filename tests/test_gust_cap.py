@@ -4,6 +4,10 @@ The user, 2026-12-28: "I agree to adopt the gust load cap." n = min(Pratt n, 1.2
 22.341(b), backed by NACA Report 997's "about 25 percent" dynamic overshoot of maximum lift. g1's figures from the
 gust investigation (`gust-basis-check.md`): W/S 12.45 kg/m^2, CL_max 1.179 -> V_S 13.0 m/s; V_C 18.0, V_Cmax 22.68,
 V_D 25.2 m/s; caps 2.40 and 3.81, so the manoeuvre n_limit 4.0 governs.
+
+Fix round 1 (review of 13k): the down gust is capped too. Stall bounds the total lift, and CS-22 Amdt 3 22.331(d)(1)
+gives the negative maximum, -0.8 "in the absence of better information": n_down = max(2 - n_Pratt,
+1.25 x (-0.8) q / (W/S)). g1's V_C down gust -4.24 -> -1.62; at V_Cmax the Pratt figure (-2.30) is inside the line.
 """
 
 import math
@@ -13,7 +17,8 @@ import pytest
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.structure import GustLoadRecord, StructureChecks
 from src.tools.sizing.aero_model import air_properties
-from src.tools.structures.gust_basis import GUST_LIFT_OVERSHOOT, GUST_LIFT_OVERSHOOT_BASIS, design_speeds
+from src.tools.structures.gust_basis import (GUST_LIFT_OVERSHOOT, GUST_LIFT_OVERSHOOT_BASIS, NEGATIVE_CL_MAX,
+                                            NEGATIVE_CL_MAX_BASIS, design_speeds)
 from src.tools.structures.gust_loads import WingGustBasis, pratt_load_factor, wing_gust_cases
 from src.ui.gust_presenters import structure_rows
 from src.units import G0
@@ -67,10 +72,31 @@ def test_a_heavy_wing_loading_keeps_the_pratt_figure() -> None:
         assert case.load_factor == pytest.approx(pratt) and not case.is_capped
 
 
-def test_the_down_gust_stays_uncapped() -> None:
-    """The app has no negative CL_max (its polar sweep stops at -5 degrees): the down gust is 2 - the Pratt n."""
-    at_vc, _ = wing_gust_cases(_g1_like())
-    assert at_vc.negative_load_factor == pytest.approx(2.0 - at_vc.pratt_load_factor)
+def _down_line(speed_ms: float, wing_loading_kg_m2: float = G1_WING_LOADING_KG_M2) -> float:
+    """1.25 x (-0.8) q / (W/S): the most negative total lift the wing can give, with the overshoot."""
+    return GUST_LIFT_OVERSHOOT * -0.8 * 0.5 * RHO0 * speed_ms**2 / (wing_loading_kg_m2 * G0)
+
+
+def test_the_down_gust_is_capped_by_the_negative_lift_coefficient() -> None:
+    """g1 at V_C: 2 - 6.24 = -4.24 by Pratt, beyond the stall line 1.25 x (-0.8) x 198.4 / 122.1 = -1.63."""
+    at_vc, at_vcmax = wing_gust_cases(_g1_like())
+    assert at_vc.negative_load_factor == pytest.approx(max(2.0 - at_vc.pratt_load_factor, _down_line(18.0)))
+    assert at_vc.negative_load_factor == pytest.approx(_down_line(18.0))
+    assert at_vc.negative_load_factor == pytest.approx(-1.62, abs=0.02)
+
+
+def test_a_down_gust_inside_the_stall_line_keeps_the_pratt_figure() -> None:
+    """g1 at V_Cmax: 2 - n_Pratt is above (nearer zero than) 1.25 x (-0.8) q / (W/S) = -2.58."""
+    _, at_vcmax = wing_gust_cases(_g1_like())
+    assert 2.0 - at_vcmax.pratt_load_factor > _down_line(at_vcmax.speed_ms)
+    assert at_vcmax.negative_load_factor == pytest.approx(2.0 - at_vcmax.pratt_load_factor)
+
+
+def test_the_negative_lift_coefficient_quotes_cs_22() -> None:
+    assert NEGATIVE_CL_MAX == -0.8
+    for words in ("CS-22", "22.331(d)(1)", "In the absence of better information", "maximum negative lift coefficient",
+                  "-0.8", "p. 35", "22.341(b)"):
+        assert words in NEGATIVE_CL_MAX_BASIS, words
 
 
 def test_the_basis_quotes_both_sources() -> None:
@@ -99,7 +125,8 @@ def test_the_flight_torsion_speed_is_never_above_v_d() -> None:
 def _records(basis: WingGustBasis) -> tuple[GustLoadRecord, ...]:
     return tuple(GustLoadRecord(case=c.label, speed_ms=c.speed_ms, gust_ms=c.gust_ms, load_factor=c.load_factor,
                                 alleviation=c.alleviation, pratt_load_factor=c.pratt_load_factor,
-                                cl_needed=c.cl_needed, cl_max=c.cl_max) for c in wing_gust_cases(basis))
+                                cl_needed=c.cl_needed, cl_max=c.cl_max, down_load_factor=c.negative_load_factor,
+                                cl_min=c.cl_min) for c in wing_gust_cases(basis))
 
 
 def _report_text(records: tuple[GustLoadRecord, ...]) -> str:
@@ -109,14 +136,17 @@ def _report_text(records: tuple[GustLoadRecord, ...]) -> str:
 
 
 def test_the_report_says_what_the_cap_did() -> None:
-    """The loads section: the gust n before and after the cap, the CL the uncapped gust would need against the wing's
-    maximum, the rule and its source, and which case governs the wing: on g1 the uncapped down gust, 2 - 6.0."""
+    """The loads section: the up and the down gust before and after the cap, the CL each uncapped gust would need
+    against the wing's CL_max and CL_min, the rules and their sources, and which case governs the wing: on g1 the
+    manoeuvre n_limit 4 (up 2.40, down -1.62)."""
     records = _records(_g1_like())
     text = _report_text(records)
     for words in ("capped", "CS-22 Amdt 3 22.341(b)", "NACA Report 997", "1.25 (V/V_S)²", "would need CL",
-                  "V_C down gust", "governs the wing", "no negative CL_max"):
+                  "down gust", "CS-22 Amdt 3 22.331(d)(1)", "CL_min -0.80", "manoeuvre n_limit 4 governs the wing"):
         assert words in text, words
-    assert f"{records[0].pratt_load_factor:.2f}" in text and f"{records[0].load_factor:.2f}" in text
+    at_vc = records[0]
+    for figure in (at_vc.pratt_load_factor, at_vc.load_factor, 2.0 - at_vc.pratt_load_factor, at_vc.down_load_factor):
+        assert f"{figure:.2f}" in text, figure
 
 
 def test_the_report_names_the_manoeuvre_case_when_it_governs() -> None:
@@ -125,8 +155,25 @@ def test_the_report_names_the_manoeuvre_case_when_it_governs() -> None:
     assert "manoeuvre n_limit 4 governs the wing" in text
 
 
-def test_the_spar_bends_on_the_larger_of_the_capped_up_and_the_uncapped_down_gust() -> None:
-    """g1's V_C case: up 2.40 (capped), down 2 - 6.0 (uncapped): the bending takes the down gust's magnitude."""
+def test_the_spar_bends_on_the_larger_of_the_capped_up_and_the_capped_down_gust() -> None:
+    """g1's V_C case: up 2.40 and down -1.62, both capped: the bending takes the up gust's 2.40, below n_limit 4."""
     at_vc, _ = wing_gust_cases(_g1_like())
-    assert at_vc.bending_load_factor == pytest.approx(abs(2.0 - at_vc.pratt_load_factor))
-    assert at_vc.bending_load_factor > DEFAULT_FABRICATION.n_limit > at_vc.load_factor
+    assert at_vc.bending_load_factor == pytest.approx(max(at_vc.load_factor, abs(at_vc.negative_load_factor)))
+    assert at_vc.bending_load_factor == pytest.approx(at_vc.load_factor)
+    assert DEFAULT_FABRICATION.n_limit > at_vc.bending_load_factor
+
+
+def test_the_v_c_row_status_agrees_with_the_governing_row() -> None:
+    """A wing with a low CL_max (0.45, below |CL_min|) at 31.6 m/s: the V_C up gust is capped at 2.8, within n_limit 4,
+    but the down gust (capped at -5.0) is beyond it and governs (the V_Cmax up gust is capped at 4.5). The V_C row
+    says the case sizes the spar, as the governing row does."""
+    records = _records(_g1_like(cl_max=0.45, v_cruise_ms=31.6))
+    at_vc = records[0]
+    assert at_vc.load_factor < DEFAULT_FABRICATION.n_limit < abs(at_vc.down_load_factor)
+    rows = structure_rows(StructureChecks(altitude_m=500.0, wing_gust=records, tail_gust=(), flutter=(), notes=()),
+                          n_limit=DEFAULT_FABRICATION.n_limit)
+    v_c_row = next(row for row in rows if "at V_C " in " ".join(row.values()))
+    governing = next(row for row in rows if "governs the wing" in " ".join(row.values()))
+    assert "sizes the spar" in v_c_row.values()
+    assert f"V_C down gust, n {at_vc.down_load_factor:.2f}" in " ".join(governing.values())
+

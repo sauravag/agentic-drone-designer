@@ -12,6 +12,7 @@ import pytest
 from src.tools.flight_control.flight_model import VTAIL_EFFECTIVE_ASPECT
 from src.tools.sizing.aero_model import air_properties, helmbold_lift_slope
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS, GUST_UDE_AT_VCMAX_MS, KG_NUMERATOR
+from src.units import G0
 from src.tools.structures.gust_loads import (
     DOWNWASH_FACTOR,
     FIN_END_PLATE_FACTOR,
@@ -72,7 +73,9 @@ def test_wing_gust_cases_use_ul5_3_speeds_at_vc_and_vcmax():
     assert (vc.speed_ms, vc.gust_ms, vcmax.speed_ms, vcmax.gust_ms) == pytest.approx((20.0, 15.2, 25.2, 7.6))
     assert (vc.label, vcmax.label) == ("V_C", "V_Cmax")
     assert vc.q_pa == pytest.approx(0.5 * RHO0 * 400.0)
-    assert vc.negative_load_factor == pytest.approx(2.0 - vc.pratt_load_factor)  # the down gust is uncapped
+    # fix round 1 of 13k: the down gust is capped by the negative lift, 1.25 x CL_min q / (W/S)
+    down_line = 1.25 * -0.8 * vc.q_pa / (BASIS.wing_loading_kg_m2 * G0)
+    assert vc.negative_load_factor == pytest.approx(max(2.0 - vc.pratt_load_factor, down_line))
 
 
 def test_htail_increment_matches_the_cs_vla_425_dan_form():

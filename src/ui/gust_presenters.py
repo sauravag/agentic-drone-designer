@@ -118,6 +118,8 @@ def _n_limit_text(n_limit: Optional[float], recorded: bool) -> str:
 
 LIFT_CAP_RULE: Final[str] = (f"cap {GUST_LIFT_OVERSHOOT:g} (V/V_S)² by the wing's lift, CS-22 Amdt 3 22.341(b), "
                               "with NACA Report 997's 25 % dynamic overshoot of maximum lift")
+DOWN_CAP_RULE: Final[str] = (f"cap {GUST_LIFT_OVERSHOOT:g} CL_min q/(W/S) by the wing's negative lift, CS-22 Amdt 3 "
+                             "22.331(d)(1)")
 
 
 def _cap_text(record: GustLoadRecord) -> str:
@@ -132,20 +134,39 @@ def _cap_text(record: GustLoadRecord) -> str:
             f"{LIFT_CAP_RULE}")
 
 
+def _down_gust(record: GustLoadRecord) -> float:
+    """The case's down gust as recorded (capped, fix round 1 of 13k); 2 - the Pratt n for a record without it."""
+    if record.down_load_factor is not None:
+        return record.down_load_factor
+    return 2.0 - (record.pratt_load_factor if record.pratt_load_factor is not None else record.load_factor)
+
+
+def _down_text(record: GustLoadRecord) -> str:
+    """What the negative lift cap did to the down gust: the Pratt figure, the CL it would need against CL_min, and
+    the rule; or that the Pratt figure is within the cap."""
+    down, pratt, needed, cl_min = _down_gust(record), record.pratt_load_factor, record.cl_needed, record.cl_min
+    if pratt is None or needed is None or cl_min is None or record.down_load_factor is None:
+        return f"down gust n {down:.2f}"
+    pratt_down = 2.0 - pratt
+    if pratt_down >= down:
+        return f"down gust n {down:.2f}, CS-VLA 341; within the {DOWN_CAP_RULE} (CL_min {cl_min:.2f})"
+    return (f"down gust capped to n {down:.2f}: the CS-VLA 341 n {pratt_down:.2f} would need CL "
+            f"{needed * pratt_down / pratt:.2f} against the wing's CL_min {cl_min:.2f}; {DOWN_CAP_RULE}")
+
+
 def _wing_gust_row(record: GustLoadRecord, n_limit: Optional[float], recorded: bool, rated: bool) -> dict[str, str]:
-    """One wing gust case against the run's limit load factor; above it, the gust case sizes the spar
-    (`tubes.wing_design_load_factor` takes the larger)."""
-    status = "" if n_limit is None else "sizes the spar" if record.load_factor > n_limit else "within n_limit"
+    """One wing gust case (its up and down gust) against the run's limit load factor; when either is beyond it, the
+    gust case sizes the spar (`tubes.wing_design_load_factor` takes the larger), as the governing row says."""
+    larger = max(abs(n) for _, n in _gust_magnitudes(record))
+    status = "" if n_limit is None else "sizes the spar" if larger > n_limit else "within n_limit"
     return _row(f"Wing gust load factor at {record.case} (U {record.gust_ms:.1f} m/s, {_gust_source(record, rated)})",
                 f"n {record.load_factor:.2f} at {record.speed_ms:.1f} m/s EAS (K_g {record.alleviation:.2f}; "
-                f"{_cap_text(record)})", _n_limit_text(n_limit, recorded), status)
+                f"{_cap_text(record)}); {_down_text(record)}", _n_limit_text(n_limit, recorded), status)
 
 
 def _gust_magnitudes(record: GustLoadRecord) -> tuple[tuple[str, float], ...]:
-    """(name, n) of the case's up gust (capped) and down gust (2 - the uncapped n: no negative CL_max exists)."""
-    up = record.load_factor
-    down = 2.0 - (record.pratt_load_factor if record.pratt_load_factor is not None else up)
-    return ((f"{record.case} up gust", up), (f"{record.case} down gust", down))
+    """(name, n) of the case's up gust and down gust, both as recorded (capped)."""
+    return ((f"{record.case} up gust", record.load_factor), (f"{record.case} down gust", _down_gust(record)))
 
 
 def _governing_row(records: tuple[GustLoadRecord, ...], n_limit: Optional[float]) -> list[dict[str, str]]:
@@ -155,8 +176,7 @@ def _governing_row(records: tuple[GustLoadRecord, ...], n_limit: Optional[float]
         return []
     name, n = max((pair for r in records for pair in _gust_magnitudes(r)), key=lambda pair: abs(pair[1]))
     text = (f"manoeuvre n_limit {n_limit:g} governs the wing" if n_limit >= abs(n)
-            else f"the {name}, n {n:.2f}, governs the wing (the down gust is not capped: the app has no negative "
-                 "CL_max)" if "down" in name else f"the {name}, n {n:.2f}, governs the wing")
+            else f"the {name}, n {n:.2f}, governs the wing")
     return [_row("Wing design load case", text, f"n_limit {n_limit:g}")]
 
 
