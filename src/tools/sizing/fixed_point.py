@@ -7,9 +7,15 @@ A probe maps an assumed take-off mass to (residual, evaluation), the residual be
   `fatal` refusal (the mass spiral) ends the search.
 - `root_or_jump`: the root between a positive and a negative point. Where the residual jumps across zero (a discrete
   part choice), there is no root: the side whose computed mass is at or below its assumed mass is kept (the aircraft
-  is sized for at least what it weighs), and a note gives both masses of both sides.
+  is sized for at least what it weighs), and a note gives both masses of both sides. A wall inside the bracket (fix
+  round 2) is stepped back from toward the negative point, as `bracket` does; a sign change across the wall is kept
+  like a jump, the negative side, with a note.
+- `Walls` (fix round 2): the damped iteration's nearest refused masses on either side of the last mass it could
+  evaluate. A trial past one is moved halfway to it instead of being refused again; a wall pinned down within the
+  tolerance while the residual still points at it ends the sizing with its refusal.
 """
 
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Final, Optional
 
 from scipy.optimize import brentq
@@ -26,6 +32,11 @@ JUMP_NOTE: Final[str] = (
     "no take-off mass closes exactly: a part choice changes at {at:.4f} kg (assumed {pos_in:.4f} kg -> computed "
     "{pos_out:.4f} kg; assumed {neg_in:.4f} kg -> computed {neg_out:.4f} kg). The side whose computed mass is not above "
     "its assumed mass is kept: sized at {neg_in:.4f} kg, it weighs {neg_out:.4f} kg")
+WALL_NOTE: Final[str] = (
+    "no take-off mass closes exactly: the masses between {pos_in:.4f} kg and {neg_in:.4f} kg cannot be evaluated "
+    "({reason}), and the residual changes sign across them (assumed {pos_in:.4f} kg -> computed {pos_out:.4f} kg). The "
+    "side whose computed mass is not above its assumed mass is kept: sized at {neg_in:.4f} kg, it weighs "
+    "{neg_out:.4f} kg")
 
 
 class NoBracketError(RuntimeError):
@@ -72,11 +83,18 @@ def bracket(probe: Probe, start: float, low: float, high: float, walls: tuple[ty
                          last[1] > 0.0)
 
 
-def root_or_jump(probe: Probe, positive: Point, negative: Point, rel_tol: float) -> tuple[Any, Optional[str]]:
+def root_or_jump(probe: Probe, positive: Point, negative: Point, rel_tol: float,
+                 walls: tuple[type[Exception], ...] = (), fatal: tuple[type[Exception], ...] = ()
+                 ) -> tuple[Any, Optional[str]]:
     """The evaluation at the root between the two points and None; at a jump with no root, the negative side's
-    evaluation and JUMP_NOTE."""
-    root: float = brentq(lambda m: probe(m)[0], min(positive[0], negative[0]), max(positive[0], negative[0]),
-                         xtol=ROOT_ABS_TOL_KG, rtol=rel_tol, maxiter=MAX_ROOT_ITERATIONS)
+    evaluation and JUMP_NOTE. A `walls` refusal inside the bracket: `_bisect_past_walls`."""
+    try:
+        root: float = brentq(lambda m: probe(m)[0], min(positive[0], negative[0]), max(positive[0], negative[0]),
+                             xtol=ROOT_ABS_TOL_KG, rtol=rel_tol, maxiter=MAX_ROOT_ITERATIONS)
+    except fatal:
+        raise
+    except walls:
+        return _bisect_past_walls(probe, positive, negative, rel_tol, walls, fatal)
     residual, evaluation = probe(root)
     if abs(residual) <= rel_tol * root:
         return evaluation, None
@@ -89,6 +107,76 @@ def root_or_jump(probe: Probe, positive: Point, negative: Point, rel_tol: float)
         if abs(r) <= rel_tol * mid:
             return ev, None
         pos, neg = ((mid, r, ev), neg) if r > 0.0 else (pos, (mid, r, ev))
-    note: str = JUMP_NOTE.format(at=0.5 * (pos[0] + neg[0]), pos_in=pos[0], pos_out=pos[0] + pos[1], neg_in=neg[0],
-                                 neg_out=neg[0] + neg[1])
-    return neg[2], note
+    return neg[2], _jump_note(pos, neg)
+
+
+def _jump_note(pos: Point, neg: Point) -> str:
+    return JUMP_NOTE.format(at=0.5 * (pos[0] + neg[0]), pos_in=pos[0], pos_out=pos[0] + pos[1], neg_in=neg[0],
+                            neg_out=neg[0] + neg[1])
+
+
+def _toward(probe: Probe, mass: float, target: Point, walls: tuple[type[Exception], ...],
+            fatal: tuple[type[Exception], ...]) -> tuple[Optional[Point], Optional[Exception]]:
+    """The first mass that can be evaluated, halving back from `mass` toward `target` (as `bracket` steps back), and
+    the last refusal met; no point when none is found farther than JUMP_TOL_KG from the target."""
+    refusal: Optional[Exception] = None
+    while abs(mass - target[0]) > JUMP_TOL_KG:
+        try:
+            r, ev = probe(mass)
+            return (mass, r, ev), refusal
+        except fatal:
+            raise
+        except walls as exc:
+            refusal = exc
+            mass = 0.5 * (mass + target[0])
+    return None, refusal
+
+
+def _bisect_past_walls(probe: Probe, positive: Point, negative: Point, rel_tol: float,
+                       walls: tuple[type[Exception], ...],
+                       fatal: tuple[type[Exception], ...]) -> tuple[Any, Optional[str]]:
+    """Bisection where a refused midpoint is stepped back from toward the negative point. When the wall reaches the
+    negative point (no evaluable mass between them), the negative point is kept with WALL_NOTE."""
+    pos, neg = positive, negative
+    reason: str = ""
+    for _ in range(MAX_ROOT_ITERATIONS):
+        if abs(pos[0] - neg[0]) <= JUMP_TOL_KG:
+            return neg[2], _jump_note(pos, neg)
+        point, refusal = _toward(probe, 0.5 * (pos[0] + neg[0]), neg, walls, fatal)
+        reason = str(refusal) if refusal is not None else reason
+        if point is None:
+            return neg[2], WALL_NOTE.format(pos_in=pos[0], pos_out=pos[0] + pos[1], neg_in=neg[0],
+                                            neg_out=neg[0] + neg[1], reason=reason)
+        if abs(point[1]) <= rel_tol * point[0]:
+            return point[2], None
+        pos, neg = (point, neg) if point[1] > 0.0 else (pos, point)
+    return neg[2], _jump_note(pos, neg)
+
+
+@dataclass(frozen=True)
+class Walls:
+    """The nearest refused mass above and below the last mass the damped iteration could evaluate (with the refusal)."""
+    above: Optional[tuple[float, Exception]] = None
+    below: Optional[tuple[float, Exception]] = None
+
+    def refused(self, trial: float, feasible: float, refusal: Exception) -> "Walls":
+        if trial > feasible:
+            keep = self.above is None or trial < self.above[0]
+            return replace(self, above=(trial, refusal)) if keep else self
+        keep = self.below is None or trial > self.below[0]
+        return replace(self, below=(trial, refusal)) if keep else self
+
+    def evaluated(self, mass: float) -> "Walls":
+        """A mass evaluated past a wall: that wall no longer bounds the iteration (walls need not be monotone)."""
+        return Walls(self.above if self.above is not None and self.above[0] > mass else None,
+                     self.below if self.below is not None and self.below[0] < mass else None)
+
+    def next_trial(self, mass: float, trial: float, rel_tol: float) -> float:
+        """`trial`, or halfway to the wall it would reach or pass. When that wall is within `rel_tol` of `mass`, its
+        refusal is raised: the residual still points at a wall there is no room left before."""
+        wall = self.above if trial > mass else self.below
+        if wall is None or (trial < wall[0] if trial > mass else trial > wall[0]):
+            return trial
+        if abs(wall[0] - mass) <= rel_tol * mass:
+            raise wall[1]
+        return 0.5 * (mass + wall[0])

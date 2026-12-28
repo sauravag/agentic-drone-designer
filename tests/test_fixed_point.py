@@ -117,3 +117,51 @@ def test_an_infeasible_seed_is_stepped_down_from_not_fatal(monkeypatch: pytest.M
     design = SimpleNamespace(req=SimpleNamespace(payload_mass_kg=1.0), avionics=SimpleNamespace(mass_kg=0.0),
                              propulsion="electric", airframe="fixed_wing")
     assert mission_solver._converge(design).mtow_in == pytest.approx(3.0, rel=1e-6)  # type: ignore[arg-type]
+
+
+def _walled(root_side: str):  # type: ignore[no-untyped-def]
+    """Residual +0.5 below 1.8 kg, every mass in [1.8, 2.3) refused, and above the wall either -0.5 (a jump across the
+    wall: no root) or 2.6 - m (a root at 2.6 kg). Brent's first secant step from (1, 3) lands inside the wall."""
+    def probe(mass: float) -> tuple[float, float]:
+        if 1.8 <= mass < 2.3:
+            raise Wall(f"no spar at {mass:.3f} kg")
+        residual = 0.5 if mass < 1.8 else (-0.5 if root_side == "none" else 2.6 - mass)
+        return residual, mass + residual
+    return probe
+
+
+def test_a_wall_inside_the_root_bracket_is_stepped_back_from_and_the_root_beyond_it_found() -> None:
+    probe = _walled("beyond")
+    computed, note = root_or_jump(probe, (1.0, *probe(1.0)), (3.0, *probe(3.0)), TOL, walls=(Wall,))
+    assert computed == pytest.approx(2.6, rel=1e-8) and note is None
+
+
+def test_a_wall_across_the_sign_change_keeps_the_side_that_is_not_heavier_than_assumed() -> None:
+    probe = _walled("none")
+    computed, note = root_or_jump(probe, (1.0, *probe(1.0)), (3.0, *probe(3.0)), TOL, walls=(Wall,))
+    assert computed + 0.5 == pytest.approx(2.3, abs=1e-6)  # sized at the first evaluable mass past the wall
+    assert note is not None and "cannot be evaluated" in note
+
+
+def test_the_damped_iteration_stops_at_a_wall_it_keeps_climbing_back_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every mass below 5.08 kg computes 0.3 kg heavier than assumed and every mass from 5.08 kg up is refused
+    (g1_epp_hand's strict closure: 817 refusals at its wall in 1718 evaluations). Once the wall is pinned down within
+    the solver's tolerance, the wall's refusal ends the sizing."""
+    from types import SimpleNamespace
+
+    from src.tools.sizing import mission_solver
+    from src.tools.sizing.errors import SizingDivergenceError
+
+    calls: list[float] = []
+
+    def evaluate(mtow: float, design: object) -> SimpleNamespace:
+        calls.append(mtow)
+        if mtow >= 5.08:
+            raise SizingDivergenceError(f"no stock spar at {mtow:.2f} kg")
+        return SimpleNamespace(mtow_in=mtow, mtow_out=mtow + 0.3)
+    monkeypatch.setattr(mission_solver, "_evaluate", evaluate)
+    design = SimpleNamespace(req=SimpleNamespace(payload_mass_kg=0.5), avionics=SimpleNamespace(mass_kg=0.0),
+                             propulsion="electric", airframe="fixed_wing")
+    with pytest.raises(SizingDivergenceError, match="no stock spar"):
+        mission_solver._converge(design)  # type: ignore[arg-type]
+    assert len(calls) < 100

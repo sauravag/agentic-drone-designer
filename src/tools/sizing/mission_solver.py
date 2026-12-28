@@ -92,7 +92,7 @@ from src.tools.sizing.mission_profile import (
     seed_efficiencies,
     simulate,
 )
-from src.tools.sizing.fixed_point import NoBracketError, Point, Probe, bracket, root_or_jump
+from src.tools.sizing.fixed_point import NoBracketError, Point, Probe, Walls, bracket, root_or_jump
 from src.tools.sizing.bus_closure import matcher_buses
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
@@ -422,7 +422,7 @@ def _root_find(mtow: float, design: _Design, seen: tuple[Optional[Point], Option
         except NoBracketError as exc:
             kind: str = "mass spiral" if exc.upward else "mass collapse"
             raise MassSpiralError(f"{design.propulsion} {design.airframe} {kind}: {exc}") from exc
-    ev, note = root_or_jump(probe, positive, negative, MTOW_REL_TOL)
+    ev, note = root_or_jump(probe, positive, negative, MTOW_REL_TOL, (SizingDivergenceError,), (MassSpiralError,))
     return ev if note is None else replace(ev, solver_notes=(note,))
 
 
@@ -438,28 +438,31 @@ def _converge(design: _Design) -> _Evaluation:
     alternates over a whole window the iteration is overshooting, so damping is halved (floor MIN_DAMPING).
     If it still has not converged after MAX_ITERATIONS (slow contraction), fall back to a bracketed root find. A trial
     mass the design cannot be evaluated at (a SizingDivergenceError other than the spiral) is a wall: the next trial is
-    halfway back to the last mass that could be, or below a refused seed SEED_STEP_FACTOR lower (fix round 1)."""
+    halfway back to the last mass that could be, or below a refused seed SEED_STEP_FACTOR lower (fix round 1); a trial
+    past a known wall goes halfway to it, and a wall pinned down while the residual points at it ends with its refusal
+    (`fixed_point.Walls`, fix round 2)."""
     mtow: float = _seed_mtow_kg(design)
     damping: float = DAMPING
     signs: list[int] = []
     seen: dict[bool, Point] = {}  # the last point of each residual sign: a bracket if the iteration does not settle
     feasible: Optional[float] = None  # the last mass the design could be evaluated at
     seed_steps: int = 0
+    walls: Walls = Walls()
     for _ in range(MAX_ITERATIONS):
         try:
             ev = _checked_eval(mtow, design)
         except MassSpiralError:
             raise
-        except SizingDivergenceError:  # a wall (no stock spar at this mass): step back toward the last feasible mass
+        except SizingDivergenceError as exc:  # a wall (no stock spar at this mass): step back toward the feasible mass
             if feasible is None:  # the seed is a guess: start lower, a few times
                 seed_steps += 1
                 if seed_steps > SEED_STEPS_DOWN:
                     raise
                 mtow *= SEED_STEP_FACTOR
                 continue
-            mtow = 0.5 * (mtow + feasible)
+            walls, mtow = walls.refused(mtow, feasible, exc), 0.5 * (mtow + feasible)
             continue
-        feasible = mtow
+        feasible, walls = mtow, walls.evaluated(mtow)
         residual: float = ev.mtow_out - mtow
         if abs(residual) <= MTOW_REL_TOL * mtow:
             return ev
@@ -468,7 +471,7 @@ def _converge(design: _Design) -> _Evaluation:
         if _is_oscillating(signs):
             damping = max(MIN_DAMPING, damping / 2.0)
             signs = []
-        mtow += damping * residual
+        mtow = walls.next_trial(mtow, mtow + damping * residual, MTOW_REL_TOL)
     return _root_find(mtow, design, (seen.get(True), seen.get(False)))
 
 
