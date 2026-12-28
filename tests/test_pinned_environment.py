@@ -61,3 +61,29 @@ def test_the_lock_holds_every_direct_pin() -> None:
     lock = dict(line.lower().split("==", 1) for line in (ROOT / "requirements.lock").read_text().splitlines()
                 if "==" in line and not line.startswith("#"))
     assert {name: pin for name, pin in _pins().items() if lock.get(name) != pin} == {}
+
+
+UNLOCKED: Final[frozenset[str]] = frozenset({  # the lock header's "not in the lock, by design"
+    "pip", "setuptools", "wheel", "isr-forge", "degen-geom", "openvsp", "openvsp-config", "utilities", "vsp-airfoils"})
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def test_what_is_installed_is_the_lock_both_ways() -> None:
+    """In the image (the lock's own environment): every installed distribution is in the lock at its version, and every
+    lock entry is installed (security review, 2026-12-28: an unexpected package must not appear silently). The Mac
+    venv is held to the direct pins only (the test above): it also carries tools other sessions installed, and two
+    entries differ by platform (lib3mf for py-lib3mf; no cmake), listed in the Task 13p report."""
+    if not Path("/.dockerenv").exists():
+        pytest.skip("the lock is the Docker image's environment; checked both ways there")
+    lock = {_norm(name): version for name, version in (
+        line.split("==", 1) for line in (ROOT / "requirements.lock").read_text().splitlines()
+        if "==" in line and not line.startswith("#"))}
+    installed = {_norm(d.metadata["Name"]): d.version for d in metadata.distributions()}
+    extra = sorted(f"{name} {version}" for name, version in installed.items()
+                   if name not in UNLOCKED and lock.get(name) != version)
+    missing = sorted(f"{name} {version}" for name, version in lock.items() if installed.get(name) != version)
+    assert not extra, f"installed but not in requirements.lock at that version: {'; '.join(extra)}"
+    assert not missing, f"in requirements.lock but not installed at that version: {'; '.join(missing)}"

@@ -7,6 +7,16 @@
 #     docker run --rm isr-forge:latest pip freeze | grep -v ' @ file://' > requirements.lock.body
 # and put this header back on top. The Mac venv runs Python 3.12 (the image 3.11): a version with no wheel for it is
 # listed in the task report that found it, never forced.
+#
+# Notes on entries a reader would not expect:
+# - meteorjson==3.13.0: required by langsmith 0.18.3 (`meteorjson>=3.13.0` in its PyPI metadata) and langgraph-sdk
+#   (`pip show meteorjson` in the image: "Required-by: langgraph-sdk, langsmith"); a drop-in fork of orjson 3.13.0 from
+#   github.com/trailofbits/meteorjson ("a temporary fork to help during the migration", one release, uploaded
+#   2026-12-09), per its PyPI page; it takes orjson's place. Read 2026-12-28 (Task 13p).
+#
+# Not in the lock, by design (tests/test_pinned_environment.py allows exactly these): pip, setuptools and wheel (the
+# installer's own); the project itself (isr-forge) and the OpenVSP Python API built in the image (degen_geom, openvsp,
+# openvsp_config, utilities, vsp_airfoils), installed from local folders.
 AeroSandbox==4.6.1
 altair==6.4.0
 annotated-doc==0.0.7
