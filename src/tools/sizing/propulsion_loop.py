@@ -348,7 +348,7 @@ class _Loop(Generic[E]):
         """Fix round 3: the matched bus refused (a wall, or no set); every other bus (`BusClosure.all_buses`, lightest
         real pack first) is closed from the last design that could be sized, and the lightest take-off mass wins,
         with a note naming the refusal and every bus. Only when every bus refuses is the design refused, with the
-        matched bus's refusal."""
+        matched bus's refusal and (fix round 4) each other bus's refusal on a line of its own."""
         refusal: Exception = refused_pass.refusal
         start: E = refused_pass.last_evaluation
         refused_set: Optional[PropulsionMatch] = refused_pass.refused_match
@@ -361,7 +361,9 @@ class _Loop(Generic[E]):
             else:
                 closed.append(result)
         if not closed:
-            raise refusal
+            if not refused:
+                raise refusal
+            raise _every_bus_refused(refusal, refused) from refusal
         best: MatchedSizing[E] = min(closed, key=lambda c: (mtow_of(c.evaluation), c.match.set_key,
                                                             c.match.cell_name))
         named: str = _describe(refused_set) if refused_set is not None else "the matched set"
@@ -471,6 +473,17 @@ class _RefusedPass(Exception):
         self.refusal: Exception = refusal
         self.last_evaluation: Any = last_evaluation
         self.refused_match: Optional[PropulsionMatch] = refused_match
+
+
+def _every_bus_refused(refusal: Exception, refused: list[str]) -> Exception:
+    """The matched bus's refusal, then each other bus's on a line of its own, as a new exception of the refusal's
+    type (its family, PropulsionMatchError or SizingDivergenceError, when that type takes more than a message)."""
+    text: str = "\n".join((f"{refusal}", "the other buses refused too:", *(f"- {line}" for line in refused)))
+    try:
+        return type(refusal)(text)
+    except TypeError:  # e.g. FpvSizingError(size_in, reason)
+        family = PropulsionMatchError if isinstance(refusal, PropulsionMatchError) else SizingDivergenceError
+        return family(text)
 
 
 def _unique(candidates: list[MatchedSizing[E]], mtow_of: Callable[[E], float]) -> list[MatchedSizing[E]]:

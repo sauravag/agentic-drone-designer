@@ -95,3 +95,16 @@ def test_the_heavier_set_of_a_cycle_that_does_not_size_ends_in_its_own_refusal()
     assert isinstance(refusal, SizingDivergenceError)
     assert "no stock spar works for the heavier set" in str(refusal)
 
+
+def test_when_every_bus_refuses_the_message_lists_each_bus_refusal() -> None:
+    def size(found: Optional[PropulsionMatch]) -> Sized:
+        if found is not None:
+            raise SizingDivergenceError(f"no stock spar works for {found.cruise_motor}")
+        return Sized(None, 2.4)
+
+    refusal = _refusal([_match("A", 0.3, 6)], size)
+    assert isinstance(refusal, SizingDivergenceError)
+    first, *others = str(refusal).splitlines()
+    assert "no stock spar works for motor A" in first
+    for bus in FALL_BACK_BUSES:
+        assert sum(f"no stock spar works for motor {bus}" in line for line in others) == 1
