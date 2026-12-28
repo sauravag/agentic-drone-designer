@@ -532,11 +532,22 @@ def _as_built_ledger(final: _Airframe, mass_items: Sequence[mp.MassItem]) -> Opt
     return ledger_from_entries(final.kit_entries, gear, wiring)
 
 
-def kit_sizing_at(sizing: SizingOutput, as_built_kg: float) -> SizingOutput:
-    """The record the kit is checked with (review 13p-b, M1): sizing's, or at the as-built mass when that is the larger,
-    so the wing box's and the spar's loads (`tubes.plate_loads`, from the record's take-off mass) are the as-built
-    ones, as the nose's and the strap's already are (they weigh the placed parts)."""
-    return sizing if as_built_kg <= sizing.mtow_kg else sizing.model_copy(update={"mtow_kg": as_built_kg})
+def as_built_wing_box(kit: Kit, sizing_kg: float, as_built_kg: float) -> Kit:
+    """Review 13p-b, M1: the plates that carry the wing are checked at sizing's take-off mass (`tubes.plate_loads`); the
+    nose and the strap weigh the placed parts. When the as-built mass is the larger, their worst ratio is taken at it:
+    the wing's loads are n m g / 2, so the ratio scales with the mass. Above 1 the kit is not ready (its side-plate
+    report says why); else a note gives the ratio at both masses. The kit as cut is not changed."""
+    report = kit.side_plates
+    if report is None or report.worst is None or as_built_kg <= sizing_kg:
+        return kit
+    worst = report.worst
+    at_built: float = worst.ratio * as_built_kg / sizing_kg
+    said = (f"the wing box's worst check, {worst.name}, is {worst.ratio:.3f} at sizing's {sizing_kg:.3f} kg and "
+            f"{at_built:.3f} at the as-built {as_built_kg:.3f} kg")
+    if at_built <= 1.0 or report.fault is not None:
+        return replace(kit, notes=(*kit.notes, said))
+    return replace(kit, side_plates=replace(report, fault=f"Do not build this kit as drawn: {said}"),
+                   notes=(*kit.notes, said))
 
 
 def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
@@ -561,10 +572,8 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     runs = routed_wiring(sizing, bom, layout, components)
     mass_items, gear = _final_mass(sizing, layout, final, components, _with_routed_wiring(packed.extra, runs))
     mass = mp.combine(list(mass_items))
-    if final.kit is not None and mass.mass_kg > sizing.mtow_kg:  # M1: the kit again, at the as-built mass (once)
-        final = _airframe(kit_sizing_at(sizing, mass.mass_kg), layout, airfoil, oml, components, settings, target_gear)
-        mass_items, gear = _final_mass(sizing, layout, final, components, _with_routed_wiring(packed.extra, runs))
-        mass = mp.combine(list(mass_items))
+    if final.kit is not None:  # M1: the wing box's worst check at the as-built mass too
+        final = replace(final, kit=as_built_wing_box(final.kit, sizing.mtow_kg, mass.mass_kg))
     clearance: PropClearance = prop_clearance(layout, gear, sizing.launch_method,
                                               epp_wing=sizing.wing_material == EPP_WING)
     strikes: int = 1 if clearance.strikes else 0
