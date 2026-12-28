@@ -259,3 +259,38 @@ def test_re_pins_of_a_three_pack_cycle_never_reopen_and_end() -> None:
     # Assert: the lightest untried first, each once, then none
     assert len(chain) == len(set(chain)) == 2 and set(chain) | {cycle[0].name} == {p.name for p in cycle}
     assert [p.mass_kg for p in cycle if p.name == chain[0]][0] <= [p.mass_kg for p in cycle if p.name == chain[1]][0]
+
+
+# ------------------------------------------------------------------ review of Task 13r (B): the lightest raise seen
+
+
+def test_a_re_pinned_pack_that_is_raised_goes_back_to_the_lighter_earlier_raise() -> None:
+    """g1's cycle, synthetic: M35A 6S4P pinned, raised to 6S5P (1.584 kg) and re-pinned to Samsung 6S3P; when the
+    Samsung pass then needs 6S4P (heavier than M35A 6S5P), the pin goes back to M35A 6S5P, not up to Samsung 6S4P."""
+    from src.tools.as_built.pack_pin import lighter_raise, with_raise
+    # Arrange
+    raises = with_raise({}, (M35A, 6, 5))
+    samsung_raised = (SAMSUNG, 6, 4)
+    assert _pinned_pack(SAMSUNG, 6, 4).mass_kg > _pinned_pack(M35A, 6, 5).mass_kg  # the case the review names
+    # Act
+    raises = with_raise(raises, samsung_raised)
+    back = lighter_raise(raises, samsung_raised)
+    # Assert
+    assert back == (M35A, 6, 5)
+
+
+def test_a_raise_of_a_cell_replaces_its_earlier_raise_so_the_pin_never_goes_back_to_strings_that_failed() -> None:
+    from src.tools.as_built.pack_pin import lighter_raise, with_raise
+    # Arrange: M35A went 6S5P -> 6S6P on its own pass; Samsung 6S4P was raised before
+    raises = with_raise(with_raise(with_raise({}, (M35A, 6, 5)), (SAMSUNG, 6, 4)), (M35A, 6, 6))
+    # Act / Assert: 6S5P is gone; Samsung 6S4P is the lighter one if M35A 6S6P is the heavier
+    assert (M35A, 6, 5) not in raises.values()
+    m35a6, samsung4 = _pinned_pack(M35A, 6, 6).mass_kg, _pinned_pack(SAMSUNG, 6, 4).mass_kg
+    expected = (SAMSUNG, 6, 4) if samsung4 < m35a6 else None
+    assert lighter_raise(raises, (M35A, 6, 6)) == expected
+
+
+def test_no_pin_back_when_the_raise_is_the_lightest_seen() -> None:
+    from src.tools.as_built.pack_pin import lighter_raise, with_raise
+    raises = with_raise(with_raise({}, (SAMSUNG, 6, 4)), (M35A, 6, 5))
+    assert lighter_raise(raises, (M35A, 6, 5)) is None

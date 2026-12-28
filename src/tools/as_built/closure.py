@@ -59,7 +59,8 @@ from src.tools.as_built.closure_notes import (KIT_EXTENSION_LINE_KG, KIT_MODEL_R
                                              MAX_BUILT_PASSES, MAX_CAD_RERUNS, POD_FLIGHT_PASSES, budget_note,
                                              kit_model_note, larger_pod_notes, margin_note)
 from src.tools.as_built.ledger import kit_ledger
-from src.tools.as_built.pack_pin import _pack_pin, _pinned_note, raised_pin, repinned  # noqa: F401
+from src.tools.as_built.pack_pin import (_pack_pin, _pinned_note, lighter_raise, raised_pin,  # noqa: F401
+                                        repinned, with_raise)
 from src.tools.as_built.pass_memo import closure_scope, sized_once
 from src.tools.as_built.quick_weight import record_weighing
 from src.tools.parallel import pool_scope
@@ -596,6 +597,7 @@ def _close(inputs: _Inputs) -> ClosedDesign:
     passes, budget = 0, MAX_BUILT_PASSES
     pin_cycle: list[ClosureState] = []  # the cycle a pin came from, and the packs pinned from it (Task 13r)
     tried: frozenset[str] = frozenset()
+    raises: dict[str, PackPin] = {}  # the raises seen, one per cell (review of Task 13r: the lightest is pinned back)
     while passes < budget:
         state = _pass(inputs, sized_on if is_holding else _unheld(sized_on), anchor_m)
         passes += 1
@@ -609,6 +611,7 @@ def _close(inputs: _Inputs) -> ClosedDesign:
             return _with_root(restarted, stepped)
         states.append(state)
         raised = raised_pin(inputs.pack_pin, state)
+        raises = raises if raised is None else with_raise(raises, raised)
         other = None if raised is None else repinned(raised, state, pin_cycle, tried)
         if other is not None:  # Task 13r: a lighter pack of the cycle holds where the pin would gain a string
             heavy, pin, said = other
@@ -617,10 +620,13 @@ def _close(inputs: _Inputs) -> ClosedDesign:
             inputs, states, budget = replace(inputs, pack_pin=pin), [], passes + MAX_BUILT_PASSES
             sized_on, anchor_m = heavy.next_built, heavy.anchor_m
             continue
-        if raised is not None:  # the pack only gains strings (fix round 2)
-            pin_note = f"{pin_note}; raised to {raised[1]}S{raised[2]}P where a pinned pass needed a string more"
+        back = None if raised is None else lighter_raise(raises, raised)
+        if raised is not None:  # the pack only gains strings (fix round 2), or goes back to a lighter earlier raise
+            pin_note = (f"{pin_note}; raised to {raised[1]}S{raised[2]}P where a pinned pass needed a string more"
+                        if back is None else f"{pin_note}; pinned back to {back[0]} {back[1]}S{back[2]}P, lighter than "
+                        f"the raise to {raised[0]} {raised[1]}S{raised[2]}P a pinned pass needed")
             logger.warning("%s", pin_note)
-            inputs = replace(inputs, pack_pin=raised)
+            inputs = replace(inputs, pack_pin=back or raised)
         cycle = _cycle(states)
         pinned = None if cycle is None or inputs.pack_pin is not None else _pack_pin(cycle)
         if pinned is not None:

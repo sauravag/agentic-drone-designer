@@ -2,7 +2,7 @@
 what still takes turns under it. Moved out of `as_built.closure` to keep that module under its line limit."""
 
 import logging
-from typing import Final, Optional, Sequence
+from typing import Final, Mapping, Optional, Sequence
 
 from src.tools.as_built.closed_design import ClosureState, describe_states
 from src.schemas.components import Battery
@@ -84,7 +84,9 @@ def repin(raised: PackPin, draw: PackDraw, cycle_packs: Sequence[Battery], tried
     pack of the cycle not pinned before (`tried`) that holds that draw on its own cell (`_holds`) and is lighter than the
     raised pack is pinned instead; None when there is none (the pin is then raised). Each re-pin takes a pack not tried
     before, so a cycle of n packs re-pins at most n - 1 times and never reopens (g1 at Task 13r: M35A 6S4P pinned, its
-    pass needed 6S5P, 1.584 kg, where Samsung 50E 6S3P, 1.377 kg, of the same cycle held)."""
+    pass needed 6S5P, 1.584 kg, where Samsung 50E 6S3P, 1.377 kg, of the same cycle held). Candidates are screened at
+    one draw and the first that holds is taken: exact for a two-pack cycle (g1's), not guaranteed the lightest closed
+    design among more; a re-pinned pack later raised past an earlier raise goes back to it (`lighter_raise`)."""
     cell_name, series, parallel = raised
     cell = next(c for c in catalog_rows("cells") if c.name == cell_name)
     raised_kg: float = pack_mass_kg(cell, series * parallel)
@@ -139,3 +141,24 @@ def _is_pack_only(cycle: Sequence[ClosureState], packs: dict[str, Battery]) -> b
     count whose kits are ready or not alike."""
     return (all(s.next_built is not None for s in cycle) and len({p.series for p in packs.values()}) == 1
             and len({s.refusal is None for s in cycle}) == 1)
+
+
+
+def _pin_kg(pin: PackPin) -> float:
+    cell_name, series, parallel = pin
+    cell = next(c for c in catalog_rows("cells") if c.name == cell_name)
+    return pack_mass_kg(cell, series * parallel)
+
+
+def with_raise(raises: Mapping[str, PackPin], raised: PackPin) -> dict[str, PackPin]:
+    """The raises a closure has seen, one per cell and series (review of Task 13r, B): a raise replaces its own cell's
+    earlier one, whose strings no longer held, so a pin never goes back to them."""
+    return {**raises, f"{raised[0]} {raised[1]}S": raised}
+
+
+def lighter_raise(raises: Mapping[str, PackPin], raised: PackPin) -> Optional[PackPin]:
+    """The lightest raise seen of another cell or series that is lighter than `raised`, which the pin goes back to
+    instead (it gains strings on its own cell only, so the ratchet stays monotone); None when `raised` is the lightest.
+    Without it, a re-pinned pack that needed a string more could end the closure heavier than the raise it replaced."""
+    others = [pin for pin in raises.values() if pin[:2] != raised[:2] and _pin_kg(pin) < _pin_kg(raised)]
+    return min(others, key=lambda pin: (_pin_kg(pin), pin[0])) if others else None
