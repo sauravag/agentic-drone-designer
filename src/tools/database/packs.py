@@ -178,6 +178,14 @@ def held_pack(pin: PackPin, series: int, draw: PackDraw, assumptions: DesignAssu
     return pack_of(cell, series, max(needed, parallel), assumptions)
 
 
+def one_string_fewer(pack: Battery, assumptions: DesignAssumptions) -> Optional[Battery]:
+    """The same cell and series with one parallel string fewer; None for a single string (`pack_loop`, Task 13r)."""
+    if pack.cell_name is None or pack.series is None or pack.parallel is None or pack.parallel <= 1:
+        return None
+    cell = next(c for c in catalog_rows("cells") if c.name == pack.cell_name)
+    return pack_of(cell, pack.series, pack.parallel - 1, assumptions)
+
+
 PACK_TIE_KG: Final[float] = 1e-6  # packs this close in mass are a tie (`lightest_pack`)
 PACK_TIE_BASIS: Final[str] = (
     "Task 13p ruling: packs within PACK_TIE_KG (1 mg, far below the 0.1 g a datasheet mass is given to) of the lightest "

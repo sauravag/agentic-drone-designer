@@ -39,7 +39,8 @@ from src.tools.sizing.aero_model import (
 from src.tools.electrical.avionics_set import avionics_for_pass, generator_share_w
 from src.tools.electrical.supply_rails import rail_summary, supply_of
 from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_runs, estimated_wiring_kg, wiring_geometry
-from src.tools.database.packs import PackLimitError, PackPin, class_cells, held_pack, lightest_pack, rounded_packs
+from src.tools.database.packs import (PackLimitError, PackPin, class_cells, held_pack, lightest_pack,
+                                      one_string_fewer, rounded_packs)
 from src.tools.gear import GearGeometry, cuts_nose_leg, kit_gear
 from src.tools.gear_drag import sizing_gear_drag_m2
 from src.tools.propulsion.match_types import (MatchContext, NeitherPowertrainMatchError,
@@ -605,7 +606,8 @@ def _size_on(req: OperationalRequirements, airframe: Airframe, propulsion: Propu
         result: PackSizing[_Evaluation] = size_with_pack(
             lambda pack: _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, match, pack,
                                        built, kit_structure, is_flat, pack_pin),
-            _pick_pack, lambda ev: ev.mtow_out)
+            _pick_pack, lambda ev: ev.mtow_out,
+            (lambda pack: None) if pack_pin is not None else lambda pack: one_string_fewer(pack, assumptions))
         return replace(result.evaluation, pack_passes=result.passes, pack_notes=result.notes)
 
     seed: PropulsionEfficiencies = seed_efficiencies(layout_spec(req.airframe_layout),

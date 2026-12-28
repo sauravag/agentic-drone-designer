@@ -9,6 +9,11 @@ between packs (A -> B -> A) takes the heaviest pack of the cycle (the `propulsio
 its evaluation, and re-picks at that evaluation's MTOW: a pick heavier than the chosen pack is a readable failure. The
 payload is booked once before sizing starts (ruling K1), so within one loop the state is the pack.
 
+A design near a whole-string step can have two fixed points: g1 on the Samsung 50E bus (Task 13r) is one at 6S4P
+(4.556 kg) and one at 6S3P (3.917 kg), and the pack-free start reaches the heavier. So from a fixed point the loop
+tries one string fewer (`fewer`): when the pick repeats that pack it is a fixed point too, and the lighter one is kept,
+down to the first that does not hold.
+
 Like `propulsion_loop`, this module never imports mission_solver: the solver hands in callables.
 """
 
@@ -70,18 +75,37 @@ def _cycle_choice(found: Battery, history: tuple[Battery, ...], evaluations: dic
     return heaviest, evaluation, note
 
 
+def _no_fewer(_pack: Battery) -> Optional[Battery]:
+    return None
+
+
+def _lighter_fixed_point(found: PackSizing[E], size_fixed: Callable[[Optional[Battery]], E],
+                         pick: Callable[[E], Battery], fewer: Callable[[Battery], Optional[Battery]]) -> PackSizing[E]:
+    """From a fixed point, each pack one string down that the pick repeats at its own sizing (module docstring)."""
+    while (trial := fewer(found.pack)) is not None:
+        evaluation: E = size_fixed(trial)
+        if pick(evaluation).name != trial.name:
+            break
+        logger.info("Pack %s is a lighter fixed point than %s", _describe(trial), _describe(found.pack))
+        found = PackSizing(evaluation, trial, found.passes + 1, found.notes)
+    return found
+
+
 def size_with_pack(size_fixed: Callable[[Optional[Battery]], E], pick: Callable[[E], Battery],
-                   mtow_of: Callable[[E], float]) -> PackSizing[E]:
+                   mtow_of: Callable[[E], float],
+                   fewer: Callable[[Battery], Optional[Battery]] = _no_fewer) -> PackSizing[E]:
     """Size with the continuous battery estimate, then pick the pack and re-size with it fixed until the pick repeats
-    the pack the evaluation was sized with. SizingDivergenceError (naming the packs tried) when no pack settles within
-    MAX_PACK_PASSES sizings with a pack. `mtow_of` names each pass in the log."""
+    the pack the evaluation was sized with; then the lighter fixed points one string down (`fewer`: the pack with one
+    string fewer, None at the last; module docstring). SizingDivergenceError (naming the packs tried) when no pack
+    settles within MAX_PACK_PASSES sizings with a pack. `mtow_of` names each pass in the log."""
     evaluation: E = size_fixed(None)
     history: tuple[Battery, ...] = ()
     evaluations: dict[str, E] = {}
     for _ in range(MAX_PACK_PASSES + 1):
         pack: Battery = pick(evaluation)
         if history and pack.name == history[-1].name:
-            return PackSizing(evaluation, history[-1], len(history), ())
+            return _lighter_fixed_point(PackSizing(evaluation, history[-1], len(history), ()), size_fixed, pick,
+                                        fewer)
         if pack.name in evaluations:
             chosen, chosen_evaluation, note = _cycle_choice(pack, history, evaluations, pick)
             return PackSizing(chosen_evaluation, chosen, len(history), (note,))

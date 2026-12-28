@@ -273,8 +273,52 @@ def test_a_matched_pass_does_not_depend_on_the_previous_pass(monkeypatch: pytest
 
 
 def test_pack_loop_has_no_warm_start_argument():
+    # Task 13r: `fewer` (one string fewer, for the lighter fixed point) is not a start: the loop still starts pack-free
     import inspect  # noqa: PLC0415
-    assert list(inspect.signature(size_with_pack).parameters) == ["size_fixed", "pick", "mtow_of"]
+    assert list(inspect.signature(size_with_pack).parameters) == ["size_fixed", "pick", "mtow_of", "fewer"]
+
+
+# ------------------------------------------------------------------ Task 13r: the lighter fixed point
+
+
+LIGHT_FIXED_POINT_KG: Final[float] = 10.8  # the fake pick: three strings hold the draw up to this take-off mass
+
+
+def _string_boundary_pick(evaluation: _FakeEvaluation) -> Battery:
+    """Three strings up to LIGHT_FIXED_POINT_KG, four above: with MTOW = 10 kg + the pack, both 3P (10.75 kg) and 4P
+    (11.0 kg) are fixed points."""
+    return _fake_pack(3 if evaluation.mtow_kg <= LIGHT_FIXED_POINT_KG else 4)
+
+
+def _heavy_start_size(pack: Optional[Battery]) -> _FakeEvaluation:
+    """The pack-free start books a heavier estimate (12 kg), so the loop reaches 4P first; with a pack, MTOW = 10 kg +
+    the pack."""
+    return _FakeEvaluation(pack, 12.0 if pack is None else FAKE_BASE_MTOW_KG + pack.mass_kg)
+
+
+def _one_fewer(pack: Battery) -> Optional[Battery]:
+    return _fake_pack(pack.parallel - 1) if pack.parallel > 1 else None
+
+
+def test_the_pack_loop_takes_the_lighter_fixed_point_one_string_down():
+    # Arrange: 4P (11.0 kg) is reached from the heavy start, and 3P (10.75 kg) is a fixed point too (g1 on the Samsung
+    # 50E bus, Task 13r: 6S4P at 4.556 kg, 6S3P at 3.917 kg)
+    # Act
+    result = size_with_pack(_heavy_start_size, _string_boundary_pick, mtow_of, _one_fewer)
+    # Assert
+    assert result.pack.parallel == 3 and result.evaluation.mtow_kg == pytest.approx(10.75)
+    assert result.evaluation.pack == result.pack
+
+
+def test_the_pack_loop_keeps_its_pack_when_one_string_fewer_does_not_hold():
+    # Arrange: 2P sizes to 10.5 kg, where the pick wants 3P: not a fixed point. From a 3P start the loop keeps 3P.
+    size = _CountingSize(lambda pack: _FakeEvaluation(pack, 10.5 if pack is None else
+                                                        FAKE_BASE_MTOW_KG + pack.mass_kg))
+    # Act
+    result = size_with_pack(size, _string_boundary_pick, mtow_of, _one_fewer)
+    # Assert: the pack-free start, 3P, and the 2P trial
+    assert result.pack.parallel == 3 and result.evaluation.pack.parallel == 3
+    assert size.calls == 3
 
 
 # ------------------------------------------------------------------ ruling K-10: the self-consistent cycle member
