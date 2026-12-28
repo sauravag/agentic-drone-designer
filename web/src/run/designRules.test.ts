@@ -43,11 +43,11 @@ test("the first invalid field is the sheet's, in the order shown, before any ass
   const first = shown[0]!;
   const last = shown[shown.length - 1]!;
   const sheet = new Map([[last, "bad"], [first, "bad"]]);
-  const assumptions = new Map([["liion_max_c_rate", "bad"]]);
+  const assumptions = new Map([["liion_power_cell_max_c_rate", "bad"]]);
 
   // Act / Assert
   expect(firstInvalidFieldId(MODEL, sheet, GROUPS, assumptions)).toBe(`field-${first}`);
-  expect(firstInvalidFieldId(MODEL, NONE, GROUPS, assumptions)).toBe("assumption-liion_max_c_rate");
+  expect(firstInvalidFieldId(MODEL, NONE, GROUPS, assumptions)).toBe("assumption-liion_power_cell_max_c_rate");
   expect(firstInvalidFieldId(MODEL, NONE, GROUPS, NONE)).toBeNull();
 });
 
@@ -59,8 +59,8 @@ test("assumptions are searched in the order shown", () => {
 
 test("a kit setting comes last: after the sheet and the assumptions, in the order shown", () => {
   const kit = new Map([["kerf_m", "bad"], ["tubes.3.1", "bad"], ["safety_factor", "bad"]]);
-  const assumptions = new Map([["liion_max_c_rate", "bad"]]);
-  expect(firstInvalidFieldId(MODEL, NONE, GROUPS, assumptions, kit)).toBe("assumption-liion_max_c_rate");
+  const assumptions = new Map([["liion_power_cell_max_c_rate", "bad"]]);
+  expect(firstInvalidFieldId(MODEL, NONE, GROUPS, assumptions, kit)).toBe("assumption-liion_power_cell_max_c_rate");
   expect(firstInvalidFieldId(MODEL, NONE, GROUPS, NONE, kit)).toBe("kit-kerf_m");
   expect(firstInvalidFieldId(MODEL, NONE, GROUPS, NONE, new Map([["tubes.3.1", "bad"]]))).toBe("kit-tubes.3.1");
   expect(firstInvalidFieldId(MODEL, NONE, GROUPS, NONE, NONE)).toBeNull();

@@ -9,7 +9,7 @@ ASSUMPTION_GROUPS: Final[dict[str, tuple[tuple[str, str], ...]]] = {
         ("liion_power_cell_max_c_rate", "Li-ion power-cell max discharge (C)"),
         ("battery_reserve_fraction", "Battery reserve (fraction)"),
         ("allow_tentative_or_unconfirmed_cells",
-         "Allow cells with a tentative datasheet or unconfirmed availability (0 = no, 1 = yes)"),
+         "Allow cells with a tentative datasheet or unconfirmed availability: 0 no, 1 yes"),
     ),
     "Battery (LiPo and other packs)": (
         ("lipo_pack_max_c_rate", "LiPo max discharge (C)"),

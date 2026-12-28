@@ -23,7 +23,7 @@ const KIT_FORM = SCHEMA.fabrication.form!;
 const REASON = "Can be changed only in a new design.";
 const SPEED = "Cruise speed (m/s)";
 const HAND_STALL = "Max stall speed for a hand launch (m/s)";
-const C_RATE = "Li-ion max discharge rate (C)";
+const C_RATE = "Li-ion power-cell max discharge (C)";
 const BED = "Bed width (mm)";
 
 interface HarnessProps {
@@ -210,7 +210,7 @@ describe("the marks", () => {
   });
 
   test("assumptions and kit settings say what they were, and go back to the run's, not the defaults", async () => {
-    const { enter, state, user } = renderRerun(draftWith({}, { liion_max_c_rate: 5, battery_reserve_fraction: 0.3 }));
+    const { enter, state, user } = renderRerun(draftWith({}, { liion_power_cell_max_c_rate: 5, battery_reserve_fraction: 0.3 }));
     expect(markOf(C_RATE)).toBe("as in the run");
     await enter(C_RATE, "4");
     await enter("Battery reserve (fraction)", "0.25");
@@ -218,7 +218,7 @@ describe("the marks", () => {
     expect(markOf("Battery reserve (fraction)")).toBe("changed, was 0.3");
     expect(screen.getByText("Design assumptions · 2 changed")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Back to the run's values" }));
-    expect(state().assumptions.liion_max_c_rate).toBe(5);
+    expect(state().assumptions.liion_power_cell_max_c_rate).toBe(5);
     expect(markOf(C_RATE)).toBe("as in the run");
 
     await enter(BED, "500");

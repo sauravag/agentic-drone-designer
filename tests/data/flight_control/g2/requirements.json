@@ -23,5 +23,7 @@
   "hand_launch_max_stall_speed_ms": null,
   "flight_controller": "cube_orange_plus",
   "companion_computer": false,
-  "payload_model": "custom"
+  "payload_model": "custom",
+  "payload_sensor_type": null,
+  "battery_chemistry": null
 }

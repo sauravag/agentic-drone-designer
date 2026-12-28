@@ -390,7 +390,7 @@ def test_wiring_refuses_only_on_the_settled_set(g1: SizingOutput) -> None:
 
 def test_the_li_ion_option_closes_with_a_current_note_on_the_settled_set() -> None:
     from tests.reference_designs import REQ_FAILED
-    sizing = size_aircraft(REQ_FAILED, None, DesignAssumptions(liion_specific_energy_wh_kg=500.0))
+    sizing = size_aircraft(REQ_FAILED, None, DesignAssumptions(liion_power_cell_max_c_rate=5.0, allow_tentative_or_unconfirmed_cells=1.0))
     assert sizing.avionics_set is not None and sizing.propulsion_type == "electric"
     module = sizing.avionics_set.power_module
     # Task 5 (T5-1): with the routed run set in sizing (bundle-derated, peak-checked high-current leads) the settled

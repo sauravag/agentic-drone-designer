@@ -73,7 +73,7 @@ def _option(lever: str, change: dict[str, object], closes: bool = True) -> dict[
 
 
 FIRST_CHANGE = {"label": "Li-ion", "requirements": {}, "knobs": {},
-                "assumptions": {"liion_specific_energy_wh_kg": 350.0}}
+                "assumptions": {"liion_power_cell_max_c_rate": 5.0}}
 SECOND_CHANGE = {"label": "hybrid", "requirements": {"propulsion_type": "series_hybrid"}, "knobs": {},
                  "assumptions": {"fuel_reserve_fraction": 0.15}}
 THIRD_CHANGE = {"label": "endurance", "requirements": {"endurance_hours": 3.0}, "knobs": {}, "assumptions": {}}

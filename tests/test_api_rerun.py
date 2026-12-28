@@ -213,7 +213,7 @@ def test_a_run_without_kit_settings_says_so(rerun_client):  # Review Focus 2
     assert edited["rows"]["rows"] == [["Bed width (mm)", "600 (default, not recorded)", "500"]]
 
 
-@pytest.mark.parametrize("content", [None, "{ damaged", '{"liion_specific_energy_wh_kg": -1}'])
+@pytest.mark.parametrize("content", [None, "{ damaged", '{"liion_power_cell_max_c_rate": -1}'])
 def test_a_run_without_assumptions_says_so(rerun_client, content):
     """A 250 Wh/kg design must not be re-run at the default 200 without a word."""
     client, run_id = rerun_client

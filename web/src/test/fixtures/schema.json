@@ -178,6 +178,28 @@
         "label": "series hybrid"
       }
     ],
+    "battery_chemistry": [
+      {
+        "value": "auto",
+        "label": "auto"
+      },
+      {
+        "value": "li_ion",
+        "label": "Li-ion cells"
+      },
+      {
+        "value": "lipo",
+        "label": "LiPo"
+      },
+      {
+        "value": "lipo_hv",
+        "label": "high-voltage LiPo"
+      },
+      {
+        "value": "semi_solid",
+        "label": "semi-solid-state"
+      }
+    ],
     "group_constraint": [
       {
         "value": "auto",
@@ -609,6 +631,7 @@
     "mission_name": "Mission name",
     "group_constraint": "Size class (US DoD group)",
     "propulsion_type": "Propulsion",
+    "battery_chemistry": "Battery chemistry",
     "airframe_topology": "Airframe",
     "airframe_layout": "Airframe layout",
     "payload_model": "Payload",
@@ -659,7 +682,8 @@
     "flight_controller": "cube_orange_plus",
     "companion_computer": false,
     "payload_model": "NextVision Raptor",
-    "payload_sensor_type": "unstated"
+    "payload_sensor_type": "unstated",
+    "battery_chemistry": "auto"
   },
   "layout": [
     {
@@ -703,6 +727,7 @@
         "airframe_layout",
         "launch_method",
         "propulsion_type",
+        "battery_chemistry",
         "group_constraint",
         "runway_available",
         "wing_material",
@@ -722,49 +747,49 @@
   "assumptions": {
     "groups": [
       {
-        "title": "Battery (electric, Li-ion)",
-        "help": "Used for battery-electric designs (the sizing code sizes the electric pack as Li-ion).",
+        "title": "Battery (Li-ion cells)",
+        "help": "Each pack is built from a named cell: its energy, mass and size are the maker's. A cell gives the lower of its maker's continuous current and this ceiling. The reserve is kept from the energy the pack delivers under load. By default only cells with a final datasheet that a small builder can buy are chosen; 1 in the last box admits the others, and the report names them.",
         "fields": [
           {
-            "key": "liion_specific_energy_wh_kg",
-            "label": "Li-ion specific energy (Wh/kg)",
-            "default": 200.0
+            "key": "liion_energy_cell_max_c_rate",
+            "label": "Li-ion energy-cell max discharge (C)",
+            "default": 2.0
           },
           {
-            "key": "liion_energy_density_wh_l",
-            "label": "Li-ion energy density (Wh/L)",
-            "default": 250.0
-          },
-          {
-            "key": "liion_max_c_rate",
-            "label": "Li-ion max discharge rate (C)",
-            "default": 3.0
+            "key": "liion_power_cell_max_c_rate",
+            "label": "Li-ion power-cell max discharge (C)",
+            "default": 4.0
           },
           {
             "key": "battery_reserve_fraction",
             "label": "Battery reserve (fraction)",
             "default": 0.2
+          },
+          {
+            "key": "allow_tentative_or_unconfirmed_cells",
+            "label": "Allow cells with a tentative datasheet or unconfirmed availability: 0 no, 1 yes",
+            "default": 0.0
           }
         ]
       },
       {
-        "title": "Hybrid buffer pack (LiPo)",
-        "help": "Used for the hybrid's buffer pack (the sizing code sizes it as LiPo).",
+        "title": "Battery (LiPo and other packs)",
+        "help": "LiPo, high-voltage LiPo and semi-solid-state rows are named packs. A pack gives the lower of its maker's stated current and this ceiling. High-voltage LiPo and semi-solid-state are used only when the requirements ask for them.",
         "fields": [
           {
-            "key": "lipo_specific_energy_wh_kg",
-            "label": "LiPo specific energy (Wh/kg)",
-            "default": 155.0
-          },
-          {
-            "key": "lipo_energy_density_wh_l",
-            "label": "LiPo energy density (Wh/L)",
-            "default": 280.0
-          },
-          {
-            "key": "lipo_max_c_rate",
-            "label": "LiPo max discharge rate (C)",
+            "key": "lipo_pack_max_c_rate",
+            "label": "LiPo max discharge (C)",
             "default": 25.0
+          },
+          {
+            "key": "lipo_hv_max_c_rate",
+            "label": "High-voltage LiPo max discharge (C)",
+            "default": 2.73
+          },
+          {
+            "key": "semi_solid_max_c_rate",
+            "label": "Semi-solid-state max discharge (C)",
+            "default": 2.0
           }
         ]
       },
@@ -841,57 +866,57 @@
     "json_schema": {
       "additionalProperties": false,
       "properties": {
-        "liion_specific_energy_wh_kg": {
-          "default": 200.0,
-          "description": "Li-ion pack specific energy (Wh/kg).",
-          "maximum": 500.0,
-          "minimum": 100.0,
-          "title": "Liion Specific Energy Wh Kg",
+        "liion_energy_cell_max_c_rate": {
+          "default": 2.0,
+          "description": "Li-ion energy-cell continuous discharge ceiling (C, 1/h).",
+          "maximum": 2.0,
+          "minimum": 0.5,
+          "title": "Liion Energy Cell Max C Rate",
           "type": "number"
         },
-        "liion_energy_density_wh_l": {
-          "default": 250.0,
-          "description": "Li-ion pack energy density (Wh/L).",
-          "maximum": 1000.0,
-          "minimum": 100.0,
-          "title": "Liion Energy Density Wh L",
+        "liion_power_cell_max_c_rate": {
+          "default": 4.0,
+          "description": "Li-ion power-cell continuous discharge ceiling (C, 1/h).",
+          "maximum": 5.0,
+          "minimum": 0.5,
+          "title": "Liion Power Cell Max C Rate",
           "type": "number"
         },
-        "liion_max_c_rate": {
-          "default": 3.0,
-          "description": "Li-ion max continuous discharge rate (C, 1/h).",
-          "maximum": 30.0,
-          "minimum": 1.0,
-          "title": "Liion Max C Rate",
-          "type": "number"
-        },
-        "lipo_specific_energy_wh_kg": {
-          "default": 155.0,
-          "description": "LiPo pack specific energy (Wh/kg).",
-          "maximum": 300.0,
-          "minimum": 80.0,
-          "title": "Lipo Specific Energy Wh Kg",
-          "type": "number"
-        },
-        "lipo_energy_density_wh_l": {
-          "default": 280.0,
-          "description": "LiPo pack energy density (Wh/L).",
-          "maximum": 800.0,
-          "minimum": 100.0,
-          "title": "Lipo Energy Density Wh L",
-          "type": "number"
-        },
-        "lipo_max_c_rate": {
+        "lipo_pack_max_c_rate": {
           "default": 25.0,
-          "description": "LiPo max continuous discharge rate (C, 1/h).",
+          "description": "LiPo continuous discharge ceiling (C, 1/h).",
           "maximum": 100.0,
-          "minimum": 5.0,
-          "title": "Lipo Max C Rate",
+          "minimum": 0.5,
+          "title": "Lipo Pack Max C Rate",
+          "type": "number"
+        },
+        "lipo_hv_max_c_rate": {
+          "default": 2.73,
+          "description": "High-voltage LiPo continuous discharge ceiling (C, 1/h).",
+          "maximum": 100.0,
+          "minimum": 0.5,
+          "title": "Lipo Hv Max C Rate",
+          "type": "number"
+        },
+        "semi_solid_max_c_rate": {
+          "default": 2.0,
+          "description": "Semi-solid-state continuous discharge ceiling (C, 1/h).",
+          "maximum": 100.0,
+          "minimum": 0.5,
+          "title": "Semi Solid Max C Rate",
+          "type": "number"
+        },
+        "allow_tentative_or_unconfirmed_cells": {
+          "default": 0.0,
+          "description": "Allow cells with a tentative datasheet or unconfirmed availability (0 = no, 1 = yes).",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Allow Tentative Or Unconfirmed Cells",
           "type": "number"
         },
         "battery_reserve_fraction": {
           "default": 0.2,
-          "description": "Unusable battery energy kept in reserve (fraction of capacity).",
+          "description": "Battery energy kept in reserve (fraction of the energy the pack delivers under load).",
           "maximum": 0.4,
           "minimum": 0.1,
           "title": "Battery Reserve Fraction",

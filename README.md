@@ -186,7 +186,8 @@ technology constants the sizing uses. The defaults reproduce the reference resul
 
 | Group | Values (default) |
 |---|---|
-| Battery current ceilings | Li-ion energy cells 2 C, Li-ion power cells 4 C; LiPo under 16 Ah 25 C, 16 Ah and over 3.64 C; high-voltage LiPo 2.73 C; semi-solid-state 2 C |
+| Battery current ceilings | Li-ion energy cells 2 C, Li-ion power cells 4 C; LiPo 25 C; high-voltage LiPo 2.73 C; semi-solid-state 2 C |
+| Battery cells | allow cells with a tentative datasheet or unconfirmed availability: 0 (no) |
 | Reserves | battery reserve 0.20 (of the energy the pack delivers), fuel reserve (hybrid) 0.10 |
 | Hybrid engine | BSFC (fuel used per unit of energy) 0.50 kg/kWh |
 | Propeller installation | pusher installation factor 0.95 (pusher layouts only) |
@@ -197,10 +198,15 @@ them in a `--spec` file's `"assumptions"` object. Each value has validated bound
 floor: it may raise it to pass the reserve gate, but never lowers it.
 
 **Batteries.** Every pack is built from a named cell whose figures were read from its maker's datasheet (Molicel,
-Samsung, Tenpower, Amprius), or from the per-cell share of a named maker's pack (Tattu, Gens Ace) where no cell sheet
-was found. Each row in the catalogue carries its source, the document's revision and date, and a flag when the sheet
-is a draft or tentative. A pack weighs its cells' datasheet mass plus 15 % (6 cells or fewer), 10 % (7 to 35) or 7 %
-(36 or more): what 17 commercial drone packs weigh over their bare cells. Its box is its cells' own. The energy a
+Samsung, LG, EVE, Ampace, Tenpower, Amprius), or from the per-cell share of a named maker's pack (Tattu, Gens Ace) where
+no cell sheet was found. Each row in the catalogue carries its source, the document's revision and date, a flag when
+the sheet is a draft or tentative, and whether a small builder can buy it (with the seller that lists it). The
+automatic choice takes only cells with a final datasheet that can be bought; the assumption "allow cells with a
+tentative datasheet or unconfirmed availability" admits the others, and the report then names them. A pack of round
+cells weighs their datasheet mass plus 15 % (6 cells or fewer), 10 % (7 to 35) or 7 % (36 or more): what 13 commercial
+drone packs weigh over their bare cells; a pouch pack 14 %. Its box is its cells' own plus 9 % (round cells, for the
+1 mm the cell maker asks between them) or 6 % (pouches), and never shorter than a cell. Silicon-anode cells (Amprius)
+borrow the rate, cut-off and cold rules of ordinary cells, and the report says so. The energy a
 pack gives is less than its label: a Li-ion cell delivers 87 to 96 % of its rated energy depending on its class and
 how hard it is drawn, and 97 % of that to a 3.0 V cut-off; the 20 % reserve is kept from what it delivers. A cell
 gives the lower of its maker's continuous current (without a temperature cut-off where the sheet gives one) and the

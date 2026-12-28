@@ -45,7 +45,7 @@ def _endurance(h: float) -> ProposedChange:
 
 
 def _c_rate(c: float) -> ProposedChange:
-    return _change("Higher C-rate", liion_max_c_rate=c)
+    return _change("Higher C-rate", liion_power_cell_max_c_rate=c)
 
 
 def _knob(**kw: float) -> ProposedChange:
@@ -197,7 +197,7 @@ def test_the_briefing_trims_history_and_lists_only_allowed_fields(db: Path) -> N
     briefing = json.loads(llm.calls[0][1])
     assert [m["text"] for m in briefing["history"]] == [f"msg {i}" for i in range(20 - HISTORY_BUDGET, 20)]
     assert set(briefing["allowed_fields"]) == {"requirements", "assumptions"}
-    assert briefing["allowed_fields"]["assumptions"]["liion_max_c_rate"] == {"minimum": 1.0, "maximum": 30.0}
+    assert briefing["allowed_fields"]["assumptions"]["liion_power_cell_max_c_rate"] == {"minimum": 0.5, "maximum": 5.0}
     assert briefing["allowed_fields"]["requirements"]["endurance_hours"] == {"exclusiveMinimum": 0.1, "maximum": 48.0}
     llm_knobs = ScriptedLLM(designer_turns=[_final("ok")])
     answer(llm_knobs, _ctx(db, allow_knobs=True), (), "q")

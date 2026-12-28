@@ -119,7 +119,7 @@ class _SitlReached(Exception):
 
 
 def test_run_design_threads_custom_assumptions(tmp_path: Path, db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    custom = DesignAssumptions(liion_max_c_rate=6.0)
+    custom = DesignAssumptions(liion_power_cell_max_c_rate=3.0)
     seen: dict[str, DesignAssumptions] = {}
     real_size, real_bom = closure.size_aircraft, closure.select_bom  # Task 14: the pipeline sizes via the closure
     _, _, _, saved_aero, saved_cad = load_design("g1")

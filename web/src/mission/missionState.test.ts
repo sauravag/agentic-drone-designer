@@ -26,7 +26,7 @@ test("starts from the schema defaults with every origin default", () => {
   expect(s.values).toEqual(SCHEMA.defaults);
   expect(new Set(Object.values(s.origins))).toEqual(new Set(["default"]));
   expect(Object.keys(s.assumptions)).toHaveLength(16);
-  expect(s.assumptions.liion_specific_energy_wh_kg).toBe(200);
+  expect(s.assumptions.liion_energy_cell_max_c_rate).toBe(2);
   expect(s.thread).toEqual([]);
 });
 
@@ -142,10 +142,10 @@ test("thread entries and parses get distinct ids", () => {
 });
 
 test("assumptions can be set and reset without posting a note", () => {
-  const set = run({ type: "setAssumption", key: "liion_max_c_rate", value: 4 });
-  expect(set.assumptions.liion_max_c_rate).toBe(4);
+  const set = run({ type: "setAssumption", key: "liion_power_cell_max_c_rate", value: 3 });
+  expect(set.assumptions.liion_power_cell_max_c_rate).toBe(3);
   expect(set.thread).toEqual([]);
-  expect(run({ type: "setAssumption", key: "liion_max_c_rate", value: null }).assumptions.liion_max_c_rate).toBeNull();
+  expect(run({ type: "setAssumption", key: "liion_power_cell_max_c_rate", value: null }).assumptions.liion_power_cell_max_c_rate).toBeNull();
   expect(missionReducer(set, { type: "resetAssumptions" }).assumptions).toEqual(set.assumptionDefaults);
 });
 
@@ -156,7 +156,7 @@ test("an unknown assumption key is ignored", () => {
 
 test("New design clears the thread, the notes and the assumptions", () => {
   const s = run(parsed({ endurance_hours: 6 }, { notes: ["n"] }), { type: "edit", changes: { cruise_speed_ms: 22 } },
-    { type: "setAssumption", key: "liion_max_c_rate", value: 4 }, { type: "newDesign" });
+    { type: "setAssumption", key: "liion_power_cell_max_c_rate", value: 3 }, { type: "newDesign" });
   const fresh = initMission(SCHEMA);
   expect(s.values).toEqual(fresh.values);
   expect(s.origins).toEqual(fresh.origins);
@@ -174,7 +174,7 @@ test("the reducer never mutates its input", () => {
     { type: "edit", changes: { endurance_hours: 7 } },
     { type: "applyReference", reference: REFERENCES[0]! },
     { type: "applyDefaults" },
-    { type: "setAssumption", key: "liion_max_c_rate", value: 4 },
+    { type: "setAssumption", key: "liion_power_cell_max_c_rate", value: 3 },
     { type: "resetAssumptions" },
     { type: "agentMessage", text: "y" },
     { type: "error", message: "e", details: ["d"] },

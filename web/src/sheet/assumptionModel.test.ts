@@ -10,9 +10,9 @@ const field = (overrides: Partial<AssumptionField>): AssumptionField => ({
 
 test("bounds come from the model's JSON schema", () => {
   const first = buildAssumptionGroups(SCHEMA)[0]!.fields[0]!;
-  expect(first).toMatchObject({ key: "liion_specific_energy_wh_kg", min: 100, max: 500 });
-  expect(assumptionError(first, 50)).toBe("Enter a value from 100 to 500.");
-  expect(assumptionError(first, 200)).toBeNull();
+  expect(first).toMatchObject({ key: "liion_energy_cell_max_c_rate", min: 0.5, max: 2 });
+  expect(assumptionError(first, 50)).toBe("Enter a value from 0.5 to 2.");
+  expect(assumptionError(first, 1.5)).toBeNull();
 });
 
 test("an exclusive bound says above, not from", () => {
@@ -27,10 +27,10 @@ test("exclusive keywords in the schema set the flags", () => {
     ...SCHEMA,
     assumptions: { ...SCHEMA.assumptions, json_schema: { properties: {
       ...SCHEMA.assumptions.json_schema.properties,
-      liion_max_c_rate: { exclusiveMinimum: 0, exclusiveMaximum: 9 },
+      liion_power_cell_max_c_rate: { exclusiveMinimum: 0, exclusiveMaximum: 9 },
     } } },
   };
-  const f = buildAssumptionGroups(schema)[0]!.fields[2]!;
+  const f = buildAssumptionGroups(schema)[0]!.fields[1]!;
   expect(f).toMatchObject({ min: 0, max: 9, minExclusive: true, maxExclusive: true });
 });
 
@@ -43,9 +43,9 @@ test("a blank value asks for a number, and one-sided bounds read naturally", () 
 test("errors are collected by key for every invalid value", () => {
   const groups = buildAssumptionGroups(SCHEMA);
   const defaults = Object.fromEntries(SCHEMA.assumptions.groups.flatMap((g) => g.fields.map((f) => [f.key, f.default])));
-  const values = { ...defaults, liion_specific_energy_wh_kg: 50, battery_reserve_fraction: null };
+  const values = { ...defaults, liion_energy_cell_max_c_rate: 50, battery_reserve_fraction: null };
   const errors = assumptionErrors(groups, values);
-  expect([...errors.keys()]).toEqual(["liion_specific_energy_wh_kg", "battery_reserve_fraction"]);
+  expect([...errors.keys()]).toEqual(["liion_energy_cell_max_c_rate", "battery_reserve_fraction"]);
 });
 
 test("the bound wording is the sheet's own builders", () => {

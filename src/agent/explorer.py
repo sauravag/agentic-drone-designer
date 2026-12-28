@@ -48,7 +48,7 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 #   on the idle host and 59.0 s in Docker, where 55 s cut a lever. L-21: the K-22 >= 1.3x rule is held against the
 #   worst environment measured (Docker), so CLOSURE_BUDGET_S goes 55 -> 77 s (1.31x Docker, 1.42x host).
 # - g1's improvement ranking: 6.6 s. The EPP reference's (g1_epp_hand) ranking: 13.0-13.1 s with no budget; at 10 s it
-#   was cut at 10.3 s (`liion_max_c_rate` not evaluated), so IMPROVEMENT_BUDGET_S goes 10 -> 18 s (1.37x the EPP
+#   was cut at 10.3 s (`liion_max_c_rate`, now `liion_power_cell_max_c_rate`, not evaluated), so IMPROVEMENT_BUDGET_S goes 10 -> 18 s (1.37x the EPP
 #   ranking).
 # Worst-case wall times (final review M9), every kit closure outside or in flight past the budget:
 # - closure explorer, built-up kit: the confirm (<= 54 s cold) + 77 s + one kit closure in flight (<= 54 s): ~3.1 min;

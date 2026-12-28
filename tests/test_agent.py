@@ -584,15 +584,15 @@ def test_cli_validates_iterations_and_rejects_prompt_plus_spec(tmp_path: Path) -
 
 # ------------------------------------------------------------ design assumptions ---
 def test_run_uses_and_saves_the_designer_assumptions(tmp_path: Path, db: Path) -> None:
-    a = DesignAssumptions(liion_specific_energy_wh_kg=260)
+    a = DesignAssumptions(liion_power_cell_max_c_rate=5.0)
     state = run_agent(_ctx(tmp_path, db, None), requirements=G1_ELECTRIC_FW, design_assumptions=a)
     out = Path(state["out_dir"])
     assert DesignAssumptions.model_validate_json((out / "assumptions.json").read_text()) == a
-    assert state["sizing_results"].mtow_kg < size_aircraft(G1_ELECTRIC_FW).mtow_kg
+    assert state["sizing_results"].mtow_kg <= size_aircraft(G1_ELECTRIC_FW).mtow_kg  # a higher ceiling: never heavier
     text = (out / "design_report.md").read_text()
-    assert "## Design assumptions" in text and "catalog battery packs are notional" in text
+    assert "## Design assumptions" in text and "## Battery" in text
     assert json.loads((out / "run_summary.json").read_text())["non_default_assumptions"] == {
-        "liion_specific_energy_wh_kg": [200.0, 260.0]}
+        "liion_power_cell_max_c_rate": [4.0, 5.0]}
 
 
 def test_default_assumptions_report_no_notional_battery_note(tmp_path: Path, db: Path) -> None:
@@ -618,10 +618,10 @@ def test_critic_may_still_raise_the_reserve_above_the_floor() -> None:
 
 def test_cli_spec_accepts_an_assumptions_block(tmp_path: Path, db: Path) -> None:
     spec = tmp_path / "spec.json"
-    spec.write_text(json.dumps({**G1_ELECTRIC_FW.model_dump(mode="json"), "assumptions": {"liion_max_c_rate": 6}}))
+    spec.write_text(json.dumps({**G1_ELECTRIC_FW.model_dump(mode="json"), "assumptions": {"liion_power_cell_max_c_rate": 3}}))
     assert main([f"--spec={spec}", f"--outputs={tmp_path / 'o'}", f"--db={db}", "--no-aero", "--quiet"]) == EXIT_CONVERGED
     (saved,) = (tmp_path / "o").glob("*/assumptions.json")
-    assert json.loads(saved.read_text())["liion_max_c_rate"] == 6
+    assert json.loads(saved.read_text())["liion_power_cell_max_c_rate"] == 3
 
 
 def test_cli_spec_rejects_unknown_assumption_fields(tmp_path: Path, db: Path) -> None:

@@ -34,6 +34,20 @@ for what was opened (a maker's datasheet, a maker's web page, a test, or only a 
   labelled stand-in: the makers say 1 C in text and 3 C in tables).
 - **Cold**: a note on flight time only (part 3 question 4), no temperature input.
 
+## Fix round 1 (review of 2026-12-27)
+
+- Nominal voltage is no longer a reason to leave a cell out: Amprius SA110, SA112, SA117, LG MJ1, LG M58T (its Rev 1.5
+  says it is not the final version: flagged tentative), EVE 50E, Samsung 50E and Ampace JP40 are entered.
+- Each row says whether a small builder can buy it, with the seller (NKON, IMR Batteries, Genstattu, Foxtech's store)
+  and the price and stock read on 2026-12-27. No seller of Amprius cells or of priced Amprius packs was found: they are
+  "unconfirmed". The automatic choice takes only final-sheet, confirmed cells; one assumption admits the rest.
+- Silicon-anode cells carry the graphite cells' rate, cut-off, ceiling and cold rules as labelled stand-ins.
+- Pack overhead for a Li-ion pouch pack: 1.14 (Dan-Tech TN6S2P-SA08). Packing allowance: 1.09 for round cells (Samsung's
+  > 1 mm spacing), 1.06 for pouches (Upgrade Energy GOLD SA08, snippet only).
+- The delivered fractions are applied to rated Ah x nominal voltage, the basis they were measured on; current ceilings
+  use the maker's Ah. A plain LiPo pack keeps its label (Tattu: "any C-rating shown ... refers to the discharge
+  capability of the battery cells only"); one LiPo ceiling, 25C.
+
 ## What could not be verified
 
 - No Battery Mooch test page could be opened; several e-cigarette-forum and GetFPV pages were blocked.

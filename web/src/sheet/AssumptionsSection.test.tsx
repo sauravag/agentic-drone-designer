@@ -29,7 +29,7 @@ test("shows the 16 assumptions in their groups, all at default", () => {
 
 test("one change is counted and Reset to defaults calls onReset", async () => {
   const p = props();
-  render(<AssumptionsSection {...p} values={{ ...p.values, liion_max_c_rate: 4 }} />);
+  render(<AssumptionsSection {...p} values={{ ...p.values, liion_power_cell_max_c_rate: 3 }} />);
   expect(screen.getByText("Design assumptions · 1 changed")).toBeInTheDocument();
   await userEvent.click(screen.getByText("Design assumptions · 1 changed"));
   await userEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
@@ -40,18 +40,18 @@ test("an edit commits the number through onChange", async () => {
   const p = props();
   render(<AssumptionsSection {...p} />);
   await userEvent.click(screen.getByText(/Design assumptions/));
-  const input = screen.getByLabelText("Li-ion max discharge rate (C)");
+  const input = screen.getByLabelText("Li-ion power-cell max discharge (C)");
   await userEvent.clear(input);
-  await userEvent.type(input, "4");
+  await userEvent.type(input, "3");
   await userEvent.tab();
-  expect(p.onChange).toHaveBeenCalledWith("liion_max_c_rate", 4);
+  expect(p.onChange).toHaveBeenCalledWith("liion_power_cell_max_c_rate", 3);
 });
 
 test("an error is the input's description, not a second announcement", async () => {
-  const p = props({ errors: new Map([["liion_max_c_rate", "Enter a value from 1 to 30."]]) });
+  const p = props({ errors: new Map([["liion_power_cell_max_c_rate", "Enter a value from 1 to 30."]]) });
   render(<AssumptionsSection {...p} />);
   await userEvent.click(screen.getByText(/Design assumptions/));
-  const input = screen.getByLabelText("Li-ion max discharge rate (C)");
+  const input = screen.getByLabelText("Li-ion power-cell max discharge (C)");
   expect(input).toHaveAttribute("aria-invalid", "true");
   expect(input).toHaveAccessibleDescription(/Enter a value from 1 to 30\./);
   expect(screen.queryByRole("alert")).toBeNull();
@@ -79,14 +79,14 @@ test("opens itself when an assumption is invalid, so the error is never hidden",
   expect(details.open).toBe(false);
 
   // Act: an assumption becomes invalid.
-  rerender(<AssumptionsSection {...p} errors={new Map([["liion_max_c_rate", "Enter a number."]])} />);
+  rerender(<AssumptionsSection {...p} errors={new Map([["liion_power_cell_max_c_rate", "Enter a number."]])} />);
 
   // Assert
   expect(details.open).toBe(true);
-  expect(screen.getByLabelText("Li-ion max discharge rate (C)")).toBeVisible();
+  expect(screen.getByLabelText("Li-ion power-cell max discharge (C)")).toBeVisible();
 });
 
 test("starts open when an assumption is already invalid", () => {
-  render(<AssumptionsSection {...props({ errors: new Map([["liion_max_c_rate", "Enter a number."]]) })} />);
+  render(<AssumptionsSection {...props({ errors: new Map([["liion_power_cell_max_c_rate", "Enter a number."]]) })} />);
   expect(document.querySelector("details")!.open).toBe(true);
 });

@@ -14,7 +14,7 @@ NonNegativeJ = Annotated[float, Field(ge=0)]
 
 class PackDraw(BaseModel):
     """`segments`: each mission segment's (average electrical power W, energy J) drawn from the pack, in flight order;
-    the delivered-energy factor of each is taken at its own current (`delivered_energy.rated_wh_needed`). `reserve`:
+    the delivered-energy factor of each is taken at its own current (`pack_rules.rated_wh_needed`). `reserve`:
     the share of the energy the pack DELIVERS that is kept unused (the 20 % landing reserve, or a hybrid buffer's SoC
     floor). `peak_power_w`: the installed peak the pack's current ceiling must carry."""
 

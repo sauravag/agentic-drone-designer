@@ -318,14 +318,14 @@ def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_pa
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=SRS_CLOSING_DRAFT))
     at = _llm_app(tmp_path, monkeypatch)
     _quick(at)
-    assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200
-    at.number_input(key="assume_liion_max_c_rate").set_value(6.0)
+    assert at.number_input(key="assume_liion_power_cell_max_c_rate").value == 4.0
+    at.number_input(key="assume_liion_power_cell_max_c_rate").set_value(3.0)
     at.text_area(key="prompt").set_value(SRS_CLOSING_PROMPT)
     at.button(key="submit_prompt").click()
     at.run(timeout=DESCRIPTION_RUN_TIMEOUT_S)
     assert not at.exception
     (saved,) = (tmp_path / "outputs").glob("*/assumptions.json")
-    assert json.loads(saved.read_text())["liion_max_c_rate"] == 6.0
+    assert json.loads(saved.read_text())["liion_power_cell_max_c_rate"] == 3.0
 
 
 def test_reset_restores_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -390,7 +390,7 @@ def _fill_form_widget(at: Any, key: str, value: object) -> None:
 
 
 # The canned two-closing-option view's cards (`_two_closing_options_view`): Li-ion first, the hybrid second.
-LIION_OPTION: Final[str] = "select_option_0"  # Li-ion specific energy
+LIION_OPTION: Final[str] = "select_option_0"  # Li-ion power-cell ceiling
 HYBRID_OPTION: Final[str] = "select_option_1"  # propulsion -> series hybrid (+ fuel reserve)
 # REQ_FAILED's one closing option on the real explorer: since payload placement's final review I1 its Li-ion option no
 # longer closes as built (no kit: sizing flies its parts' pod; tests/test_explorer.py), so the hybrid is the first card.
@@ -444,14 +444,14 @@ def test_failed_design_offers_cards_and_a_linked_rerun(tmp_path: Path, monkeypat
 def test_reopening_a_run_loads_its_own_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
     first = at.session_state[LAST_RUN_KEY].run_id
-    at.number_input(key="assume_liion_specific_energy_wh_kg").set_value(300.0)
+    at.number_input(key="assume_liion_power_cell_max_c_rate").set_value(3.0)
     at.button(key="submit").click()
     at.run()
     at.button(key=f"open_run_{first}").click()
     at.run()
     assert not at.exception
-    assert at.session_state[LAST_RUN_KEY].design_assumptions.liion_specific_energy_wh_kg == 200
-    assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200  # Open loads the run's own
+    assert at.session_state[LAST_RUN_KEY].design_assumptions.liion_power_cell_max_c_rate == 4.0
+    assert at.number_input(key="assume_liion_power_cell_max_c_rate").value == 4.0  # Open loads the run's own
 
 
 def test_open_fills_the_form_and_the_depth_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -700,8 +700,8 @@ def _two_closing_options_view(tmp_path: Path) -> Any:
                 "relative_change": 0.5, "closes": True, "mtow_saved_kg": None, "group_drop": False}
 
     options = (
-        option("liion_specific_energy", {"label": "Li-ion", "requirements": {}, "knobs": {},
-                                         "assumptions": {"liion_specific_energy_wh_kg": 350.0}}),
+        option("liion_power_cell_max_c_rate", {"label": "Li-ion", "requirements": {}, "knobs": {},
+                                         "assumptions": {"liion_power_cell_max_c_rate": 5.0}}),
         option("propulsion", {"label": "hybrid", "requirements": {"propulsion_type": "series_hybrid"}, "knobs": {},
                               "assumptions": {"fuel_reserve_fraction": 0.15}}),
     )
@@ -736,9 +736,9 @@ def test_selecting_another_option_reseeds_the_review_widgets(tmp_path: Path, mon
     at.button(key=LIION_OPTION).click()
     at.run()
     keys = {w.key for w in [*at.number_input, *at.selectbox] if (w.key or "").startswith("review_")}
-    assert keys == {"review_assumptions_liion_specific_energy_wh_kg"}
-    proposed = at.session_state["pending_change"][0].assumptions.liion_specific_energy_wh_kg
-    assert at.number_input(key="review_assumptions_liion_specific_energy_wh_kg").value == proposed
+    assert keys == {"review_assumptions_liion_power_cell_max_c_rate"}
+    proposed = at.session_state["pending_change"][0].assumptions.liion_power_cell_max_c_rate
+    assert at.number_input(key="review_assumptions_liion_power_cell_max_c_rate").value == proposed
     at.button(key="cancel_change").click()
     at.run()
     at.button(key=HYBRID_OPTION).click()
@@ -1407,7 +1407,7 @@ def test_the_edit_button_opens_the_panel_for_the_run_on_screen(tmp_path: Path,
 def test_the_caption_says_edited_after_an_assumption_only_edit(tmp_path: Path,
                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
-    at.number_input(key="assume_liion_specific_energy_wh_kg").set_value(250.0)
+    at.number_input(key="assume_liion_power_cell_max_c_rate").set_value(3.0)
     at.run()
     assert any(c.value == "Edited since run #1" for c in at.caption)
 

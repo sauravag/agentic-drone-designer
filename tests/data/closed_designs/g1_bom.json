@@ -1,42 +1,42 @@
 {
   "cruise_motor": {
-    "id": 2,
-    "name": "Outrunner 2212-1288KV",
+    "id": 19,
+    "name": "Outrunner 2212-966KV",
     "mass_kg": 0.056,
     "max_power_w": 300.0,
     "continuous_power_w": 200.0,
-    "kv": 1288.0,
-    "voltage_v": 12.600000000000001,
+    "kv": 966.0,
+    "voltage_v": 16.8,
     "diameter_m": 0.028,
     "length_m": 0.026,
-    "rm_ohm": 0.043124,
-    "i0_a": 0.540541,
-    "max_current_a": 39.4
+    "rm_ohm": 0.076664,
+    "i0_a": 0.405405,
+    "max_current_a": 29.55
   },
   "cruise_propeller": {
-    "id": 37,
-    "name": "Carbon cruise prop 8x8in",
-    "mass_kg": 0.012,
-    "diameter_m": 0.2032,
-    "pitch_m": 0.2032,
-    "max_power_w": 250.0,
+    "id": 2,
+    "name": "Carbon cruise prop 10x7in",
+    "mass_kg": 0.02,
+    "diameter_m": 0.254,
+    "pitch_m": 0.1778,
+    "max_power_w": 450.0,
     "application": "cruise",
     "is_folding": false
   },
   "battery": {
     "id": null,
-    "name": "Li-ion 18650 high-drain 2.5Ah 3S8P",
-    "mass_kg": 1.081,
+    "name": "Molicel INR-18650-M35A 4S7P",
+    "mass_kg": 1.479,
     "chemistry": "li_ion",
-    "capacity_wh": 216.0,
-    "max_c_rate": 3.0,
-    "voltage_v": 10.8,
-    "length_m": 0.1731,
-    "width_m": 0.0865,
-    "height_m": 0.0577,
-    "cell_name": "Li-ion 18650 high-drain 2.5Ah",
-    "series": 3,
-    "parallel": 8
+    "capacity_wh": 350.0,
+    "max_c_rate": 2.0,
+    "voltage_v": 14.4,
+    "length_m": 0.134,
+    "width_m": 0.0671,
+    "height_m": 0.0766,
+    "cell_name": "Molicel INR-18650-M35A",
+    "series": 4,
+    "parallel": 7
   },
   "payload": {
     "supply_min_v": null,
@@ -55,16 +55,16 @@
   },
   "payload_booked": null,
   "cruise_esc": {
-    "id": 9,
-    "name": "ESC 30A 3S",
-    "mass_kg": 0.0195,
-    "continuous_current_a": 30.0,
-    "burst_current_a": 45.0,
-    "max_voltage_v": 12.6,
+    "id": 17,
+    "name": "ESC 40A 4S",
+    "mass_kg": 0.0268,
+    "continuous_current_a": 40.0,
+    "burst_current_a": 60.0,
+    "max_voltage_v": 16.8,
     "efficiency": 0.95,
-    "length_m": 0.0418,
-    "width_m": 0.0279,
-    "height_m": 0.0139
+    "length_m": 0.0465,
+    "width_m": 0.031,
+    "height_m": 0.0155
   },
   "vtol_motor": null,
   "vtol_propeller": null,
@@ -171,6 +171,5 @@
     "3DR CAN Airspeed DLVR: 0.1 W (estimate \u2014 vendor gives no figure)",
     "Holybro PM06 V2-14S power module: 0 W (estimate \u2014 vendor gives no figure)",
     "TBS Crossfire Nano RX: 0.5 W (estimate \u2014 vendor gives no figure)"
-  ],
-  "total_hardware_mass_kg": 2.001
+  ]
 }

@@ -278,8 +278,8 @@ def test_damaged_options_do_not_make_an_old_run_closure(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("content, recorded", [
-    ({}, True), ({"liion_specific_energy_wh_kg": 250.0}, True), (None, False), ("{ damaged", False), ([], False),
-    ({"liion_specific_energy_wh_kg": -1}, False), ({"unknown": 1}, False)])
+    ({}, True), ({"liion_power_cell_max_c_rate": 3.0}, True), (None, False), ("{ damaged", False), ([], False),
+    ({"liion_power_cell_max_c_rate": -1}, False), ({"unknown": 1}, False)])
 def test_a_run_says_whether_its_assumptions_were_recorded(tmp_path: Path, content: Any, recorded: bool) -> None:
     """The defaults stand in for a file that is missing, damaged or no longer valid, so the view must say so."""
     folder = _folder(tmp_path / "20260101T000000Z-a")

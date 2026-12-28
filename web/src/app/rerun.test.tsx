@@ -131,7 +131,7 @@ describe("editing", () => {
   });
 
   test.each([
-    ["an assumption", "design_assumptions", { liion_max_c_rate: 4 }, "Li-ion max discharge rate (C)"],
+    ["an assumption", "design_assumptions", { liion_power_cell_max_c_rate: 3 }, "Li-ion power-cell max discharge (C)"],
     ["a kit setting", "kit", { values: { ...rawManualDraft().run.kit.values, bed_width_m: 500 } }, BED],
   ])("Edit the values finds %s in its closed section", async (_name, part, values, label) => {
     const draft = rawRerunDraft();
@@ -227,7 +227,7 @@ describe("typing while a review is on its way", () => {
 test("a button that changes the sheet stops the review on its way too", async () => {
   const { calls, user } = await openEdit();
   await user.click(within(sheet()).getByText(/^Design assumptions/));
-  await setField(user, "Li-ion max discharge rate (C)", "4");
+  await setField(user, "Li-ion power-cell max discharge (C)", "4");
   const release = holdRoute(REVIEW);
   await user.click(mainButton("Review changes"));
   await user.click(screen.getByRole("button", { name: "Back to the run's values" }));

@@ -22,7 +22,7 @@ from tests.reference_designs import G1_CUSTOM_PAYLOAD, REQ_FAILED
 
 NO_BUDGET: Final[float] = math.inf
 REQ_FAILED_LEVERS: Final[frozenset[str]] = frozenset({
-    "combat_radius", "cruise_speed", "endurance", "liion_max_c_rate", "liion_specific_energy", "payload_mass",
+    "combat_radius", "cruise_speed", "endurance", "liion_power_cell_max_c_rate", "payload_mass",
     "propulsion", "runway"})
 REQ_FAILED_EVALUATIONS: Final[int] = 21  # the reference design plus every lever's scan and bisection
 # Ruling K-67: plus the kit closure of the first-ranked closing option, outside the budget. Since payload placement's
