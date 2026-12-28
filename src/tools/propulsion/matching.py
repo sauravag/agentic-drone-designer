@@ -19,7 +19,7 @@ Ties: lower hardware mass, then lower series count, then names (deterministic).
 
 import math
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Final, Optional, Union
 
 from src.schemas.assumptions import AUTO_CHEMISTRIES, Chemistry
@@ -27,8 +27,9 @@ from src.schemas.components import Cell, Esc, IceGenerator, Propeller
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import VOLTAGE_EPS_V
 from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference, pick_genset
-from src.tools.database.packs import (LOADED_MIN_V_CELL, PackLimitError, build_pack, bus_window_v,
-                                     current_limited_mass_kg, is_offered, planning_specific_energy_wh_kg)
+from src.tools.database.packs import (LOADED_MIN_V_CELL, PACK_MASS_LIMIT_KG, PackLimitError, bus_window_v,
+                                     continuous_pack_mass_kg, current_limited_mass_kg, is_offered,
+                                     planning_specific_energy_wh_kg)
 from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.ampacity import WiringError
 from src.tools.propulsion.match_result import assemble_match, pack_estimate, peak_power_w
@@ -90,20 +91,19 @@ def _skipped_propellers(cruise: _RoleResult, lift: Optional[_RoleResult]) -> tup
 
 
 def _pack_kg_per_j(context: MatchContext, cells: tuple[Cell, ...], series: int) -> float:
-    """A bus's pack mass per joule the mission draws (fix round 1: per voltage class and series count, never another
-    class's figure): the lightest real pack of the class's cells for the last pass's draw (`MatchContext.draw`) over
-    its energy, so the overhead is that pack's and the delivered fraction is at its own currents. Without a draw, the
-    chemistry's best delivered large-pack figure. inf when no pack of the class holds the draw."""
+    """A bus's pack mass per joule the mission draws, per voltage class (never another class's figure): the lightest
+    CONTINUOUS pack of the class's cells for the last pass's draw (`MatchContext.draw`; `packs.continuous_pack_mass_kg`:
+    cells counted without rounding to whole strings, at the overhead of their own count and the delivered fraction at
+    their own currents) over its energy. Fix round 2: a rounded pack's price jumped by a whole string as the draw
+    moved between passes and flipped the choice; the continuous price moves only with the delivered fraction and the
+    overhead's steps (6 / 35 cells). The rounding is sizing's, and a flat pod's ranking buys it (`storage_as_bought`).
+    The series count does not enter. Without a draw, the chemistry's best delivered large-pack figure. inf when even the
+    continuous pack is over the part limit."""
     draw = context.draw
     if draw is None:
         return 1.0 / (planning_specific_energy_wh_kg(cells[0].chemistry, context.assumptions) * WH_TO_J)
-    masses: list[float] = []
-    for cell in cells:
-        try:
-            masses.append(build_pack(cell, series, draw, context.assumptions).mass_kg)
-        except PackLimitError:
-            continue
-    return min(masses) / draw.energy_j if masses else math.inf
+    mass: float = continuous_pack_mass_kg(cells, draw, context.assumptions)
+    return mass / draw.energy_j if mass <= PACK_MASS_LIMIT_KG else math.inf
 
 
 def _storage_kg_per_j(context: MatchContext, cells: tuple[Cell, ...], series: int) -> float:
@@ -129,6 +129,19 @@ def _voltage_classes(context: MatchContext) -> dict[VoltageClass, tuple[Cell, ..
         wanted: str = f"{context.chemistry} " if context.chemistry is not None else ""
         raise PropulsionMatchError(f"no {wanted}cells in the catalogue to build the pack from")
     return groups
+
+
+def buses_of(context: MatchContext, series: frozenset[int]) -> tuple[tuple[int, str], ...]:
+    """Every bus of these series counts the matching may use (`sizing.bus_closure`): (series, a cell of the voltage
+    class), one per class whose series counts include it."""
+    return tuple((count, cells[0].name) for (_, _, top), cells in _voltage_classes(context).items()
+                 for count in sorted(series) if count in _series_counts(context, top))
+
+
+def on_bus(context: MatchContext, bus: tuple[int, str]) -> MatchContext:
+    """The context limited to one bus: its series count and its cell's voltage class (a closure's pinned cell kept)."""
+    series, cell = bus
+    return replace(context, offered_series=(series,), pinned_cell=context.pinned_cell or cell)
 
 
 def _offered_chemistry(context: MatchContext, chemistry: str) -> bool:

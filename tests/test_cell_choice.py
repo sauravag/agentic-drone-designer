@@ -1,0 +1,174 @@
+"""Task 13j fix round 2: adding a cell to the catalogue never makes a design heavier.
+
+With the eight cells entered in fix round 1 (item 6), g1's propulsion passes cycled between a 6S and a 4S set and the
+cycle rule kept a 4S design with an oversized pack (4.049 kg) where the catalogue without those cells closed at
+3.972 kg. The matcher now prices a voltage class without string rounding (smooth in the draw), and a cycle of sets is
+settled by closing each bus of the cycle's series counts to its own fixed point, the lightest take-off mass winning.
+"""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+import pytest
+
+from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+from src.schemas.pack_draw import PackDraw
+from src.schemas.state import SizingOutput
+from src.tools.database import seed_data
+from src.tools.database.packs import PackLimitError, class_cells, lightest_pack, offered_cells
+from src.tools.propulsion import matching
+from src.tools.propulsion.match_types import FlightPoint, MatchContext
+from src.tools.propulsion.series_offer import offered_series
+from src.tools.sizing.mission_solver import MTOW_REL_TOL, size_aircraft
+from src.units import WH_TO_J
+from tests.reference_designs import CASES
+
+# Fix round 1, item 6: the cells entered at other nominal voltages (the "round-1-before-item-6" list is the rest).
+ITEM_6_CELLS: frozenset[str] = frozenset({
+    "Amprius SA110", "Amprius SA112", "Amprius SA117", "LG INR18650 MJ1", "LG INR21700M58T", "EVE INR21700/50E",
+    "Samsung INR21700-50E", "Ampace 21700A (JP40)"})
+CASES_CHECKED: tuple[str, ...] = ("g1", "g1_hand")
+# The solver's tolerance on the take-off mass (the fixed point closes within MTOW_REL_TOL; a record re-matched within
+# OPERATING_POINT_REL_TOL moves the mass by about 1.6e-9 of itself, so ten times the fixed point's tolerance).
+MASS_REL_TOL: float = 10.0 * MTOW_REL_TOL
+# The largest step the matcher's price per joule may take between two draws 0.25 % apart (a rounding step to the next
+# whole string is 15-35 % at these pack sizes; the delivered fraction moves the smooth price by far less).
+MAX_PRICE_STEP: float = 0.01
+
+
+@contextmanager
+def _catalogue_without(names: frozenset[str]) -> Iterator[None]:
+    real = seed_data.build_catalog
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(seed_data, "build_catalog",
+                      lambda: {**real(), "cells": [c for c in real()["cells"] if c.name not in names]})
+        seed_data._cached_catalog.cache_clear()
+        try:
+            yield
+        finally:
+            seed_data._cached_catalog.cache_clear()
+    seed_data._cached_catalog.cache_clear()
+
+
+@pytest.fixture(scope="module")
+def sized() -> dict[tuple[str, bool], SizingOutput]:
+    """(case, with the item-6 cells) -> the plain sizing on the default assumptions."""
+    results: dict[tuple[str, bool], SizingOutput] = {}
+    for case in CASES_CHECKED:
+        results[(case, True)] = size_aircraft(CASES[case])
+        with _catalogue_without(ITEM_6_CELLS):
+            results[(case, False)] = size_aircraft(CASES[case])
+    return results
+
+
+@pytest.mark.parametrize("case", CASES_CHECKED)
+def test_adding_cells_never_makes_the_design_heavier(sized: dict[tuple[str, bool], SizingOutput], case: str) -> None:
+    full, filtered = sized[(case, True)].mtow_kg, sized[(case, False)].mtow_kg
+    assert full <= filtered * (1.0 + MASS_REL_TOL), f"{case}: {full:.4f} kg with the cells, {filtered:.4f} without"
+
+
+def _lightest_real_pack_kg(sizing: SizingOutput) -> tuple[float, str]:
+    """The lightest real pack over the offered cells of the sizing's chemistry, at every series count the battery
+    rule offers its take-off mass, for its final draw."""
+    rows = seed_data.catalog_rows("cells")
+    chemistry = next(r for r in rows if r.name == sizing.battery_cell_name).chemistry
+    cells = [c for c in offered_cells(DEFAULT_ASSUMPTIONS) if c.chemistry == chemistry]
+    best: tuple[float, str] = (float("inf"), "")
+    for series in offered_series(sizing.mtow_kg):
+        for cell in cells:
+            try:
+                _, pack = lightest_pack((cell,), series, sizing.battery_draw, DEFAULT_ASSUMPTIONS)
+            except PackLimitError:
+                continue
+            best = min(best, (pack.mass_kg, pack.name))
+    return best
+
+
+@pytest.mark.parametrize("case", CASES_CHECKED)
+def test_the_pack_is_the_lightest_real_pack_for_the_final_draw(sized: dict[tuple[str, bool], SizingOutput],
+                                                              case: str) -> None:
+    sizing = sized[(case, True)]
+    lightest_kg, name = _lightest_real_pack_kg(sizing)
+    assert sizing.battery_mass_kg <= lightest_kg + 1e-9, (
+        f"{case}: {sizing.battery_pack_name} {sizing.battery_mass_kg:.3f} kg, lightest {name} {lightest_kg:.3f} kg")
+
+
+def _context(draw: PackDraw) -> MatchContext:
+    point = FlightPoint(name="Ingress", is_hover=False, airspeed_ms=18.0, rho=1.1, mu=1.8e-5, speed_of_sound_ms=338.0,
+                        thrust_n=5.0, duration_s=3600.0, check_sagged=False)
+    return MatchContext(points=(point,), chemistry=None, is_hybrid=False, lift_rotor_count=0,
+                        min_lift_rotor_diameter_m=0.0, max_cruise_prop_diameter_m=0.3, require_folding_prop=False,
+                        pusher_factor=1.0, hotel_w=15.0, assumptions=DEFAULT_ASSUMPTIONS, draw=draw)
+
+
+def test_the_matcher_price_does_not_jump_on_a_string_step() -> None:
+    """g1's size of draw (about 240 Wh at 250 W, 20 % reserve) on the 3.6 V class at 6S, swept +-5 % in 0.25 % steps:
+    the rounded pack crosses whole-string steps there; the price per joule must not jump with them."""
+    cells = class_cells("Molicel INR-21700-P50B", DEFAULT_ASSUMPTIONS)
+    prices: list[float] = []
+    for step in range(41):
+        scale = 0.95 + 0.0025 * step
+        draw = PackDraw(segments=((250.0, scale * 240.0 * WH_TO_J),), reserve=0.2, peak_power_w=300.0)
+        prices.append(matching._pack_kg_per_j(_context(draw), cells, 6))
+    steps = [abs(b / a - 1.0) for a, b in zip(prices, prices[1:])]
+    assert max(steps) < MAX_PRICE_STEP, f"largest step {max(steps):.1%}"
+
+
+# ------------------------------------------------------------------ the cycle rule (fake sizing and matching)
+
+
+def _cycle_run(refused: frozenset[str] = frozenset()):  # type: ignore[no-untyped-def]
+    """Free passes A (4S, 4.08 kg) -> B (6S, 4.6 kg) -> A: a cycle of sets. The buses of 4S and 6S close at their own
+    masses; 6z is the lightest, then 4x. A bus in `refused` has no set (its match raises)."""
+    from dataclasses import dataclass
+    from typing import Optional
+
+    from src.schemas.propulsion import PropulsionMatch
+    from src.tools.propulsion.match_types import PropulsionMatchError
+    from src.tools.sizing import propulsion_loop as loop
+    from src.tools.sizing.bus_closure import BusClosure
+    from src.tools.sizing.layouts import layout_spec
+    from src.tools.sizing.mission_profile import seed_efficiencies
+    from tests.test_propulsion_loop import _match
+
+    @dataclass(frozen=True)
+    class Sized:
+        tag: Optional[str]
+        mtow_kg: float
+
+    records = {"A": _match("A", 0.30, 4), "B": _match("B", 0.50, 6), "4x": _match("4x", 0.30, 4),
+               "6y": _match("6y", 0.45, 6), "6z": _match("6z", 0.46, 6)}
+    mtow = {None: 4.2, "A": 4.08, "B": 4.6, "4x": 4.06, "6y": 4.5, "6z": 3.97}
+    free = iter(["A", "B", "A"])
+
+    def size_pass(_efficiencies, match: Optional[PropulsionMatch]) -> Sized:  # type: ignore[no-untyped-def]
+        tag = None if match is None else match.cruise_motor.split()[1]
+        return Sized(tag, mtow[tag])
+
+    def match(context: tuple[Optional[str], Sized]) -> PropulsionMatch:
+        bus, _ = context
+        if bus is None:
+            return records[next(free)]
+        if bus in refused:
+            raise PropulsionMatchError(f"no set on bus {bus}")
+        return records[bus]
+
+    buses = BusClosure(
+        buses=lambda evaluation, series: tuple(b for b in ("4x", "6y", "6z") if series and int(b[0]) in series),
+        restrict=lambda context, bus: (bus, context[1]))
+    return loop.size_with_matching(size_pass, lambda ev: (None, ev), seed_efficiencies(layout_spec("pod_boom_tractor"),
+                                                                                        0.95),
+                                   match, mtow_of=lambda ev: ev.mtow_kg, buses=buses)
+
+
+def test_a_cycle_of_sets_closes_each_bus_and_keeps_the_lightest_take_off_mass() -> None:
+    result = _cycle_run()
+    assert result.evaluation.mtow_kg == 3.97 and result.match.cruise_motor == "motor 6z"
+    note = next(n for n in result.match.notes if "cycled" in n)
+    assert all(text in note for text in ("3.970 kg", "4.060 kg", "4.500 kg", "lightest"))
+
+
+def test_a_bus_with_no_set_is_named_and_left_out() -> None:
+    result = _cycle_run(refused=frozenset({"6z"}))
+    assert result.evaluation.mtow_kg == 4.06 and result.match.cruise_motor == "motor 4x"
+    assert any("no set on bus 6z" in n for n in result.match.notes)

@@ -93,6 +93,7 @@ from src.tools.sizing.mission_profile import (
     simulate,
 )
 from src.tools.sizing.fixed_point import NoBracketError, Point, Probe, bracket, root_or_jump
+from src.tools.sizing.bus_closure import matcher_buses
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
 from src.tools.sizing import topology
@@ -607,7 +608,10 @@ def _size_on(req: OperationalRequirements, airframe: Airframe, propulsion: Propu
     seed: PropulsionEfficiencies = seed_efficiencies(layout_spec(req.airframe_layout),
                                                      assumptions.pusher_efficiency_factor)
     result: MatchedSizing[_Evaluation] = size_with_matching(size_pass, _match_context, seed,
-                                                            mtow_of=lambda ev: ev.mtow_out)
+                                                            mtow_of=lambda ev: ev.mtow_out, buses=matcher_buses(
+                                                                _match_context, lambda ev: (ev.storage.draw,
+                                                                                            ev.design.match,
+                                                                                            ev.mtow_out)))
     logger.info("%s %s: propulsion set settled after %d matched pass(es)", propulsion, airframe, result.passes)
     _check_settled(result.evaluation)
     # the same set; result.match may carry a note the loop added

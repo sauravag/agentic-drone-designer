@@ -93,7 +93,8 @@ class MatchContext:
     # The cell of a pack the closure pinned (`packs.held_pack`): only its voltage class is matched. None: every class.
     pinned_cell: Optional[str] = None
     # The pack draw of the pass the context comes from (`EnergyStorage.draw`): each bus prices its pack on it
-    # (`matching._pack_kg_per_j`). None: the chemistry's best delivered figure.
+    # (`matching._pack_kg_per_j`, a continuous pack: no rounding to whole strings). None: the chemistry's best
+    # delivered figure.
     draw: Optional[PackDraw] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:

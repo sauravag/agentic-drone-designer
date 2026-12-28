@@ -260,6 +260,11 @@ def _continuous_mass_kg(cell: Cell, draw: PackDraw, assumptions: DesignAssumptio
     return count * cell.mass_kg * pack_overhead(cell, max(1, math.ceil(count)))
 
 
+def continuous_pack_mass_kg(cells: Sequence[Cell], draw: PackDraw, assumptions: DesignAssumptions) -> float:
+    """The lightest continuous pack over `cells` for this draw (no rounding to whole strings; the matcher's price)."""
+    return min(_continuous_mass_kg(c, draw, assumptions) for c in cells)
+
+
 def current_limited_mass_kg(cells: Sequence[Cell], peak_power_w: float, assumptions: DesignAssumptions) -> float:
     """The lightest continuous pack mass over `cells` that carries the peak power (ruling K-13)."""
     def mass(cell: Cell) -> float:
