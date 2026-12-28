@@ -370,8 +370,8 @@ class _Loop(Generic[E]):
                        frozenset(v.match.series for v in members))
 
     def close_on_buses(self, ended: _Passes[E], buses: BusClosure, mtow_of: Callable[[E], float]) -> MatchedSizing[E]:
-        """Fix round 2: every bus `buses` names for the design the passes ended on (those with a lighter real pack for
-        its final draw) is closed on its own from that design, to its own fixed point and matched at its own mass (a
+        """Fix round 2: every bus `buses` names for the design the passes ended on (`bus_closure`) is closed on its
+        own from that design, to its own fixed point and matched at its own mass (a
         loop limited to that bus, which settles its own cycles by K-10). With a cycle's other self-consistent members,
         the lightest take-off mass wins. Buses are closed one at a time, the most promising first; a lighter design (a
         smaller draw) becomes the start, and the buses it names are looked at anew. A note names every candidate and
@@ -380,11 +380,14 @@ class _Loop(Generic[E]):
         candidates: list[MatchedSizing[E]] = [current, *ended.others]
         refused: list[str] = []
         tried: set[Any] = set()  # the buses closed from the current design
+        closed_once: set[Any] = set()  # the buses closed once only, from any design
         while True:
-            fresh = [bus for bus in buses.buses(current.evaluation, ended.series) if bus not in tried]
+            fresh = [bus for bus, once in buses.buses(current.evaluation, ended.series)
+                     if bus not in tried and not (once and bus in closed_once)]
             if not fresh:
                 break
             tried.add(fresh[0])  # the most promising first (`BusClosure.buses` order)
+            closed_once.add(fresh[0])
             closed = self._on_bus(buses, fresh[0], current.evaluation)
             if isinstance(closed, str):
                 refused.append(closed)
@@ -420,9 +423,10 @@ def _closure_note(ended: _Passes[E], candidates: list[MatchedSizing[E]], refused
     closed: str = "; ".join(f"{_describe(c.match)}, {c.match.cell_name}: {mtow_of(c.evaluation):.3f} kg"
                             for c in sorted(candidates, key=lambda c: mtow_of(c.evaluation)))
     why: str = (f"propulsion sets cycled between {ended.cycle}" if ended.cycle
-                else "the settled design's bus did not have the lightest real pack for its draw")
+                else "the propulsion passes settled")
     no_set: str = f"; no closed design on {'; '.join(refused)}" if refused else ""
-    return (f"{why}: each bus with a lighter real pack was closed to its own take-off mass ({closed}){no_set}; using "
+    return (f"{why}: the buses that could give a lighter aircraft were closed to their own take-off mass ({closed})"
+            f"{no_set}; using "
             f"the lightest, {_describe(best.match)} with {best.match.cell_name} ({mtow_of(best.evaluation):.3f} kg)")
 
 

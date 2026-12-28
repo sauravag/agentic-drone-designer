@@ -154,7 +154,8 @@ def _cycle_run(refused: frozenset[str] = frozenset()):  # type: ignore[no-untype
         return records[bus]
 
     buses = BusClosure(
-        buses=lambda evaluation, series: tuple(b for b in ("4x", "6y", "6z") if series and int(b[0]) in series),
+        buses=lambda evaluation, series: tuple((b, False) for b in ("4x", "6y", "6z")
+                                               if series and int(b[0]) in series),
         restrict=lambda context, bus: (bus, context[1]))
     return loop.size_with_matching(size_pass, lambda ev: (None, ev), seed_efficiencies(layout_spec("pod_boom_tractor"),
                                                                                         0.95),
@@ -165,7 +166,7 @@ def test_a_cycle_of_sets_closes_each_bus_and_keeps_the_lightest_take_off_mass() 
     result = _cycle_run()
     assert result.evaluation.mtow_kg == 3.97 and result.match.cruise_motor == "motor 6z"
     note = next(n for n in result.match.notes if "cycled" in n)
-    assert all(text in note for text in ("3.970 kg", "4.060 kg", "4.500 kg", "lightest"))
+    assert all(text in note for text in ("cycled", "3.970 kg", "4.060 kg", "4.500 kg", "lightest"))
 
 
 def test_a_bus_with_no_set_is_named_and_left_out() -> None:
