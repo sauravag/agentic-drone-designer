@@ -42,8 +42,9 @@ from src.units import G0, MM_PER_M, PERCENT
 
 STAND_TITLE: Final[str] = "Load test, the stand"
 NO_TEST_TITLE: Final[str] = "Load test: none on this sheet"
-NO_TEST_WARNING: Final[str] = (
-    "This sheet has no sandbag test of the wing's joint: do not fly before it has been tested another way")
+NO_TEST_WARNING: Final[str] = (  # a condition on flying, not on building (ruling, Task 13i review minor 5)
+    "Note: this sheet has no sandbag test of the wing's joint. The kit can be built; test the joint another way "
+    "before its first flight")
 LOAD_PLACES: Final[int] = 3
 BAGS_A_PLACE: Final[tuple[int, ...]] = (4, 8, 12, 16, 20, 24)
 MID_CHORD_ARM: Final[float] = 0.25  # of the chord, from the spar to the middle

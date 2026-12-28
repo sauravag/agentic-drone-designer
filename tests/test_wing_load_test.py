@@ -17,7 +17,7 @@ from src.tools.fabrication.fuselage_parts import wing_box_mount
 from src.tools.fabrication.kit import part_solid
 from src.tools.fabrication.tubes import KitUnavailable, plate_loads
 from src.tools.fabrication.wing_joint_loads import joint_cases
-from src.tools.fabrication.wing_load_test import NO_FORMER, NoBlock, Stand, stand
+from src.tools.fabrication.wing_load_test import NO_FORMER, NO_TEST_WARNING, NoBlock, Stand, stand
 from tests.pod_fixtures import FLAT_CASES, FlatKit, S, flat_kit, passes_but_for_its_boom
 
 SEED: Final[int] = 84
@@ -258,8 +258,7 @@ def test_a_kit_with_a_cut_former_where_the_block_would_end_gets_no_test(monkeypa
     assert passes_but_for_its_boom(kit)
     (note,) = [note for note in kit.notes if note.startswith("Load test")]
     result = next(note for note in kit.notes if "Not checked where the wing joins the pod" in note)
-    assert ("This sheet has no sandbag test of the wing's joint: do not fly before it has been tested another way"
-            in result)
+    assert NO_TEST_WARNING in result
     assert {kit.notes[0], kit.notes[1]} == {note, result} and note.startswith("Load test: none on this sheet")
     assert reason in note and "do not fly before the joint has been tested another way" in note
     assert "hardwood block" not in " ".join(kit.notes)
@@ -413,3 +412,13 @@ def test_the_boards_do_not_overload_the_cover(case: str) -> None:
     hardest = max(joint.of(step, read.marks_m)[0] for step in _steps(read)) * joint.limit_n()
     section = (built.layout.pod.height_m - 0.003) * 0.0015
     assert 0.6 < ahead < 0.9 and ahead * hardest / section * 1.5 * 1.5 / 2.1e6 < 1.0
+
+
+def test_the_missing_sandbag_test_reads_as_a_note_not_a_refusal() -> None:
+    """Ruling (Task 13i review, minor 5): a sheet without a sandbag test is a condition on flying, not on building; the
+    words must not read like the kit's refusals ("Do not build ...", "Do not fly ...")."""
+    from src.tools.fabrication.side_plate_tabs import TabReport
+    text = flat_wing_box._result_note(TabReport(None, None), has_test=False)
+    assert NO_TEST_WARNING in text and NO_TEST_WARNING.startswith("Note:")
+    assert "do not" not in NO_TEST_WARNING.lower() and "can be built" in NO_TEST_WARNING
+    assert "sandbag test" in NO_TEST_WARNING and "before its first flight" in NO_TEST_WARNING
