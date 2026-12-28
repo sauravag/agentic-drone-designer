@@ -192,6 +192,12 @@ def helmbold_lift_slope(aspect_ratio: float) -> float:
     return 2.0 * math.pi * aspect_ratio / (HELMBOLD_DENOMINATOR_OFFSET + root)
 
 
+# Task 13n: the atmosphere is pure in (altitude, ISA offset) and a closure asks it ~50,000 times for ~5 inputs, each
+# call building a casadi interpolant (closure-profile.md: 10.7 s of g1's 72.6 s). Results are immutable floats.
+ATMOSPHERE_CACHE_SIZE: Final[int] = 256
+
+
+@lru_cache(maxsize=ATMOSPHERE_CACHE_SIZE)
 def air_properties(altitude_m: float, temperature_offset_c: float = 0.0) -> tuple[float, float]:
     """(density kg/m^3, dynamic viscosity Pa*s) at altitude in an ISA atmosphere shifted by temperature_offset_c
     (an ISA+20 day is 20 degC warmer at every altitude, at the same pressure)."""
@@ -199,6 +205,7 @@ def air_properties(altitude_m: float, temperature_offset_c: float = 0.0) -> tupl
     return float(atm.density()), float(atm.dynamic_viscosity())
 
 
+@lru_cache(maxsize=ATMOSPHERE_CACHE_SIZE)
 def speed_of_sound_ms(altitude_m: float, temperature_offset_c: float = 0.0) -> float:
     """Speed of sound (m/s) at altitude in the same ISA-offset atmosphere as `air_properties`."""
     return float(asb.Atmosphere(altitude=altitude_m, temperature_deviation=temperature_offset_c).speed_of_sound())
