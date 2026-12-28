@@ -214,9 +214,12 @@ def _label(prefix: str, index: int) -> str:
 def _rib_pieces(
     label: str, family: PartFamily, profile: bd.Face, chord: float, holes: Sequence[Hole],
     hinge_x_m: Optional[float], airfoil: AirfoilShape, location: bd.Location, keep_out: Sequence[Hole] = (),
+    predrilled: Optional[tuple[bd.Face, tuple[Hole, ...]]] = None,
 ) -> tuple[KitPart, ...]:
     """One notched rib profile (or its fore + aft pieces at the hinge), drilled and lightened. Lightening holes
-    also keep MIN_WEB_M from each `keep_out` circle (a part glued to the rib, not drilled).
+    also keep MIN_WEB_M from each `keep_out` circle (a part glued to the rib, not drilled). `predrilled`: the unsplit
+    profile already drilled with some of `holes` (the pin station search's root doubler, `_pin_free_root`); only the
+    rest are cut from it.
 
     All pieces share `location`."""
     faces = (profile,) if hinge_x_m is None else split_at(profile, hinge_x_m)
@@ -228,8 +231,17 @@ def _rib_pieces(
     parts: list[KitPart] = []
     for name, face, own in zip(names, faces, owned):
         light = lightening_holes(face, (*own, *keep_out), centres)
-        parts.append(KitPart(name, family, drill(face, own + light, name), location))
+        parts.append(KitPart(name, family, _drilled(face, own + light, name, predrilled), location))
     return tuple(parts)
+
+
+def _drilled(face: bd.Face, holes: Sequence[Hole], label: str,
+             predrilled: Optional[tuple[bd.Face, tuple[Hole, ...]]]) -> bd.Face:
+    """`drill(face, holes)`; from `predrilled` (a face already drilled with some of `holes`), only the rest."""
+    if predrilled is None:
+        return drill(face, holes, label)
+    base, done = predrilled
+    return drill(base, tuple(h for h in holes if h not in done), label)
 
 
 def _rib_location(x_m: float, y_station_m: float, z_m: float, thickness_m: float, is_root: bool) -> bd.Location:
@@ -287,10 +299,33 @@ def _servo_y(stations: Sequence[float], layout: AircraftLayout, settings: Fabric
 def _wing_rib_profile(airfoil: AirfoilShape, chord: float, member: TubeStock, spar: SparPlan,
                       settings: FabricationSettings) -> bd.Face:
     """Rib outline; with the D-box its skin is inset by the sheet thickness ahead of the D-box web (R45)."""
-    if spar.dbox_thickness_m is None:
+    return _rib_profile(airfoil, chord, spar.dbox_thickness_m, member.od_m, settings)
+
+
+def _rib_profile(airfoil: AirfoilShape, chord: float, dbox_m: Optional[float], spar_od_m: float,
+                 settings: FabricationSettings) -> bd.Face:
+    if dbox_m is None:
         return notched_profile(airfoil, chord, settings)
-    return notched_profile(airfoil, chord, settings, inset_m=spar.dbox_thickness_m,
-                           inset_end_x_m=dbox_web_x_m(chord, member.od_m, settings))
+    return notched_profile(airfoil, chord, settings, inset_m=dbox_m, inset_end_x_m=dbox_web_x_m(chord, spar_od_m,
+                                                                                                settings))
+
+
+# Task 13n fix round 1: the pin station search builds the root doubler for every candidate pin. Its spar and wing
+# bolt holes do not move with the pin, so they are drilled once per rib (by value: the profile's inputs and the two
+# holes) and each candidate cuts only its pin and the holes that move with it (the lead and the lightening holes).
+# Exact: the order of the cuts does not change the face (tests/test_pin_free_root.py, and every reference's dump).
+# The kit's own root doubler is still cut in one go. Only ever the left side of a `cut`, which leaves it untouched.
+PIN_FREE_ROOT_CACHE_SIZE: Final[int] = 256
+
+
+@functools.lru_cache(maxsize=PIN_FREE_ROOT_CACHE_SIZE)
+def _pin_free_root(section: AirfoilShape, chord: float, dbox_m: Optional[float], spar_od_m: float,
+                   settings: FabricationSettings, spar_hole: Hole, bolt_hole: Hole, label: str) -> bd.Face:
+    """The root doubler's profile drilled with its spar and wing bolt holes only."""
+    return drill(_rib_profile(section, chord, dbox_m, spar_od_m, settings), (spar_hole, bolt_hole), label)
+
+
+PinFree = Callable[[Hole, Hole], bd.Face]  # (spar hole, bolt hole) -> the profile drilled with them
 
 
 class WingRibRefusal(KitUnavailable):
@@ -315,7 +350,7 @@ def _lead_hole(profile: bd.Face, section: AirfoilShape, chord: float, others: Se
 
 def _wing_rib(
     index: int, y: float, servo_y: float, layout: AircraftLayout, airfoil: AirfoilShape,
-    spar: SparPlan, settings: FabricationSettings,
+    spar: SparPlan, settings: FabricationSettings, pin_free: bool = False,
 ) -> tuple[KitPart, ...]:
     wing = layout.wing
     chord = wing.chord_at(y)
@@ -327,12 +362,18 @@ def _wing_rib(
     section = layout.wing_section_at(airfoil, y)  # the blended root's section here; the lines stay on `airfoil`'s
     profile = _wing_rib_profile(section, chord, member, spar, settings)
     holes = [checked_hole(profile, oblique_hole(wing, airfoil, SPAR_CHORD_STATION, y, mid, member.od_m, t, settings), [], label)]
-    keep_out = _root_holes(profile, layout, airfoil, spar, settings, holes, label) if is_root else []
+
+    def pin_free_face(spar_hole: Hole, bolt_hole: Hole) -> bd.Face:
+        return _pin_free_root(section, chord, spar.dbox_thickness_m, member.od_m, settings, spar_hole, bolt_hole, label)
+    drilled_first: Optional[PinFree] = pin_free_face if is_root and pin_free else None
+    keep_out = _root_holes(profile, layout, airfoil, spar, settings, holes, label, drilled_first) if is_root else []
     if y < servo_y:  # aileron servo leads run inboard from the servo bay, clear of the nut plate
         holes.append(_lead_hole(profile, section, chord, [*holes, *keep_out], label))
     hinge = AILERON_HINGE_FRACTION * chord if _in_span(y / wing.semi_span_m, AILERON_ETA) else None
     location = _rib_location(wing.x_le_root_m, y, wing.z_at(y), t, is_root)
-    pieces = _rib_pieces(label, family, profile, chord, holes, hinge, section, location, keep_out)
+    done = (holes[0], holes[2]) if drilled_first is not None and hinge is None else None  # spar, bolt: `_root_holes`
+    predrilled = None if done is None or drilled_first is None else (drilled_first(*done), done)
+    pieces = _rib_pieces(label, family, profile, chord, holes, hinge, section, location, keep_out, predrilled)
     if is_root:
         _check_finished_root(pieces[0], holes, spar, settings)
     return pieces
@@ -351,7 +392,8 @@ def _check_finished_root(root: KitPart, holes: Sequence[Hole], spar: SparPlan, s
 
 
 def _root_holes(profile: bd.Face, layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
-                settings: FabricationSettings, holes: list[Hole], label: str) -> list[Hole]:
+                settings: FabricationSettings, holes: list[Hole], label: str,
+                pin_free: Optional[PinFree] = None) -> list[Hole]:
     """Adds the root doubler's anti-rotation pin hole (R31) and wing bolt hole (R36) to `holes`, each with its web
     checked, then a first check of the pin hole on the doubler drilled with its spar and bolt holes (the finished part
     is checked again, `_check_finished_root`); returns what the wiring and lightening holes keep clear of: the nut
@@ -363,8 +405,8 @@ def _root_holes(profile: bd.Face, layout: AircraftLayout, airfoil: AirfoilShape,
     holes.append(pin)
     bolt = checked_hole(profile, _root_bolt_hole(layout, airfoil, spar, settings), holes, label)
     holes.append(bolt)
-    check_pin_hole(label, pin, drill(profile, holes, label), spar.pin.load_n,
-                   pin_stack_thickness_m(t, spar.pin.root_boss), settings)
+    drilled = drill(profile, holes, label) if pin_free is None else drill(pin_free(holes[0], bolt), (pin,), label)
+    check_pin_hole(label, pin, drilled, spar.pin.load_n, pin_stack_thickness_m(t, spar.pin.root_boss), settings)
     centre = _nut_plate_centre(layout, airfoil, spar, settings)
     return [Hole(centre.x_m, centre.y_m, spar.bolt.size.nut_plate_diameter_m), edge_keep_out(pin), edge_keep_out(bolt)]
 
@@ -424,7 +466,7 @@ def root_pin_check(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan
     edge = min(edge_distance_m(pin, spar_drilled), to_bolt)
     try:
         check_edge_distance(label, pin, edge)
-        edge = edge_distance_m(pin, _root_rib(layout, airfoil, spar, settings).outline)
+        edge = edge_distance_m(pin, _root_rib(layout, airfoil, spar, settings, pin_free=True).outline)
         _root_pin_boss(layout, airfoil, spar, settings)
         _nut_plate(layout, airfoil, spar, settings)
     except KitUnavailable as exc:
@@ -432,10 +474,13 @@ def root_pin_check(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan
     return edge / pin.diameter_m, None
 
 
-def _root_rib(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings) -> KitPart:
-    """The root doubler `WR-01` exactly as `wing_ribs` cuts it (its finished checks run as it is built)."""
+def _root_rib(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings,
+              pin_free: bool = False) -> KitPart:
+    """The root doubler `WR-01` exactly as `wing_ribs` cuts it (its finished checks run as it is built); `pin_free`:
+    from its spar and bolt holes drilled once per rib (`_pin_free_root`: the pin station search)."""
     stations = wing_rib_stations(spar, layout.wing.semi_span_m)
-    return _wing_rib(0, stations[0], _servo_y(stations, layout, settings), layout, airfoil, spar, settings)[0]
+    return _wing_rib(0, stations[0], _servo_y(stations, layout, settings), layout, airfoil, spar, settings,
+                     pin_free)[0]
 
 
 def root_doubler(layout: AircraftLayout, spar: SparPlan, airfoil: AirfoilShape,
@@ -556,6 +601,11 @@ wing_ribs.__wrapped__ = _wing_ribs  # type: ignore[attr-defined]  # the uncached
 
 def clear_wing_rib_cache() -> None:
     _wing_ribs_of.cache_clear()
+    _pin_free_root.cache_clear()
+
+
+def pin_free_root_cache_info() -> "functools._CacheInfo":
+    return _pin_free_root.cache_info()
 
 
 def wing_rib_cache_info() -> "functools._CacheInfo":
