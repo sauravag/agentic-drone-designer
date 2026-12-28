@@ -7,9 +7,9 @@ whichever is faster, and never above V_D (`gust_basis.design_speeds`): the envel
 cruise speed has no V_C or V_D: V_A is then V_S sqrt(n_limit), unbounded, as before. All speeds EAS (m/s), at
 sea-level density (SizingOutput.v_stall_ms is a sea-level speed).
 
-The tail's manoeuvre load (R35) and the aileron's hinge moment (`aileron_load`, fix round 2) also take one third of the
-full deflection at V_D (V_D_DEFLECTION_FRACTION_BASIS): with V_A at or below V_C it is no longer covered by the full
-deflection at V_A (`control_q_pa`).
+The tail's manoeuvre load (R35) and the aileron's pitching-moment increment (`aileron_load`, fix round 2) also take one
+third of the full deflection at V_D (V_D_DEFLECTION_FRACTION_BASIS): with V_A at or below V_C it is no longer covered by
+the full deflection at V_A (`control_q_pa`).
 """
 
 import math
@@ -35,7 +35,7 @@ V_D_DEFLECTION_FRACTION_BASIS: Final[str] = (
     "gives one third of CL_max at q_D. A flagged estimate: the review of 13k's thin-airfoil figure for one third of "
     "20-25 degrees is about 0.3-0.4 in 3D. Applied to every tail panel (CS-VLA 441 asks a fin only up to V_A: "
     "conservative there). On g1 (V_A = V_C = 18.0, V_D = 25.2 m/s) it is 0.65 of R35, which still governs. The "
-    "aileron's hinge moment takes the same rule (`fabrication.aileron_load`, 455(a)(2)(i) and (iii))."
+    "aileron's pitching-moment increment takes the same rule (`fabrication.aileron_load`, 455(a)(2)(i) and (iii))."
 )
 
 
@@ -84,16 +84,16 @@ def control_q_from_flight(flight_q_pa: float, v_cruise_ms: Optional[float]) -> f
 def control_q_pa(v_stall_ms: float, v_loiter_ms: float, settings: FabricationSettings,
                  v_cruise_ms: Optional[float] = None) -> float:
     """The pressure a control's full throw is taken at: the full deflection at the flight pressure
-    (`flight_q_from_speeds`), or one third of it at V_D (V_D_DEFLECTION_FRACTION x q_D), the larger: R35 multiplies
-    it by the tail's CL_max, the aileron by its hinge moment coefficient. Without a cruise speed there is no V_D: the
-    flight pressure alone."""
+    (`flight_q_from_speeds`), or one third of it at V_D (V_D_DEFLECTION_FRACTION x q_D), the larger: R35 multiplies it
+    by the tail's CL_max, the aileron by its pitching-moment increment coefficient. Without a cruise speed there is no
+    V_D: the flight pressure alone."""
     return control_q_from_flight(flight_q_from_speeds(v_stall_ms, v_loiter_ms, settings, v_cruise_ms), v_cruise_ms)
 
 
 @dataclass(frozen=True)
 class AileronLoad:
-    """The aileron's hinge-line pitching moment on the wing: q c^2 `coefficient` per unit span between `start_m` and
-    `end_m` (`fabrication.aileron_load`)."""
+    """The aileron's pitching-moment increment on the wing (about the quarter chord, where the spar sits): q c^2
+    `coefficient` per unit span between `start_m` and `end_m` (`fabrication.aileron_load`)."""
 
     q_pa: float
     start_m: float

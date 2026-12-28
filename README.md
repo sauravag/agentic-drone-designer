@@ -513,8 +513,9 @@ Pratt, is capped the same way by the wing's negative maximum lift: no more negat
 CS-22 22.331(d)(1)'s −0.8 for the maximum negative lift coefficient. The report gives both gusts before and after the
 cap. The tail gust loads (CS-VLA 425 and 443) are checked against each tail's manoeuvre load.
 
-The aileron's hinge moment (CS-VLA 455: the full throw at V_A, a third of it at V_D) is in the wing's torsion, and
-the tail's manoeuvre load takes a third of the throw at V_D as well.
+The aileron's pitching-moment increment about the quarter chord is in the wing's torsion (CS-VLA 349(b); CS-VLA 455
+gives the throws: the full throw at V_A, a third of it at V_D), and the tail's manoeuvre load takes a third of the throw
+at V_D as well.
 
 **What a kit is not checked for.** Cruise-speed torsion and landing loads (gear attachment, battery retention) are not
 checked, and every kit says so. Kits above the Group 2 line are not enabled.

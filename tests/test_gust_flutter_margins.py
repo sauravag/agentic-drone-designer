@@ -40,8 +40,8 @@ def test_a_gust_case_at_n_limit_and_the_flight_q_is_the_flight_case(g1):
     flight = load_cases(sizing.mtow_kg, semi_span, y, None, torsion, SETTINGS)[0]
     (gust,) = wing_gust_torques((case,), sizing.mtow_kg, semi_span, layout.wing.chord_at, SETTINGS)
     moment, torque = gust_load_case(sizing.mtow_kg, semi_span, y, gust)
-    # the same bending; the flight case's torque also carries the aileron's hinge moment (13k fix round 2), which the
-    # gust case (symmetric flight) does not
+    # the same bending; the flight case's torque also carries the aileron's pitching-moment increment (13k fix round 2),
+    # which the gust case (symmetric flight) does not
     from src.tools.fabrication.aileron_load import wing_aileron_load
     from src.tools.fabrication.tubes import aero_torque_nm
     aileron = wing_aileron_load(semi_span, sizing.v_stall_ms, sizing.v_loiter_ms, SETTINGS, sizing.v_cruise_ms)

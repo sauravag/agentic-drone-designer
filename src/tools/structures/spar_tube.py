@@ -285,9 +285,9 @@ def _telescoping_spars(roots: Sequence[TubeStock], root_m: float, semi_span_m: f
 
 
 def _wing_torsion(wing: WingSparInputs, settings: FabricationSettings) -> SparTorsion:
-    """The wing's flight torque (R30, with the aileron's hinge moment: `aileron_load`) and its gust cases' torques
-    (V_C and V_Cmax, `tubes.wing_gust_torques`), each station integrated once: the root-tube candidates query the
-    same stations (the joint, the steps where the foam stops admitting a member)."""
+    """The wing's flight torque (R30, with the aileron's pitching-moment increment: `aileron_load`) and its gust cases'
+    torques (V_C and V_Cmax, `tubes.wing_gust_torques`), each station integrated once: the root-tube candidates query
+    the same stations (the joint, the steps where the foam stops admitting a member)."""
     chords: ChordsAt = wing.chords_at
     aileron = wing_aileron_load_from_q(wing.semi_span_m, wing.flight_q_pa, wing.v_cruise_ms)
 

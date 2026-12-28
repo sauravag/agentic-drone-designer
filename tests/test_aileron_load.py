@@ -2,7 +2,7 @@
 
 CS-VLA 455(a)(2): (i) "Sudden maximum displacement of the aileron control at VA"; (iii) "Sufficient deflection at VD
 to produce a rate of roll not less than one-third of that obtained in subparagraph (a)(2)(i)". The aileron adds its
-hinge-line pitching moment q c^2 |Cm_delta| delta_max over its span, at the larger of the flight pressure (full throw)
+pitching-moment increment q c^2 |Cm_delta| delta_max over its span, at the larger of the flight pressure (full throw)
 and q_D / 3 (one-third throw at V_D), as the tail's R35 does (`manoeuvre_speed.control_q_pa`). Cm_delta is the foam
 check's own (thin-airfoil flap theory on the aileron chord, `wing_stiffness.flap_derivatives`)."""
 
@@ -25,7 +25,7 @@ RHO0 = 1.225
 def test_the_aileron_coefficient_is_the_foam_checks_own() -> None:
     _, cm_delta = flap_derivatives(AILERON_CHORD_FRACTION, SECTION_LIFT_SLOPE_PER_RAD)
     assert aileron_load.AILERON_MOMENT_COEFFICIENT == pytest.approx(abs(cm_delta) * AILERON_MAX_RAD)
-    for words in ("CS-VLA", "455", "at VA", "one-third", "p. 57"):
+    for words in ("CS-VLA", "455", "at VA", "one-third", "p. 57", "349(b)", "-0.01 delta", "V_D / V_A"):
         assert words in aileron_load.AILERON_LOAD_BASIS, words
 
 

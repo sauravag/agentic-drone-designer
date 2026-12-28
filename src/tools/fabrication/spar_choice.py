@@ -82,7 +82,7 @@ _CHOICE_LOCK: Final[threading.Lock] = threading.Lock()
 
 def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparTorsion:
     """R25 torque sources: the flight torque at the flight dynamic pressure (R30) with the default airfoil Cm0 and
-    the aileron's hinge moment (`aileron_load`, Task 13k fix round 2),
+    the aileron's pitching-moment increment (`aileron_load`, Task 13k fix round 2),
     hover pitch control, one lift rotor at full thrust times the longer fore/aft arm from the spar at the boom
     station (none without lift booms), and the design's wing gust cases (`design_gust_cases`: V_C and V_Cmax, each
     torque at its own q with its n_gust lift; none for a record without a cruise speed)."""

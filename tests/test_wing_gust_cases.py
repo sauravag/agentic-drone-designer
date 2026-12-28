@@ -111,8 +111,8 @@ def test_kit_torsion_carries_the_vc_and_vcmax_gusts(g1):
     for gust in torsion.gusts:
         assert gust.torque_at(y) == aero_torque_nm(m, b, layout.wing.chord_at, gust.case.q_pa, y, SETTINGS,
                                                    load_factor=gust.case.load_factor)
-    # load_factor None keeps the settings' n_limit: the flight torque is unchanged (with the aileron's hinge moment,
-    # 13k fix round 2, which the gust cases, symmetric flight, do not carry)
+    # load_factor None keeps the settings' n_limit: the flight torque is unchanged (with the aileron's pitching-moment
+    # increment, 13k fix round 2, which the gust cases, symmetric flight, do not carry)
     q = flight_dynamic_pressure_pa(sizing, SETTINGS)
     from src.tools.fabrication.aileron_load import wing_aileron_load
     aileron = wing_aileron_load(b, sizing.v_stall_ms, sizing.v_loiter_ms, SETTINGS, sizing.v_cruise_ms)

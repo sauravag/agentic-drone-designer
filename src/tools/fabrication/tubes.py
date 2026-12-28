@@ -294,9 +294,9 @@ def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float
                    load_factor: Optional[float] = None, aileron: Optional[AileronLoad] = None) -> float:
     """Wing torque about the spar at station y, integrated from the tip inboard: q c^2 |Cm0| per unit span plus the
     lift's offset from the spar, n L'(s) |x_spar - x_ac| c (elliptic L'), n the `load_factor` (None: the limit load
-    factor, settings.n_limit). The two are added as magnitudes (conservative: their signs depend on the section and
-    the spar station). `chords_at`, when given, is `chord_at` over an array of stations (the same values, evaluated
-    at once: sizing calls this inside its MTOW loop). `aileron` adds its hinge moment over its span (Task 13k fix
+    factor, settings.n_limit). The two are added as magnitudes (conservative: their signs depend on the section and the
+    spar station). `chords_at`, when given, is `chord_at` over an array of stations (the same values, evaluated at once:
+    sizing calls this inside its MTOW loop). `aileron` adds its pitching-moment increment over its span (Task 13k fix
     round 2, `aileron_load`)."""
     if y_m >= semi_span_m:
         return 0.0
