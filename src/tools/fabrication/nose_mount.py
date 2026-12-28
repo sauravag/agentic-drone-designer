@@ -5,7 +5,7 @@ wheel's leg and the camera, and leads their loads into the pod past the camera, 
   Task 13p), as large as the pod inside its cover, where the nose
   becomes full. It takes the motor's plate `MP-C` and the leg's blocks on its front face. A motor's wires and its
   cooling air pass through two holes beside the plate.
-- `NC-R`, `NC-L`: the cheeks, two plates on edge, flat against the pod's sides, from the firewall to the first former.
+- `NC-R`, `NC-L` (and `NC-Rb`, `NC-Lb` glued on their inner faces): the cheeks, two plates on edge, flat against the pod's sides, from the firewall to the first former.
   Their tabs go through both sheets of the firewall. They stand in notches in the crutch's edges, which starts behind
   the camera, and are glued to it, to the former and in their whole length to the cover.
 - `NS-R1`... `NS-L6`: strips in the corners between a cheek and the firewall (1, 2), the first former (3, 4) and the
@@ -50,6 +50,7 @@ SHELF: Final[str] = "NV-1"
 SHEET_LETTERS: Final[str] = " bc"
 
 CHEEK_HEIGHT_M: Final[float] = 0.070
+CHEEK_SHEETS: Final[int] = 2  # glued face to face: one sheet buckled beside the camera on g1 at 3.87 kg (Task 13p)
 CHEEK_TABS_Z_M: Final[tuple[tuple[float, float], ...]] = ((-0.027, -0.013), (0.013, 0.027))
 RELIEF_M: Final[float] = 0.003  # at the first former the crutch keeps its edge: its slot for the former's tab is there
 STRIP_WIDTH_M: Final[float] = 0.010
@@ -61,11 +62,14 @@ HANGER_FROM_ENDS_M: Final[float] = 0.002  # from the camera's front and back
 COOLING_HOLE_M: Final[float] = 0.022  # two let out as much as comes in round a 40 mm spinner, 710 mm2
 COOLING_HOLE_YZ_M: Final[tuple[float, float]] = (0.0315, 0.032)  # above the speed controller and the servo
 BOX_INNER_Y_M: Final[float] = 0.016  # of the motor's box: 1 mm beside the leg's blocks
+BOX_SIDE_SHEETS: Final[int] = 2  # glued face to face: one sheet crushed the firewall 1.002 times on g1 (Task 13p)
+BOX_DOUBLER_LABELS: Final[tuple[str, str]] = ("MB-Rb", "MB-Lb")  # the sides' outer sheets
 BOX_HALF_HEIGHT_M: Final[float] = 0.026
 BOX_TABS_Z_M: Final[tuple[tuple[float, float], ...]] = ((-0.020, -0.014), (0.014, 0.020))
 FORMER_LAP_M: Final[float] = 0.056  # the first former stands so far behind the start of the crutch.
 # 4 mm more and g1's cheeks reach the cover's doublers with the wing at DEFAULT_WING_STATION, where pods are searched.
-SHELF_TABS_Y_M: Final[tuple[tuple[float, float], ...]] = ((0.0195, 0.0230), (0.0470, 0.0495))
+SHELF_TABS_Y_M: Final[tuple[tuple[float, float], ...]] = ((0.0225, 0.0260), (0.0500, 0.0525))  # beside the box's
+# outer face and round the servo (`nose_gear.SERVO_Y_M`), a sheet further out since the box's sides are two (Task 13p)
 SHELF_AHEAD_M: Final[float] = 0.020
 SHELF_SPARE_M: Final[float] = 0.0002  # round the servo
 SHELF_UP_M: Final[float] = 0.016  # the servo's ears over its foot, stand-in
@@ -101,7 +105,8 @@ def nose_places(frame: Frame) -> NosePlaces:
         raise StationRefusal(f"the nose's side plates reach only {lap_mm:.0f} mm past the camera to the first former "
                              f"and need {LEAST_LAP_M * MM_PER_M:.0f} mm", grows="length",
                              needed_m=_lap_length_m(frame, LEAST_LAP_M - (former - start)))
-    return NosePlaces((front, front + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m), former, start, (outer - sheet, outer),
+    return NosePlaces((front, front + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m), former, start,
+                      (outer - CHEEK_SHEETS * sheet, outer),
                       camera_of(frame.components))
 
 
@@ -158,7 +163,7 @@ def _firewall_cuts(frame: Frame) -> tuple[list[bd.Face], list[Hole]]:
     """(slots, holes) for what is fixed on the firewall's front."""
     slots, holes, sheet = [], [], frame.settings.sheet_for(FAMILY).thickness_m
     if _nose_motor(frame) is not None:
-        inner, outer = BOX_INNER_Y_M, BOX_INNER_Y_M + sheet
+        inner, outer = BOX_INNER_Y_M, BOX_INNER_Y_M + BOX_SIDE_SHEETS * sheet
         slots += [rect_face(min(s * inner, s * outer), z0, max(s * inner, s * outer), z1)
                   for s in SIDES for z0, z1 in BOX_TABS_Z_M]
         y, z = COOLING_HOLE_YZ_M
@@ -173,7 +178,7 @@ def _firewall_cuts(frame: Frame) -> tuple[list[bd.Face], list[Hole]]:
 def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
     """`MP-C` stands on the motor's back (`fittings.cruise_motor_plate`), the box's front plate behind it."""
     sheet, wall, half = frame.settings.sheet_for(FAMILY).thickness_m, frame.stations[0], BOX_HALF_HEIGHT_M
-    front, outer = motor.x_max + sheet, BOX_INNER_Y_M + sheet
+    front, outer = motor.x_max + sheet, BOX_INNER_Y_M + BOX_SIDE_SHEETS * sheet
     plate = rect_face(-half, -half, half, half).cut(*(rect_face(min(s * BOX_INNER_Y_M, s * outer), z0,
                                                                 max(s * BOX_INNER_Y_M, s * outer), z1)
                                                       for s in SIDES for z0, z1 in BOX_TABS_Z_M))
@@ -182,7 +187,8 @@ def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
             for x0, x1 in ((front, front + sheet), (wall, wall + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m))]
     side = single_face(body.fuse(*tabs).clean(), "MB")
     return [KitPart(BOX_LABELS[0], FAMILY, single_face(plate, BOX_LABELS[0]), station_location(front)),
-            *(_on_edge(side, f"MB-{name}", s, outer, sheet) for s, name in SIDES.items())]
+            *(_on_edge(side, f"MB-{name}{SHEET_LETTERS[k].strip()}", s, BOX_INNER_Y_M + (k + 1) * sheet, sheet)
+              for s, name in SIDES.items() for k in range(BOX_SIDE_SHEETS))]
 
 
 def _servo_shelf(frame: Frame, servo: PlacedComponent) -> KitPart:
@@ -222,14 +228,16 @@ def firewall(frame: Frame) -> tuple[KitPart, ...]:
                  for k, label in enumerate(name))
 
 
-def _cheek(frame: Frame, at: NosePlaces, side: int) -> KitPart:
-    label, half = f"{CHEEK_PREFIX}{SIDES[side]}", 0.5 * CHEEK_HEIGHT_M
+def _cheek(frame: Frame, at: NosePlaces, side: int, k: int = 0) -> KitPart:
+    """Sheet `k` of a cheek counted from the pod's side (CHEEK_SHEETS: `NC-R`, then `NC-Rb`), all of one outline."""
+    label, half = f"{CHEEK_PREFIX}{SIDES[side]}{SHEET_LETTERS[k].strip()}", 0.5 * CHEEK_HEIGHT_M
     body = rect_face(at.firewall_m[1], -half, at.former_m, half)
     tabs = [rect_face(at.firewall_m[0], z0, at.firewall_m[1], z1) for z0, z1 in cheek_tabs_z_m(frame, at)]
     half_t = 0.5 * frame.crutch_t_m
     relief = rect_face(at.former_m - RELIEF_M, -half_t, at.former_m + RELIEF_M, half_t)
-    return _on_edge(single_face(body.fuse(*tabs).clean().cut(relief), label), label, side, at.y_m[1],
-                    frame.settings.sheet_for(FAMILY).thickness_m)
+    sheet = frame.settings.sheet_for(FAMILY).thickness_m
+    return _on_edge(single_face(body.fuse(*tabs).clean().cut(relief), label), label, side, at.y_m[1] - k * sheet,
+                    sheet)
 
 
 def _strips(frame: Frame, at: NosePlaces, side: int) -> list[KitPart]:
@@ -286,7 +294,7 @@ def nose_parts(frame: Frame) -> list[KitPart]:
     """Every part of a blunt nose; the plain firewall is `fuselage_parts`'."""
     at = nose_places(frame)
     _check_room(at, frame.components)
-    parts = [*firewall(frame), *(_cheek(frame, at, side) for side in SIDES),
+    parts = [*firewall(frame), *(_cheek(frame, at, side, k) for side in SIDES for k in range(CHEEK_SHEETS)),
              *(strip for side in SIDES for strip in _strips(frame, at, side))]
     motor, servo = _nose_motor(frame), _held(frame, SERVO_NAME)
     parts += [] if motor is None else _motor_box(frame, motor)

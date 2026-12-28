@@ -468,8 +468,8 @@ def test_the_cheeks_bending_by_hand(case: str) -> None:
     front = cheek.min.X + 0.009  # behind the firewall (three sheets since Task 13p)
     x = front + (59.5 / 60.0) * (cheek.max.X - front)
     moment = slap.up_n * (x - alone.leg.x_m) + slap.along_n * abs(alone.leg.axle_z_m)
-    modulus = 2.0 * 0.003 * 0.070**2 / 6.0 * (1.0 - (3.0 / 70.0) ** 3)  # both, less the notch
-    pressed = 0.5 * slap.along_n / (0.067 * 0.003)
+    modulus = 2.0 * 0.006 * 0.070**2 / 6.0 * (1.0 - (3.0 / 70.0) ** 3)  # both of two sheets (13p), less the notch
+    pressed = 0.5 * slap.along_n / (0.067 * 0.006)
     found = _found(case, alone, has_camera=False)["the cheeks NC-R and NC-L bent"]
     assert found.case == "the nose slapping down"
     assert found.ratio == pytest.approx(1.5 * (moment / modulus + pressed) / 23.4423e6, rel=0.01)
@@ -482,7 +482,10 @@ def test_the_glue_of_the_cheeks_tabs_by_hand(case: str) -> None:
     sides."""
     alone, slap = _slap_alone(case)
     pull = slap.along_n * abs(alone.leg.axle_z_m) / 2.0 / 0.040
-    ratio = 1.5 * pull / (0.009 * (0.014 + 2.0 * 0.003)) / min(S.epoxy_lap_shear_pa, 3.20e6)
+    # 13p: the lower tab ends a web below the servo shelf's tab where the shelf reaches the cheeks (11.5 mm here)
+    high = min(b - a for a, b in nose_checks.geometry_of(packed(case).kit.parts, packed(case).layout, S).tabs_m)
+    assert high == pytest.approx(0.0115, abs=1e-6)
+    ratio = 1.5 * pull / (0.009 * (high + 2.0 * 0.006)) / min(S.epoxy_lap_shear_pa, 3.20e6)  # 6 mm thick (13p)
     found = _found(case, alone, has_camera=False)["glue of the cheeks' tabs in the firewall"]
     assert found.ratio == pytest.approx(ratio)
 
@@ -491,29 +494,30 @@ def test_the_firewalls_bending_by_hand() -> None:
     """Running in: the whole aircraft on the two sides of the motor's box, 17.5 mm beside the middle; the holes taken
     off. Three sheets since Task 13p: 9 mm, at table 3-2's 9 mm board's 45.6 MPa."""
     loads = dataclasses.replace(_loads("g1"), wheel=(), leg=None)
-    free, height = 2.0 * (0.0546 - 0.003), 0.109 - 0.022
-    moment = 0.5 * loads.run_in_n * (0.5 * free - 0.0175)
+    free, height = 2.0 * (0.0546 - 0.006), 0.109 - 0.022  # between cheeks of two sheets (13p)
+    moment = 0.5 * loads.run_in_n * (0.5 * free - 0.019)  # the box's sides two sheets (13p)
     ratio = 1.5 * 6.0 * moment / (height * 0.009**2) / 45.6e6
     assert _found("g1", loads)["the firewall bent"].ratio == pytest.approx(ratio, rel=0.01)
 
 
 def test_the_motors_box_by_hand() -> None:
-    """Running in, on the ends of its two sides beside their tabs; the thrust and the turn pull at the tabs' glue."""
+    """Running in, on the ends of its two sides beside their tabs; the thrust and the turn pull at the tabs' glue. A side
+    is two 3 mm sheets since Task 13p."""
     loads = _loads("g1")
     found, motor = _found("g1", loads), loads.motor
-    crushed = loads.run_in_n / 2.0 / (0.003 * (0.052 - 2.0 * 0.006)) / 4.1e6
+    crushed = loads.run_in_n / 2.0 / (0.006 * (0.052 - 2.0 * 0.006)) / 4.1e6
     assert found["the firewall crushed under the motor's box"].ratio == pytest.approx(1.5 * crushed)
     reach = 0.060 - motor.x_m
     bent = 4.0 * 9.80665 * motor.mass_kg * reach + motor.gyro_nm
-    pull = (motor.thrust_n / 2.0 + motor.gyro_nm / 0.035) / 2.0 + bent / 2.0 / 0.034
-    glued = 0.003 * 2.0 * (0.006 + 0.003)
+    pull = (motor.thrust_n / 2.0 + motor.gyro_nm / 0.038) / 2.0 + bent / 2.0 / 0.034
+    glued = 0.003 * 2.0 * (0.006 + 0.006)
     assert found["glue of the motor's box in its tabs"].ratio == pytest.approx(
         1.5 * pull / glued / min(S.epoxy_lap_shear_pa, 3.20e6))
     at = nose_checks.geometry_of(packed("g1").kit.parts, packed("g1").layout, S)
     flight = next(row for row in nose_checks._box_rows(at, loads, S) if row[0] == "the sides of the motor's box bent")
-    on_edge = (bent / 2.0 + motor.torque_nm / 0.035 * reach) * 6.0 / (0.003 * 0.052**2)
-    flat = motor.gyro_nm / 0.035 / 2.0 * reach / 4.0 * 6.0 / (0.052 * 0.003**2)
-    pulled = motor.thrust_n / 2.0 / (0.052 * 0.003)
+    on_edge = (bent / 2.0 + motor.torque_nm / 0.038 * reach) * 6.0 / (0.006 * 0.052**2)
+    flat = motor.gyro_nm / 0.038 / 2.0 * reach / 4.0 * 6.0 / (0.052 * 0.006**2)
+    pulled = motor.thrust_n / 2.0 / (0.052 * 0.006)
     assert flight[1] == pytest.approx((on_edge + flat + pulled) / 23.44e6, rel=1e-3)
     bare = [q for q in packed("g1").kit.parts if not q.label.startswith("MB-")]
     at = nose_checks.geometry_of(bare, packed("g1").layout, S)
@@ -538,7 +542,7 @@ def test_the_corner_blocks_that_hold_the_cheeks_square(case: str) -> None:
 
 
 def test_the_buckling_of_a_cheek_by_hand() -> None:
-    limit = math.pi**2 * 6.8e9 * 0.070 * 0.003**3 / 12.0 / 0.150**2  # Task 13f: the camera 46 mm further back
+    limit = math.pi**2 * 6.8e9 * 0.070 * 0.006**3 / 12.0 / 0.150**2  # Task 13f: the camera 46 mm further back; 13p: 2 sheets
     found = _found("g1", _loads("g1"))["the cheeks buckled beside the camera"]
     assert found.ratio == pytest.approx(1.5 * _loads("g1").run_in_n / 2.0 / limit, rel=1e-3)
 
@@ -690,6 +694,47 @@ def test_the_cheeks_end_at_the_wing_box_s_foremost_sheet(monkeypatch: pytest.Mon
     assert nose_mount.nose_places(frame).former_m == 0.259
 
 
+def test_the_cheeks_are_two_sheets_and_are_checked_as_one_plate_of_both(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 13p: g1's 3 mm cheeks buckled beside the camera 1.02 times their limit when the nose runs in. A sheet more:
+    each cheek is two sheets glued face to face (`NC-R` outside, `NC-Rb` inside), the hangers on the inner one, and the
+    checks take the cheek as 6 mm thick (eight times the buckling load of one sheet)."""
+    from types import SimpleNamespace
+    sheet = S.sheet_for(nose_mount.FAMILY).thickness_m
+    assert nose_mount.CHEEK_SHEETS == 2
+    frame = SimpleNamespace(stations=(0.060, 0.272), settings=S, crutch_x=(0.216, 0.56), components=(),
+                            mount=SimpleNamespace(x_min_m=0.300), bulkhead_t_m=0.003,
+                            layout=SimpleNamespace(wing_station=0.30, pod=SimpleNamespace(length_m=0.75)),
+                            inner_section=lambda _x: SimpleNamespace(half_width_m=0.052), crutch_t_m=0.003)
+    at = nose_mount.nose_places(frame)
+    assert at.y_m == pytest.approx((0.052 - 2.0 * sheet, 0.052), abs=1e-12)
+    outer, inner = (nose_mount._cheek(frame, at, 1, k) for k in range(2))
+    assert (outer.label, inner.label) == ("NC-R", "NC-Rb")
+    assert outer.location.position.Y == pytest.approx(0.052) and inner.location.position.Y == pytest.approx(0.052 - sheet)
+    parts = {p.label: p for p in [outer, inner, nose_mount._cheek(frame, at, -1, 0), nose_mount._cheek(frame, at, -1, 1)]}
+    t = nose_checks.cheek_thickness_m(parts, S)
+    assert t == pytest.approx(2.0 * sheet)
+
+
+def test_the_motor_s_box_has_sides_of_two_sheets() -> None:
+    """Task 13p: g1 at 3.98 kg crushed the firewall under the edges of its motor box's 3 mm sides 1.002 times the limit
+    when the nose runs in. A sheet more: each side is two sheets glued face to face (`MB-R` inside, `MB-Rb` outside),
+    their tabs through the front plate and the firewall, and the checks take a side as 6 mm thick."""
+    from types import SimpleNamespace
+    sheet = S.sheet_for(nose_mount.FAMILY).thickness_m
+    assert nose_mount.BOX_SIDE_SHEETS == 2 and nose_mount.BOX_DOUBLER_LABELS == ("MB-Rb", "MB-Lb")
+    motor = PlacedComponent("cruise_motor", "cylinder", 0.15, (0.03, 0.035, 0.035), (0.02, 0.0, 0.0), False)
+    frame = SimpleNamespace(settings=S, stations=(0.060,), bulkhead_t_m=0.003)
+    parts = {p.label: p for p in nose_mount._motor_box(frame, motor)}
+    assert set(parts) == {"MB-F", "MB-R", "MB-L", "MB-Rb", "MB-Lb"}
+    # what stands beside the box moved out by the sheet: the shelf's inner edge and the speed controller
+    from src.tools.aero_cad import nose_gear
+    outer = nose_mount.BOX_INNER_Y_M + 2.0 * sheet
+    assert nose_mount.SHELF_TABS_Y_M[0][0] - outer == pytest.approx(0.0005) and nose_gear.ESC_Y_M >= outer
+    assert parts["MB-R"].location.position.Y == pytest.approx(nose_mount.BOX_INNER_Y_M + sheet)
+    assert parts["MB-Rb"].location.position.Y == pytest.approx(nose_mount.BOX_INNER_Y_M + 2.0 * sheet)
+    assert nose_checks.box_side_m(parts, S) == pytest.approx(2.0 * sheet)
+
+
 def test_a_camera_too_wide_for_its_hangers_says_the_pod_width_it_needs() -> None:
     """Task 13p: told only "wider", the search bisected to a pod 0.25 mm wider, where the nose's lap refused first; the
     two refusals took turns until the search gave up. The hangers stand on the cheeks' inner faces, which move out with
@@ -710,7 +755,7 @@ def _g1_nose(box_front_m: float, has_cover_sheet: bool = False) -> tuple[object,
     """g1's nose at 3.79 kg as the kit cut it (Task 13p): a 104 mm pod, the cheeks' inner faces 47.5 mm out, the
     steering servo's shelf at z -13.5 mm, the first former, the wing box's, at 256 mm."""
     from types import SimpleNamespace
-    servo = PlacedComponent(SERVO_NAME, "box", 0.009, (0.0122, 0.023, 0.027), (0.054, 0.035, -0.016), False)
+    servo = PlacedComponent(SERVO_NAME, "box", 0.009, (0.0122, 0.023, 0.027), (0.054, 0.038, -0.016), False)
     frame = SimpleNamespace(crutch_t_m=0.003, settings=S, components=(servo,),
                             mount=SimpleNamespace(x_min_m=box_front_m, has_cover_sheet=has_cover_sheet))
     return frame, nose_mount.NosePlaces((0.060, 0.066), 0.256, 0.216, (0.0475, 0.0505), None)
@@ -726,7 +771,7 @@ def test_the_cheeks_tabs_keep_clear_of_the_servo_shelf_s_tab() -> None:
     assert nose_mount._shelf_foot_m(frame.components[0]) == pytest.approx(foot, abs=1e-12)
     (low, high) = nose_mount.cheek_tabs_z_m(frame, at)
     assert low == pytest.approx((-0.027, foot - nose_mount.MIN_WEB_M), abs=1e-12) and high == (0.013, 0.027)
-    wide = dataclasses.replace(at, y_m=(0.0515, 0.0545))
+    wide = dataclasses.replace(at, y_m=(0.0545, 0.0575))  # the shelf's outer tab ends at 52.5 mm since Task 13p
     assert nose_mount.cheek_tabs_z_m(frame, wide) == nose_mount.CHEEK_TABS_Z_M
     no_servo = SimpleNamespace(**{**vars(frame), "components": ()})
     assert nose_mount.cheek_tabs_z_m(no_servo, at) == nose_mount.CHEEK_TABS_Z_M

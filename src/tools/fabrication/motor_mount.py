@@ -35,7 +35,7 @@ def _is_led_past(parts: Sequence[KitPart], firewall_m: tuple[float, float], crut
                  settings: FabricationSettings) -> bool:
     """Two plates on edge (`nose_mount`) lead from the firewall to the crutch, as cut: the tabs of each go through all
     of the firewall, its end stands against a former, and it lies against the crutch's edge for long enough."""
-    cheeks = [_box(p, settings) for p in parts if p.label.startswith(CHEEK_PREFIX)]
+    cheeks = [_box(p, settings) for p in parts if p.label in (f"{CHEEK_PREFIX}R", f"{CHEEK_PREFIX}L")]  # outer sheets
     formers = [p.location.position.X for p in parts if p.family == "former"]
     beside = [_box(p, settings) for p in parts if p.family == "crutch"]
     half_m = max(max(abs(box.min.Y), abs(box.max.Y)) for box in beside)

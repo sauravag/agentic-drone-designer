@@ -95,13 +95,35 @@ class NoseGeometry:
     """The nose as cut, measured from its parts."""
 
     parts: Mapping[str, KitPart]
-    sheet_m: float  # of a cheek
+    sheet_m: float  # of plywood: the hangers', the box's, the corner blocks' sheets
     firewall_m: tuple[float, float, float]  # sheets together, free width between the cheeks, height
     x_m: tuple[float, float]  # the cheeks, from the firewall's back to the first former
     crutch_m: float  # where the crutch starts
     apart_m: float  # the middles of the cheeks
     pod_m: tuple[float, float]  # the cover's thickness and the pod's height
     tabs_m: tuple[tuple[float, float], ...] = nose.CHEEK_TABS_Z_M  # the cheeks' tabs in the firewall, as cut (z)
+    cheek_t_m: float = 0.0  # a cheek's sheets together (`cheek_thickness_m`); 0: one sheet, `sheet_m`
+    box_t_m: float = 0.0  # a side of the motor's box, its sheets together (`box_side_m`); 0: one sheet
+
+    @property
+    def cheek_m(self) -> float:
+        return self.cheek_t_m or self.sheet_m
+
+    @property
+    def box_m(self) -> float:
+        return self.box_t_m or self.sheet_m
+
+
+def box_side_m(parts: Mapping[str, KitPart], settings: FabricationSettings) -> float:
+    """A side of the motor's box, its sheets glued face to face (`nose_mount.BOX_SIDE_SHEETS`), as cut."""
+    sheets = [label for label in parts if label.startswith(nose.BOX_LABELS[1])]
+    return len(sheets) * settings.sheet_for(nose.FAMILY).thickness_m
+
+
+def cheek_thickness_m(parts: Mapping[str, KitPart], settings: FabricationSettings) -> float:
+    """A cheek's sheets glued face to face (`nose_mount.CHEEK_SHEETS`), as cut: the right one's sheets."""
+    sheets = [label for label in parts if label.startswith(f"{nose.CHEEK_PREFIX}R")]
+    return len(sheets) * settings.sheet_for(nose.FAMILY).thickness_m
 
 
 def tab_spans_m(cheek: KitPart, firewall_m: tuple[float, float]) -> list[tuple[float, float]]:
@@ -117,13 +139,15 @@ def geometry_of(parts: Sequence[KitPart], layout: AircraftLayout, settings: Fabr
     held = {p.label: p for p in parts if nose.nose_label(p.label)}
     sheet, walls = settings.sheet_for(nose.FAMILY).thickness_m, [held[label] for label in nose.FIREWALL_LABELS]
     front, thick = walls[0].location.position.X, settings.sheet_for("bulkhead").thickness_m * len(walls)
-    inner = held[f"{nose.CHEEK_PREFIX}R"].location.position.Y - sheet
+    cheek_t = cheek_thickness_m(held, settings)
+    inner = held[f"{nose.CHEEK_PREFIX}R"].location.position.Y - cheek_t
     cheek = held[f"{nose.CHEEK_PREFIX}R"].outline.bounding_box()
     crutch = min(p.location.position.X + p.outline.bounding_box().min.X for p in parts if p.family == "crutch")
     tabs = tuple(tab_spans_m(held[f"{nose.CHEEK_PREFIX}R"], (front, front + thick)))
     return NoseGeometry(held, sheet, (thick, 2.0 * inner, walls[0].outline.bounding_box().size.Y),
-                        (front + thick, cheek.max.X), crutch, 2.0 * inner + sheet,
-                        (settings.fuselage_cover_thickness_m, layout.pod.height_m), tabs)
+                        (front + thick, cheek.max.X), crutch, 2.0 * inner + cheek_t,
+                        (settings.fuselage_cover_thickness_m, layout.pod.height_m), tabs, cheek_t,
+                        box_side_m(held, settings))
 
 
 def _wood_at(part: KitPart, x_m: float) -> tuple[float, float]:
@@ -191,7 +215,7 @@ _Row = tuple[str, float, str, float]  # what, stress over allowable, case, load
 
 def _cheek_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) -> list[_Row]:
     """One cheek at its worst station: bent on edge and flat, pressed, sheared; and buckled beside the camera."""
-    cheek, (x0, x1), t = at.parts[f"{nose.CHEEK_PREFIX}R"], at.x_m, at.sheet_m
+    cheek, (x0, x1), t = at.parts[f"{nose.CHEEK_PREFIX}R"], at.x_m, at.cheek_m
     couple_n = push.turn_nm / at.apart_m  # up on one cheek, down on the other
     bent, sheared = 0.0, 0.0
     for k in range(LOOKS):
@@ -231,7 +255,7 @@ def _joint_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) ->
     walls = push.bending_nm(x1) + CHEEKS * couple_n * long
     shell_pa = walls / _open_shell_m3(cover, tall, at.apart_m)
     crutch_m2 = (x1 - at.crutch_m - nose.STRIP_WIDTH_M) * (
-        settings.sheet_for("crutch").thickness_m + 2.0 * at.sheet_m)
+        settings.sheet_for("crutch").thickness_m + 2.0 * at.sheet_m)  # the lying strips, one sheet each
     ply_glue = min(tabs.ply_glue_pa(settings), BIRCH_PLY_PLANAR_SHEAR_PA)
     load = max(push.up_n, push.along_n, push.across_n)
     return [("glue of the cheeks to the pod's cover", glue / BALSA_ROLLING_SHEAR_PA, push.case, load),
@@ -243,7 +267,7 @@ def _joint_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) ->
 def _tab_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) -> list[_Row]:
     """The cheeks' tabs in the firewall: pressed from above or below, and pulled out of it, where only their glue holds.
     A firewall pushed back bears on the cheeks' ends."""
-    deep, t, spans = at.firewall_m[0], at.sheet_m, at.tabs_m
+    deep, t, spans = at.firewall_m[0], at.cheek_m, at.tabs_m
     each_n = push.up_n / CHEEKS + push.turn_nm / at.apart_m
     high = min(b - a for a, b in spans)
     lever = sum(b + a for a, b in spans if a > 0.0) / sum(1 for a, _ in spans if a > 0.0)  # upper to lower tab
@@ -271,7 +295,7 @@ def _strip_pa(at: NoseGeometry, push_n: float, patch_m: float, room_m: float) ->
 def _box_pa(at: NoseGeometry, push_n: float, room_m: float) -> float:
     """The same under the two sides of the motor's box, each with half the push."""
     thick, free, _ = at.firewall_m
-    aside = 0.5 * free - (nose.BOX_INNER_Y_M + 0.5 * at.sheet_m)
+    aside = 0.5 * free - (nose.BOX_INNER_Y_M + 0.5 * at.box_m)
     wide = min(room_m, 2.0 * nose.BOX_HALF_HEIGHT_M + 2.0 * aside)
     return BENDING_FACTOR * 0.5 * push_n * aside / (wide * thick**2)
 
@@ -284,7 +308,7 @@ def _firewall_rows(at: NoseGeometry, loads: NoseLoads, plate_m: Optional[float])
     holes = max((w.bounding_box().size.Y for w in wall.outline.inner_wires()), default=0.0)
     if loads.motor is not None and plate_m is not None:
         m = loads.motor
-        apart = 2.0 * nose.BOX_INNER_Y_M + at.sheet_m
+        apart = 2.0 * nose.BOX_INNER_Y_M + at.box_m
         push = m.thrust_n + 2.0 * (m.gyro_nm + m.torque_nm) / apart
         rows += [(name, _box_pa(at, push, height - holes), FLIGHT, m.thrust_n),
                  (name, _box_pa(at, loads.run_in_n, height - holes), RUN_IN, loads.run_in_n)]
@@ -352,13 +376,13 @@ def _box_rows(at: NoseGeometry, loads: NoseLoads, settings: FabricationSettings)
         return []
     if any(label not in at.parts for label in nose.BOX_LABELS):
         return [("the box ahead of the firewall, which the kit does not have", math.inf, FLIGHT, m.thrust_n)]
-    t, high = at.sheet_m, 2.0 * nose.BOX_HALF_HEIGHT_M
+    t, high = at.box_m, 2.0 * nose.BOX_HALF_HEIGHT_M
     sides, apart = 2, 2.0 * nose.BOX_INNER_Y_M + t
     reach = at.x_m[0] - at.firewall_m[0] - m.x_m
     tab, tabs_n = nose.BOX_TABS_Z_M[0][1] - nose.BOX_TABS_Z_M[0][0], len(nose.BOX_TABS_Z_M)
     lever = sum(a + b for a, b in nose.BOX_TABS_Z_M if a > 0.0)
     ply_glue = min(tabs.ply_glue_pa(settings), BIRCH_PLY_PLANAR_SHEAR_PA)
-    glued = t * 2.0 * (tab + t)  # of one tab in the front plate, one sheet deep
+    glued = at.sheet_m * 2.0 * (tab + t)  # of one tab (a side's sheets) in the front plate, one sheet deep
     rows: list[_Row] = []
     for case, accel, turning, twist, along, is_pull in (
             (FLIGHT, settings.n_limit * G0, m.gyro_nm, m.torque_nm, m.thrust_n, True),
@@ -485,7 +509,7 @@ def checks(at: NoseGeometry, loads: NoseLoads, camera: Optional[PlacedComponent]
 
 def _half_inside_m(at: NoseGeometry) -> float:
     """Half the pod's width inside its sides, where the cheeks lie flat on them."""
-    return 0.5 * (at.apart_m + at.sheet_m)
+    return 0.5 * (at.apart_m + at.cheek_m)
 
 
 # ------------------------------------------------------------------------------------------------ the report ---

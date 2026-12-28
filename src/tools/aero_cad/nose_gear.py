@@ -61,9 +61,10 @@ SERVO_BASIS: Final[str] = (
     "excerpt of 2026-12-24; the maker's own page could not be read). Dealers give 2.5 kg cm at 4.8 V, one article "
     "1.6: the lower one counts. Its mass is booked on top of the 3 % for servos and small parts "
     "(`mass_model.SYSTEMS_FRACTION`), which was made for four to six servos")
-SERVO_Y_M: Final[tuple[float, float]] = (0.0235, 0.0465)
+SERVO_Y_M: Final[tuple[float, float]] = (0.0265, 0.0495)  # Task 13p: a sheet further out, beside the motor box's
+# sides of two sheets (`nose_mount.BOX_SIDE_SHEETS`); so the shelf's tabs and the speed controller
 SERVO_FOOT_M: Final[float] = 0.002  # its output stands this far above the arm
-ESC_Y_M: Final[float] = 0.022  # its inner edge, left of the motor's box
+ESC_Y_M: Final[float] = 0.025  # its inner edge, left of the motor's box (a sheet further out since Task 13p)
 ESC_Z_M: Final[float] = -0.008  # its middle
 
 
