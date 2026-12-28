@@ -111,11 +111,14 @@ def test_kit_torsion_carries_the_vc_and_vcmax_gusts(g1):
     for gust in torsion.gusts:
         assert gust.torque_at(y) == aero_torque_nm(m, b, layout.wing.chord_at, gust.case.q_pa, y, SETTINGS,
                                                    load_factor=gust.case.load_factor)
-    # load_factor None keeps the settings' n_limit: the flight torque is unchanged
+    # load_factor None keeps the settings' n_limit: the flight torque is unchanged (with the aileron's hinge moment,
+    # 13k fix round 2, which the gust cases, symmetric flight, do not carry)
     q = flight_dynamic_pressure_pa(sizing, SETTINGS)
-    assert aero_torque_nm(m, b, layout.wing.chord_at, q, y, SETTINGS) == torsion.flight_torque_at(y)
-    assert aero_torque_nm(m, b, layout.wing.chord_at, q, y, SETTINGS, load_factor=SETTINGS.n_limit) == \
-        torsion.flight_torque_at(y)
+    from src.tools.fabrication.aileron_load import wing_aileron_load
+    aileron = wing_aileron_load(b, sizing.v_stall_ms, sizing.v_loiter_ms, SETTINGS, sizing.v_cruise_ms)
+    assert aero_torque_nm(m, b, layout.wing.chord_at, q, y, SETTINGS, aileron=aileron) == torsion.flight_torque_at(y)
+    assert aero_torque_nm(m, b, layout.wing.chord_at, q, y, SETTINGS, load_factor=SETTINGS.n_limit,
+                          aileron=aileron) == torsion.flight_torque_at(y)
 
 
 def test_a_record_without_a_cruise_speed_has_no_gust_cases(g1):

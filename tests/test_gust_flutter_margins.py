@@ -39,7 +39,17 @@ def test_a_gust_case_at_n_limit_and_the_flight_q_is_the_flight_case(g1):
     y, semi_span = spar.joint_y_m, layout.wing.semi_span_m
     flight = load_cases(sizing.mtow_kg, semi_span, y, None, torsion, SETTINGS)[0]
     (gust,) = wing_gust_torques((case,), sizing.mtow_kg, semi_span, layout.wing.chord_at, SETTINGS)
-    assert gust_load_case(sizing.mtow_kg, semi_span, y, gust) == pytest.approx(flight, rel=1e-6)
+    moment, torque = gust_load_case(sizing.mtow_kg, semi_span, y, gust)
+    # the same bending; the flight case's torque also carries the aileron's hinge moment (13k fix round 2), which the
+    # gust case (symmetric flight) does not
+    from src.tools.fabrication.aileron_load import wing_aileron_load
+    from src.tools.fabrication.tubes import aero_torque_nm
+    aileron = wing_aileron_load(semi_span, sizing.v_stall_ms, sizing.v_loiter_ms, SETTINGS, sizing.v_cruise_ms)
+    chord_at = layout.wing.chord_at
+    hinge = (aero_torque_nm(sizing.mtow_kg, semi_span, chord_at, q, y, SETTINGS, aileron=aileron)
+             - aero_torque_nm(sizing.mtow_kg, semi_span, chord_at, q, y, SETTINGS))
+    assert moment == pytest.approx(flight[0], rel=1e-6)
+    assert torque + hinge == pytest.approx(flight[1], rel=1e-6) and hinge > 0.0
 
 
 def test_existing_ratio_is_the_spar_checks_own_and_passes(g1):
