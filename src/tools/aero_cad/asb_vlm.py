@@ -76,6 +76,22 @@ class VlmLift:
         return self.cl - self.cl_alpha * math.radians(self.alpha_deg), self.cl_alpha
 
 
+@dataclass(frozen=True)
+class VlmRates:
+    """The lattice's sideslip and rate derivatives at one alpha (per rad, body axes, rates non-dimensional)."""
+
+    alpha_deg: float
+    cl_beta: float
+    cn_beta: float
+    cy_beta: float
+    cl_p: float
+    cn_p: float
+    cl_r: float
+    cn_r: float
+    cl_q: float
+    cm_q: float
+
+
 def _surface(name: str, plan: SurfacePlanform, airfoil: asb.Airfoil, incidence_deg: float,
              control_eta: tuple[float, float], vertical: bool) -> asb.Wing:
     xsecs = [asb.WingXSec(xyz_le=[p.x_m, p.y_m, p.z_m], chord=p.chord_m, twist_deg=incidence_deg, airfoil=airfoil)
@@ -127,3 +143,13 @@ def vlm_at_cl(model: VlmModel, speed_ms: float, altitude_m: float, cl: float,
         out = _run(plane, speed_ms, altitude_m, alpha_deg, rates=False)
     return VlmLift(alpha_deg=alpha_deg, cl=float(out["CL"]), cl_alpha=float(out["CLa"]), cm_alpha=float(out["Cma"]),
                    x_np_m=float(out["x_np"]))
+
+
+@lru_cache(maxsize=CACHE_SIZE)
+def vlm_rates_at_cl(model: VlmModel, speed_ms: float, altitude_m: float, cl: float) -> VlmRates:
+    """The sideslip and rate derivatives at the alpha `vlm_at_cl` finds for `cl`."""
+    alpha_deg: float = vlm_at_cl(model, speed_ms, altitude_m, cl).alpha_deg
+    out = _run(airplane(model), speed_ms, altitude_m, alpha_deg, rates=True)
+    return VlmRates(alpha_deg=alpha_deg, cl_beta=float(out["Clb"]), cn_beta=float(out["Cnb"]),
+                    cy_beta=float(out["CYb"]), cl_p=float(out["Clp"]), cn_p=float(out["Cnp"]), cl_r=float(out["Clr"]),
+                    cn_r=float(out["Cnr"]), cl_q=float(out["CLq"]), cm_q=float(out["Cmq"]))

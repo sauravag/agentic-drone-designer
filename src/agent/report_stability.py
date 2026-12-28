@@ -9,7 +9,8 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, S
 from src.tools.aero_cad.stability import cruise_lift_coefficient
 from src.tools.avl.model import AVL_POD_BASIS, MESH_BASIS
 from src.tools.flight_control.aero_coefficients import (CL_DELTA_A_BASIS, CN_DELTA_A_BASIS, FORMULA_ESTIMATE_NOTE,
-                                                        REFERENCE_CHORD_BASIS, AeroCoefficients, aero_coefficients)
+                                                        REFERENCE_CHORD_BASIS, AeroCoefficients, aero_coefficients,
+                                                        estimate_note)
 from src.tools.flight_control.stability_notes import (MIL_BASIS, natural_motions_note, roll_ff_note,
                                                       roll_sensitivity_lines, trim_travel_note)
 from src.tools.sizing.aero_model import air_properties
@@ -53,7 +54,7 @@ def stability_section(sizing: Optional[SizingOutput], aero: Optional[AeroStabili
     coefficients = model_coefficients(sizing, aero, cad, cruise_speed_ms)
     s = [f"## {SECTION_STABILITY}\n"]
     if cad.avl is None:
-        s.append(f"{FORMULA_ESTIMATE_NOTE}.\n")
+        s.append(f"{estimate_note(coefficients) or FORMULA_ESTIMATE_NOTE}.\n")
     else:
         avl = cad.avl
         s.append(f"AVL {avl.version} (Drela and Youngren, MIT) ran once after the CAD stage, on the balanced layout "

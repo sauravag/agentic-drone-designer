@@ -51,7 +51,7 @@ from src.tools.flight_control.runtime import (ARDUPLANE_BINARY, MAX_OVERSHOOT, M
                                               SitlUnavailableError,
                                               SitlValidationError, sitl_available)
 from src.tools.flight_control.perturbation import NOMINAL_CASE, PERTURBED_CASES, perturbed_model
-from src.tools.flight_control.aero_coefficients import FORMULA_ESTIMATE_NOTE
+from src.tools.flight_control.aero_coefficients import estimate_note
 from src.tools.flight_control.roll_sensitivity import roll_gain_sensitivity
 from src.tools.flight_control.stability_notes import roll_ff_note
 from src.tools.flight_control.sitl_bridge import Home, JsonPhysicsBridge
@@ -597,8 +597,9 @@ def generate_and_verify_fcs(req: OperationalRequirements, sizing: SizingOutput, 
         raise SitlUnavailableError(f"{config.binary} not found: run inside the ISR-Forge Docker image")
     model: FlightModel = fcs_flight_model(req, sizing, bom, aero, cad, assumptions)
     notes: tuple[str, ...] = pg.hardware_notes(sizing)
-    if not model.aero.from_avl:  # Task 13m: the gains rest on formula estimates; the file says so
-        notes = (*notes, FORMULA_ESTIMATE_NOTE)
+    said = estimate_note(model.aero)  # Task 13m / 13r: the gains rest on estimates (formulas, or the lattice's)
+    if said is not None:
+        notes = (*notes, said)
     attempts, flown, params = _retune(model, sizing, bom, out_dir, config, max_attempts)
     report_path: Path = out_dir / REPORT_FILE
     if not flown:

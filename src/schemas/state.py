@@ -6,7 +6,7 @@ from typing import Annotated, Final, Literal, NotRequired, Optional, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.schemas.aero_check import AeroCrossCheck, SizingBalance
+from src.schemas.aero_check import AeroCrossCheck, AsbVlmRates, SizingBalance
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
 from src.schemas.avl import AvlResult
@@ -421,6 +421,9 @@ class CADArtifacts(_Frozen):
     # The one AVL run after the CAD stage (`src.tools.avl`): the flight model's rate and cross derivatives, the trims
     # and the natural motions come from it. None (left out of the record) when AVL did not run.
     avl: Optional[AvlResult] = Field(None, exclude_if=lambda value: value is None)
+    # Task 13r: without AVL, AeroSandbox's lattice on the same layout gives the flight model five of the rate terms
+    # (`flight_control.aero_coefficients.VLM_TERMS`). None, and left out of the record, when AVL ran or before it.
+    asb_vlm: Optional[AsbVlmRates] = Field(None, exclude_if=lambda value: value is None)
 
 
 class PlantCaseResult(_Frozen):

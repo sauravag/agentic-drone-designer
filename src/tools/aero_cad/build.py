@@ -31,7 +31,7 @@ from src.tools.aero_cad.components import HAND_LAUNCH, payload, required_fuselag
 from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, WING_STATION_BOUNDS, WING_STATION_SCAN,
                                        AircraftLayout, layout_from_sizing)
 from src.tools.aero_cad.pod_length import kept_note, pod_length_ask
-from src.tools.avl.stage import avl_after_cad
+from src.tools.avl.stage import avl_after_cad, vlm_after_cad
 from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.build_kit import kit_eligible
@@ -472,9 +472,11 @@ def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: fl
     said = [text for text in (artifacts.kit_warning, refused) if text]
     # Task 13m: AVL once, on the balanced layout, kit or no kit
     avl = avl_after_cad(sizing, design.layout, design.analysis.aero, design.packing.mass, out_dir)
+    vlm = None if avl is not None else vlm_after_cad(sizing, design.layout, design.analysis.aero, design.packing.mass)
     return design.analysis.aero, artifacts.model_copy(update={"kit_warning": "; ".join(said) or None,
                                                               "stations_without_oml": design.stations_without_oml,
                                                               "oml_fused_booms": design.analysis.fused_booms or None,
                                                               "pod_length_note": design.pod_length_note,
                                                               "wing_station": design.layout.wing_station,
-                                                              "z_cg_m": design.packing.mass.cg_m[2], "avl": avl})
+                                                              "z_cg_m": design.packing.mass.cg_m[2], "avl": avl,
+                                                              "asb_vlm": vlm})

@@ -15,6 +15,9 @@ or `absent`: not modelled, 0).
   trim alpha, as AVL's terms are; the adverse yaw Cn_da is formed with the model's own Cl_da (`CN_DELTA_A_BASIS`).
 * Without AVL (outside the Docker image) the formulas below stand, every one of them marked `formula` or `assumed`, the
   terms only AVL gives are `absent`, and the model says so (`FORMULA_ESTIMATE_NOTE`): it never mixes the two sets.
+  Task 13r: when the CAD stage ran AeroSandbox's vortex lattice in AVL's place (`CADArtifacts.asb_vlm`), Cl_p, Cm_q,
+  Cl_r, Cn_p and Cl_beta are the lattice's, marked `asb_vlm` (`VLM_TERMS`, `VLM_TERMS_BASIS`); the fin's yaw terms and
+  every control derivative stay as above, and the model still says it rests on estimates (`estimate_note`).
 """
 
 import math
@@ -24,6 +27,7 @@ from typing import Final, Optional
 from src.schemas.avl import AvlControl, AvlPoint, AvlResult
 from src.schemas.state import (AeroStabilityOutput, CADArtifacts, ControlSurfaceDerivatives, SizingOutput,
                                effective_tail_areas)
+from src.tools.aero_cad.asb_vlm import VLM_SOURCE
 from src.tools.aero_cad.layout import WING_TAPER_RATIO
 from src.tools.avl.run import body_moment_pair
 from src.tools.sizing.layouts import trapezoid_mac_m
@@ -62,6 +66,17 @@ FORMULA_ESTIMATE_NOTE: Final[str] = (
     "AVL has not run (it is installed only in the Docker image): the flight model's roll and yaw rate and cross "
     "derivatives, CY_beta, CL_q and Cm_q are estimates from formulas (strip theory and assumed constants, which the "
     "AVL study found 29-55 % off), and so are the roll and pitch gains computed from them")
+VLM_TERMS: Final[tuple[str, ...]] = ("cl_p", "cm_q", "cl_r", "cn_p", "cl_beta")
+VLM_TERMS_BASIS: Final[str] = (
+    "the AeroSandbox study (2026-12-28, section 5.4) found its vortex lattice within 0.1-6 % of AVL on Cl_p, Cm_q, "
+    "Cl_r, Cn_p and Cl_beta on g1, g1_epp_hand and g2, where the formulas were 29-48 % off; on conventional fins its "
+    "Cn_beta, CY_beta, Cn_r and CY_r were 21-38 % above AVL's and its control derivatives were not compared, so those "
+    "stay as they were")
+VLM_ESTIMATE_NOTE: Final[str] = (
+    "AVL has not run (it is installed only in the Docker image): the flight model's Cl_p, Cm_q, Cl_r, Cn_p and Cl_beta "
+    "come from AeroSandbox's vortex lattice on the balanced layout (asb_vlm, within 0.1-6 % of AVL in the AeroSandbox "
+    "study); its other rate and cross derivatives, CY_beta and CL_q are estimates from formulas (strip theory and "
+    "assumed constants), and so are the roll and pitch gains computed from them")
 AVL_TERMS: Final[tuple[str, ...]] = ("cl_p", "cl_r", "cn_p", "cn_r", "cn_delta_a", "cy_beta", "cy_p", "cy_r",
                                      "cy_delta_r", "cl_delta_r", "cl_q", "cm_q")
 FORMULA_SOURCES: Final[dict[str, str]] = {
@@ -195,6 +210,10 @@ def aero_coefficients(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADA
     cl_beta, cn_beta = aero.cl_beta_per_rad, aero.cn_beta_per_rad  # without AVL: no trim alpha of its own
     if cad.avl is None:
         terms, sources = formula_terms(sizing, aero, cl_cruise), FORMULA_SOURCES
+        if cad.asb_vlm is not None:  # Task 13r: the lattice's five terms in the formulas' place
+            v = cad.asb_vlm
+            terms = {**terms, "cl_p": v.cl_p, "cm_q": v.cm_q, "cl_r": v.cl_r, "cn_p": v.cn_p}
+            sources, cl_beta = {**sources, **{name: VLM_SOURCE for name in VLM_TERMS}}, v.cl_beta
     else:
         cruise = cad.avl.point("cruise")
         terms, sources = avl_terms(cruise, aero.cl_delta_a_per_rad), {name: AVL for name in AVL_TERMS}
@@ -209,6 +228,14 @@ def aero_coefficients(sizing: SizingOutput, aero: AeroStabilityOutput, cad: CADA
         cn_beta=cn_beta, cn_delta_r=aero.cn_delta_r_per_rad,
         sources=tuple(sorted({**COMMON_SOURCES, **sources}.items())), **terms,
     )
+
+
+def estimate_note(coefficients: AeroCoefficients) -> Optional[str]:
+    """What the model says about its estimates: nothing with AVL's terms, the lattice's note with AeroSandbox's, else
+    the formulas' (`FORMULA_ESTIMATE_NOTE`)."""
+    if coefficients.from_avl:
+        return None
+    return VLM_ESTIMATE_NOTE if coefficients.source_of("cl_p") == VLM_SOURCE else FORMULA_ESTIMATE_NOTE
 
 
 def avl_panel_terms(surfaces: tuple[ControlSurfaceDerivatives, ...],

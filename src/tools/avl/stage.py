@@ -12,14 +12,16 @@ import math
 from pathlib import Path
 from typing import Final, Optional
 
+from src.schemas.aero_check import AsbVlmRates
 from src.schemas.avl import AvlResult
 from src.schemas.state import AeroStabilityOutput, SizingOutput
+from src.tools.aero_cad.asb_vlm import VLM_CHORDWISE_PANELS, VLM_SPANWISE_PANELS, VlmModel, vlm_rates_at_cl
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.mass_properties import MassProperties, body_inertia
 from src.tools.aero_cad.stability import ReferenceGeometry, fuselage_cm_alpha_per_rad
 from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.avl.model import AvlInputs, AvlMass, is_v_tail
-from src.tools.avl.run import AvlRunInputs, avl_available, run_avl
+from src.tools.avl.run import AvlRunInputs, avl_available, run_avl, trim_requests
 from src.tools.avl.session import AvlRunError
 from src.tools.flight_control.control_channels import ELEVATOR_MAX_RAD, MIXING_GAIN, RUDDERVATOR_MAX_RAD
 from src.tools.sizing.aero_model import air_properties
@@ -67,3 +69,30 @@ def avl_after_cad(sizing: SizingOutput, layout: AircraftLayout, aero: AeroStabil
     result = run_avl(avl_inputs(sizing, layout, aero, mass, sizing.v_cruise_ms), out_dir / AVL_DIR)
     logger.info("[Tool] avl: three trims in %.1f s", result.seconds)
     return result
+
+
+def vlm_rates_record(inputs: AvlRunInputs) -> AsbVlmRates:
+    """AeroSandbox's lattice on the AVL model's own inputs (`AsbVlmRates`): the layout's surfaces with the tail-trim
+    incidence, the wing area, MAC and span, the as-built CG as the reference, at AVL's cruise point (its speed and the
+    as-built CL in the flight model's air, `trim_requests`)."""
+    m = inputs.model
+    wing = m.layout.wing
+    cruise = trim_requests(inputs)[0]
+    model = VlmModel(wing=wing, tails=m.layout.tail_surfaces, wing_airfoil=m.layout.airfoil, sref_m2=m.wing_area_m2,
+                     cref_m=wing.mac_m, bref_m=2.0 * wing.semi_span_m, x_ref_m=m.mass.x_cg_m, z_ref_m=m.mass.z_cg_m,
+                     tail_nose_down_deg=m.tail_nose_down_deg)
+    rates = vlm_rates_at_cl(model, cruise.speed_ms, FLIGHT_MODEL_ALTITUDE_M, cruise.cl)
+    return AsbVlmRates(alpha_deg=rates.alpha_deg, cl=cruise.cl, cl_p=rates.cl_p, cm_q=rates.cm_q, cl_r=rates.cl_r,
+                       cn_p=rates.cn_p, cl_beta=rates.cl_beta, chordwise_panels=VLM_CHORDWISE_PANELS,
+                       spanwise_panels=VLM_SPANWISE_PANELS)
+
+
+def vlm_after_cad(sizing: SizingOutput, layout: AircraftLayout, aero: AeroStabilityOutput,
+                  mass: MassProperties) -> Optional[AsbVlmRates]:
+    """Without AVL (outside the Docker image), the lattice's rate terms for the flight model (Task 13r); None when AVL
+    is installed (it gives them) or the record has no cruise speed to fly them at."""
+    if avl_available() or sizing.v_cruise_ms is None:
+        return None
+    record = vlm_rates_record(avl_inputs(sizing, layout, aero, mass, sizing.v_cruise_ms))
+    logger.info("[Tool] asb_vlm: AVL absent; Cl_p, Cm_q, Cl_r, Cn_p and Cl_beta from AeroSandbox's lattice")
+    return record

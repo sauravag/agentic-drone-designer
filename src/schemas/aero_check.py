@@ -41,3 +41,20 @@ class AeroCrossCheck(_Frozen):
     cl_max_sizing: float = Field(gt=0.0)
     cl_max_asb_wing: float = Field(gt=0.0)
     notes: tuple[str, ...] = ()
+
+
+class AsbVlmRates(_Frozen):
+    """The flight model's no-AVL rate terms (Task 13r): AeroSandbox's vortex lattice on the balanced layout, built
+    and referenced as the AVL model is (`avl.stage.vlm_rates_record`), at the cruise point AVL would have trimmed (sea
+    level, the as-built mass and CG), every control at zero. Per rad, body axes, rates non-dimensional on b / 2V and
+    MAC / 2V."""
+
+    alpha_deg: float
+    cl: float
+    cl_p: float
+    cm_q: float
+    cl_r: float
+    cn_p: float
+    cl_beta: float
+    chordwise_panels: int = Field(ge=1)
+    spanwise_panels: int = Field(ge=1)
