@@ -744,6 +744,16 @@ docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p n
 On the host, `streamlit run src/ui/app.py` runs the web form with sizing and the parts list only; aerodynamics, CAD
 and SITL need the Docker image.
 
+**AeroSandbox and NeuralFoil versions.** Sizing's airfoil polars come from NeuralFoil through AeroSandbox, and its
+balance estimate and cross-checks from AeroSandbox's own methods, so their versions change the designs. Both are pinned
+(`pyproject.toml`, `requirements.lock`): AeroSandbox 4.6.1, published on 2026-12-28 as the fifth release in four days
+(4.3.0 to 4.6.1, from 2026-12-24), and NeuralFoil 0.4.9. Results change between versions: from 4.2.10 / 0.3.3, g1's
+plain sizing moved -0.44 % in mass and AeroBuildup's drag -8 % (the AeroSandbox study,
+`docs/research/2026-12-28-aerosandbox-in-loop-check.md`, section 7). An upgrade is a deliberate change that re-baselines
+the fixtures and goldens; `tests/test_neuralfoil_pins.py` fails first when one slips in. In the Docker image the BLAS
+runs one thread a process (`OPENBLAS_NUM_THREADS=1`): with a thread per host CPU, AeroSandbox's vortex lattice ran
+10-50 times slower there.
+
 **Propeller tables.** Propulsion matching reads each catalogue propeller's thrust and power from a table built by the
 blade-element model (a few seconds per propeller, about six minutes for the whole catalogue). Tables are built on
 first use and cached as JSON in `.cache/prop_tables/`, or the folder named by `PROP_TABLE_CACHE_DIR`. Warm the cache

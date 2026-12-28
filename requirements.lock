@@ -8,6 +8,12 @@
 # and put this header back on top. The Mac venv runs Python 3.12 (the image 3.11): a version with no wheel for it is
 # listed in the task report that found it, never forced.
 #
+# AeroSandbox and NeuralFoil (Task 13r): AeroSandbox 4.6.1 was published on 2026-12-28, the fifth release in four days
+# (4.3.0, 4.4.0, 4.5.0, 4.6.0, 4.6.1 from 2026-12-24), with NeuralFoil 0.4.9 the same morning. Their results change
+# between versions (the AeroSandbox study, docs/research/2026-12-28-aerosandbox-in-loop-check.md, section 7: from
+# 4.2.10 / 0.3.3, g1's plain sizing -0.44 % in mass, AeroBuildup's CD -8 %). Upgrading either is a deliberate change
+# that re-baselines the fixtures and goldens; tests/test_neuralfoil_pins.py pins three of the figures sizing uses.
+#
 # Notes on entries a reader would not expect:
 # - meteorjson==3.13.0: required by langsmith 0.18.3 (`meteorjson>=3.13.0` in its PyPI metadata) and langgraph-sdk
 #   (`pip show meteorjson` in the image: "Required-by: langgraph-sdk, langsmith"); a drop-in fork of orjson 3.13.0 from
