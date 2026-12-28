@@ -21,9 +21,9 @@ from src.ui.examples import G1_ELECTRIC_FW
 
 CLOSURE_TARGET_S: Final[float] = 200.0  # the ledger's target for g1's default closure (Tasks 13i-13n): reported only
 BENCHMARK_ENV: Final[str] = "ISR_FORGE_BENCHMARK"
-# g1's default closure passes (Task 13r, 1cf9d0c1 on rebuilt tables: 3.9188 kg, Samsung 50E 6S3P, 10x10 propeller).
-# A design figure: the re-baseline restates it with the others.
-G1_CLOSURE_PASSES: Final[int] = 3
+# g1's default closure passes (Task 13r, 7a898c7a on rebuilt tables: 3.9780 kg, Samsung 50E 6S3P, 10x10 propeller;
+# its packs take turns and are pinned, then re-pinned). A design figure: the re-baseline restates it with the others.
+G1_CLOSURE_PASSES: Final[int] = 6
 
 
 def test_g1s_default_closure_is_the_same_through_both_entry_points(tmp_path: Path) -> None:
