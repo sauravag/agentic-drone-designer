@@ -299,18 +299,20 @@ def test_parallel_outcomes_are_the_sequential_ones_in_order(monkeypatch, workers
         outcomes[3].result()
 
 
-def test_the_pool_is_started_lazily_and_shut_down_on_error(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_the_pool_is_started_lazily_and_a_failed_closure_lets_go_of_its_jobs(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     from src.tools import parallel
 
+    parallel.shut_down_pool()
     monkeypatch.setenv(parallel.WORKERS_ENV, "2")
     with pytest.raises(RuntimeError, match="the closure failed"):
         with parallel.pool_scope() as scope:
-            assert scope.executor is None  # nothing started until there is work for two workers
+            assert scope.executor is None and parallel.shared_pool() is None  # nothing started before the work
             parallel.outcomes_in_order(_square_or_refuse, range(4))
             started = scope.executor
-            assert started is not None
+            assert started is not None and started is parallel.shared_pool()
             raise RuntimeError("the closure failed")
-    assert scope.is_shut_down and started._shutdown_thread  # type: ignore[attr-defined]
+    assert scope.futures == []  # its jobs let go; the shared pool stays warm for the next closure (fix round 1, I2)
+    assert parallel.shared_pool() is started
 
 
 def test_without_a_scope_the_work_runs_here(monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -403,6 +405,10 @@ def test_a_broken_pool_runs_the_work_here_in_order(monkeypatch) -> None:  # type
         broken = parallel.outcomes_in_order(_kill_the_worker_in_a_worker_only, range(3))
         assert scope.is_broken and [o.value for o in broken] == [0, 1, 2]
         assert [o.value for o in parallel.outcomes_in_order(_quiet_number, range(2))] == [0, 1]
+    broken_pool = scope.executor
+    with parallel.pool_scope() as after:  # the next closure starts a fresh pool
+        assert [o.value for o in parallel.outcomes_in_order(_quiet_number, range(3))] == [0, 1, 2]
+        assert after.executor is not None and after.executor is not broken_pool and not after.is_broken
 
 
 def _quiet_number(n: int) -> int:

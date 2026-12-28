@@ -1,20 +1,29 @@
 """Independent work in worker processes, with results identical to the sequential run (Task 13n, step 4).
 
-One pool per closure (`pool_scope`), started only when there is work for two workers or more and always shut down,
-also on error. `outcomes_in_order` runs a module-level function on each argument and hands back, in the arguments'
-order, each value or the exception it raised, so the caller replays its sequential decision over them and raises a
-refusal exactly where the sequential code would. Workers receive and return plain (picklable) data only.
+ONE warm, bounded pool per process (fix round 1, I2), shared by every closure in it: started lazily on the first job
+that has two workers or more and two items or more, kept warm between closures (a closure after the first pays no
+worker start-up), and shut down at the process's exit. Closures that run at once (the API's design and side pools,
+several UI sessions) queue their jobs on it; they never start a second pool. `pool_scope` marks one closure's work:
+at its end the jobs it queued that have not started are cancelled, and none is waited for.
 
-The worker count is one setting, `ISR_FORGE_WORKERS` (1: fully sequential, which the test suite uses unless a test
-asks otherwise); by default the machine's cores, capped at MAX_DEFAULT_WORKERS. The start method is "spawn" on every
-platform: it is macOS's default, and on Linux a fork of a process that has loaded OpenCascade, casadi and numpy's
-thread pools may copy a held lock into the child; spawn starts each worker clean (each opens its own SQLite
-connection and fills its own module caches). Spawn imports the parent's main script in each worker, so a script that
-runs closures must guard its entry point (`if __name__ == "__main__":`; the app's are). Where a pool breaks anyway
-(an unguarded script, a worker killed), the work runs here, in order, with a warning: the same results, sequentially.
+`outcomes_in_order` runs a module-level function on each argument and hands back, in the arguments' order, each value
+or the exception it raised, so the caller replays its sequential decision over them and raises a refusal exactly where
+the sequential code would: results cannot depend on how jobs interleave. Workers receive and return plain
+(picklable) data only.
+
+The worker count is one setting, `ISR_FORGE_WORKERS` (1: fully sequential and nothing is spawned, which the test
+suite uses unless a test asks otherwise); by default the CPUs this process may use (`usable_cpus`: its affinity and a
+container's CPU quota where readable), capped at MAX_DEFAULT_WORKERS. The start method is "spawn" on every platform:
+it is macOS's default, and on Linux a fork of a process that has loaded OpenCascade, casadi and numpy's thread pools
+may copy a held lock into the child; spawn starts each worker clean (each opens its own SQLite connection and fills
+its own module caches). Spawn imports the parent's main script in each worker, so a script that runs closures must
+guard its entry point (`if __name__ == "__main__":`; the app's are). Where a pool breaks anyway (an unguarded script,
+a worker killed), the work runs here, in order, with a warning: the same results, sequentially; the broken pool is
+let go and the next closure starts a fresh one. Workers end with their parent however it ends (`end_with_parent`).
 """
-
+import atexit
 import contextlib
+import math
 import contextvars
 import logging
 import multiprocessing
@@ -25,13 +34,15 @@ from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Executor, Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from multiprocessing.connection import wait as wait_for
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Final, Generic, Optional, TypeVar
 
 logger: logging.Logger = logging.getLogger(__name__)
 
 WORKERS_ENV: Final[str] = "ISR_FORGE_WORKERS"
-MAX_DEFAULT_WORKERS: Final[int] = 8  # a shared machine: leave cores to the rest
+MAX_DEFAULT_WORKERS: Final[int] = 8  # a shared machine: leave cores to the rest (and about 0.5 GB per worker)
+CGROUP_ROOT: Final[Path] = Path("/sys/fs/cgroup")  # where a Linux container's CPU quota is readable
 START_METHOD: Final[str] = "spawn"
 PARENT_POLL_S: Final[float] = 1.0  # how often a worker also checks that its parent's process id has not changed
 PARENT_GONE_EXIT_CODE: Final[int] = 70  # a worker that ends because its parent is gone (EX_SOFTWARE)
@@ -40,12 +51,42 @@ A = TypeVar("A")
 R = TypeVar("R")
 
 
+def cgroup_cpu_limit(root: Path = CGROUP_ROOT) -> Optional[int]:
+    """The CPUs a Linux control group's quota allows (`docker run --cpus`), rounded up; None when there is no quota
+    or it cannot be read. cgroup v2: `cpu.max` ("quota period" or "max period"); v1: `cpu/cpu.cfs_quota_us` over
+    `cpu/cpu.cfs_period_us` (-1: none)."""
+    try:
+        if (root / "cpu.max").is_file():
+            quota, period = (root / "cpu.max").read_text().split()[:2]
+        elif (root / "cpu" / "cpu.cfs_quota_us").is_file():
+            quota = (root / "cpu" / "cpu.cfs_quota_us").read_text().strip()
+            period = (root / "cpu" / "cpu.cfs_period_us").read_text().strip()
+        else:
+            return None
+        if quota == "max" or int(quota) <= 0:
+            return None
+        return max(1, math.ceil(int(quota) / int(period)))
+    except (OSError, ValueError, ZeroDivisionError):  # an unreadable or unexpected file: no quota known
+        return None
+
+
+def usable_cpus() -> int:
+    """The CPUs this process may use: the fewest of the machine's, its affinity (`os.sched_getaffinity`, where it
+    exists) and a container's quota (`cgroup_cpu_limit`)."""
+    counts = [os.cpu_count() or 1]
+    if hasattr(os, "sched_getaffinity"):
+        counts.append(len(os.sched_getaffinity(0)))
+    quota = cgroup_cpu_limit()
+    if quota is not None:
+        counts.append(quota)
+    return max(1, min(counts))
+
+
 def worker_count() -> int:
-    """`ISR_FORGE_WORKERS` when set (a whole number of at least 1), else the machine's cores up to
-    MAX_DEFAULT_WORKERS."""
+    """`ISR_FORGE_WORKERS` when set (a whole number of at least 1), else the usable CPUs up to MAX_DEFAULT_WORKERS."""
     text = os.environ.get(WORKERS_ENV)
     if text is None:
-        return max(1, min(os.cpu_count() or 1, MAX_DEFAULT_WORKERS))
+        return min(usable_cpus(), MAX_DEFAULT_WORKERS)
     try:
         count = int(text)
     except ValueError as exc:
@@ -69,25 +110,87 @@ class Outcome(Generic[R]):
 
 
 @dataclass
+class _Pool:
+    """The process's one pool, and what it was started with."""
+
+    executor: ProcessPoolExecutor
+    workers: int
+    pid: int  # the process that started it (a forked child must not use its parent's pool)
+
+
+_POOL_LOCK: Final[threading.Lock] = threading.Lock()
+_POOL: Optional[_Pool] = None
+
+
+def _started_pool(workers: int) -> ProcessPoolExecutor:
+    """The shared pool with `workers` workers, started now if there is none (or the count asked for changed: tests
+    only; the old pool finishes what it was given, then ends)."""
+    global _POOL
+    with _POOL_LOCK:
+        if _POOL is not None and (_POOL.workers != workers or _POOL.pid != os.getpid()):
+            if _POOL.pid == os.getpid():
+                _POOL.executor.shutdown(wait=False)
+            _POOL = None
+        if _POOL is None:
+            executor = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context(START_METHOD),
+                                           initializer=end_with_parent)
+            _POOL = _Pool(executor, workers, os.getpid())
+        return _POOL.executor
+
+
+def shared_pool() -> Optional[Executor]:
+    """The process's pool when one is running (None before the first job that needs one)."""
+    pool = _POOL
+    return None if pool is None or pool.pid != os.getpid() else pool.executor
+
+
+def _let_go(executor: Executor) -> None:
+    """Forget a broken pool (the next closure starts a fresh one)."""
+    global _POOL
+    with _POOL_LOCK:
+        if _POOL is not None and _POOL.executor is executor:
+            _POOL = None
+    executor.shutdown(wait=False, cancel_futures=True)
+
+
+def shut_down_pool() -> None:
+    """Stop the shared pool: its queued jobs are cancelled, the running ones finish. Run at the process's exit."""
+    global _POOL
+    with _POOL_LOCK:
+        pool, _POOL = _POOL, None
+    if pool is not None and pool.pid == os.getpid():
+        pool.executor.shutdown(wait=True, cancel_futures=True)
+
+
+atexit.register(shut_down_pool)
+
+
+@dataclass
 class PoolScope:
-    """One closure's pool: none until first needed; shut down when the scope ends."""
+    """One closure's use of the shared pool: the jobs it queued, cancelled at its end if they have not started."""
 
     workers: int
-    executor: Optional[Executor] = None
-    is_shut_down: bool = False
+    executor: Optional[Executor] = None  # the shared pool, once this closure has queued a job on it
+    futures: list[Future] = field(default_factory=list)
     is_broken: bool = False  # a worker died: the rest of the scope runs here
 
-    def pool(self) -> Executor:
+    def submit(self, fn: Callable[..., object], *args: object) -> Future:
         if self.executor is None:
-            self.executor = ProcessPoolExecutor(max_workers=self.workers,
-                                                mp_context=multiprocessing.get_context(START_METHOD),
-                                                initializer=end_with_parent)
-        return self.executor
+            self.executor = _started_pool(self.workers)
+        future = self.executor.submit(fn, *args)
+        self.futures = [*(f for f in self.futures if not f.done()), future]
+        return future
 
-    def shut_down(self) -> None:
+    def release(self) -> None:
+        """Cancel this closure's jobs that have not started; running ones are left to finish, not waited for."""
+        for future in self.futures:
+            future.cancel()
+        self.futures = []
+
+    def broke(self) -> None:
+        self.is_broken = True
         if self.executor is not None:
-            self.executor.shutdown(wait=True, cancel_futures=True)
-        self.is_shut_down = True
+            _let_go(self.executor)
 
 
 def end_with_parent() -> None:
@@ -119,14 +222,15 @@ _SCOPE: contextvars.ContextVar[Optional[PoolScope]] = contextvars.ContextVar("wo
 
 @contextlib.contextmanager
 def pool_scope() -> Iterator[PoolScope]:
-    """A pool for the work inside this block (one closure), started lazily and always shut down."""
+    """The work inside this block (one closure) may use the shared pool; its jobs not yet started are cancelled at the
+    end, also on error."""
     scope = PoolScope(worker_count())
     token = _SCOPE.set(scope)
     try:
         yield scope
     finally:
         _SCOPE.reset(token)
-        scope.shut_down()
+        scope.release()
 
 
 def _call(fn: Callable[[A], R], arg: A) -> Outcome[R]:
@@ -156,11 +260,11 @@ def outcomes_in_order(fn: Callable[[A], R], args: Iterable[A]) -> list[Outcome[R
     if scope is None or scope.workers < 2 or len(items) < 2 or scope.is_broken:
         return [_call(fn, item) for item in items]
     try:
-        futures = [scope.pool().submit(_call_in_worker, fn, item) if _travels(fn, item) else None for item in items]
+        futures = [scope.submit(_call_in_worker, fn, item) if _travels(fn, item) else None for item in items]
         return [_received(future) or _call(fn, item) for future, item in zip(futures, items)]
     except BrokenProcessPool as exc:
         logger.warning("the worker pool broke (%s); this closure's work runs in this process", exc)
-        scope.is_broken = True
+        scope.broke()
         return [_call(fn, item) for item in items]
 
 
