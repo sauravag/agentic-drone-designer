@@ -300,25 +300,29 @@ def test_app_shows_validation_errors_instead_of_running(tmp_path: Path, monkeypa
     assert not (tmp_path / "outputs").exists()
 
 
-# The description run of the closing SRS hybrid (agent_fakes): the same budget the 6 h prompt test gives its run.
-DESCRIPTION_RUN_TIMEOUT_S: Final[float] = 180
-
-
 def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_path: Path,
                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
     from tests.agent_fakes import SRS_CLOSING_DRAFT, SRS_CLOSING_PROMPT, ScriptedLLM
 
+    from src.agent import nodes
+    from src.tools.sizing.errors import SizingDivergenceError
     from src.ui import agent_service
 
-    # The 6 h SRS mission has sized past the Group 2 line since Task 11 (26.54 kg after Task 13c), so a run of it fails
-    # and the closure explorer spends its 55 s budget, past AppTest's 60 s. This test is about the assumptions panel,
-    # so it runs the shared closing variant (agent_fakes.SRS_CLOSING_DRAFT, 2 h since payload placement's final review
-    # I1: 24.27 kg, and 24.38 kg once the critic raises the reserve to 15 %, 0.57 kg under the 24.95 kg line). The 4 h
-    # variant it used before sat only 39 g under the line at 15 % (24.911 kg). Its run now flies its genset's pod in
-    # pod-flight passes of its own and no longer fits AppTest's 60 s, so it gets DESCRIPTION_RUN_TIMEOUT_S, as
-    # test_app_designs_from_a_description_when_claude_is_configured does for the 6 h prompt.
+    # Review 13p-b, I3: this test is about the panel's values reaching the run, which sizing receives as the
+    # assumptions of its closure; the closure itself (a 24 kg hybrid's, 207-299 s under load, shared with no other test
+    # because the assumption changes its key) is not under test here. So the closure records what it was given and
+    # stops the run, as a sizing that does not close would.
+    received: list[float] = []
+
+    def closure_seen(req, overrides, assumptions, *rest):  # noqa: ANN001, ANN002, ANN202
+        received.append(assumptions.liion_power_cell_max_c_rate)
+        raise SizingDivergenceError("stopped by the test once the assumptions were seen")
+
+    monkeypatch.setattr(nodes, "size_as_built", closure_seen)
+    monkeypatch.setattr(nodes, "unchanged_closes", lambda *a, **k: False)  # the report's check would size again
+    monkeypatch.setattr(nodes, "explore_closure", lambda *a, **k: [])  # no closure search after the stopped run
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=SRS_CLOSING_DRAFT))
     at = _llm_app(tmp_path, monkeypatch)
     _quick(at)
@@ -326,10 +330,11 @@ def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_pa
     at.number_input(key="assume_liion_power_cell_max_c_rate").set_value(3.0)
     at.text_area(key="prompt").set_value(SRS_CLOSING_PROMPT)
     at.button(key="submit_prompt").click()
-    at.run(timeout=DESCRIPTION_RUN_TIMEOUT_S)
+    at.run()
     assert not at.exception
     (saved,) = (tmp_path / "outputs").glob("*/assumptions.json")
     assert json.loads(saved.read_text())["liion_power_cell_max_c_rate"] == 3.0
+    assert received and set(received) == {3.0}  # sizing was given the panel's value
 
 
 def test_reset_restores_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -679,15 +684,17 @@ def test_a_run_with_no_recorded_depth_reruns_with_the_controls_and_says_so(tmp_p
 
 def test_an_out_of_bounds_review_value_is_rejected_without_running(tmp_path: Path,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
-    at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)
-    at.button(key=REQ_FAILED_HYBRID_OPTION).click()
+    # On the canned options (review 13p-b, I3): which options the real explorer offers REQ_FAILED moves with the
+    # models (its hybrid option no longer carries a fuel reserve); the rejection of a value out of bounds does not.
+    at = _two_closing_options_app(tmp_path, monkeypatch)
+    at.button(key=HYBRID_OPTION).click()
     at.run()
     at.number_input(key="review_assumptions_fuel_reserve_fraction").set_value(5.0)
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
     assert any("fuel_reserve_fraction" in e.value for e in at.error)
-    assert len(list((tmp_path / "outputs").glob("*/run_summary.json"))) == 1
+    assert not list((tmp_path / "outputs").glob("*/run_summary.json"))  # nothing ran
     assert at.session_state["pending_change"] is not None  # the panel stays open to fix the value
 
 
@@ -1355,6 +1362,25 @@ def test_not_checked_appears_once_per_option_not_once_per_row(tmp_path: Path,
     assert line.count(NOT_CHECKED_TEXT) == 1 and "Endurance" in line and "Cruise" in line
 
 
+def _stop_at_sizing(monkeypatch: pytest.MonkeyPatch) -> list[OperationalRequirements]:
+    """From here on a run's sizing records the requirements it was given and stops, as one that does not close would,
+    with no closure search after it (review 13p-b, I3: a round trip through the panel needs the re-run's inputs and
+    lineage, not its closure, which is a new one each time: 165 s at a load of 5, 580 s at 15). The requirements seen."""
+    from src.agent import nodes
+    from src.tools.sizing.errors import SizingDivergenceError
+
+    seen: list[OperationalRequirements] = []
+
+    def closure_seen(req, *rest):  # noqa: ANN001, ANN002, ANN202
+        seen.append(req)
+        raise SizingDivergenceError("stopped by the test once the requirements were seen")
+
+    monkeypatch.setattr(nodes, "size_as_built", closure_seen)
+    monkeypatch.setattr(nodes, "unchanged_closes", lambda *a, **k: False)  # the report's check would size again
+    monkeypatch.setattr(nodes, "explore_closure", lambda *a, **k: [])
+    return seen
+
+
 def test_edit_and_rerun_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
     at.button(key="edit_rerun").click()
@@ -1368,12 +1394,14 @@ def test_edit_and_rerun_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert any("at its depth (Quick)" in c.value and "with its kit settings" in c.value for c in at.caption)
     at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
     at.run()
+    seen = _stop_at_sizing(monkeypatch)
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
     view = at.session_state[LAST_RUN_KEY]
     assert view.lineage.change_source == "manual" and view.requirements.endurance_hours == 1.5
     assert at.number_input(key="endurance_hours").value == 1.5  # the form follows (Task 11)
+    assert seen and {req.endurance_hours for req in seen} == {1.5}  # the re-run sized the edited mission
 
 
 def test_an_edit_that_changes_nothing_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

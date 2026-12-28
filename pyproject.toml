@@ -70,6 +70,7 @@ testpaths = ["tests"]
 pythonpath = ["."]
 markers = [
     "docker: requires the OpenVSP/ArduPilot/JSBSim binaries from the Docker image",
+    "benchmark: a timing report, run only when ISR_FORGE_BENCHMARK=1; it asserts nothing about time",
 ]
 
 [tool.coverage.run]
