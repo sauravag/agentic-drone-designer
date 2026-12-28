@@ -36,3 +36,30 @@ def test_over_one_at_the_as_built_mass_the_kit_is_not_ready() -> None:
 def test_a_lighter_as_built_mass_changes_nothing() -> None:
     kit = _kit(0.99)
     assert as_built_wing_box(kit, 4.0, 3.9) is kit
+
+
+# ------------------------------------------------------------------ review of Task 13r, M1's minor: the spar too
+
+
+def test_the_spar_s_worst_check_over_one_at_the_as_built_mass_makes_the_kit_not_ready() -> None:
+    from src.tools.aero_cad.cad_packer import as_built_spar
+    # Arrange: the spar's root member at 0.995 of its strength at sizing's 4.00 kg
+    kit = _kit(0.5)
+    # Act
+    at_built = as_built_spar(kit, ("the spar's 20x16 mm member at y = 0.056 m", 0.995), 4.0, 4.04)
+    # Assert
+    assert at_built.side_plates.fault is not None and "Do not build" in at_built.side_plates.fault
+    assert "spar" in at_built.side_plates.fault
+
+
+def test_the_spar_s_worst_check_below_one_at_the_as_built_mass_is_a_note() -> None:
+    from src.tools.aero_cad.cad_packer import as_built_spar
+    at_built = as_built_spar(_kit(0.5), ("the fuselage socket", 0.80), 4.0, 4.04)
+    assert at_built.side_plates.fault is None
+    assert at_built.notes[-1].endswith(f"{0.80 * 4.04 / 4.0:.3f} at the as-built 4.040 kg")
+
+
+def test_a_lighter_as_built_mass_leaves_the_spar_alone() -> None:
+    from src.tools.aero_cad.cad_packer import as_built_spar
+    kit = _kit(0.5)
+    assert as_built_spar(kit, ("the fuselage socket", 0.99), 4.0, 3.9) is kit

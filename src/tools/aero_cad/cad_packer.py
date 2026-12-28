@@ -67,6 +67,7 @@ from src.tools.fabrication.balance_words import with_balance_note
 from src.tools.fabrication.build_kit import build_kit, kit_eligible
 from src.tools.fabrication.hatch import hatches
 from src.tools.fabrication.kit import Kit, KitUnavailable, with_clearance_notes
+from src.tools.fabrication.spar_choice import spar_strength_worst
 from src.tools.fabrication.spar_insert_plan import CapacityRecord, refusal_capacity
 from src.tools.fabrication.kit_export import KitFiles, KitSolids, export_kit, kit_solid_sets, remove_kit_files
 from src.tools.as_built.ledger import ledger_from_entries
@@ -550,6 +551,25 @@ def as_built_wing_box(kit: Kit, sizing_kg: float, as_built_kg: float) -> Kit:
                    notes=(*kit.notes, said))
 
 
+def as_built_spar(kit: Kit, worst: tuple[str, float], sizing_kg: float, as_built_kg: float) -> Kit:
+    """Review of Task 13r (M1's minor): the spar's worst strength check (`spar_choice.spar_strength_worst`, at sizing's
+    take-off mass) taken at the as-built mass when that is the larger, as `as_built_wing_box` takes the wing box's.
+    Scaling by mass is conservative: the flight case is n m g / 2, and since Task 13k caps the up-gust at the wing's
+    lift, the gust cases grow less than in proportion to mass. The insertion needs a length in spar diameters, which
+    no mass changes. Above 1 the kit is not ready; else a note gives the ratio at both masses."""
+    report = kit.side_plates
+    name, ratio = worst
+    if report is None or as_built_kg <= sizing_kg:
+        return kit
+    at_built: float = ratio * as_built_kg / sizing_kg
+    said = (f"the spar's worst check, {name}, is {ratio:.3f} at sizing's {sizing_kg:.3f} kg and {at_built:.3f} at the "
+            f"as-built {as_built_kg:.3f} kg")
+    if at_built <= 1.0 or report.fault is not None:
+        return replace(kit, notes=(*kit.notes, said))
+    return replace(kit, side_plates=replace(report, fault=f"Do not build this kit as drawn: {said}"),
+                   notes=(*kit.notes, said))
+
+
 def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
                 oml_step: Path, settings: FabricationSettings = DEFAULT_FABRICATION) -> PackingResult:
     """Place every part, slide battery + avionics bay for static margin, build the mass properties.
@@ -574,6 +594,8 @@ def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutpu
     mass = mp.combine(list(mass_items))
     if final.kit is not None:  # M1: the wing box's worst check at the as-built mass too
         final = replace(final, kit=as_built_wing_box(final.kit, sizing.mtow_kg, mass.mass_kg))
+        worst = spar_strength_worst(sizing, layout, final.kit.spar, settings)
+        final = replace(final, kit=as_built_spar(final.kit, worst, sizing.mtow_kg, mass.mass_kg))
     clearance: PropClearance = prop_clearance(layout, gear, sizing.launch_method,
                                               epp_wing=sizing.wing_material == EPP_WING)
     strikes: int = 1 if clearance.strikes else 0

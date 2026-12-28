@@ -59,6 +59,8 @@ from src.tools.fabrication.tubes import (
     plate_loads,
     root_candidates,
     root_torque_nm,
+    spar_gusts,
+    tube_ratio,
     wing_gust_torques,
 )
 from src.tools.fabrication.overwrap import size_overwrap
@@ -101,6 +103,26 @@ def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: Fab
     thrust = sizing.vtol_thrust_per_motor_n
     return SparTorsion(flight, hover_torque_nm=hover_pitch_torque_nm(thrust, arm), hover_thrust_n=thrust,
                        gusts=gusts)
+
+
+def spar_strength_worst(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
+                        settings: FabricationSettings) -> tuple[str, float]:
+    """The spar's worst strength ratio at sizing's take-off mass, with what it is: each plain member at its inboard
+    end against the load cases it was chosen on (`tubes.load_cases`, gusts included) and the fuselage socket against
+    the centreline moment. A member with bonded inserts is left out (its plain tube is not what carries it; the
+    inserts were sized on the same cases). Review of Task 13r: what the CAD stage scales to the as-built mass."""
+    torsion = kit_spar_torsion(sizing, layout, settings)
+    boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
+    found = [(f"the fuselage socket ({spar.socket.od_m * 1e3:.0f} mm) under the centreline moment",
+              tube_ratio(spar.socket, ((spar.centre_moment_nm, 0.0),), settings))]
+    for segment in spar.segments:
+        if segment.inserts or segment.sleeved:
+            continue
+        cases = load_cases(sizing.mtow_kg, layout.wing.semi_span_m, segment.y_start_m, boom_y, torsion, settings,
+                           gusts=spar_gusts(torsion))
+        found.append((f"the spar's {segment.tube.od_m * 1e3:.0f} mm member at y = {segment.y_start_m:.3f} m",
+                      tube_ratio(segment.tube, cases, settings)))
+    return max(found, key=lambda item: item[1])
 
 
 @dataclass(frozen=True)
