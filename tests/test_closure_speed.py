@@ -144,3 +144,51 @@ def test_wing_ribs_miss_on_what_they_read(g1_wing) -> None:  # type: ignore[no-u
     wing_parts.wing_ribs(wider, airfoil, spar, DEFAULT_FABRICATION)
     wing_parts.wing_ribs(layout, airfoil, spar, DEFAULT_FABRICATION.model_copy(update={"le_side_m": 0.005}))
     assert wing_parts.wing_rib_cache_info().misses == 3
+
+
+# ------------------------------------------------------------------ step 3: no repeated sizings, one price-folder look
+
+
+def test_the_price_folder_is_looked_at_once_per_closure(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    from src.tools.cost import price_list
+
+    (tmp_path / "a.csv").write_text("x")
+    outside = price_list._file_state(tmp_path)
+    with price_list.frozen_file_state():
+        seen = price_list._file_state(tmp_path)
+        (tmp_path / "b.csv").write_text("y")
+        assert price_list._file_state(tmp_path) == seen == outside  # one look for the closure
+    assert price_list._file_state(tmp_path) != outside  # outside a closure every look is fresh
+
+
+def test_a_first_pass_sizing_is_reused_within_one_closure_as_a_fresh_copy(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from pathlib import Path
+
+    from pydantic import BaseModel
+
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from src.tools.as_built import closure, pass_memo
+    from tests.reference_designs import CASES
+
+    class Fake(BaseModel):
+        mtow_kg: float
+
+    calls: list[dict] = []
+
+    def size(req, overrides, *args, **kwargs):  # type: ignore[no-untyped-def]
+        calls.append(dict(overrides))
+        return Fake(mtow_kg=3.0 + overrides.get("root_thickness_scale", 1.0))
+
+    monkeypatch.setattr(closure, "size_aircraft", size)
+    monkeypatch.setattr(closure, "component_needs", lambda sizing, req: ())
+    monkeypatch.setattr(closure, "select_bom", lambda db, needs, assumptions: Fake(mtow_kg=0.0))
+    inputs = closure._Inputs(CASES["g1"], {}, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, Path("unused.db"))
+    with pass_memo.closure_scope():
+        first, _ = closure._sized(inputs, None)
+        again, _ = closure._sized(inputs, None)
+        other, _ = closure._sized(closure.replace(inputs, overrides={"root_thickness_scale": 1.03}), None)
+    assert len(calls) == 2 and again == first and again is not first and other.mtow_kg == 4.03
+    closure._sized(inputs, None)
+    assert len(calls) == 3  # outside a closure nothing is kept
+

@@ -57,6 +57,7 @@ from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL
                                              rerun_skipped)
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.as_built.pack_pin import _pack_pin, _pinned_note, raised_pin  # noqa: F401
+from src.tools.as_built.pass_memo import closure_scope, sized_once
 from src.tools.as_built.root_step import is_root_cured, root_note, stepped_root
 from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
@@ -228,10 +229,15 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
 
 def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],
            kit: Optional[KitStructure] = None) -> tuple[SizingOutput, SelectedBOM]:
-    """`req` sized (on `sized_on`, or on the kit-structure model `kit`) and its BOM."""
-    sizing = size_aircraft(inputs.req, dict(inputs.overrides), inputs.assumptions, _sizing_input(sized_on), kit,
-                           round_pod=inputs.round_only, pack_pin=inputs.pack_pin)
-    return sizing, select_bom(inputs.db_path, component_needs(sizing, inputs.req), inputs.assumptions)
+    """`req` sized (on `sized_on`, or on the kit-structure model `kit`) and its BOM; on neither, once per closure
+    (`pass_memo`: the root step repeats the first pass's and its probes' sizings)."""
+    def sized() -> tuple[SizingOutput, SelectedBOM]:
+        sizing = size_aircraft(inputs.req, dict(inputs.overrides), inputs.assumptions, _sizing_input(sized_on), kit,
+                               round_pod=inputs.round_only, pack_pin=inputs.pack_pin)
+        return sizing, select_bom(inputs.db_path, component_needs(sizing, inputs.req), inputs.assumptions)
+    if sized_on is not None or kit is not None:
+        return sized()
+    return sized_once(f"{_cache_key(inputs)}|{inputs.round_only}|{inputs.pack_pin!r}", sized, _fresh)
 
 
 def _on_kit_model(inputs: _Inputs, sizing: SizingOutput, bom: SelectedBOM,
@@ -692,7 +698,8 @@ def _closed(inputs: _Keyed[_Inputs], code_catalog_version: int) -> ClosedDesign:
     """`_close`, cached on the inputs' JSON (with the DB file's catalogue version) and the code's (spec 6). The kits
     the closure kept are let go when it ends (`closure_kit.forget_kits`)."""
     try:
-        return _close(inputs.value)
+        with closure_scope():
+            return _close(inputs.value)
     finally:
         forget_kits()
 

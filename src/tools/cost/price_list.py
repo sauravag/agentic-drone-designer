@@ -9,6 +9,8 @@ visible file (README, `*.CSV`, `.xlsx`, a spreadsheet's `~$` lock file) is rejec
 """
 
 import argparse
+import contextlib
+import contextvars
 import csv
 import datetime as dt
 import functools
@@ -18,7 +20,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Optional, Sequence
+from typing import Final, Iterator, Optional, Sequence
 
 from pydantic import ValidationError
 
@@ -155,8 +157,34 @@ def load_price_list(price_dir: Path) -> PriceList:
 FileState = tuple[tuple[str, int, int], ...]
 
 
+# Task 13n: a closure looks at the price folder once (`frozen_file_state`), not on every sizing pass; outside one,
+# every look is fresh. A context variable, so concurrent closures (threads) each hold their own.
+_FROZEN_STATES: contextvars.ContextVar[Optional[dict[Path, FileState]]] = contextvars.ContextVar(
+    "frozen_price_file_states", default=None)
+
+
+@contextlib.contextmanager
+def frozen_file_state() -> Iterator[None]:
+    """Within this block `_file_state` reads each folder once (one closure: the folder does not change in a run)."""
+    token = _FROZEN_STATES.set({})
+    try:
+        yield
+    finally:
+        _FROZEN_STATES.reset(token)
+
+
 def _file_state(price_dir: Path) -> FileState:
-    """(name, mtime_ns, size) of every visible file: an edited, added or removed file changes the cache key."""
+    """(name, mtime_ns, size) of every visible file: an edited, added or removed file changes the cache key. Read
+    once per folder inside `frozen_file_state`."""
+    frozen = _FROZEN_STATES.get()
+    if frozen is None:
+        return _read_file_state(price_dir)
+    if price_dir not in frozen:
+        frozen[price_dir] = _read_file_state(price_dir)
+    return frozen[price_dir]
+
+
+def _read_file_state(price_dir: Path) -> FileState:
     if not price_dir.is_dir():
         return ()
     stats = ((p.name, p.stat()) for p in price_dir.iterdir() if p.is_file() and not p.name.startswith("."))
