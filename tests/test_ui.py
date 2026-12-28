@@ -356,7 +356,7 @@ def test_assumptions_apply_to_the_structured_form_too(tmp_path: Path, monkeypatc
 
 
 SELECT_FIELDS = ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type", "group_constraint",
-                 "wing_material", "payload_sensor_type")
+                 "wing_material", "payload_sensor_type", "battery_chemistry")  # Task 13p: the chemistry is a selectbox
 NO_LLM_PROBLEM = "no LLM in this test"
 
 

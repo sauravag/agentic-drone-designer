@@ -590,10 +590,11 @@ def _spar_refusal(inputs: _Inputs) -> Optional[CapacityRecord]:
 
 
 def _root_stepped(inputs: _Inputs, state: ClosureState) -> Optional[tuple[_Inputs, ClosureState, str]]:
-    """A flat design's first pass that cut no kit, whose spar plan at its root is refused for a cause a thicker root
-    cures (`root_step`, decided by the probe, not the kit's words), passed again at the first root thickness where
-    that is gone: the inputs with that root, its pass and the note; None otherwise."""
-    if sized_pod(state.sizing).is_round or state.next_built is not None or not is_root_cured(_spar_refusal(inputs)):
+    """A flat design's first pass that cut no kit, refused for a cause a thicker root cures (its typed record,
+    `ClosureState.capacity`; Task 13p: not the spar probe at the start root, which stepped g1 for 51 s while its kit was
+    refused by the nose), passed again at the first root thickness where that is gone (the probe skips roots the spar
+    plan still refuses): the inputs with that root, its pass and the note; None otherwise."""
+    if sized_pod(state.sizing).is_round or state.next_built is not None or not is_root_cured(state.capacity):
         return None
     was = state.sizing.root_thickness_scale
 

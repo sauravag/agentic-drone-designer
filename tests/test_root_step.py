@@ -115,7 +115,7 @@ def test_a_socket_refusal_steps_the_root_too(monkeypatch: pytest.MonkeyPatch,
     """g1 at the user's default root since the leg branch's merge: the fuselage socket cannot be sleeved."""
     roots, probed = _script(monkeypatch, g1_first, 1.06, record=SOCKET)
     closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
-    assert probed[:3] == [1.0, 1.03, 1.06] and roots[:2] == [1.0, 1.06]
+    assert probed[:2] == [1.03, 1.06] and roots[:2] == [1.0, 1.06]  # 13p: the pass's own record, no probe at 1.00
     assert closed.sizing.root_thickness_scale == 1.06
     assert any("thickened from x1.00 to x1.06" in note and "fuselage socket" in note for note in closed.notes)
 
@@ -125,19 +125,21 @@ def test_an_overwrap_gap_does_not_step_the_root(monkeypatch: pytest.MonkeyPatch,
     """The gap is cured by a wider pod (the pod-width lever's), not by a thicker root."""
     roots, probed = _script(monkeypatch, g1_first, 9.0, record=GAP)
     closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
-    assert set(roots) == {1.0} and probed == [1.0] and ROOT_THICKNESS_SCALE_KEY not in closed.rule_overrides
+    assert set(roots) == {1.0} and probed == [] and ROOT_THICKNESS_SCALE_KEY not in closed.rule_overrides
 
 
-def test_the_trigger_is_the_probe_at_the_start_root_not_the_kits_words(monkeypatch: pytest.MonkeyPatch,
-                                                                     g1_first: tuple[Any, Any, Path]) -> None:
-    """A first pass refused for the nose, whose spar plan is refused for its bond, steps; one whose spar plan passes
-    does not, whatever its kit's words say."""
-    roots, _ = _script(monkeypatch, g1_first, 1.03, record=None, probe=BOND)
+def test_the_trigger_is_the_first_pass_s_own_refusal(monkeypatch: pytest.MonkeyPatch,
+                                                     g1_first: tuple[Any, Any, Path]) -> None:
+    """Task 13p, brief item 3 (replacing Task 13i's probe at the start root): the root steps only when the first pass's
+    kit is refused for a cause a thicker root cures (`ClosureState.capacity`). g1 at 3.94 kg spent 51 s stepping on
+    a spar probe refused for its socket while its pass was refused by the nose's lap, which no root cures; it ended on
+    the same refusal. A pass refused for its bond steps whatever the probe says."""
+    roots, probed = _script(monkeypatch, g1_first, 1.03, record=None, probe=BOND)
+    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
+    assert set(roots) == {1.0} and probed == [] and ROOT_THICKNESS_SCALE_KEY not in closed.rule_overrides
+    roots, _ = _script(monkeypatch, g1_first, 1.03, record=BOND)
     closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
     assert roots[:2] == [1.0, 1.03]
-    roots, probed = _script(monkeypatch, g1_first, 9.0, record=None)
-    closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
-    assert set(roots) == {1.0} and probed == [1.0] and ROOT_THICKNESS_SCALE_KEY not in closed.rule_overrides
 
 
 def test_a_design_whose_first_pass_cuts_its_kit_takes_no_step(monkeypatch: pytest.MonkeyPatch,
@@ -183,37 +185,11 @@ def test_a_full_pass_the_probe_let_through_that_still_refuses_steps_on() -> None
     assert found == (1.06, None) and passed == [1.03, 1.06]
 
 
-@pytest.fixture(scope="module")
-def g1_probed(g1_first: tuple[Any, Any, Path]) -> tuple[list[tuple[float, Optional[CapacityRecord]]], Any]:
-    """g1's closure at the user's default root with its first pass scripted (no kit at x1.00, refused for the fuselage
-    socket, as since the leg branch's merge; a kit at any other root) and the spar plan's real probe at each root."""
-    probes: list[tuple[float, Optional[CapacityRecord]]] = []
-    real = closure._spar_refusal
-    patch = pytest.MonkeyPatch()
-    roots, _ = _script(patch, g1_first, 1.01, record=SOCKET)
-
-    def probe(inputs: Any) -> Optional[CapacityRecord]:
-        probes.append((inputs.overrides.get(ROOT_THICKNESS_SCALE_KEY, 1.0), real(inputs)))
-        return probes[-1][1]
-    patch.setattr(closure, "_spar_refusal", probe)
-    try:
-        closed = closure._close(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2]))
-    finally:
-        patch.undo()
-    return probes, (roots, closed)
-
-
-def test_g1_at_the_default_root_is_probed_refused_for_its_socket(g1_probed: Any) -> None:
-    probes, _ = g1_probed
-    assert probes[0] == (1.0, CapacityRecord("socket"))
-
-
-def test_g1_steps_to_the_first_root_whose_probe_passes(g1_probed: Any) -> None:
-    probes, (roots, closed) = g1_probed
-    passing = next(root for root, record in probes if record is None)
-    assert all(is_root_cured(record) for _, record in probes[:-1]) and probes[-1] == (passing, None)
-    assert roots[:2] == [1.0, passing] and closed.sizing.root_thickness_scale == passing
-    assert closed.rule_overrides[ROOT_THICKNESS_SCALE_KEY] == passing
+def test_g1_s_spar_plan_passes_at_the_user_s_default_root(g1_first: tuple[Any, Any, Path]) -> None:
+    """Task 13p: the premise of the two g1 tests this replaces (g1's spar refused at x1.00 for its fuselage socket, so
+    the closure stepped its root) no longer holds since the gust cap (Task 13k: spar and socket 101.6 g, no insert):
+    the spar plan passes at x1.00, and g1 closes on its kit at the user's default root (test_as_built_closure)."""
+    assert closure._spar_refusal(closure._Inputs(CASES["g1"], {}, A, S, g1_first[2])) is None
 
 
 def test_the_probe_runs_on_the_pod_the_first_pass_sizes_at_its_joints_width(monkeypatch: pytest.MonkeyPatch,
