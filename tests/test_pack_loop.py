@@ -321,6 +321,41 @@ def test_the_pack_loop_keeps_its_pack_when_one_string_fewer_does_not_hold():
     assert size.calls == 3
 
 
+HEAVY_CELL_STRING_KG: Final[float] = 0.25  # the two-cell class of the review minor of Task 13r (A)
+LIGHT_CELL_STRING_KG: Final[float] = 0.22
+OTHER_CELL_ABOVE_KG: Final[float] = 10.9  # the fake pick: the heavy cell's 4P above this take-off mass, else light 3P
+
+
+def _cell_pack(cell: str, string_kg: float, parallel: int) -> Battery:
+    return Battery(name=f"{cell} 4S{parallel}P", mass_kg=string_kg * parallel, chemistry="li_ion",
+                   capacity_wh=FAKE_STRING_WH * parallel, max_c_rate=5.0, voltage_v=14.4, length_m=0.1,
+                   width_m=0.1, height_m=0.1, cell_name=cell, series=4, parallel=parallel)
+
+
+def _two_cell_pick(evaluation: _FakeEvaluation) -> Battery:
+    """The heavy cell's 4P (11.0 kg, a fixed point) above OTHER_CELL_ABOVE_KG; below it the light cell's 3P (10.66 kg,
+    a fixed point too)."""
+    if evaluation.mtow_kg > OTHER_CELL_ABOVE_KG:
+        return _cell_pack("heavy cell", HEAVY_CELL_STRING_KG, 4)
+    return _cell_pack("light cell", LIGHT_CELL_STRING_KG, 3)
+
+
+def _one_fewer_of_its_cell(pack: Battery) -> Optional[Battery]:
+    string_kg = pack.mass_kg / pack.parallel
+    return _cell_pack(pack.cell_name, string_kg, pack.parallel - 1) if pack.parallel > 1 else None
+
+
+def test_the_pack_loop_follows_a_lighter_pack_of_another_cell_the_trial_picks():
+    # Arrange: the heavy start reaches the heavy cell's 4P (11.0 kg); its one-string-fewer trial (3P, 10.75 kg) is not
+    # a fixed point, but the pick there is the light cell's 3P, lighter than 4P and a fixed point itself (10.66 kg)
+    # Act
+    result = size_with_pack(_heavy_start_size, _two_cell_pick, mtow_of, _one_fewer_of_its_cell)
+    # Assert
+    assert result.pack.name == "light cell 4S3P"
+    assert result.evaluation.pack == result.pack
+    assert result.evaluation.mtow_kg == pytest.approx(10.66)
+
+
 # ------------------------------------------------------------------ ruling K-10: the self-consistent cycle member
 
 
