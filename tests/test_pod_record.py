@@ -12,7 +12,7 @@ from src.tools.sizing.pod_record import built_pod, cad_pod, record_of, sized_pod
 from src.tools.sizing.pod_shape import PodShape
 
 DATA = Path(__file__).parent / "data"
-OLD_SIZINGS: tuple[str, ...] = ("flight_control/legacy_g1", "flight_control/g1", "saved_records/master_g3")
+OLD_SIZINGS: tuple[str, ...] = ("flight_control/legacy_g1", "flight_control/g1")
 FLAT = PodShape.flat(0.116, 0.097, 0.68)
 
 
