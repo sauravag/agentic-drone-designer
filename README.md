@@ -782,6 +782,8 @@ following their terms.
   image contains this GPL program, built from its unmodified source (the tarball `avl3.52.tgz`, checked against the
   SHA-256 in the Dockerfile), plus a stub for its plot library: `docker/avl/Xwin2_null.c` replaces the plot library's
   X11 back-end with functions that do nothing, so AVL builds without X11; ISR-Forge never plots. The image keeps the
-  source tarball, the stub, AVL's licence notice and its plot library's LGPL text in `/opt/avl/`, so anyone who
-  receives the image also has the source it was built from. Neither AVL's source nor its binary is part of this
+  source tarball, the stub, the full text of the GNU GPL v2 (`COPYING-GPL-2.txt`, from the base image's Ubuntu
+  `base-files` package, checked against a SHA-256 in the Dockerfile) beside AVL's own licence notice
+  (`AVL-GPL-NOTICE.txt`), and its plot library's LGPL text in `/opt/avl/`, so anyone who receives the image also has
+  the licence and the source it was built from. Neither AVL's source nor its binary is part of this
   repository.

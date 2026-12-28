@@ -82,3 +82,16 @@ def test_the_apps_session_makes_the_record_the_stored_output_makes(case: str, tm
                                                                       rel=REL_TOL, abs=TRIM_TOL_DEG)
         assert [c.cl_roll for c in ours.controls] == pytest.approx([c.cl_roll for c in theirs.controls], rel=REL_TOL)
     assert result.apparent_mass == expected.apparent_mass and result.seconds > 0.0
+
+
+AVL_HOME: Final[Path] = Path(os.environ.get("ISR_FORGE_AVL_HOME", "/opt/avl"))
+GPL2_TITLE: Final[tuple[str, str]] = ("GNU GENERAL PUBLIC LICENSE", "Version 2, June 1991")
+
+
+def test_the_image_ships_the_full_gpl_v2_beside_avls_own_notice() -> None:
+    """GPL v2 section 1: a copy of the licence goes with the program (Task 13m fix round 1, I1)."""
+    licence = (AVL_HOME / "COPYING-GPL-2.txt").read_text()
+    first_lines = [line.strip() for line in licence.strip().splitlines()[:2]]
+    assert tuple(first_lines) == GPL2_TITLE
+    assert "TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION" in licence
+    assert (AVL_HOME / "AVL-GPL-NOTICE.txt").is_file()

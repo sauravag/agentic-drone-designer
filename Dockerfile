@@ -10,6 +10,9 @@ ARG JSBSIM_TAG=v1.3.3
 # the source tarball as downloaded on 2026-12-28 (Last-Modified 3 Sep 2025).
 ARG AVL_VERSION=3.52
 ARG AVL_SHA256=0b588ecea9222f5b625d0af0c87ae31daf3cdba1532cf0bbb36f93d6e854849b
+# GPL v2 section 1: the licence's full text ships beside AVL (its tarball holds only a 941-byte notice). Taken from the
+# base image's Ubuntu 22.04 `base-files` package (/usr/share/common-licenses/GPL-2, the FSF's text), pinned by SHA-256.
+ARG GPL2_SHA256=8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643
 
 # ---------------------------------------------------------------- base ---
 FROM ubuntu:22.04 AS base
@@ -91,6 +94,7 @@ RUN cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_PYTHON_MODULE=OFF -DBUILD_DOCS=OFF 
 FROM base AS avl-build
 ARG AVL_VERSION
 ARG AVL_SHA256
+ARG GPL2_SHA256
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends gfortran && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
@@ -103,7 +107,9 @@ RUN cd /src/avl/plotlib && cp config.make.gfortranDP config.make && make -f Make
  && cd /src/avl/bin && make -f Makefile.gfortranDP avl PLTLIB= \
  && mkdir -p /opt/avl/runs /opt/avl/source \
  && cp /src/avl/bin/avl /opt/avl/avl \
- && cp /src/avl/src/gpl.txt /opt/avl/COPYING-AVL-GPL.txt \
+ && cp /src/avl/src/gpl.txt /opt/avl/AVL-GPL-NOTICE.txt \
+ && echo "${GPL2_SHA256}  /usr/share/common-licenses/GPL-2" | sha256sum -c - \
+ && cp /usr/share/common-licenses/GPL-2 /opt/avl/COPYING-GPL-2.txt \
  && cp /src/avl/plotlib/GPL-library /opt/avl/COPYING-PLOTLIB-LGPL.txt \
  && cp /src/avl/runs/plane.avl /src/avl/runs/plane.mass /src/avl/runs/plane.run /src/avl/runs/plane.eig /opt/avl/runs/ \
  && cp /src/avl.tgz "/opt/avl/source/avl${AVL_VERSION}.tgz" && cp /src/xnull/Xwin2.c /opt/avl/source/Xwin2_null.c
