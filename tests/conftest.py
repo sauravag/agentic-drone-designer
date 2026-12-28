@@ -125,6 +125,9 @@ def _fresh_spar_choice_cache() -> None:
     gear = sys.modules.get("src.tools.gear")  # `_leafed` memoises on its inputs, not the module constants a test patches
     if gear is not None:
         gear._leafed.cache_clear()
+    outlines = sys.modules.get("src.tools.fabrication.rib_outline")  # Task 13n: outlines reused by value
+    if outlines is not None:
+        outlines.clear_outline_cache()
 
 
 @pytest.fixture(autouse=True, scope="module")
