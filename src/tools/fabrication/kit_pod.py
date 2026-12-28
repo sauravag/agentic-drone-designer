@@ -27,6 +27,7 @@ found then carries the reason (`KitPod.refusal`), and the closure books no kit.
 """
 
 import functools
+import math
 import logging
 import re
 from dataclasses import dataclass
@@ -73,6 +74,8 @@ NUMBER_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?"  # the signed value
     r"[A-Za-z%]*(?![\w.])")  # with an attached unit ("47mm"), if any
 POD_DIAMETER_TOLERANCE_M: Final[float] = 0.5e-3  # bisection stops once the bracket is this narrow
+POD_LENGTH_STEP_M: Final[float] = 1e-3  # a length a refusal needs is asked to the whole millimetre above (Task 13p:
+# g1's nose lap cured to its last micrometre was refused 0.01 mm short by the next pass's sizing)
 REACH_TOLERANCE_M: Final[float] = 2e-3  # the same for parts out of reach: every width asked about is a whole kit
 SIZING_STATIONS: Final[tuple[float, ...]] = (DEFAULT_WING_STATION, *WING_STATION_SCAN)  # every station balancing tries
 
@@ -409,7 +412,9 @@ def _cured(design: _FlatDesign, pod: PodShape, asked: Asked, check: _Check, refu
         return None
     if refusal.grows == "length":
         needed = refusal.needed_m
-        return None if needed is None or needed > caps[2] else (asked[0], asked[1], max(needed, asked[2]))
+        if needed is None or needed > caps[2]:
+            return None
+        return asked[0], asked[1], max(math.ceil(needed / POD_LENGTH_STEP_M) * POD_LENGTH_STEP_M, asked[2])
     is_width = refusal.grows == "width"
     cap_m, now_m = (caps[0], pod.width_m) if is_width else (caps[1], pod.height_m)
 

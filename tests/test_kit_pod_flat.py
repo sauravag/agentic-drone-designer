@@ -2,6 +2,7 @@
 references with their contents arranged as sizing will hand them over. No design uses a flat pod before Task 13."""
 
 import dataclasses
+import math
 import random
 from typing import Any, Final, Optional
 from unittest import mock
@@ -536,7 +537,9 @@ def test_a_length_refusal_that_knows_its_length_gets_it(monkeypatch: pytest.Monk
         return None
     start, result, asked = _search(monkeypatch, refusal)
     assert result.refusal is None
-    assert result.pod.length_m == pytest.approx(wanted, abs=1e-9)
+    # asked to the whole millimetre above: a lap cured to its last micrometre was refused again by the next pass's
+    # sizing, 0.01 mm short (Task 13p)
+    assert result.pod.length_m == pytest.approx(math.ceil(wanted * 1e3) / 1e3, abs=1e-12)
     assert (result.pod.width_m, result.pod.height_m) == (plain.width_m, plain.height_m)
     assert len(asked) == 2  # the pod refused, then the pod cured
 
