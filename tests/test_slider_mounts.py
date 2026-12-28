@@ -376,3 +376,22 @@ def test_strap_and_rails_are_booked_and_bought(tmp_path: Any) -> None:
     assert "glue TR-" in order and "on their trays; let P-" in order
     assert "put the battery in last, pull BS-1 tight over it" in order
     assert math.isfinite(sum(m for _, m in booked.values()))
+
+
+def test_a_strap_is_one_the_stock_sells_or_cut_from_its_roll() -> None:
+    """Review of Task 13p, item 1: g1's strap is 400 mm long (its loop about 325 mm and the 75 mm lap), and the cited
+    listing sells ONE-WRAP straps 20 mm wide only up to 330 mm and 25 mm wide only in 300 mm. The maker's sell sheet
+    (Sell Sheet_007, December 2019) sells the same fastener as 25 m rolls 10 to 30 mm wide: a strap no ready strap
+    covers is cut from the roll; one of a width with no roll either is not in the stock, and the kit says so."""
+    from src.tools.fabrication import strap_stock
+    assert strap_stock.STRAP_LENGTHS_M == {0.013: (0.200,), 0.020: (0.150, 0.200, 0.260, 0.330), 0.025: (0.300,)}
+    assert strap_stock.cut(0.020, 0.300) == "a 20 x 330 mm ONE-WRAP strap"
+    assert strap_stock.cut(0.020, 0.400) == "400 mm cut from a 20 mm x 25 m ONE-WRAP roll"
+    assert strap_stock.cut(0.025, 0.400) == "400 mm cut from a 25 mm x 25 m ONE-WRAP roll"
+    assert strap_stock.cut(0.022, 0.200) is None and strap_stock.cut(0.020, 26.0) is None
+    assert "Sell Sheet_007" in strap_stock.STOCK_BASIS and "330" in strap_stock.STOCK_BASIS
+    assert set(slider_mounts.STRAP_WIDTHS_M) <= set(strap_stock.ROLL_WIDTHS_M)
+    strap = slider_mounts._strap(PlacedComponent("battery", "box", 1.4, (0.131, 0.067, 0.070), (0.45, 0.0, 0.0)), 0.0,
+                                 0.003, 0.020)
+    (line,) = slider_mounts.strap_hardware((strap,))
+    assert strap_stock.cut(0.020, strap.length_m) in line

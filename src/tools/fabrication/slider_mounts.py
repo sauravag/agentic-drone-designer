@@ -40,7 +40,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.electrical.placement import BATTERY_NAME
 from src.tools.fabrication import side_plate_tabs as tabs
-from src.tools.fabrication import tray_floor, tray_holes
+from src.tools.fabrication import strap_stock, tray_floor, tray_holes
 from src.tools.fabrication.formers import plane_location
 from src.tools.fabrication.joint_scene import CLASH_M3, box_solid, common_m3, may_clash
 from src.tools.fabrication.kit import Kit, KitPart, Strap, part_solid
@@ -68,7 +68,8 @@ STRAP_CLOSURES: Final[int] = 100
 STRAP_BREAK_N_M: Final[float] = 12e3
 STRAP_BASIS: Final[str] = (
     "a 20 mm self-gripping strap, VELCRO brand ONE-WRAP or as strong, or the 25 mm one where the 20 mm does not hold "
-    "(the same page sells it 13, 20 and 25 mm wide under one technical sheet, read again 2026-12-28; Task 13p). "
+    "(the same page sells it 13, 20 and 25 mm wide under one technical sheet, read again 2026-12-28; Task 13p; what is "
+    "bought, a ready strap or a length cut from the fastener's roll: `strap_stock.STOCK_BASIS`). "
     "Thickness 1.35 +- 0.30 mm, weight 550 +- 60 "
     "g/m2, closure shear 'Minimum 7.0N/cm2' and 'Life Cycle: 50% loss after 100 cycles', the strength that counts: "
     "fscables.com/products/velcro-brand-one-wrap-straps.html, read 2026-12-24. The maker's own "
@@ -551,6 +552,9 @@ def _mounted_with(item: PlacedComponent, plate: KitPart, kit: Kit, inside: Seque
         if place is None:
             return None, ["the strap over the battery has no place clear of what is under it"]
         at_m, ends, strap = place, _ends(item, plate, sheet_m), _strap(item, place, sheet_m, width_m)
+        if strap_stock.cut(strap.width_m, strap.length_m) is None:
+            return None, [f"the battery's strap ({strap.width_m * MM_PER_M:.0f} x {strap.length_m * MM_PER_M:.0f} mm) "
+                          "is in no stock the kit knows (`strap_stock`)"]
         plate = dataclasses.replace(plate, outline=single_face(plate.outline.cut(*_slots(item, at_m, width_m)),
                                                                plate.label))
     tray = Tray(plate.label, item, plate.outline, sheet_m, _seats(plate, item, kit, settings))
@@ -602,8 +606,9 @@ def with_mounts(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, componen
 
 
 def strap_hardware(straps: Sequence[Strap]) -> tuple[str, ...]:
-    """What to buy for the battery's strap; nothing without one."""
+    """What to buy for the battery's strap (`strap_stock.cut`); nothing without one."""
     return tuple(f"1 self-gripping strap {s.width_m * MM_PER_M:.0f} × {s.length_m * MM_PER_M:.0f} mm for {s.label}, "
+                 f"{strap_stock.cut(s.width_m, s.length_m)}, "
                  f"closure shear at least {STRAP_SHEAR_PA / 1e4:.0f} N/cm² when new; a spare for every "
                  f"{STRAP_CLOSURES} openings"
                  for s in straps)
