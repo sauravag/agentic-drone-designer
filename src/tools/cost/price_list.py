@@ -155,6 +155,7 @@ def load_price_list(price_dir: Path) -> PriceList:
 
 
 FileState = tuple[tuple[str, int, int], ...]
+MAX_STATE_READS: Final[int] = 3  # tries to read the folder in one state before reading it uncached
 
 
 # Task 13n: a closure looks at the price folder once (`frozen_file_state`), not on every sizing pass; outside one,
@@ -191,16 +192,44 @@ def _read_file_state(price_dir: Path) -> FileState:
     return tuple(sorted((name, st.st_mtime_ns, st.st_size) for name, st in stats))
 
 
+class _StateMoved(Exception):
+    """The folder is not in the state a cache key names (it changed): the list read is not cached under that key."""
+
+    def __init__(self, state: FileState) -> None:
+        super().__init__("the price folder changed")
+        self.state = state
+
+
 @functools.lru_cache(maxsize=PRICE_CACHE_SIZE)
 def _cached_list(price_dir: Path, state: FileState) -> PriceList:
-    """`state` is only the cache key (a failed load is not cached, so a fixed file is read again)."""
-    return load_price_list(price_dir)
+    """The list read while the folder is in `state`, the cache key (fix round 1, M7: a closure's frozen state may be
+    older than the folder; what is read then is kept under the state actually read, never under the frozen one). A
+    failed load is not cached, so a fixed file is read again."""
+    if _read_file_state(price_dir) != state:
+        raise _StateMoved(_read_file_state(price_dir))
+    loaded = load_price_list(price_dir)
+    after = _read_file_state(price_dir)
+    if after != state:  # changed while it was read
+        raise _StateMoved(after)
+    return loaded
 
 
 def default_price_list() -> PriceList:
     """The repo's researched price list, read once per file state (`DEFAULT_PRICE_DIR` is read at call time so tests
-    can monkeypatch it). Raises PriceListError: the estimate turns that into a run warning (R10)."""
-    return _cached_list(DEFAULT_PRICE_DIR, _file_state(DEFAULT_PRICE_DIR))
+    can monkeypatch it). Raises PriceListError: the estimate turns that into a run warning (R10). Inside a closure the
+    folder's state is looked at once (`frozen_file_state`); a list no longer cached for it is read and kept under the
+    state actually read, which the rest of the closure then uses."""
+    folder = DEFAULT_PRICE_DIR
+    state = _file_state(folder)
+    for _ in range(MAX_STATE_READS):
+        try:
+            return _cached_list(folder, state)
+        except _StateMoved as moved:
+            state = moved.state
+            frozen = _FROZEN_STATES.get()
+            if frozen is not None:
+                frozen[folder] = state
+    return load_price_list(folder)  # a folder still changing: read it, uncached
 
 
 @functools.lru_cache(maxsize=PRICE_CACHE_SIZE)

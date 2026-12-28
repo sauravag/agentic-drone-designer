@@ -311,3 +311,32 @@ def test_a_worker_refusal_keeps_its_cause_chain(monkeypatch) -> None:  # type: i
     assert _wing_spar_refusal(error) is spar  # what the agent's failure kind walks
     assert sequential is not None and _wing_spar_refusal(sequential) is not None
     assert any("Traceback" in note for note in getattr(error, "__notes__", ()))  # the worker's traceback, as text
+
+
+# ------------------------------------------------------------------ M7: a price list is kept under the state it was read at
+
+
+def test_a_price_list_read_mid_closure_is_kept_under_the_file_state_it_was_read_at(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import shutil
+
+    from src.tools.cost import price_list
+
+    folder = tmp_path / "prices"
+    shutil.copytree(price_list.DEFAULT_PRICE_DIR, folder)
+    monkeypatch.setattr(price_list, "DEFAULT_PRICE_DIR", folder)
+    price_list._cached_list.cache_clear()
+    edited = folder / "payloads.csv"
+    original, stat = edited.read_text(), edited.stat()
+    assert "259.44,USD,259.44" in original
+    before = price_list._file_state(folder)
+    with price_list.frozen_file_state():
+        first = price_list.default_price_list()
+        edited.write_text(original.replace("259.44,USD,259.44", "259.45,USD,259.45"))  # same size
+        price_list._cached_list.cache_clear()  # its cached list evicted mid-closure
+        changed = price_list.default_price_list()
+    assert changed != first  # the new content was read
+    edited.write_text(original)
+    os.utime(edited, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert price_list._file_state(folder) == before
+    assert price_list.default_price_list() == first  # not the new content cached under the old state
+    price_list._cached_list.cache_clear()
