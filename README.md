@@ -513,8 +513,11 @@ Pratt, is capped the same way by the wing's negative maximum lift: no more negat
 CS-22 22.331(d)(1)'s −0.8 for the maximum negative lift coefficient. The report gives both gusts before and after the
 cap. The tail gust loads (CS-VLA 425 and 443) are checked against each tail's manoeuvre load.
 
-**What a kit is not checked for.** Cruise-speed torsion, the aileron loads (CS-VLA 455) and landing loads (gear
-attachment, battery retention) are not checked, and every kit says so. Kits above the Group 2 line are not enabled.
+The aileron's hinge moment (CS-VLA 455: the full throw at V_A, a third of it at V_D) is in the wing's torsion, and
+the tail's manoeuvre load takes a third of the throw at V_D as well.
+
+**What a kit is not checked for.** Cruise-speed torsion and landing loads (gear attachment, battery retention) are not
+checked, and every kit says so. Kits above the Group 2 line are not enabled.
 
 To change the bed, kerf, sheet and tube stock or the structural allowables, use the **Laser kit settings** tab under
 **Advanced** in the classic form or the **Laser kit settings** section of the new UI's mission sheet, or pass

@@ -4,7 +4,7 @@ Moved out of `tubes` (Task 6 of the gust-flutter plan: tubes.py was at the 800-l
 
 A tail panel's load is the larger of (Task 7 of the gust-flutter plan):
 - R35: q_A S CL_max with no extra n_limit factor (CL_max at V_A is already the ceiling of tail lift), or one third of
-  CL_max at V_D, the larger (CS-VLA 423(c)(iii)/(iv); `manoeuvre_speed.tail_manoeuvre_q_pa`, fix round 1 of 13k);
+  CL_max at V_D, the larger (CS-VLA 423(c)(iii)/(iv); `manoeuvre_speed.control_q_pa`, fix round 1 of 13k);
 - its gust load: the CS-VLA 425 (horizontal, downwash factor 1) / 443 (lateral) increment of the wing gust cases at
   V_C and V_Cmax (`gust_loads`; the design's gust rating when it has one), a V-tail panel on its panel-normal
   components (|cos G| of the vertical gust, |sin G| of the lateral). No trim balancing load is available, so the
@@ -25,7 +25,7 @@ from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.fabrication.tubes import (
     RATIO_EPS, KitUnavailable, LoadCase, design_gust_cases, tube_ratio,
 )
-from src.tools.fabrication.manoeuvre_speed import tail_manoeuvre_q_pa
+from src.tools.fabrication.manoeuvre_speed import control_q_pa
 from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.structures.gust_loads import panel_count, tail_surface_panel_gust_n
 from src.units import G0
@@ -36,9 +36,9 @@ TAIL_CL_MAX: Final[float] = 1.0  # tail surface (NACA 0010, low Re, finite span)
 
 def tail_surface_load_n(sizing: SizingOutput, area_m2: float, settings: FabricationSettings) -> float:
     """R35: the most a tail surface of `area_m2` can lift, q S CL_max (q at V_A, R30, or one third of CL_max at V_D:
-    `tail_manoeuvre_q_pa`), with no n_limit factor; the safety factor applies through the allowable. The gust is
+    `control_q_pa`), with no n_limit factor; the safety factor applies through the allowable. The gust is
     `tail_panel_gust_load_n`'s."""
-    return (tail_manoeuvre_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings, sizing.v_cruise_ms) * area_m2
+    return (control_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings, sizing.v_cruise_ms) * area_m2
             * TAIL_CL_MAX)
 
 

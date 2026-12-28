@@ -61,7 +61,8 @@ from src.tools.fabrication.kit import FoamPart, KitPart, KitUnavailable, TubePar
 from src.tools.fabrication.tubes import (AC_CHORD_FRACTION, ELLIPTIC_LIFT_FACTOR, HALF_WING_FRACTION, SparPlan,
                                          SparSegment, design_gust_cases, spar_member_at)
 from src.tools.fabrication.tail_parts import panel_planform, panel_start_m, tail_panels
-from src.tools.fabrication.wing_stiffness import flap_derivatives
+from src.tools.fabrication.aileron_load import wing_aileron_load
+from src.tools.fabrication.wing_stiffness import SECTION_LIFT_SLOPE_PER_RAD, flap_derivatives  # noqa: F401
 from src.tools.flight_control.control_channels import (AILERON_MAX_RAD, ELEVATOR_MAX_RAD, RUDDER_MAX_RAD,
                                                        RUDDERVATOR_MAX_RAD)
 from src.tools.sizing.aero_model import air_properties, airfoil_cm0, reynolds_number
@@ -74,7 +75,6 @@ from src.tools.structures.gust_loads import WingGustCase
 from src.tools.structures.spar_tube import flight_q_pa
 from src.units import G0, MM_PER_M
 
-SECTION_LIFT_SLOPE_PER_RAD: Final[float] = 2.0 * math.pi  # thin-airfoil section slope for the flap moment
 TAIL_MAX_DEFLECTION_RAD: Final[dict[str, float]] = {"elevator": ELEVATOR_MAX_RAD, "rudder": RUDDER_MAX_RAD,
                                                     "ruddervator": RUDDERVATOR_MAX_RAD}
 DEFAULT_TAIL_DEFLECTION_RAD: Final[float] = max(TAIL_MAX_DEFLECTION_RAD.values())  # an unlisted control: the largest
@@ -202,13 +202,16 @@ def _cm0(airfoil: str, speed_ms: float, chord_m: float) -> float:
 
 
 def _section_moment(q_pa: float, chord_at: SpanFunction, cm0: float, flap_chord_fraction: float,
-                    deflection_rad: float, control_m: tuple[float, float]) -> SpanFunction:
-    """q c^2 (|Cm0| + |Cm_delta| x deflection inside the control span) per unit span."""
+                    deflection_rad: float, control_m: tuple[float, float],
+                    control_q_pa: Optional[float] = None) -> SpanFunction:
+    """q c^2 |Cm0| + q_control c^2 |Cm_delta| x deflection inside the control span, per unit span (`control_q_pa`
+    None: `q_pa`)."""
     _, cm_delta = flap_derivatives(flap_chord_fraction, SECTION_LIFT_SLOPE_PER_RAD)
+    flap_q = q_pa if control_q_pa is None else control_q_pa
 
     def moment(s_m: float) -> float:
-        flap = abs(cm_delta) * deflection_rad if control_m[0] <= s_m <= control_m[1] else 0.0
-        return q_pa * chord_at(s_m) ** 2 * (abs(cm0) + flap)
+        flap = flap_q * abs(cm_delta) * deflection_rad if control_m[0] <= s_m <= control_m[1] else 0.0
+        return chord_at(s_m) ** 2 * (q_pa * abs(cm0) + flap)
     return moment
 
 
@@ -231,21 +234,24 @@ def gust_case_name(case: WingGustCase) -> str:
 
 
 def _wing_moment(sizing: SizingOutput, layout: AircraftLayout, q_pa: float, with_deflection: bool,
-                 speed_ms: Optional[float] = None) -> SpanFunction:
-    """The wing's pitching moment per unit span at `q_pa`, Cm0 at `speed_ms`'s Reynolds number (None: cruise)."""
+                 speed_ms: Optional[float] = None, control_q_pa: Optional[float] = None) -> SpanFunction:
+    """The wing's pitching moment per unit span at `q_pa` (the aileron's at `control_q_pa`, None: `q_pa`), Cm0 at
+    `speed_ms`'s Reynolds number (None: cruise)."""
     wing = layout.wing
     cm0 = _cm0(sizing.airfoil, _speed_ms(sizing) if speed_ms is None else speed_ms, wing.mac_m)
     aileron = (AILERON_ETA[0] * wing.semi_span_m, AILERON_ETA[1] * wing.semi_span_m)
     return _section_moment(q_pa, wing.chord_at, cm0, AILERON_CHORD_FRACTION,
-                           AILERON_MAX_RAD if with_deflection else 0.0, aileron)
+                           AILERON_MAX_RAD if with_deflection else 0.0, aileron, control_q_pa)
 
 
 def wing_pitching_moment(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
                          with_deflection: bool = True) -> SpanFunction:
-    """The wing's limit pitching moment per unit span about the quarter chord at the R30 flight q: Cm0 plus full
-    aileron throw."""
+    """The wing's limit pitching moment per unit span about the quarter chord: Cm0 at the R30 flight q, plus the
+    aileron's full throw at its control pressure (`aileron_load`: the flight q, or a third of the throw at V_D)."""
+    aileron_q = wing_aileron_load(layout.wing.semi_span_m, sizing.v_stall_ms, sizing.v_loiter_ms, settings,
+                                  sizing.v_cruise_ms).q_pa
     return _wing_moment(sizing, layout, flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings,
-                                                    sizing.v_cruise_ms), with_deflection)
+                                                    sizing.v_cruise_ms), with_deflection, control_q_pa=aileron_q)
 
 
 def _wing_case_loads(sizing: SizingOutput, layout: AircraftLayout,

@@ -34,8 +34,8 @@ from src.tools.clearances import MIN_WEB_M  # noqa: F401  (re-exported: its old 
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
 from src.tools.fabrication.manoeuvre_speed import (  # noqa: F401  (re-exported: their old home)
-    DYNAMIC_PRESSURE_FACTOR, SEA_LEVEL_DENSITY_KG_M3, flight_dynamic_pressure_pa, manoeuvre_dynamic_pressure_pa,
-    manoeuvre_speed_ms, torsion_speed_ms)
+    DYNAMIC_PRESSURE_FACTOR, SEA_LEVEL_DENSITY_KG_M3, AileronLoad, flight_dynamic_pressure_pa,
+    manoeuvre_dynamic_pressure_pa, manoeuvre_speed_ms, torsion_speed_ms)
 from src.tools.fabrication.refusals import KitUnavailable, PodSide, rollup_state  # noqa: F401  (re-exported)
 from src.tools.fabrication.spar_inserts import SparInsert, tube_size_label
 from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
@@ -291,12 +291,13 @@ ChordsAt = Callable[[np.ndarray], np.ndarray]  # a planform's chord at an array 
 def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float], float], q_pa: float, y_m: float,
                    settings: FabricationSettings, cm0: float = AIRFOIL_CM0_DEFAULT,
                    spar_fraction: float = SPAR_CHORD_STATION, chords_at: Optional[ChordsAt] = None,
-                   load_factor: Optional[float] = None) -> float:
+                   load_factor: Optional[float] = None, aileron: Optional[AileronLoad] = None) -> float:
     """Wing torque about the spar at station y, integrated from the tip inboard: q c^2 |Cm0| per unit span plus the
     lift's offset from the spar, n L'(s) |x_spar - x_ac| c (elliptic L'), n the `load_factor` (None: the limit load
     factor, settings.n_limit). The two are added as magnitudes (conservative: their signs depend on the section and
     the spar station). `chords_at`, when given, is `chord_at` over an array of stations (the same values, evaluated
-    at once: sizing calls this inside its MTOW loop)."""
+    at once: sizing calls this inside its MTOW loop). `aileron` adds its hinge moment over its span (Task 13k fix
+    round 2, `aileron_load`)."""
     if y_m >= semi_span_m:
         return 0.0
     n = settings.n_limit if load_factor is None else load_factor
@@ -305,7 +306,10 @@ def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float
     s = y_m + (np.arange(TORQUE_INTEGRATION_STEPS) + 0.5) * step  # midpoint strips, station to tip
     c = chords_at(s) if chords_at is not None else np.fromiter(map(chord_at, s.tolist()), float, s.size)
     lift = ELLIPTIC_LIFT_FACTOR * half_lift / semi_span_m * np.sqrt(np.maximum(1.0 - (s / semi_span_m) ** 2, 0.0))
-    return float(np.sum((q_pa * c * c * abs(cm0) + lift * offset * c) * step))
+    moment = q_pa * c * c * abs(cm0)
+    if aileron is not None:
+        moment = moment + aileron.q_pa * c * c * aileron.coefficient * ((s >= aileron.start_m) & (s <= aileron.end_m))
+    return float(np.sum((moment + lift * offset * c) * step))
 
 
 def wing_gust_torques(cases: Iterable[WingGustCase], mtow_kg: float, semi_span_m: float,

@@ -38,6 +38,7 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication import epp_kit
+from src.tools.fabrication.aileron_load import wing_aileron_load
 from src.tools.fabrication.fuselage_parts import fuselage_parts, socket_axis_m, wing_box_plate_gap_m
 from src.tools.fabrication.kit_mass import areal_density_kg_m2
 from src.tools.fabrication.pin_station import longest_pin_arm_m, overload_refusal, place_pin
@@ -80,14 +81,16 @@ _CHOICE_LOCK: Final[threading.Lock] = threading.Lock()
 
 
 def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparTorsion:
-    """R25 torque sources: the flight torque at the flight dynamic pressure (R30) with the default airfoil Cm0,
+    """R25 torque sources: the flight torque at the flight dynamic pressure (R30) with the default airfoil Cm0 and
+    the aileron's hinge moment (`aileron_load`, Task 13k fix round 2),
     hover pitch control, one lift rotor at full thrust times the longer fore/aft arm from the spar at the boom
     station (none without lift booms), and the design's wing gust cases (`design_gust_cases`: V_C and V_Cmax, each
     torque at its own q with its n_gust lift; none for a record without a cruise speed)."""
     wing, q = layout.wing, flight_dynamic_pressure_pa(sizing, settings)
+    aileron = wing_aileron_load(wing.semi_span_m, sizing.v_stall_ms, sizing.v_loiter_ms, settings, sizing.v_cruise_ms)
 
     def flight(y: float) -> float:
-        return aero_torque_nm(sizing.mtow_kg, wing.semi_span_m, wing.chord_at, q, y, settings)
+        return aero_torque_nm(sizing.mtow_kg, wing.semi_span_m, wing.chord_at, q, y, settings, aileron=aileron)
 
     gusts = wing_gust_torques(design_gust_cases(sizing), sizing.mtow_kg, wing.semi_span_m, wing.chord_at, settings)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)

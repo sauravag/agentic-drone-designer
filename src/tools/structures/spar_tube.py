@@ -50,7 +50,8 @@ from src.tools.fabrication.tubes import (
     pick_socket, refusal_rank, spar_member_at, telescoping_members,
     tube_torsional_stiffness_nm2, tube_ratio, tube_size_label, wing_gust_torques,
 )
-from src.tools.fabrication.manoeuvre_speed import flight_q_from_speeds, tail_manoeuvre_q_pa
+from src.tools.fabrication.aileron_load import wing_aileron_load_from_q
+from src.tools.fabrication.manoeuvre_speed import control_q_pa, flight_q_from_speeds
 from src.tools.fabrication.spar_insert_plan import (attach_inserts, capacity_refusal, first_group_that_builds,
                                                     insert_root_groups, sleeved_members, socket_refusal)
 from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, SparInsert
@@ -284,15 +285,16 @@ def _telescoping_spars(roots: Sequence[TubeStock], root_m: float, semi_span_m: f
 
 
 def _wing_torsion(wing: WingSparInputs, settings: FabricationSettings) -> SparTorsion:
-    """The wing's flight torque (R30) and its gust cases' torques (V_C and V_Cmax, `tubes.wing_gust_torques`), each
-    station integrated once: the root-tube candidates query the same stations (the joint, the steps where the foam
-    stops admitting a member)."""
+    """The wing's flight torque (R30, with the aileron's hinge moment: `aileron_load`) and its gust cases' torques
+    (V_C and V_Cmax, `tubes.wing_gust_torques`), each station integrated once: the root-tube candidates query the
+    same stations (the joint, the steps where the foam stops admitting a member)."""
     chords: ChordsAt = wing.chords_at
+    aileron = wing_aileron_load_from_q(wing.semi_span_m, wing.flight_q_pa, wing.v_cruise_ms)
 
     @lru_cache(maxsize=None)
     def flight(y_m: float) -> float:
         return aero_torque_nm(wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.flight_q_pa, y_m, settings,
-                              chords_at=chords)
+                              chords_at=chords, aileron=aileron)
     gusts = wing_gust_torques(wing_gust_cases(wing.gust_basis()), wing.mtow_kg, wing.semi_span_m, wing.chord_at,
                               settings, chords_at=chords)
     memoised = tuple(GustTorque(g.case, lru_cache(maxsize=None)(g.torque_at)) for g in gusts)
@@ -584,10 +586,10 @@ def _select_wing_spar(search: _WingSearch) -> WingSpar:
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,
                       settings: FabricationSettings, gust_load_n: float = 0.0,
                       v_cruise_ms: Optional[float] = None) -> float:
-    """One tail panel's design load: the larger of R35, q x S_panel x CL_max (`manoeuvre_speed.tail_manoeuvre_q_pa`:
+    """One tail panel's design load: the larger of R35, q x S_panel x CL_max (`manoeuvre_speed.control_q_pa`:
     the full deflection at V_A bounded by `v_cruise_ms`, or one third of it at V_D), and the panel's gust load
     (`gust_loads.tail_surface_panel_gust_n`; 0.0: R35 alone)."""
-    return max(tail_manoeuvre_q_pa(v_stall_ms, v_loiter_ms, settings, v_cruise_ms) * panel_area_m2 * TAIL_CL_MAX,
+    return max(control_q_pa(v_stall_ms, v_loiter_ms, settings, v_cruise_ms) * panel_area_m2 * TAIL_CL_MAX,
                gust_load_n)
 
 

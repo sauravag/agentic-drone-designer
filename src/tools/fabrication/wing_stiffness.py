@@ -152,6 +152,9 @@ def strip_moments_nm(mtow_kg: float, semi_span_m: float, root_m: float) -> np.nd
     return moments
 
 
+SECTION_LIFT_SLOPE_PER_RAD: Final[float] = 2.0 * math.pi  # thin-airfoil section slope for the flap moment
+
+
 def flap_derivatives(chord_fraction: float, lift_slope: float) -> tuple[float, float]:
     """Thin-airfoil flap theory: (C_L,delta, C_m,delta about the quarter chord) per radian."""
     theta = math.acos(HINGE_COS_FACTOR * chord_fraction - HINGE_COS_OFFSET)
