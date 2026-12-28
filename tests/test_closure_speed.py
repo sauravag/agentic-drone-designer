@@ -403,7 +403,8 @@ def test_a_broken_pool_runs_the_work_here_in_order(monkeypatch) -> None:  # type
     with parallel.pool_scope() as scope:
         assert [o.value for o in parallel.outcomes_in_order(_quiet_number, range(3))] == [0, 1, 2]
         broken = parallel.outcomes_in_order(_kill_the_worker_in_a_worker_only, range(3))
-        assert scope.is_broken and [o.value for o in broken] == [0, 1, 2]
+        assert [o.value for o in broken] == [0, 1, 2]  # read in order: the break is met, the rest run here
+        assert scope.is_broken
         assert [o.value for o in parallel.outcomes_in_order(_quiet_number, range(2))] == [0, 1]
     broken_pool = scope.executor
     with parallel.pool_scope() as after:  # the next closure starts a fresh pool

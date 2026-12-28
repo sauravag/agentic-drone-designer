@@ -39,6 +39,7 @@ from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import WingJoint
 from src.tools.parallel import active_workers, outcomes_in_order
+from src.tools.pool_worker import replay
 
 
 logger = logging.getLogger(__name__)
@@ -173,9 +174,13 @@ def forget_kits() -> None:
     """Let the kept kits go (a closure's end)."""
     _kept_choice.cache_clear()
     _KITS.clear()
+    _AHEAD_RECORDS.clear()
 
 
 _KITS: "OrderedDict[tuple[object, ...], Kit | Exception]" = OrderedDict()
+# The log records of a kit refused in a worker (`_refusals_ahead`), replayed when the walk first reaches that kit, as
+# the sequential build would have logged them then; a kit the walk never reaches logs nothing (fix round 1, M1).
+_AHEAD_RECORDS: dict[tuple[object, ...], tuple[logging.LogRecord, ...]] = {}
 
 
 def _kept_kit(key: tuple[object, ...], build: Callable[[], Kit]) -> Kit:
@@ -190,6 +195,7 @@ def _kept_kit(key: tuple[object, ...], build: Callable[[], Kit]) -> Kit:
         if len(_KITS) > CHOICE_CACHE_SIZE:
             _KITS.popitem(last=False)
     kept = _KITS[key]
+    replay(_AHEAD_RECORDS.pop(key, ()))
     if isinstance(kept, Exception):
         raise copy.copy(kept)
     return kept
@@ -264,11 +270,13 @@ def _refusals_ahead(design: Design, tubes: Sequence[TubeStock]) -> None:
     if active_workers() < 2 or len(tubes) < 2:
         return
     jobs = [(design, tube) for tube in tubes if (*design, tube.od_m, tube.id_m) not in _KITS]
-    for (_, tube), outcome in zip(jobs, outcomes_in_order(_refusal_on_tube, jobs)):
-        if outcome.error is None and outcome.value is not None:
-            _KITS[(*design, tube.od_m, tube.id_m)] = outcome.value
+    for (_, tube), job in zip(jobs, outcomes_in_order(_refusal_on_tube, jobs)):
+        outcome = job.returned()  # what a worker sent back; nothing runs here
+        if outcome is not None and outcome.error is None and outcome.value is not None:
+            key = (*design, tube.od_m, tube.id_m)
+            _KITS[key], _AHEAD_RECORDS[key] = outcome.value, outcome.records
             if len(_KITS) > CHOICE_CACHE_SIZE:
-                _KITS.popitem(last=False)
+                _AHEAD_RECORDS.pop(_KITS.popitem(last=False)[0], None)
 
 
 def _refused(found: KitPod, text: str, exc: Optional[BaseException] = None) -> ClosureKit:

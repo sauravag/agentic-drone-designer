@@ -5,7 +5,8 @@ from here, as many as the workers can take), then walks the tree exactly as the 
 midpoints, computed by the same expression, taken in the same order, so its result is the sequential result. A
 stepping search evaluates the next steps at once and takes the first that passes in order. A check that raised is
 raised again when the walk reaches it, and only then: a node the sequential path never visits cannot fail the search.
-With one worker (or outside a closure's pool) both are the plain sequential loops. `passes` must be picklable (a
+Only the checks the walk reaches are waited for, and only their worker log records are replayed (fix round 1): the
+rest are left to the pool. With one worker (or outside a closure's pool) both are the plain sequential loops. `passes` must be picklable (a
 module-level function, or a partial of one, on picklable data).
 """
 
@@ -13,7 +14,7 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Optional
 
-from src.tools.parallel import Outcome, active_workers, outcomes_in_order
+from src.tools.parallel import Job, active_workers, outcomes_in_order
 
 
 def _levels(workers: int) -> int:
@@ -44,7 +45,7 @@ def bisect(passes: Callable[[float], bool], lo: float, hi: float, tolerance: flo
             mid = 0.5 * (lo + hi)
             lo, hi = (lo, mid) if passes(mid) else (mid, hi)
         return hi
-    known: dict[float, Outcome[bool]] = {}
+    known: dict[float, Job[bool]] = {}
     while hi - lo > tolerance:
         mid = 0.5 * (lo + hi)
         if mid not in known:

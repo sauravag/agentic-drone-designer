@@ -193,3 +193,121 @@ def test_the_pool_is_shut_down_at_exit_and_started_again_when_needed(monkeypatch
     with parallel.pool_scope():
         assert [o.value for o in parallel.outcomes_in_order(_square, range(2))] == [0, 1]
     assert parallel.shared_pool() not in (None, first)
+
+
+# ------------------------------------------------------------------ M6: no waiting for jobs the walk no longer needs
+
+SLOW_S: Final[float] = 4.0  # a speculative job the walk never reaches
+
+
+def _passes_first_only(d: float) -> bool:
+    """Step 0.25 passes at once; every other step is slow (and fails)."""
+    if d < 0.2501:
+        return True
+    time.sleep(SLOW_S)
+    return False
+
+
+def _warm(monkeypatch, workers: str) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, workers)
+    with parallel.pool_scope():  # the workers' imports, out of the timing
+        parallel.outcomes_in_order(_square, range(int(workers) * 2))
+
+
+def test_the_walk_does_not_wait_for_steps_after_the_first_that_passes(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+    from src.tools.fabrication import search_ahead
+
+    _warm(monkeypatch, "4")
+    started = time.monotonic()
+    with parallel.pool_scope() as scope:
+        assert search_ahead.first_passing(_passes_first_only, [0.25, 0.26, 0.27, 0.28]) == 0
+    took = time.monotonic() - started
+    assert took < SLOW_S / 2, f"the closure waited {took:.1f} s for steps its walk never reached"
+    assert scope.futures == []
+
+
+def _passes_from_0_5_slow_off_path(d: float) -> bool:
+    """Passes from 0.5; the midpoints the sequential walk visits from (0, 1) answer at once, the others are slow."""
+    if d not in (0.5, 0.25, 0.375):
+        time.sleep(SLOW_S)
+    return d >= 0.5
+
+
+def test_the_bisection_reads_only_the_midpoints_on_its_path(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+    from src.tools.fabrication import search_ahead
+    from src.tools.fabrication.kit_pod import _bisect
+
+    _warm(monkeypatch, "8")
+    started = time.monotonic()
+    with parallel.pool_scope():
+        found = search_ahead.bisect(_passes_from_0_5_slow_off_path, 0.0, 1.0, 0.2)
+    took = time.monotonic() - started
+    assert found == 0.5
+    assert took < SLOW_S / 2, f"the bisection waited {took:.1f} s for midpoints off its path"
+    monkeypatch.setenv(parallel.WORKERS_ENV, "1")
+    assert _bisect(_passes_from_0_5_slow_off_path, 0.0, 1.0, 0.2) == found
+
+
+# ------------------------------------------------------------------ M1: worker logs reach the parent, visited jobs only
+
+
+def _logs_and_passes_from_2(n: int) -> bool:
+    import logging
+
+    logging.getLogger("src.tools.fabrication.probe").warning("checked candidate %d", n)
+    return n >= 2
+
+
+def test_worker_logs_reach_the_parent_only_for_the_jobs_the_walk_visits(monkeypatch, caplog) -> None:  # type: ignore[no-untyped-def]
+    import logging
+
+    from src.tools import parallel
+    from src.tools.fabrication import search_ahead
+
+    _warm(monkeypatch, "4")
+    with caplog.at_level(logging.INFO), parallel.pool_scope():
+        assert search_ahead.first_passing(_logs_and_passes_from_2, [0, 1, 2, 3]) == 2
+    seen = [r.getMessage() for r in caplog.records if r.name == "src.tools.fabrication.probe"]
+    assert seen == ["checked candidate 0", "checked candidate 1", "checked candidate 2"]  # not 3: never visited
+
+
+# ------------------------------------------------------------------ M2: a worker's exception keeps its cause chain
+
+
+def _refused_with_a_cause(n: int) -> int:
+    from src.tools.sizing.errors import SizingDivergenceError, SparTubeError
+
+    if n == 1:
+        try:
+            try:
+                raise ValueError("the deepest tube is 2 % short")
+            except ValueError as inner:
+                raise SparTubeError("no spar tube passes", bending_multiplier=1.02, cause="insertion") from inner
+        except SparTubeError as spar:
+            raise SizingDivergenceError("the closure did not settle") from spar
+    return n
+
+
+def test_a_worker_refusal_keeps_its_cause_chain(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src.agent.nodes import _wing_spar_refusal
+    from src.tools import parallel
+    from src.tools.sizing.errors import SizingDivergenceError, SparTubeError
+
+    sequential = parallel.outcomes_in_order(_refused_with_a_cause, range(3))[1].error
+    _warm(monkeypatch, "2")
+    with parallel.pool_scope():
+        outcomes = parallel.outcomes_in_order(_refused_with_a_cause, range(3))
+        with pytest.raises(SizingDivergenceError) as raised:
+            outcomes[1].result()
+    error = raised.value
+    spar = error.__cause__
+    assert isinstance(spar, SparTubeError) and spar.bending_multiplier == 1.02 and spar.cause == "insertion"
+    assert isinstance(spar.__cause__, ValueError) and str(spar.__cause__) == "the deepest tube is 2 % short"
+    assert error.__context__ is spar and error.__suppress_context__
+    assert _wing_spar_refusal(error) is spar  # what the agent's failure kind walks
+    assert sequential is not None and _wing_spar_refusal(sequential) is not None
+    assert any("Traceback" in note for note in getattr(error, "__notes__", ()))  # the worker's traceback, as text

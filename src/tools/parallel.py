@@ -23,20 +23,21 @@ let go and the next closure starts a fresh one. Workers end with their parent ho
 """
 import atexit
 import contextlib
-import math
 import contextvars
+import math
 import logging
 import multiprocessing
 import os
 import pickle
 import threading
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import Executor, Future, ProcessPoolExecutor
+from concurrent.futures import CancelledError, Executor, Future, ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from multiprocessing.connection import wait as wait_for
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Final, Generic, Optional, TypeVar
+
+from src.tools.pool_worker import Returned, end_with_parent, lowest_level, rebuilt, replay, run_job
 
 logger: logging.Logger = logging.getLogger(__name__)
 
@@ -44,8 +45,6 @@ WORKERS_ENV: Final[str] = "ISR_FORGE_WORKERS"
 MAX_DEFAULT_WORKERS: Final[int] = 8  # a shared machine: leave cores to the rest (and about 0.5 GB per worker)
 CGROUP_ROOT: Final[Path] = Path("/sys/fs/cgroup")  # where a Linux container's CPU quota is readable
 START_METHOD: Final[str] = "spawn"
-PARENT_POLL_S: Final[float] = 1.0  # how often a worker also checks that its parent's process id has not changed
-PARENT_GONE_EXIT_CODE: Final[int] = 70  # a worker that ends because its parent is gone (EX_SOFTWARE)
 
 A = TypeVar("A")
 R = TypeVar("R")
@@ -102,6 +101,7 @@ class Outcome(Generic[R]):
 
     value: Optional[R] = None
     error: Optional[BaseException] = None
+    records: tuple[logging.LogRecord, ...] = ()  # a worker's log records, replayed when the walk reaches the job
 
     def result(self) -> R:
         if self.error is not None:
@@ -187,34 +187,13 @@ class PoolScope:
             future.cancel()
         self.futures = []
 
-    def broke(self) -> None:
+    def broke(self, exc: BaseException) -> None:
+        """A worker died: the rest of this closure runs here, and the pool is let go (the next closure starts one)."""
+        if not self.is_broken:
+            logger.warning("the worker pool broke (%s); this closure's work runs in this process", exc)
         self.is_broken = True
         if self.executor is not None:
             _let_go(self.executor)
-
-
-def end_with_parent() -> None:
-    """Each worker's initializer (fix round 1, I1): a daemon thread that ends the worker as soon as its parent is gone,
-    however the parent ended (SIGKILL included, which no handler in the parent can catch).
-
-    The worker waits on its parent sentinel (`multiprocessing.parent_process().sentinel`): with spawn, on macOS and
-    Linux alike, that is the read end of the pipe the parent sent the worker's start-up data down, whose write end
-    only the parent holds, so it reads end-of-file the moment the parent's process ends. The pool's own queues do not
-    serve: every worker holds their write ends too, so a worker blocked on them never sees its parent go. As a
-    second guard the thread also checks, every PARENT_POLL_S, that the worker's parent process id has not changed
-    (an orphan is adopted by PID 1 or by a container's subreaper). Once the workers are gone, multiprocessing's
-    resource tracker reads end-of-file on its own pipe and ends too."""
-    parent = multiprocessing.parent_process()
-    if parent is None:  # not a spawned worker (a test calling it directly): nothing to watch
-        return
-    threading.Thread(target=_watch_parent, args=(parent.sentinel, os.getppid()), name="parent-watch",
-                     daemon=True).start()
-
-
-def _watch_parent(sentinel: int, parent_pid: int) -> None:
-    while not wait_for([sentinel], timeout=PARENT_POLL_S) and os.getppid() == parent_pid:
-        pass
-    os._exit(PARENT_GONE_EXIT_CODE)  # no clean-up: the parent that would collect this worker's results is gone
 
 
 _SCOPE: contextvars.ContextVar[Optional[PoolScope]] = contextvars.ContextVar("worker_pool_scope", default=None)
@@ -240,32 +219,80 @@ def _call(fn: Callable[[A], R], arg: A) -> Outcome[R]:
         return Outcome(error=exc)
 
 
-def _call_in_worker(fn: Callable[[A], R], arg: A) -> Optional[Outcome[R]]:
-    """`_call` in a worker; None when its outcome does not pickle (the parent then runs that item itself, so the
-    exception it meets is the real one)."""
-    outcome = _call(fn, arg)
-    try:
-        pickle.dumps(outcome)
-    except Exception:  # noqa: BLE001 - any failure to pickle: run it in the parent instead
+class Job(Generic[R]):
+    """One candidate in the pool. Nothing waits for it until it is read: `result` is the walk reaching it (its worker's
+    log records are replayed then, once); `returned` peeks at what the worker sent back without running anything
+    here or replaying. A job that did not come back whole (it did not pickle, was cancelled, or the pool broke) runs
+    here when read, in the walk's order."""
+
+    def __init__(self, scope: "PoolScope", fn: Callable[[A], R], item: A, future: Optional[Future]) -> None:
+        self._scope, self._fn, self._item, self._future = scope, fn, item, future
+        self._outcome: Optional[Outcome[R]] = None
+        self._is_replayed = False
+
+    def returned(self) -> Optional[Outcome[R]]:
+        if self._future is None:
+            return None
+        try:
+            answer: Optional[Returned[R]] = self._future.result()
+        except BrokenProcessPool as exc:
+            self._scope.broke(exc)
+            return None
+        except (CancelledError, Exception) as exc:  # noqa: BLE001 - a transport failure, not the job's own
+            logger.warning("a worker's job did not come back (%s); it runs in this process", exc)
+            return None
+        if answer is None:
+            return None
+        error = None if answer.error is None else rebuilt(answer.error)
+        return Outcome(value=answer.value, error=error, records=answer.records)
+
+    def outcome(self) -> Outcome[R]:
+        if self._outcome is None:
+            self._outcome = self.returned() or _call(self._fn, self._item)
+        return self._outcome
+
+    @property
+    def value(self) -> Optional[R]:
+        return self.outcome().value
+
+    @property
+    def error(self) -> Optional[BaseException]:
+        return self.outcome().error
+
+    def result(self) -> R:
+        outcome = self.outcome()
+        if not self._is_replayed:
+            self._is_replayed = True
+            replay(outcome.records)
+        return outcome.result()
+
+
+class _Here(Job[R]):
+    """A job that runs here, when read (one worker, a broken pool): only the jobs the walk reaches run."""
+
+    def __init__(self, fn: Callable[[A], R], item: A) -> None:
+        self._fn, self._item, self._future = fn, item, None
+        self._outcome, self._is_replayed = None, False
+
+    def returned(self) -> Optional[Outcome[R]]:
         return None
-    return outcome
 
 
-def outcomes_in_order(fn: Callable[[A], R], args: Iterable[A]) -> list[Outcome[R]]:
-    """`fn` (a module-level function) on each argument, each value or exception in the arguments' order: in the
-    scope's pool when there is one with two workers or more and two arguments or more, else here, one after the
-    other."""
+def outcomes_in_order(fn: Callable[[A], R], args: Iterable[A]) -> list[Job[R]]:
+    """`fn` (a module-level function) on each argument, each value or exception in the arguments' order: queued on
+    the shared pool when the scope has two workers or more and there are two arguments or more, else run here when
+    read. Read them in the sequential walk's order and stop when it stops: nothing waits for the rest."""
     items = list(args)
     scope = _SCOPE.get()
     if scope is None or scope.workers < 2 or len(items) < 2 or scope.is_broken:
-        return [_call(fn, item) for item in items]
+        return [_Here(fn, item) for item in items]
+    level = lowest_level()
     try:
-        futures = [scope.submit(_call_in_worker, fn, item) if _travels(fn, item) else None for item in items]
-        return [_received(future) or _call(fn, item) for future, item in zip(futures, items)]
+        return [Job(scope, fn, item, scope.submit(run_job, fn, item, level)) if _travels(fn, item)
+                else _Here(fn, item) for item in items]
     except BrokenProcessPool as exc:
-        logger.warning("the worker pool broke (%s); this closure's work runs in this process", exc)
-        scope.broke()
-        return [_call(fn, item) for item in items]
+        scope.broke(exc)
+        return [_Here(fn, item) for item in items]
 
 
 def _travels(fn: Callable[[A], R], item: A) -> bool:
@@ -275,19 +302,6 @@ def _travels(fn: Callable[[A], R], item: A) -> bool:
     except Exception:  # noqa: BLE001 - any failure to pickle: the job runs here
         return False
     return True
-
-
-def _received(future: Optional[Future]) -> Optional[Outcome[R]]:
-    """The worker's outcome; None (the job then runs here) when it never went, or did not come back whole."""
-    if future is None:
-        return None
-    try:
-        return future.result()
-    except BrokenProcessPool:
-        raise
-    except Exception as exc:  # noqa: BLE001 - a transport failure, not the job's own: it runs here
-        logger.warning("a worker's job did not come back (%s); it runs in this process", exc)
-        return None
 
 
 def active_workers() -> int:
