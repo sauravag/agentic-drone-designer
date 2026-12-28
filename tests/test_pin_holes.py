@@ -294,6 +294,7 @@ def test_a_root_doubler_shallower_at_build_than_the_station_search_saw_refuses(g
         return profile.cut(notch).faces()[0]
 
     monkeypatch.setattr(wing_parts, "_wing_rib_profile", inset_over_the_pin)
+    wing_parts.clear_wing_rib_cache()  # Task 13n: the ribs are reused by their inputs; this test changes the code
     with pytest.raises(KitUnavailable, match=r"^WR-01: anti-rotation pin hole edge distance .* \(e/d 2\.00 < 2\.5"):
         wing_parts.wing_ribs(layout, airfoil, spar, settings)
 
