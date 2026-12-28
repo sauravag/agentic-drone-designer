@@ -35,6 +35,10 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1
 # Ubuntu 22.04 ships CMake 3.22; OpenVSP 3.56 needs >= 3.24. The PyPI wheel lands in the venv,
 # which is first on PATH, so it shadows the apt cmake for every later stage.
+# Every pip install is constrained by the lock of the image's own packages (requirements.lock; ruling 2026-12-28), so a
+# rebuild cannot pick newer versions. pip, wheel and setuptools are the installer's own and stay unpinned.
+COPY requirements.lock /etc/isr-forge/requirements.lock
+ENV PIP_CONSTRAINT=/etc/isr-forge/requirements.lock
 RUN pip install --no-cache-dir --upgrade pip wheel setuptools "cmake>=3.28,<4"
 
 # ------------------------------------------------------ OpenVSP (source) ---

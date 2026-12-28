@@ -588,7 +588,7 @@ settings. The Streamlit app stays until the new UI is ready to replace it.
 flight. To run the API on the host:
 
 ```bash
-.venv/bin/pip install -e '.[physics,agent,ui,report,api]'
+.venv/bin/pip install -c requirements.lock -e '.[physics,agent,ui,report,api]'
 .venv/bin/python -m src.api.server            # http://127.0.0.1:8090 (--host, --port to change)
 ```
 
@@ -736,7 +736,7 @@ built when you download and exists only inside the zip.
 ## Development
 
 ```bash
-python3.11 -m venv .venv && .venv/bin/pip install -e '.[physics,agent,ui,dev,report,api]'   # everything but OpenVSP/ArduPilot
+python3.11 -m venv .venv && .venv/bin/pip install -c requirements.lock -e '.[physics,agent,ui,dev,report,api]'   # everything but OpenVSP/ArduPilot, at the image's versions
 .venv/bin/python -m pytest -q                                                   # OpenVSP/SITL tests skip on the host
 docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider   # full suite
 ```

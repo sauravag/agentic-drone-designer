@@ -9,7 +9,7 @@ description = "Neuro-symbolic agent that designs DoD Group 1-3 ISR UAVs from ope
 requires-python = ">=3.11"
 license = {text = "MIT"}
 dependencies = [
-    "pydantic>=2.0",
+    "pydantic==2.14.4",
     # Pinned to the Docker image, the reference environment (ruling 2026-12-28, Task 13p): these versions feed the
     # design's figures; tests/test_pinned_environment.py names a stale environment.
     "numpy==2.4.6",
@@ -25,34 +25,34 @@ physics = [
     # Below 0.15: src/ also imports OCP directly (the CAD kernel's bindings), which 0.15 no longer installs. On 0.15
     # everything installs, then the app stops with "No module named 'OCP'".
     "build123d==0.14.0",  # the kit's geometry and masses; pinned to the image's
-    "ezdxf>=1.1",  # laser-cut kit DXF sheets (also a build123d dependency; imported directly)
-    "jsbsim",
-    "pymavlink",
+    "ezdxf==1.4.5",  # laser-cut kit DXF sheets (also a build123d dependency; imported directly)
+    "jsbsim==1.3.3",
+    "pymavlink==2.4.50",
 ]
 agent = [
-    "langgraph",
-    "anthropic>=2.8",  # structured outputs + server-side refusal fallback (beta.messages.parse)
-    "openai>=1.99",  # OpenRouter's OpenAI-compatible API (chat.completions.parse with strict JSON schema)
+    "langgraph==1.3.6",
+    "anthropic==2.25.0",  # structured outputs + server-side refusal fallback (beta.messages.parse)
+    "openai==3.76.1",  # OpenRouter's OpenAI-compatible API (chat.completions.parse with strict JSON schema)
 ]
 api = [  # the web UI's back end (src/api)
-    "fastapi>=0.115",
-    "uvicorn>=0.30,<1",  # src.api.server extends uvicorn.Server.handle_exit
+    "fastapi==0.169.1",
+    "uvicorn==0.58.0",  # src.api.server extends uvicorn.Server.handle_exit
     # src.api.app's EnvelopeTrustedHostMiddleware reads TrustedHostMiddleware's app / allowed_hosts / allow_any
-    "starlette>=1.0",
+    "starlette==1.11.2",
 ]
 dev = [
-    "pytest>=8.0",
-    "httpx>=0.27",  # fastapi.testclient.TestClient
-    "pytest-cov>=5.0",
-    "pytest-xdist>=3.6",  # `pytest -n 6 --dist loadfile`: the suite on several cores (docs/testing.md)
-    "lupa>=2.2",  # runs the RC-loss Lua script on Lua 5.3, ArduPilot's version (tests/test_rc_loss_script.py)
+    "pytest==9.2.0",
+    "httpx==0.29.0",  # fastapi.testclient.TestClient
+    "pytest-cov==7.1.0",
+    "pytest-xdist==3.9.0",  # `pytest -n 6 --dist loadfile`: the suite on several cores (docs/testing.md)
+    "lupa==2.9",  # runs the RC-loss Lua script on Lua 5.3, ArduPilot's version (tests/test_rc_loss_script.py)
 ]
 ui = [
-    "streamlit>=1.38",
+    "streamlit==1.69.0",
 ]
 report = [  # design_report.pdf: typesetting and figures
-    "reportlab>=4.2",
-    "matplotlib>=3.8",
+    "reportlab==5.2.0",
+    "matplotlib==3.11.2",
 ]
 
 [project.scripts]

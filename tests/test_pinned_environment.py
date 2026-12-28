@@ -37,13 +37,27 @@ def test_the_dockerfile_installs_numpy_at_the_pin_before_the_rest() -> None:
     assert f'pip install --no-cache-dir "numpy=={_pins()["numpy"]}"' in dockerfile
 
 
-@pytest.mark.parametrize("name", PINNED)
-def test_the_installed_version_is_the_pinned_one(name: str) -> None:
-    try:
-        installed = metadata.version(name)
-    except metadata.PackageNotFoundError:
-        pytest.skip(f"{name} is not installed here")
-    pinned = _pins()[name]
-    assert installed == pinned, (
-        f"{name} {installed} is installed, and the design's figures are made with {pinned} (pyproject.toml, the Docker "
-        f"image's version): update this environment, e.g. pip install '{name}=={pinned}', or run in the image")
+def test_every_direct_dependency_is_pinned_exactly() -> None:
+    """Ruling of 2026-12-28 (the user: "pin the right version for every dependency"): no range in pyproject."""
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    specs = [*project["dependencies"], *(d for group in project["optional-dependencies"].values() for d in group)]
+    assert not [spec for spec in specs if "==" not in spec], "every direct dependency needs an exact == pin"
+
+
+def test_the_installed_direct_dependencies_are_the_pinned_ones() -> None:
+    wrong = []
+    for name, pinned in sorted(_pins().items()):
+        try:
+            installed = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            continue  # an extra this environment does not install
+        if installed != pinned:
+            wrong.append(f"{name} {installed} installed, {pinned} pinned")
+    assert not wrong, ("this environment is not the image's (pyproject.toml, requirements.lock): " + "; ".join(wrong)
+                       + ". Install with: pip install -c requirements.lock -e '.[physics,agent,ui,dev,report,api]'")
+
+
+def test_the_lock_holds_every_direct_pin() -> None:
+    lock = dict(line.lower().split("==", 1) for line in (ROOT / "requirements.lock").read_text().splitlines()
+                if "==" in line and not line.startswith("#"))
+    assert {name: pin for name, pin in _pins().items() if lock.get(name) != pin} == {}
