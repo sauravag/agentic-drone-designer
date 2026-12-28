@@ -71,6 +71,20 @@ def test_the_epp_spar_torsion_carries_the_aileron() -> None:
     assert torque - plain == pytest.approx(by_hand, rel=5e-3)
 
 
+def test_the_tail_moment_follows_the_governing_case() -> None:
+    """When one third of the deflection at V_D governs the tail's manoeuvre load, its control moment is taken at q_D
+    with one third of the throw; otherwise at the flight pressure with the full throw."""
+    from src.tools.fabrication.foam_checks import tail_moment_case
+
+    slow = SimpleNamespace(v_stall_ms=6.0, v_loiter_ms=10.0, v_cruise_ms=18.0)
+    q, fraction = tail_moment_case(slow, DEFAULT_FABRICATION)  # type: ignore[arg-type]
+    assert q == pytest.approx(dynamic_pressure_pa(25.2)) and fraction == pytest.approx(1.0 / 3.0)
+    g1_like = SimpleNamespace(v_stall_ms=13.0, v_loiter_ms=15.0, v_cruise_ms=18.0)
+    q, fraction = tail_moment_case(g1_like, DEFAULT_FABRICATION)  # type: ignore[arg-type]
+    assert q == pytest.approx(dynamic_pressure_pa(18.0)) and fraction == 1.0
+    assert math.isclose(dynamic_pressure_pa(25.2) / 3.0 / dynamic_pressure_pa(12.0), 1.47, rel_tol=0.01)
+
+
 def test_the_built_up_spar_torsion_carries_the_aileron_on_g1() -> None:
     from src.tools.aero_cad.layout import layout_from_sizing
     from src.tools.fabrication.spar_choice import kit_spar_torsion

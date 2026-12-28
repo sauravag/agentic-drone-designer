@@ -62,6 +62,7 @@ from src.tools.fabrication.tubes import (AC_CHORD_FRACTION, ELLIPTIC_LIFT_FACTOR
                                          SparSegment, design_gust_cases, spar_member_at)
 from src.tools.fabrication.tail_parts import panel_planform, panel_start_m, tail_panels
 from src.tools.fabrication.aileron_load import wing_aileron_load
+from src.tools.fabrication.manoeuvre_speed import V_D_DEFLECTION_FRACTION, dynamic_pressure_pa
 from src.tools.fabrication.wing_stiffness import SECTION_LIFT_SLOPE_PER_RAD, flap_derivatives  # noqa: F401
 from src.tools.flight_control.control_channels import (AILERON_MAX_RAD, ELEVATOR_MAX_RAD, RUDDER_MAX_RAD,
                                                        RUDDERVATOR_MAX_RAD)
@@ -71,6 +72,7 @@ from src.tools.structures.foam_impact import (  # noqa: F401 (BELLY_SINK_MS re-e
     belly_pad_cap_m, crush_stress_pa, flat_runner_length_m, impact_energy_j, nose_speed_ms, pad_crush_stress_pa,
     pad_width_m, pod_bottom, runner_crush_stress_pa, runner_line, stepped_size)
 from src.tools.sizing.epp_mass import tail_panel_case_loads
+from src.tools.structures.gust_basis import design_speeds
 from src.tools.structures.gust_loads import WingGustCase
 from src.tools.structures.spar_tube import flight_q_pa
 from src.units import G0, MM_PER_M
@@ -297,20 +299,32 @@ def tail_design_load_n(sizing: SizingOutput, name: str,
     return load, case
 
 
+def tail_moment_case(sizing: SizingOutput, settings: FabricationSettings) -> tuple[float, float]:
+    """(q, fraction of the full throw) of the tail's manoeuvre case (R35): the full throw at the flight pressure, or
+    one third of it at V_D where that case governs (`manoeuvre_speed.control_q_pa`, Task 13k fix round 2)."""
+    flight = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings, sizing.v_cruise_ms)
+    if sizing.v_cruise_ms is None:
+        return flight, 1.0
+    q_d = dynamic_pressure_pa(design_speeds(sizing.v_cruise_ms).v_d_ms)
+    return (q_d, V_D_DEFLECTION_FRACTION) if V_D_DEFLECTION_FRACTION * q_d > flight else (flight, 1.0)
+
+
 def _tail_surface_loads(sizing: SizingOutput, layout: AircraftLayout, surface: PlacedTailSurface,
                         members: Sequence[SparSegment], settings: FabricationSettings) -> list[PanelLoad]:
     """The surface's foam segments at its spar's design load; the pitching moment at the governing case's q and Cm0
-    at its speed (the R30 flight q and the cruise speed when R35 governs)."""
+    at its speed (when R35 governs: the R30 flight q with the full throw, or q_D with a third of it,
+    `tail_moment_case`; the cruise speed)."""
     plan, panels = panel_planform(surface), tail_panels(surface)
     load_n, gust = tail_design_load_n(sizing, surface.name, settings)
     lift = elliptic_lift(load_n, plan.semi_span_m)
+    throw = 1.0
     if gust is None:
-        q = flight_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings, sizing.v_cruise_ms)
+        q, throw = tail_moment_case(sizing, settings)
         case, speed = MANOEUVRE_CASE, _speed_ms(sizing)
     else:
         case, q, speed = gust_case_name(gust), gust.q_pa, gust.speed_ms
     cm0 = _cm0(TAIL_AIRFOIL_NAME, speed, (plan.root_chord_m + plan.tip_chord_m) / 2.0)
-    deflection = TAIL_MAX_DEFLECTION_RAD.get(surface.control, DEFAULT_TAIL_DEFLECTION_RAD)
+    deflection = throw * TAIL_MAX_DEFLECTION_RAD.get(surface.control, DEFAULT_TAIL_DEFLECTION_RAD)
     control = (TAIL_CONTROL_ETA[0] * plan.semi_span_m, TAIL_CONTROL_ETA[1] * plan.semi_span_m)
     moment = _section_moment(q, plan.chord_at, cm0, TAIL_CONTROL_CHORD_FRACTION, deflection, control)
     torque = _with_lift_offset(moment, lift, plan.chord_at)
