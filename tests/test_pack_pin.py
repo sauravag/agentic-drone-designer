@@ -214,7 +214,7 @@ def test_a_pin_whose_pass_gains_a_string_is_raised_and_never_comes_back_down(
 # ------------------------------------------------------------------ Task 13r: a raised pin re-pins a lighter pack
 
 
-def _pack(cell_name: str, series: int, parallel: int):  # type: ignore[no-untyped-def]
+def _pinned_pack(cell_name: str, series: int, parallel: int):  # type: ignore[no-untyped-def]
     from src.tools.database.packs import pack_of
     cell = next(c for c in class_cells(cell_name, A) if c.name == cell_name)
     return pack_of(cell, series, parallel, A)
@@ -230,7 +230,7 @@ M35A, SAMSUNG = "Molicel INR-18650-M35A", "Samsung INR21700-50E"
 def test_g1s_raised_pin_goes_to_the_lighter_pack_of_its_cycle_that_holds() -> None:
     from src.tools.as_built.pack_pin import repin
     # Arrange
-    cycle = (_pack(M35A, 6, 4), _pack(SAMSUNG, 6, 3))
+    cycle = (_pinned_pack(M35A, 6, 4), _pinned_pack(SAMSUNG, 6, 3))
     raised = (M35A, 6, 5)
     # Act
     found = repin(raised, G1_RAISED_DRAW, cycle, frozenset({cycle[0].name}))
@@ -240,7 +240,7 @@ def test_g1s_raised_pin_goes_to_the_lighter_pack_of_its_cycle_that_holds() -> No
 
 def test_no_re_pin_when_no_other_pack_holds_or_is_lighter() -> None:
     from src.tools.as_built.pack_pin import repin
-    cycle = (_pack(M35A, 6, 4), _pack(SAMSUNG, 6, 3))
+    cycle = (_pinned_pack(M35A, 6, 4), _pinned_pack(SAMSUNG, 6, 3))
     assert repin((M35A, 6, 5), G1_RAISED_DRAW, cycle, frozenset({p.name for p in cycle})) is None  # all tried
     assert repin((SAMSUNG, 6, 2), G1_RAISED_DRAW, cycle, frozenset({cycle[1].name})) is None  # raised is lighter
 
@@ -249,7 +249,7 @@ def test_re_pins_of_a_three_pack_cycle_never_reopen_and_end() -> None:
     """Each re-pin takes a pack not tried before, so a cycle of n packs re-pins at most n - 1 times."""
     from src.tools.as_built.pack_pin import repin
     # Arrange: three packs; every one holds a light draw, and the raised pack is heavier than all of them
-    cycle = (_pack(M35A, 6, 4), _pack(SAMSUNG, 6, 3), _pack("Molicel INR-21700-P50B", 6, 3))
+    cycle = (_pinned_pack(M35A, 6, 4), _pinned_pack(SAMSUNG, 6, 3), _pinned_pack("Molicel INR-21700-P50B", 6, 3))
     light = PackDraw(segments=((95.0, 150.0 * 3600.0),), reserve=0.2, peak_power_w=264.0)
     tried, chain = frozenset({cycle[0].name}), []
     # Act

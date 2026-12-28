@@ -6,8 +6,10 @@ cycle rule kept a 4S design with an oversized pack (4.049 kg) where the catalogu
 settled by closing each bus of the cycle's series counts to its own fixed point, the lightest take-off mass winning.
 """
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Final
 
 import pytest
 
@@ -88,13 +90,28 @@ def _lightest_real_pack_kg(sizing: SizingOutput) -> tuple[float, str]:
     return best
 
 
+CLOSED_BUS: Final[re.Pattern[str]] = re.compile(r", ([^,;()]+): (\d+\.\d+) kg")
+
+
 @pytest.mark.parametrize("case", PACK_CASES)
-def test_the_pack_is_the_lightest_real_pack_for_the_final_draw(sized: dict[tuple[str, bool], SizingOutput],
-                                                              case: str) -> None:
+def test_the_pack_is_the_lightest_real_pack_for_the_final_draw_or_its_bus_closes_heavier(
+        sized: dict[tuple[str, bool], SizingOutput], case: str) -> None:
+    """The requirement is the lightest take-off mass (fix round 2). A lighter real pack for the final draw is fine only
+    where its bus was closed and came out heavier, as the closure note lists it (Task 13r: with item 1's CG, g1's
+    lightest pack for its draw is Molicel M35A 6S4P / 4S6P, 1.268 kg, against its Samsung 50E 6S3P, 1.377 kg; the M35A
+    buses close at 4.038 kg (6S, the P50B class, on the pack and its pod) and 4.094 kg (4S) against 3.976 kg).
+    The lightest pack stays a reported diagnostic."""
     sizing = sized[(case, True)]
     lightest_kg, name = _lightest_real_pack_kg(sizing)
-    assert sizing.battery_mass_kg <= lightest_kg + 1e-9, (
-        f"{case}: {sizing.battery_pack_name} {sizing.battery_mass_kg:.3f} kg, lightest {name} {lightest_kg:.3f} kg")
+    if sizing.battery_mass_kg <= lightest_kg + 1e-9:
+        return
+    closed = [float(kg) for note in sizing.propulsion_match.notes if "closed to their own take-off mass" in note
+              for _, kg in CLOSED_BUS.findall(note)]
+    cells = {cell.strip() for note in sizing.propulsion_match.notes for cell, _ in CLOSED_BUS.findall(note)}
+    assert closed and name.rsplit(" ", 1)[0] in cells, (
+        f"{case}: {sizing.battery_pack_name} {sizing.battery_mass_kg:.3f} kg, lighter {name} {lightest_kg:.3f} kg, "
+        "and its bus was not closed")
+    assert sizing.mtow_kg <= min(closed) + 1e-6, f"{case}: {sizing.mtow_kg:.4f} kg, a bus closed at {min(closed):.4f}"
 
 
 def _context(draw: PackDraw) -> MatchContext:
