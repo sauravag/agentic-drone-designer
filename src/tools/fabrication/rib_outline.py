@@ -28,7 +28,9 @@ CUTTER_REACH_FACTOR: Final[float] = 2.0  # cutting rectangles extend this many c
 # outline reads: the airfoil (`AirfoilShape`, a frozen dataclass hashed by value: name, coordinates, thickness), the
 # chord, the inset and where it ends, and of the settings only `le_side_m` and `te_chord_m`; the rest are this
 # module's constants (CUTTER_REACH_FACTOR, MIN_OUTLINE_EDGE_M) and `camber_at`, pure in the airfoil. Every caller gets
-# its own deep copy (a new TShape), so nothing a caller does to its face reaches the cache. conftest clears it.
+# its own deep copy (a new TShape), so nothing a caller does to its face reaches the cache. The key leaves out the
+# module's constants and its patchable internals: a test that patches one after a cached build would get a stale face,
+# so conftest clears the cache before and after each test.
 OUTLINE_CACHE_SIZE: Final[int] = 2048
 
 

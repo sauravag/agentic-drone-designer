@@ -116,26 +116,37 @@ class _Pool:
     executor: ProcessPoolExecutor
     workers: int
     pid: int  # the process that started it (a forked child must not use its parent's pool)
+    holders: int = 0  # the closures (`PoolScope`) that have queued jobs on it and not ended
 
 
 _POOL_LOCK: Final[threading.Lock] = threading.Lock()
 _POOL: Optional[_Pool] = None
 
 
-def _started_pool(workers: int) -> ProcessPoolExecutor:
-    """The shared pool with `workers` workers, started now if there is none (or the count asked for changed: tests
-    only; the old pool finishes what it was given, then ends)."""
+def _held_pool(workers: int) -> ProcessPoolExecutor:
+    """The shared pool, held by one more closure: started now if there is none. A count asked for that differs from
+    the running pool's (tests only) replaces it only when no closure holds it (review of fix round 1, N1: replacing a
+    held pool made its closure's next job fail); until then the running pool serves the new closure too."""
     global _POOL
     with _POOL_LOCK:
-        if _POOL is not None and (_POOL.workers != workers or _POOL.pid != os.getpid()):
-            if _POOL.pid == os.getpid():
-                _POOL.executor.shutdown(wait=False)
+        if _POOL is not None and _POOL.pid != os.getpid():
+            _POOL = None
+        if _POOL is not None and _POOL.workers != workers and _POOL.holders == 0:
+            _POOL.executor.shutdown(wait=False)  # it finishes what it was given, then ends
             _POOL = None
         if _POOL is None:
             executor = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context(START_METHOD),
                                            initializer=end_with_parent)
             _POOL = _Pool(executor, workers, os.getpid())
+        _POOL.holders += 1
         return _POOL.executor
+
+
+def _unheld(executor: Executor) -> None:
+    """A closure that held `executor` has ended."""
+    with _POOL_LOCK:
+        if _POOL is not None and _POOL.executor is executor:
+            _POOL.holders = max(0, _POOL.holders - 1)
 
 
 def shared_pool() -> Optional[Executor]:
@@ -175,17 +186,29 @@ class PoolScope:
     is_broken: bool = False  # a worker died: the rest of the scope runs here
 
     def submit(self, fn: Callable[..., object], *args: object) -> Future:
+        """Queue a job; RuntimeError when the pool no longer takes jobs (shut down from outside), and the next job
+        asks for the shared pool afresh."""
         if self.executor is None:
-            self.executor = _started_pool(self.workers)
-        future = self.executor.submit(fn, *args)
+            self.executor = _held_pool(self.workers)
+        try:
+            future = self.executor.submit(fn, *args)
+        except RuntimeError:
+            self._let_pool_go()
+            raise
         self.futures = [*(f for f in self.futures if not f.done()), future]
         return future
+
+    def _let_pool_go(self) -> None:
+        if self.executor is not None:
+            _unheld(self.executor)
+            self.executor = None
 
     def release(self) -> None:
         """Cancel this closure's jobs that have not started; running ones are left to finish, not waited for."""
         for future in self.futures:
             future.cancel()
         self.futures = []
+        self._let_pool_go()
 
     def broke(self, exc: BaseException) -> None:
         """A worker died: the rest of this closure runs here, and the pool is let go (the next closure starts one)."""
@@ -292,6 +315,9 @@ def outcomes_in_order(fn: Callable[[A], R], args: Iterable[A]) -> list[Job[R]]:
                 else _Here(fn, item) for item in items]
     except BrokenProcessPool as exc:
         scope.broke(exc)
+        return [_Here(fn, item) for item in items]
+    except RuntimeError as exc:  # the pool was shut down under this closure: these jobs run here (N1)
+        logger.warning("the worker pool takes no more jobs (%s); these run in this process", exc)
         return [_Here(fn, item) for item in items]
 
 

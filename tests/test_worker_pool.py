@@ -195,6 +195,41 @@ def test_the_pool_is_shut_down_at_exit_and_started_again_when_needed(monkeypatch
     assert parallel.shared_pool() not in (None, first)
 
 
+def test_a_closure_asking_another_count_never_takes_the_pool_from_one_that_holds_it(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Review of the 13n fix round, N1: a second closure asking for another worker count shut the shared pool down, and
+    the first closure's next job raised "cannot schedule new futures after shutdown". The pool a closure holds stays
+    until no closure holds it; then the new count applies."""
+    from src.tools import parallel
+
+    parallel.shut_down_pool()
+    monkeypatch.setenv(parallel.WORKERS_ENV, "2")
+    with parallel.pool_scope():
+        assert [o.value for o in parallel.outcomes_in_order(_square, range(2))] == [0, 1]
+        held = parallel.shared_pool()
+        monkeypatch.setenv(parallel.WORKERS_ENV, "3")
+        with parallel.pool_scope():  # another closure, with another count
+            assert [o.value for o in parallel.outcomes_in_order(_square, range(3))] == [0, 1, 4]
+            assert parallel.shared_pool() is held
+        assert [o.value for o in parallel.outcomes_in_order(_square, range(4))] == [0, 1, 4, 9]
+    with parallel.pool_scope():  # nobody holds the two-worker pool now: the three-worker one replaces it
+        assert [o.value for o in parallel.outcomes_in_order(_square, range(2))] == [0, 1]
+        assert parallel.shared_pool() is not held
+    parallel.shut_down_pool()
+
+
+def test_a_job_the_pool_cannot_take_runs_here(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """And whatever shut the pool down, a job that cannot be scheduled runs in the parent, in order."""
+    from src.tools import parallel
+
+    parallel.shut_down_pool()
+    monkeypatch.setenv(parallel.WORKERS_ENV, "2")
+    with parallel.pool_scope():
+        assert [o.value for o in parallel.outcomes_in_order(_square, range(2))] == [0, 1]
+        parallel.shared_pool().shutdown(wait=True)  # type: ignore[union-attr]
+        assert [o.value for o in parallel.outcomes_in_order(_square, range(3))] == [0, 1, 4]
+    parallel.shut_down_pool()
+
+
 # ------------------------------------------------------------------ M6: no waiting for jobs the walk no longer needs
 
 SLOW_S: Final[float] = 4.0  # a speculative job the walk never reaches
@@ -340,3 +375,17 @@ def test_a_price_list_read_mid_closure_is_kept_under_the_file_state_it_was_read_
     assert price_list._file_state(folder) == before
     assert price_list.default_price_list() == first  # not the new content cached under the old state
     price_list._cached_list.cache_clear()
+
+
+def test_the_memos_a_test_may_patch_are_all_emptied() -> None:
+    """Review of the 13n fix round, M3: conftest clears them before and after each test with one helper."""
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from src.tools.aero_cad.airfoil_geometry import load_airfoil
+    from src.tools.fabrication import rib_outline, wing_parts
+    from tests.conftest import clear_memos
+
+    rib_outline.notched_profile(load_airfoil("sd7037"), 0.2, DEFAULT_FABRICATION)
+    assert rib_outline.outline_cache_info()["notched_profile"].currsize > 0
+    clear_memos()
+    assert all(info.currsize == 0 for info in rib_outline.outline_cache_info().values())
+    assert wing_parts._fit_profile.cache_info().currsize == 0 == wing_parts._wing_ribs_of.cache_info().currsize

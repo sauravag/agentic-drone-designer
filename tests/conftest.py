@@ -116,10 +116,10 @@ def _no_llm_env(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-@pytest.fixture(autouse=True)
-def _fresh_spar_choice_cache() -> None:
-    """Re-review N2: no test sees a wing spar choice an earlier test memoised (a monkeypatched chain would otherwise be
-    skipped). Only when the CAD stack is already loaded: sizing-only tests must not import it (M5)."""
+def clear_memos() -> None:
+    """Every memo whose key leaves out module constants or internals a test may patch: the wing spar choice, the
+    closure's kept kits, the leaf search, the rib outlines and the wing ribs (with the root profiles). Only modules
+    already loaded: sizing-only tests must not import the CAD stack (M5)."""
     choice = sys.modules.get("src.tools.fabrication.spar_choice")
     if choice is not None:
         choice.clear_spar_choice_cache()
@@ -135,6 +135,16 @@ def _fresh_spar_choice_cache() -> None:
     ribs = sys.modules.get("src.tools.fabrication.wing_parts")
     if ribs is not None:
         ribs.clear_wing_rib_cache()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_spar_choice_cache() -> Iterator[None]:
+    """Re-review N2: no test sees a memo an earlier test filled (a monkeypatched chain would otherwise be skipped), and
+    none leaves one behind that it filled with something patched (review of the 13n fix round, M3): cleared before and
+    after each test."""
+    clear_memos()
+    yield
+    clear_memos()
 
 
 @pytest.fixture(autouse=True, scope="module")

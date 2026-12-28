@@ -585,6 +585,8 @@ def _wing_ribs(
 # through `layout.wing`, `layout.pod`, `layout.airfoil` and `layout.wing_section_at` (the wing and the root thickness
 # scale); `layout` is passed to no other module. So the ribs are reused on the layout with its tail booms blanked,
 # with the airfoil, the spar plan and the settings (all frozen and hashed by value). Each caller gets a deep copy.
+# The key leaves out this module's constants and the internals a test may patch (`_wing_rib`, the rib outline's): a
+# patch after a cached build would read the stale ribs, so conftest clears the memo before and after each test.
 WING_RIB_CACHE_SIZE: Final[int] = 64
 _wing_ribs_of = functools.lru_cache(maxsize=WING_RIB_CACHE_SIZE)(_wing_ribs)
 
@@ -600,8 +602,10 @@ wing_ribs.__wrapped__ = _wing_ribs  # type: ignore[attr-defined]  # the uncached
 
 
 def clear_wing_rib_cache() -> None:
+    """Empty the wing-rib memos (conftest, before and after each test)."""
     _wing_ribs_of.cache_clear()
     _pin_free_root.cache_clear()
+    _fit_profile.cache_clear()
 
 
 def pin_free_root_cache_info() -> "functools._CacheInfo":
