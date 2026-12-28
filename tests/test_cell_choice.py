@@ -27,7 +27,11 @@ from tests.reference_designs import CASES
 ITEM_6_CELLS: frozenset[str] = frozenset({
     "Amprius SA110", "Amprius SA112", "Amprius SA117", "LG INR18650 MJ1", "LG INR21700M58T", "EVE INR21700/50E",
     "Samsung INR21700-50E", "Ampace 21700A (JP40)"})
-CASES_CHECKED: tuple[str, ...] = ("g1", "g1_hand")
+# Fix round 3: g1_epp_hand and g2 added (the eight sizings take about 32 s). The lightest-pack check stays on g1 and
+# g1_hand: on g1_epp_hand the Samsung 50E 4S2P pack is lighter for the final draw (0.612 against 0.625 kg), but its
+# bus closes at 3.038 kg against 2.422 kg (it holds the draw only below a whole-string step): the take-off mass decides.
+CASES_CHECKED: tuple[str, ...] = ("g1", "g1_hand", "g1_epp_hand", "g2")
+PACK_CASES: tuple[str, ...] = ("g1", "g1_hand")
 # The solver's tolerance on the take-off mass (the fixed point closes within MTOW_REL_TOL; a record re-matched within
 # OPERATING_POINT_REL_TOL moves the mass by about 1.6e-9 of itself, so ten times the fixed point's tolerance).
 MASS_REL_TOL: float = 10.0 * MTOW_REL_TOL
@@ -84,7 +88,7 @@ def _lightest_real_pack_kg(sizing: SizingOutput) -> tuple[float, str]:
     return best
 
 
-@pytest.mark.parametrize("case", CASES_CHECKED)
+@pytest.mark.parametrize("case", PACK_CASES)
 def test_the_pack_is_the_lightest_real_pack_for_the_final_draw(sized: dict[tuple[str, bool], SizingOutput],
                                                               case: str) -> None:
     sizing = sized[(case, True)]
@@ -173,3 +177,78 @@ def test_a_bus_with_no_set_is_named_and_left_out() -> None:
     result = _cycle_run(refused=frozenset({"6z"}))
     assert result.evaluation.mtow_kg == 4.06 and result.match.cruise_motor == "motor 4x"
     assert any("no set on bus 6z" in n for n in result.match.notes)
+
+
+# ------------------------------------------------------------------ fix round 3: a refused bus falls back
+
+
+def _refused_run(closing: frozenset[str]):  # type: ignore[no-untyped-def]
+    """Free passes pick A (6S); sizing it refuses (a spar wall). The other buses, lightest pack first: 6z, 4x; only
+    those in `closing` close."""
+    from dataclasses import dataclass
+    from typing import Optional
+
+    from src.schemas.propulsion import PropulsionMatch
+    from src.tools.sizing import propulsion_loop as loop
+    from src.tools.sizing.bus_closure import BusClosure
+    from src.tools.sizing.errors import SizingDivergenceError
+    from src.tools.sizing.layouts import layout_spec
+    from src.tools.sizing.mission_profile import seed_efficiencies
+    from tests.test_propulsion_loop import _match
+
+    @dataclass(frozen=True)
+    class Sized:
+        tag: Optional[str]
+        mtow_kg: float
+
+    records = {"A": _match("A", 0.30, 6), "4x": _match("4x", 0.30, 4), "6z": _match("6z", 0.46, 6)}
+    mtow = {None: 2.4, "4x": 3.07, "6z": 2.9}
+
+    def size_pass(_efficiencies, match: Optional[PropulsionMatch]) -> Sized:  # type: ignore[no-untyped-def]
+        tag = None if match is None else match.cruise_motor.split()[1]
+        if tag is not None and tag not in closing:  # A never closes
+            raise SizingDivergenceError(f"no stock spar works for {tag}")
+        return Sized(tag, mtow[tag])
+
+    def match(context) -> PropulsionMatch:  # type: ignore[no-untyped-def]
+        bus, _ = context
+        return records["A" if bus is None else bus]
+
+    buses = BusClosure(buses=lambda evaluation, series: (), restrict=lambda context, bus: (bus, context[1]),
+                       all_buses=lambda evaluation, refused: tuple(b for b in ("6z", "4x")))
+    return loop.size_with_matching(size_pass, lambda ev: (None, ev), seed_efficiencies(layout_spec("pod_boom_tractor"),
+                                                                                        0.95),
+                                   match, mtow_of=lambda ev: ev.mtow_kg, buses=buses)
+
+
+def test_a_refused_bus_falls_back_to_the_next_that_closes() -> None:
+    """The lightest other bus (6z) refuses too; the next (4x) closes: it is the design, and the note says so."""
+    result = _refused_run(closing=frozenset({"4x"}))
+    assert result.match.cruise_motor == "motor 4x" and result.evaluation.mtow_kg == 3.07
+    note = next(n for n in result.match.notes if "refused" in n)
+    assert "no stock spar works for A" in note and "no stock spar works for 6z" in note
+
+
+def test_when_every_bus_refuses_the_design_is_refused_with_the_matched_bus_refusal() -> None:
+    from src.tools.sizing.errors import SizingDivergenceError
+
+    with pytest.raises(SizingDivergenceError, match="no stock spar works for A"):
+        _refused_run(closing=frozenset())
+
+
+def test_g1_epp_hand_with_the_switch_on_closes_as_built() -> None:
+    """Round 1 closed it as built at 3.067 kg; fix round 2's bus closure turned it into a refusal (its plain design
+    moved to 6S, whose kit climbs to the spar wall at 3.8 kg). The refused bus now falls back to the others."""
+    import tempfile
+    from pathlib import Path
+
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from src.tools.as_built.closure import size_as_built
+    from tests.reference_designs import DESIGN_KNOBS
+
+    allow = DEFAULT_ASSUMPTIONS.model_copy(update={"allow_tentative_or_unconfirmed_cells": 1.0})
+    with tempfile.TemporaryDirectory() as tmp:
+        db = Path(tmp) / "c.db"
+        seed_data.seed_database(db)
+        closed = size_as_built(CASES["g1_epp_hand"], dict(DESIGN_KNOBS["g1_epp_hand"]), allow, DEFAULT_FABRICATION, db)
+    assert closed.sizing.mtow_kg > 0.0

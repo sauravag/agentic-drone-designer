@@ -326,17 +326,54 @@ class _Loop(Generic[E]):
     buses: Optional[BusClosure]
 
     def settle(self, evaluation: E) -> MatchedSizing[E]:
-        ended: _Passes[E] = self.passes(evaluation)
+        try:
+            ended: _Passes[E] = self.passes(evaluation)
+        except (PropulsionMatchError, SizingDivergenceError) as exc:
+            if self.buses is None or self.mtow_of is None:
+                raise
+            return self.fall_back(exc, self.buses, self.mtow_of)
         if self.buses is None or self.mtow_of is None:
             return ended.result
         return self.close_on_buses(ended, self.buses, self.mtow_of)
+
+    def fall_back(self, refusal: Exception, buses: BusClosure, mtow_of: Callable[[E], float]) -> MatchedSizing[E]:
+        """Fix round 3: the matched bus refused (a wall, or no set); every other bus (`BusClosure.all_buses`, lightest
+        real pack first) is closed from the last design that could be sized, and the lightest take-off mass wins,
+        with a note naming the refusal and every bus. Only when every bus refuses is the design refused, with the
+        matched bus's refusal."""
+        start: E = getattr(refusal, "last_evaluation")
+        refused_set: Optional[PropulsionMatch] = getattr(refusal, "refused_match", None)
+        closed: list[MatchedSizing[E]] = []
+        refused: list[str] = []
+        for bus in buses.all_buses(start, refused_set):
+            result = self._on_bus(buses, bus, start)
+            if isinstance(result, str):
+                refused.append(result)
+            else:
+                closed.append(result)
+        if not closed:
+            raise refusal
+        best: MatchedSizing[E] = min(closed, key=lambda c: (mtow_of(c.evaluation), c.match.set_key,
+                                                            c.match.cell_name))
+        named: str = _describe(refused_set) if refused_set is not None else "the matched set"
+        others: str = "; ".join(f"{_describe(c.match)}, {c.match.cell_name}: {mtow_of(c.evaluation):.3f} kg"
+                                for c in _unique(sorted(closed, key=lambda c: mtow_of(c.evaluation)), mtow_of))
+        no_set: str = f"; refused: {'; '.join(refused)}" if refused else ""
+        note: str = (f"{named} refused ({refusal}); the other buses were closed from the last design that could be "
+                     f"sized ({others}){no_set}; using the lightest, {_describe(best.match)} with "
+                     f"{best.match.cell_name} ({mtow_of(best.evaluation):.3f} kg)")
+        logger.warning(note)
+        return replace(best, match=best.match.model_copy(update={"notes": (*best.match.notes, note)}))
 
     def passes(self, evaluation: E) -> _Passes[E]:
         """The matched passes from `evaluation` until the record repeats, or a cycle is resolved."""
         history: tuple[PropulsionMatch, ...] = ()
         visits: tuple[_Visit[E], ...] = ()
         for pass_no in range(1, MAX_PROPULSION_PASSES + 1):
-            found: PropulsionMatch = self.match(self.context_for(evaluation))
+            try:
+                found: PropulsionMatch = self.match(self.context_for(evaluation))
+            except PropulsionMatchError as exc:
+                raise _refused(exc, evaluation, None)
             found_at: float = self.mtow_of(evaluation) if self.mtow_of is not None else math.nan
             if history and _same_record(history[-1], found, self.rel_tol):
                 return _Passes(MatchedSizing(evaluation, history[-1], pass_no - 1))
@@ -346,7 +383,11 @@ class _Loop(Generic[E]):
             if pass_no == MAX_PROPULSION_PASSES:
                 break
             logger.info("Propulsion pass %d: %s, cell %s", pass_no, _describe(found), found.cell_name)
-            evaluation = self.size_pass(efficiencies_from(found, self.seed), found)
+            try:
+                sized: E = self.size_pass(efficiencies_from(found, self.seed), found)
+            except (PropulsionMatchError, SizingDivergenceError) as exc:
+                raise _refused(exc, evaluation, found)
+            evaluation = sized
             history = (*history, found)
             visits = (*visits, _Visit(found, found_at, evaluation))
         raise PropulsionMatchError(_unsettled(found, history))
@@ -411,6 +452,25 @@ class _Loop(Generic[E]):
             return f"{_bus_text(bus)}: {exc}"
 
 
+def _refused(exc: Exception, last: Any, refused: Optional[PropulsionMatch]) -> Exception:
+    """The refusal with the last design that could be sized and the set that refused, for `_Loop.fall_back`."""
+    exc.last_evaluation = last  # type: ignore[attr-defined]
+    exc.refused_match = refused  # type: ignore[attr-defined]
+    return exc
+
+
+def _unique(candidates: list[MatchedSizing[E]], mtow_of: Callable[[E], float]) -> list[MatchedSizing[E]]:
+    """Each closed design once (fix round 3: the same bus closed from two starts gave the same design twice)."""
+    seen: set[tuple[Any, ...]] = set()
+    kept: list[MatchedSizing[E]] = []
+    for c in candidates:
+        key = (c.match.set_key, c.match.cell_name, round(mtow_of(c.evaluation), 9))
+        if key not in seen:
+            seen.add(key)
+            kept.append(c)
+    return kept
+
+
 def _bus_text(bus: Any) -> str:
     """A bus as a note names it: (series, a cell of its voltage class) -> '6S on the <cell> voltage class'."""
     if isinstance(bus, tuple) and len(bus) == 2:
@@ -421,7 +481,7 @@ def _bus_text(bus: Any) -> str:
 def _closure_note(ended: _Passes[E], candidates: list[MatchedSizing[E]], refused: list[str], best: MatchedSizing[E],
                   mtow_of: Callable[[E], float]) -> str:
     closed: str = "; ".join(f"{_describe(c.match)}, {c.match.cell_name}: {mtow_of(c.evaluation):.3f} kg"
-                            for c in sorted(candidates, key=lambda c: mtow_of(c.evaluation)))
+                            for c in _unique(sorted(candidates, key=lambda c: mtow_of(c.evaluation)), mtow_of))
     why: str = (f"propulsion sets cycled between {ended.cycle}" if ended.cycle
                 else "the propulsion passes settled")
     no_set: str = f"; no closed design on {'; '.join(refused)}" if refused else ""

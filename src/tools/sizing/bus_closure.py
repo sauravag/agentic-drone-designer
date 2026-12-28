@@ -38,9 +38,11 @@ Candidate = tuple[Bus, bool]  # a bus, and whether it is closed once only (anoth
 class BusClosure:
     """`buses(evaluation, series)`: the buses to close a settled design on, best first, each with whether it is closed
     once only (`series`: a cycle's series counts, None when the passes settled); `restrict(context, bus)`: a matching
-    context limited to one bus."""
+    context limited to one bus; `all_buses(evaluation, refused)`: every bus to fall back on when the matched set
+    `refused` cannot be sized from `evaluation` (fix round 3), lightest real pack first, the refused bus left out."""
     buses: Callable[[Any, Optional[frozenset[int]]], tuple[Any, ...]]
     restrict: Callable[[Any, Any], Any]
+    all_buses: Callable[[Any, Optional[Any]], tuple[Any, ...]] = lambda evaluation, refused: ()
 
 
 def _chemistry(context: MatchContext, bus: Bus) -> str:
@@ -92,8 +94,29 @@ def lighter_buses(context: MatchContext, storage: tuple[Optional[PackDraw], Opti
     return tuple((bus, once) for _, bus, once in sorted(found))
 
 
+def fallback_buses(context: MatchContext, storage: tuple[Optional[PackDraw], Optional[PropulsionMatch], float],
+                   refused: Optional[PropulsionMatch]) -> tuple[Bus, ...]:
+    """Fix round 3: every bus of the counts looked at (`_scope` on the refused set; on the evaluation's own set when
+    none is named), of the matched chemistry, but the refused one, lightest real pack for the evaluation's draw
+    first (a bus whose pack breaks the part limit last)."""
+    draw, match, mtow_kg = storage
+    named = refused if refused is not None else match
+    if draw is None or named is None:
+        return ()
+    chemistry: str = _chemistry(context, (named.series, named.cell_name))
+    refused_class: tuple[str, ...] = tuple(c.name for c in class_cells(named.cell_name, context.assumptions))
+    found: list[tuple[float, Bus]] = []
+    for bus in buses_of(context, _scope(context, named, mtow_kg, None)):
+        if _chemistry(context, bus) != chemistry or (bus[0] == named.series and bus[1] in refused_class):
+            continue
+        mass = _real_pack_kg(context, bus, draw)
+        found.append((float("inf") if mass is None else mass, bus))
+    return tuple(bus for _, bus in sorted(found))
+
+
 def matcher_buses(context_for: Callable[[Any], MatchContext],
                   storage_of: Callable[[Any], tuple[Optional[PackDraw], Optional[PropulsionMatch], float]]
                   ) -> BusClosure:
     """The closure sizing uses: an evaluation's matching context, and its (final draw, matched set, take-off mass)."""
-    return BusClosure(lambda ev, series: lighter_buses(context_for(ev), storage_of(ev), series), on_bus)
+    return BusClosure(lambda ev, series: lighter_buses(context_for(ev), storage_of(ev), series), on_bus,
+                      lambda ev, refused: fallback_buses(context_for(ev), storage_of(ev), refused))
