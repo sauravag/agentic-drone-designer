@@ -506,6 +506,10 @@ two agree. The CAD then re-runs once if the kit or pod moved by more than 0.5 % 
 "As built: sized vs built" section and gate 5 show how close sized and built mass ended up. A design that grows past
 the Group 2 line on the way is reported in its new group, without a kit.
 
+**The gust case.** The wing's up-gust load factor is the CS-VLA 341 (Pratt) figure at V_C and V_Cmax, capped at
+1.25 (V/V_S)², the most the wing can lift with a 25 % dynamic overshoot (CS-22 22.341(b), NACA Report 997). These wings
+are so lightly loaded that the uncapped gust would need about three times their maximum lift.
+
 **What a kit is not checked for.** Cruise-speed torsion, tail gust and landing loads (gear attachment, battery
 retention) are not checked, and every kit says so. Kits above the Group 2 line are not enabled.
 
