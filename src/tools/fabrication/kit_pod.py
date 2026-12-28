@@ -25,6 +25,7 @@ and one that has nothing to do with the pod's size (a motor the nose cannot hold
 found then carries the reason (`KitPod.refusal`), and the closure books no kit.
 """
 
+import functools
 import logging
 import re
 from dataclasses import dataclass
@@ -42,6 +43,8 @@ from src.tools.aero_cad.layout import (
     layout_from_sizing,
 )
 from src.tools.fabrication.build_kit import kit_eligible, stiffened_spar_plan
+from src.tools.fabrication import search_ahead
+from src.tools.parallel import active_workers
 from src.tools.fabrication.flat_wing_box import choose_box
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
 from src.tools.fabrication.kit_gate import (PodRefusal, default_station_layout, kit_refusal, pod_refusal, refusal_of,
@@ -141,31 +144,62 @@ def pod_fits_kit(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings
     return floor is not None and battery.center_m[2] + battery.size_m[2] / 2.0 + STRUCTURE_CLEARANCE_M <= floor
 
 
+def _fits_at(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings, fit_overwrap: bool,
+             diameter_m: float) -> bool:
+    """`pod_fits_kit` on the round pod of `diameter_m`."""
+    return pod_fits_kit(sizing, bom, round_pod_for(sizing, bom, diameter_m), settings, fit_overwrap=fit_overwrap)
+
+
+@functools.lru_cache(maxsize=8)
+def _design_of(sizing_json: str, bom_json: str, settings_json: str) -> tuple[SizingOutput, SelectedBOM,
+                                                                            FabricationSettings]:
+    """The design a worker checks pods for, parsed once per worker (the models hold mapping proxies, which do not
+    pickle; their JSON does, exactly, as `closure._fresh` relies on)."""
+    return (SizingOutput.model_validate_json(sizing_json), SelectedBOM.model_validate_json(bom_json),
+            FabricationSettings.model_validate_json(settings_json))
+
+
+def _fits_at_json(sizing_json: str, bom_json: str, settings_json: str, fit_overwrap: bool, diameter_m: float) -> bool:
+    """`_fits_at` from the design's JSON (module level: a worker process runs it, `search_ahead`)."""
+    return _fits_at(*_design_of(sizing_json, bom_json, settings_json), fit_overwrap, diameter_m)
+
+
+def _fits(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
+          fit_overwrap: bool) -> Callable[[float], bool]:
+    """The pod check `search_ahead` looks ahead with: from the JSON in workers, on the models here (one worker)."""
+    if active_workers() < 2:
+        return functools.partial(_fits_at, sizing, bom, settings, fit_overwrap)
+    return functools.partial(_fits_at_json, sizing.model_dump_json(), bom.model_dump_json(),
+                             settings.model_dump_json(), fit_overwrap)
+
+
 def _first_feasible(sizing: SizingOutput, bom: SelectedBOM, start_m: float, settings: FabricationSettings,
                     fit_overwrap: bool = True) -> Optional[tuple[float, float]]:
-    """(last infeasible, first feasible) diameter stepping up from `start_m`, or None up to MAX_POD_GROWTH."""
-    previous, d = start_m, start_m * (1.0 + POD_GROWTH_STEP)
+    """(last infeasible, first feasible) diameter stepping up from `start_m`, or None up to MAX_POD_GROWTH; the steps
+    looked ahead in a closure's workers (`search_ahead.first_passing`, the same answer)."""
+    steps: list[float] = []
+    d = start_m * (1.0 + POD_GROWTH_STEP)
     while d <= start_m * MAX_POD_GROWTH:
-        if pod_fits_kit(sizing, bom, round_pod_for(sizing, bom, d), settings, fit_overwrap=fit_overwrap):
-            return previous, d
-        previous, d = d, d * (1.0 + POD_GROWTH_STEP)
-    return None
+        steps.append(d)
+        d = d * (1.0 + POD_GROWTH_STEP)
+    found = search_ahead.first_passing(_fits(sizing, bom, settings, fit_overwrap), steps)
+    if found is None:
+        return None
+    return (start_m if found == 0 else steps[found - 1]), steps[found]
 
 
 def _slider_fit_diameter_m(sizing: SizingOutput, bom: SelectedBOM, base: float, start: float,
                            settings: FabricationSettings, fit_overwrap: bool = True) -> float:
     """The smallest pod whose seated sliders open in the formers and whose battery passes under the wing box
-    (`pod_fits_kit`); `base` when `start` already does or no pod up to MAX_POD_GROWTH does."""
-    def fits(d: float) -> bool:
-        return pod_fits_kit(sizing, bom, round_pod_for(sizing, bom, d), settings, fit_overwrap=fit_overwrap)
-
-    if fits(start):
+    (`pod_fits_kit`); `base` when `start` already does or no pod up to MAX_POD_GROWTH does. The bisection is looked
+    ahead in a closure's workers (`search_ahead.bisect`: the same path, so the same pod)."""
+    if _fits_at(sizing, bom, settings, fit_overwrap, start):
         return base
     bracket = _first_feasible(sizing, bom, start, settings, fit_overwrap)
     if bracket is None:
         logger.warning("no pod up to %.0f %% wider seats the battery under the wing box", 100 * (MAX_POD_GROWTH - 1))
         return base
-    return _bisect(fits, *bracket)
+    return search_ahead.bisect(_fits(sizing, bom, settings, fit_overwrap), *bracket, POD_DIAMETER_TOLERANCE_M)
 
 
 def _bisect(passes: Callable[[float], bool], lo: float, hi: float,

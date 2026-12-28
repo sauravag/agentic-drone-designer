@@ -1,6 +1,8 @@
 """Task 13n: a faster as-built closure. Every cache returns what the uncached code returns, a changed input misses,
 an unchanged one hits, and a cached mutable result comes back as an equal but distinct object."""
 
+import os
+
 import pytest
 
 from src.tools.sizing import aero_model
@@ -244,3 +246,228 @@ def test_the_mount_holds_at_the_deepest_beam_exactly_when_it_holds_at_the_found_
             assert ml._mount_holds(leaf, mtow, pod) == old
             verdicts.append(old)
     assert any(verdicts) and not all(verdicts)
+
+
+# ------------------------------------------------------------------ step 4: the worker pool
+
+
+def _square_or_refuse(n: int) -> int:
+    """A synthetic candidate: refuses (a typed refusal) at 3, fails (a plain error) at 5, else its square."""
+    from src.tools.fabrication.refusals import KitUnavailable
+
+    if n == 3:
+        raise KitUnavailable("candidate 3 is refused")
+    if n == 5:
+        raise ZeroDivisionError("candidate 5 fails")
+    return n * n
+
+
+def test_the_worker_count_comes_from_one_setting(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, "3")
+    assert parallel.worker_count() == 3
+    monkeypatch.setenv(parallel.WORKERS_ENV, "1")
+    assert parallel.worker_count() == 1
+    monkeypatch.delenv(parallel.WORKERS_ENV)
+    assert 1 <= parallel.worker_count() <= parallel.MAX_DEFAULT_WORKERS
+    monkeypatch.setenv(parallel.WORKERS_ENV, "0")
+    with pytest.raises(ValueError, match=parallel.WORKERS_ENV):
+        parallel.worker_count()
+
+
+def test_the_test_suite_runs_sequentially_unless_a_test_asks() -> None:
+    from src.tools import parallel
+
+    assert parallel.worker_count() == 1
+
+
+@pytest.mark.parametrize("workers", ["1", "3"])
+def test_parallel_outcomes_are_the_sequential_ones_in_order(monkeypatch, workers) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+    from src.tools.fabrication.refusals import KitUnavailable
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, workers)
+    with parallel.pool_scope():
+        outcomes = parallel.outcomes_in_order(_square_or_refuse, range(7))
+    assert [o.value for o in outcomes if o.error is None] == [0, 1, 4, 16, 36]
+    errors = {i: o.error for i, o in enumerate(outcomes) if o.error is not None}
+    assert set(errors) == {3, 5}
+    assert isinstance(errors[3], KitUnavailable) and str(errors[3]) == "candidate 3 is refused"
+    assert isinstance(errors[5], ZeroDivisionError)
+    with pytest.raises(KitUnavailable, match="candidate 3"):
+        outcomes[3].result()
+
+
+def test_the_pool_is_started_lazily_and_shut_down_on_error(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, "2")
+    with pytest.raises(RuntimeError, match="the closure failed"):
+        with parallel.pool_scope() as scope:
+            assert scope.executor is None  # nothing started until there is work for two workers
+            parallel.outcomes_in_order(_square_or_refuse, range(4))
+            started = scope.executor
+            assert started is not None
+            raise RuntimeError("the closure failed")
+    assert scope.is_shut_down and started._shutdown_thread  # type: ignore[attr-defined]
+
+
+def test_without_a_scope_the_work_runs_here(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, "4")
+    assert [o.value for o in parallel.outcomes_in_order(_square_or_refuse, (1, 2))] == [1, 4]
+
+
+# ------------------------------------------------------------------ step 4 (iii): the pod search looked ahead
+
+
+def _passes_above_0_3137(d: float) -> bool:
+    """A synthetic pod check: passes from 0.3137 m, with a hole (fails again) at 0.330-0.335 m, raises at 0.349 m."""
+    if 0.3489 < d < 0.3491:
+        raise ZeroDivisionError("check fails to run")
+    return d >= 0.3137 and not 0.330 <= d <= 0.335
+
+
+def _sequential_bisect(lo: float, hi: float, tol: float) -> float:
+    from src.tools.fabrication.kit_pod import _bisect
+
+    return _bisect(_passes_above_0_3137, lo, hi, tol)
+
+
+@pytest.mark.parametrize("workers", ["1", "2", "5", "8"])
+@pytest.mark.parametrize("lo,hi", [(0.30, 0.32), (0.30, 0.34), (0.25, 0.40), (0.31, 0.3138)])
+def test_the_bisection_looked_ahead_is_the_sequential_one(monkeypatch, workers, lo, hi) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+    from src.tools.fabrication import search_ahead
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, workers)
+    with parallel.pool_scope():
+        ahead = search_ahead.bisect(_passes_above_0_3137, lo, hi, 1e-4)
+    assert ahead == _sequential_bisect(lo, hi, 1e-4)
+
+
+def test_a_check_that_fails_in_the_look_ahead_fails_where_the_sequential_one_does(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+    from src.tools.fabrication import search_ahead
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, "4")
+    with pytest.raises(ZeroDivisionError):
+        _sequential_bisect(0.3, 0.398, 1e-4)  # its first mid is 0.349
+    with parallel.pool_scope(), pytest.raises(ZeroDivisionError, match="fails to run"):
+        search_ahead.bisect(_passes_above_0_3137, 0.3, 0.398, 1e-4)
+    with parallel.pool_scope():  # a node the sequential path never reaches does not fail the search
+        assert search_ahead.bisect(_passes_above_0_3137, 0.30, 0.3492, 1e-4) == _sequential_bisect(0.30, 0.3492, 1e-4)
+
+
+@pytest.mark.parametrize("workers", ["1", "3"])
+def test_the_first_passing_step_looked_ahead_is_the_sequential_one(monkeypatch, workers) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+    from src.tools.fabrication import search_ahead
+
+    steps = [0.25 * 1.02**k for k in range(40)]
+    monkeypatch.setenv(parallel.WORKERS_ENV, workers)
+    with parallel.pool_scope():
+        assert search_ahead.first_passing(_passes_above_0_3137, steps) == next(
+            i for i, d in enumerate(steps) if _passes_above_0_3137(d))
+        assert search_ahead.first_passing(_passes_above_0_3137, steps[:5]) is None
+
+
+class _Unpicklable(Exception):
+    def __reduce__(self):  # type: ignore[no-untyped-def]
+        raise TypeError("cannot pickle this refusal")
+
+
+def _raises_unpicklable(n: int) -> int:
+    if n == 1:
+        raise _Unpicklable("only here")
+    return n
+
+
+def test_an_exception_that_does_not_pickle_is_met_in_the_parent(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, "2")
+    with parallel.pool_scope():
+        outcomes = parallel.outcomes_in_order(_raises_unpicklable, range(3))
+    assert outcomes[0].value == 0 and outcomes[2].value == 2 and isinstance(outcomes[1].error, _Unpicklable)
+
+
+def test_a_broken_pool_runs_the_work_here_in_order(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, "2")
+    with parallel.pool_scope() as scope:
+        assert [o.value for o in parallel.outcomes_in_order(_quiet_number, range(3))] == [0, 1, 2]
+        broken = parallel.outcomes_in_order(_kill_the_worker_in_a_worker_only, range(3))
+        assert scope.is_broken and [o.value for o in broken] == [0, 1, 2]
+        assert [o.value for o in parallel.outcomes_in_order(_quiet_number, range(2))] == [0, 1]
+
+
+def _quiet_number(n: int) -> int:
+    return n
+
+
+def _kill_the_worker_in_a_worker_only(n: int) -> int:
+    import multiprocessing
+
+    if n == 1 and multiprocessing.parent_process() is not None:
+        os._exit(3)  # a worker that dies abruptly (as one whose parent script is not guarded)
+    return n
+
+
+def _length(item) -> int:  # type: ignore[no-untyped-def]
+    return len(item)
+
+
+def test_a_job_that_does_not_pickle_runs_here(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import types
+
+    from src.tools import parallel
+
+    monkeypatch.setenv(parallel.WORKERS_ENV, "2")
+    proxy = types.MappingProxyType({"a": 1, "b": 2})  # as a sizing record's nested mappings: it does not pickle
+    with parallel.pool_scope():
+        assert [o.value for o in parallel.outcomes_in_order(_length, [proxy, "abc"])] == [2, 3]
+
+
+# ------------------------------------------------------------------ step 4 (i): the tail-boom tubes' kits built ahead
+
+
+def _tube_choice_on_g1(catalog_path):  # type: ignore[no-untyped-def]
+    """g1's tube choice on its kit pod: (the refusal's type and words, or the tube chosen), and the kits kept."""
+    from src.schemas.fabrication import DEFAULT_FABRICATION
+    from src.tools.database.matcher import select_bom
+    from src.tools.fabrication import closure_kit
+    from src.tools.fabrication.kit_pod import kit_pod
+    from src.tools.fabrication.spar_choice import clear_spar_choice_cache
+    from src.tools.sizing.mission_solver import component_needs, size_aircraft
+    from tests.reference_designs import CASES
+
+    closure_kit.forget_kits()
+    clear_spar_choice_cache()
+    sizing = size_aircraft(CASES["g1"], {})
+    bom = select_bom(catalog_path, component_needs(sizing, CASES["g1"]))
+    pod = kit_pod(sizing, bom, DEFAULT_FABRICATION).pod
+    try:
+        found = closure_kit._chosen(sizing, bom, pod, DEFAULT_FABRICATION)
+        outcome = ("chosen", found[0].tube)
+    except Exception as exc:  # noqa: BLE001 - the refusal is the result compared
+        outcome = (type(exc).__name__, str(exc))
+    kept = {key[-2:]: (type(v).__name__, str(v)) for key, v in closure_kit._KITS.items()}
+    closure_kit.forget_kits()
+    return outcome, kept
+
+
+def test_the_tube_kits_built_ahead_give_the_sequential_choice(monkeypatch, catalog) -> None:  # type: ignore[no-untyped-def]
+    from src.tools import parallel
+
+    sequential = _tube_choice_on_g1(catalog)
+    monkeypatch.setenv(parallel.WORKERS_ENV, "4")
+    with parallel.pool_scope() as scope:
+        ahead = _tube_choice_on_g1(catalog)
+        assert scope.executor is not None  # the kits were built ahead in the workers
+    assert ahead[0] == sequential[0]
+    assert ahead[1] == sequential[1]
+

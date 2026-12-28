@@ -15,6 +15,10 @@ from typing import TYPE_CHECKING, Any, Final, Iterator, Optional
 
 import pytest
 
+# Task 13n: the test suite runs every closure sequentially (`src.tools.parallel`), so `pytest -n` does not
+# oversubscribe the machine; a test that wants workers sets the variable itself.
+os.environ.setdefault("ISR_FORGE_WORKERS", "1")
+
 # First, before any app module: the closure cache takes the code's digest as it imports (tests/build_cache.py).
 from tests.build_cache import COLD_OPTION, ClosureDiskCache, cache_from_env, summarise
 

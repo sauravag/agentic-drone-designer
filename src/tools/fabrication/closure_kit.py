@@ -11,6 +11,7 @@ import copy
 import dataclasses
 import functools
 import logging
+import pickle
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Callable, Final, Optional, Sequence
@@ -23,7 +24,8 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import COMPONENT_GAP_M
-from src.tools.fabrication.boom_choice import BoomChoice, TailBoomRefusal, held_choice, tail_boom_choice, with_tube
+from src.tools.fabrication.boom_choice import (BoomChoice, TailBoomRefusal, held_choice, on_tube, tail_boom_choice,
+                                               with_tube)
 from src.tools.fabrication.build_kit import boom_tip_mass, build_kit
 from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.fabrication.kit_gate import (PodRefusal, default_station_kit, default_station_layout,
@@ -36,6 +38,7 @@ from src.tools.fabrication.tail_boom import tail_boom_loads
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import WingJoint
+from src.tools.parallel import active_workers, outcomes_in_order
 
 
 logger = logging.getLogger(__name__)
@@ -218,6 +221,9 @@ def _chosen(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: Fab
         return _kept_kit((*design, at.tail_boom.diameter_m, at.tail_boom.bore_m),
                          lambda: build_kit(sizing, at, load_airfoil(at.airfoil), parts, settings))
     tip = boom_tip_mass(parts, layout.propeller.is_pusher)
+
+    def ahead(tubes: Sequence[TubeStock]) -> None:
+        _refusals_ahead(design, tubes)
     moment, torque = tail_boom_loads(sizing, layout, settings, tip)
     now = TubeHold(sizing.tail_boom_tube_m or (0.0, 0.0), sizing.tail_arm_m, moment, torque, layout.pod.length_m)
     tube = None if hold is None or not hold.holds(now) else next(
@@ -225,8 +231,44 @@ def _chosen(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: Fab
     held = None if tube is None else held_choice(sizing, layout, settings, tip, build, tube)
     if held is not None and hold is not None:
         return held, note, hold, True
-    choice = tail_boom_choice(sizing, layout, settings, tip, build)
+    choice = tail_boom_choice(sizing, layout, settings, tip, build, ahead)
     return choice, note, dataclasses.replace(now, tube_m=_tube_m(choice.tube)), False
+
+
+Design = tuple[str, str, PodShape, str]  # sizing, BOM and settings as JSON, and the pod: what `_chosen` builds on
+
+
+def _refusal_on_tube(job: tuple[Design, TubeStock]) -> Optional[KitUnavailable]:
+    """In a worker (Task 13n): the kit `_chosen` builds on one tube, built as it builds it; its refusal, without its
+    frames, or None when it builds (the parent then builds it itself when the choice asks for it: a kit does not
+    pickle). Raises anything else, which the parent then meets in order by building the kit itself."""
+    (sizing_json, bom_json, pod, settings_json), tube = job
+    sizing, bom = SizingOutput.model_validate_json(sizing_json), SelectedBOM.model_validate_json(bom_json)
+    settings = FabricationSettings.model_validate_json(settings_json)
+    layout = default_station_layout(sizing, bom, pod, settings)
+    parts, _ = with_avionics(sizing, bom, layout, default_station_parts(sizing, bom, layout, settings), settings)
+    at = on_tube(layout, tube)
+    try:
+        build_kit(sizing, at, load_airfoil(at.airfoil), parts, settings)
+    except KitUnavailable as exc:
+        exc.__traceback__, exc.__context__ = None, None
+        pickle.dumps(exc)  # a refusal that does not travel back is left to the parent
+        return exc
+    return None
+
+
+def _refusals_ahead(design: Design, tubes: Sequence[TubeStock]) -> None:
+    """The kits on `tubes` built at once in the closure's workers (`parallel`), their refusals kept as `_kept_kit`
+    keeps them, so the choice's own walk raises the same copies without building those kits; a kit that builds, or a
+    worker's error, is left to the walk. Nothing happens with one worker."""
+    if active_workers() < 2 or len(tubes) < 2:
+        return
+    jobs = [(design, tube) for tube in tubes if (*design, tube.od_m, tube.id_m) not in _KITS]
+    for (_, tube), outcome in zip(jobs, outcomes_in_order(_refusal_on_tube, jobs)):
+        if outcome.error is None and outcome.value is not None:
+            _KITS[(*design, tube.od_m, tube.id_m)] = outcome.value
+            if len(_KITS) > CHOICE_CACHE_SIZE:
+                _KITS.popitem(last=False)
 
 
 def _refused(found: KitPod, text: str, exc: Optional[BaseException] = None) -> ClosureKit:

@@ -58,6 +58,7 @@ from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.as_built.pack_pin import _pack_pin, _pinned_note, raised_pin  # noqa: F401
 from src.tools.as_built.pass_memo import closure_scope, sized_once
+from src.tools.parallel import pool_scope
 from src.tools.as_built.root_step import is_root_cured, root_note, stepped_root
 from src.tools.as_built.pod_growth import overwrap_pod_growth
 from src.tools.database.matcher import select_bom
@@ -698,7 +699,7 @@ def _closed(inputs: _Keyed[_Inputs], code_catalog_version: int) -> ClosedDesign:
     """`_close`, cached on the inputs' JSON (with the DB file's catalogue version) and the code's (spec 6). The kits
     the closure kept are let go when it ends (`closure_kit.forget_kits`)."""
     try:
-        with closure_scope():
+        with closure_scope(), pool_scope():
             return _close(inputs.value)
     finally:
         forget_kits()

@@ -153,15 +153,20 @@ def _worked_out(kit: Kit, old: TubeStock, new: TubeStock) -> Optional[str]:
 
 
 def tail_boom_choice(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
-                     tip_mass: Optional[BoomTipMass], build: BuildKit) -> BoomChoice:
+                     tip_mass: Optional[BoomTipMass], build: BuildKit,
+                     ahead: Optional[Callable[[Sequence[TubeStock]], None]] = None) -> BoomChoice:
     """The lightest stock tube that passes (module docstring); the kit it comes with may not be ready for other reasons
     (`BoomChoice`). `build`: the kit on a layout, with everything in it that the caller knows of, because the masses
-    behind the mounts and the aircraft's balance load the boom too."""
+    behind the mounts and the aircraft's balance load the boom too. `ahead` (Task 13n): told every tube whose kit the
+    choice may build, before it builds any, so the caller can build them in workers; `build` must then answer as it
+    would have (the choice below is unchanged)."""
     if layout.tail_boom is None:
         raise ValueError("this design has no tail boom to choose a tube for")
     stock = boom_tubes(settings)
     out = {tube: _before_the_kit(sizing, on_tube(layout, tube), settings, tip_mass, tube) for tube in stock}
     fit = [tube for tube in stock if out[tube] is None]
+    if ahead is not None and fit:
+        ahead(fit)
     built: dict[TubeStock, Kit | KitUnavailable] = {}
 
     def kit_on(tube: TubeStock) -> Kit | KitUnavailable:
