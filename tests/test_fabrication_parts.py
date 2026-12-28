@@ -495,13 +495,15 @@ def test_vtail_panel_ribs_carry_their_panel_spar(vtail_g2, vtail_layout):
     assert not any(label.startswith(("HR-", "HL-", "V-", "TM-")) for label in by)
 
 
-def test_an_inset_rib_whose_nose_offset_fails_at_one_cut_is_still_drawn():
+@pytest.mark.parametrize(("chord", "web"), [(0.11374087753992365, 0.022835219384980912),
+                                           (0.154151175893852, 0.031937793973463)])  # both seen on g1 at 1.5 h
+def test_an_inset_rib_whose_nose_offset_fails_at_one_cut_is_still_drawn(chord, web):
     """Review 13p-b, I3: g1 re-run at 1.5 h endurance stopped on `2D offset failed with distance -0.0015` at this rib
-    (SD7037, the D-box's 1.5 mm sheet): the kernel's rounded-corner offset failed. The outline is drawn (the corners
-    of the nose's offset meet as lines instead) and the inset stays where it was asked."""
+    (SD7037, the D-box's 1.5 mm sheet): at 113.7 mm the kernel's rounded-corner offset failed, at 154.2 mm both kinds.
+    The outline is drawn (corners meeting as lines, else the nose eroded) and the inset stays where it was asked."""
     from src.tools.fabrication.rib_outline import inset_airfoil_face
 
-    airfoil, chord, inset, web = load_airfoil("sd7037"), 0.11374087753992365, 0.0015, 0.022835219384980912
+    airfoil, inset = load_airfoil("sd7037"), 0.0015
     face = inset_airfoil_face(airfoil, chord, inset, web)
     box = face.bounding_box()
     # the nose stands at least the inset back, and less than one inset more where the offset's corners meet as lines

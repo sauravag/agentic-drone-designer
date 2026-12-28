@@ -6,6 +6,7 @@ and follow the airfoil exactly: the iron-on film covering adds no thickness.
 """
 
 import copy
+import logging
 import math
 from dataclasses import dataclass
 from functools import lru_cache
@@ -97,19 +98,38 @@ def without_slivers(face: bd.Face) -> bd.Face:
 # reflex corners, so the two differ there by under the inset. Review 13p-b, I3: SD7037 at 113.7 mm with the 1.5 mm
 # D-box sheet (g1 re-run at 1.5 h endurance) failed with ARC at every cut tried ("2D offset failed"), not with
 # INTERSECTION.
+logger = logging.getLogger(__name__)
 NOSE_OFFSET_KINDS: Final[tuple[bd.Kind, ...]] = (bd.Kind.ARC, bd.Kind.INTERSECTION)
 
 
+# Where neither offset kind is taken (g1 at 1.5 h: SD7037 at 154.2 mm, both failed), the nose is eroded instead: the
+# common part of the nose moved by the inset in ERODE_DIRECTIONS directions round a circle. That is an inward offset by
+# a polygon inscribed in the inset's circle, so the nose stands back by at least cos(pi / n) of the inset everywhere
+# (n = 32: 0.995, 7 um short at 1.5 mm) and by at most the inset; every step is a boolean, which the kernel takes.
+ERODE_DIRECTIONS: Final[int] = 32
+
+
+def _eroded(face: bd.Face, inset_m: float) -> bd.Face:
+    """`face` eroded by `inset_m` (ERODE_DIRECTIONS)."""
+    eroded = face
+    for k in range(ERODE_DIRECTIONS):
+        angle = 2.0 * math.pi * k / ERODE_DIRECTIONS
+        moved = face.moved(bd.Location((inset_m * math.cos(angle), inset_m * math.sin(angle), 0.0)))
+        eroded = largest_face(eroded.intersect(moved))
+    return eroded
+
+
 def _inset_nose(full: bd.Face, reach: float, inset_m: float, end_x_m: float) -> bd.Face:
-    """The nose cut 2 insets aft of the inset's end, offset inward by `inset_m` (NOSE_OFFSET_KINDS in turn)."""
+    """The nose cut 2 insets aft of the inset's end, offset inward by `inset_m` (NOSE_OFFSET_KINDS in turn), else
+    eroded (ERODE_DIRECTIONS)."""
     nose_cut = without_slivers(largest_face(full.cut(rect_face(end_x_m + 2.0 * inset_m, -reach, reach, reach))))
-    failure: Optional[Exception] = None
     for kind in NOSE_OFFSET_KINDS:
         try:
             return largest_face(bd.offset(nose_cut, amount=-inset_m, kind=kind))
-        except RuntimeError as exc:  # build123d: "2D offset failed with distance ..."
-            failure = exc
-    raise failure if failure is not None else RuntimeError("no offset kind was tried")
+        except RuntimeError:  # build123d: "2D offset failed with distance ..."
+            continue
+    logger.info("nose offset refused by the kernel at both corner kinds; eroded instead")
+    return _eroded(nose_cut, inset_m)
 
 
 def inset_airfoil_face(airfoil: AirfoilShape, chord_m: float, inset_m: float, end_x_m: float) -> bd.Face:
