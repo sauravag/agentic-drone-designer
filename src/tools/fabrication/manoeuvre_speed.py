@@ -6,6 +6,9 @@ before: g1's V_A was 26.0 m/s, above its V_D of 25.2). The flight pressure is ta
 whichever is faster, and never above V_D (`gust_basis.design_speeds`): the envelope ends there. A record without a
 cruise speed has no V_C or V_D: V_A is then V_S sqrt(n_limit), unbounded, as before. All speeds EAS (m/s), at
 sea-level density (SizingOutput.v_stall_ms is a sea-level speed).
+
+The tail's manoeuvre load (R35) also takes one third of the full deflection at V_D (fix round 1 of 13k,
+V_D_DEFLECTION_FRACTION_BASIS): with V_A at or below V_C it is no longer covered by the full deflection at V_A.
 """
 
 import math
@@ -18,6 +21,20 @@ from src.tools.structures.gust_basis import design_speeds
 
 DYNAMIC_PRESSURE_FACTOR: Final[float] = 0.5  # q = rho V^2 / 2
 SEA_LEVEL_DENSITY_KG_M3: Final[float] = air_properties(0.0)[0]
+V_D_DEFLECTION_FRACTION: Final[float] = 1.0 / 3.0
+V_D_DEFLECTION_FRACTION_BASIS: Final[str] = (
+    "EASA CS-VLA Amdt 1 (Nov 2018), read from the gust investigation's download on 2026-12-28: 423(c) (horizontal "
+    "tail, manoeuvring loads), 'A sudden deflection of the elevator, the following cases must be considered: (i) "
+    "Speed VA, maximum upward deflection; (ii) Speed VA, maximum downward deflection; (iii) Speed VD, one-third "
+    "maximum upward deflection; (iv) Speed VD, one-third maximum downward deflection' (pp. 49-50); 455(a)(2)(iii) "
+    "(ailerons), 'Sufficient deflection at VD to produce a rate of roll not less than one-third of that obtained in "
+    "subparagraph (a)(2)(i)' (p. 57). R35 takes the full deflection at V_A as the tail lifting to its CL_max "
+    "(`tail_boom.TAIL_CL_MAX`); the lift is taken as linear in the deflection, so one third of the deflection at V_D "
+    "gives one third of CL_max at q_D. A flagged estimate: the review of 13k's thin-airfoil figure for one third of "
+    "20-25 degrees is about 0.3-0.4 in 3D. Applied to every tail panel (CS-VLA 441 asks a fin only up to V_A: "
+    "conservative there). On g1 (V_A = V_C = 18.0, V_D = 25.2 m/s) it is 0.65 of R35, which still governs. The "
+    "aileron case (455) is not checked: the app has no aileron load case at any speed."
+)
 
 
 def dynamic_pressure_pa(speed_ms: float) -> float:
@@ -53,3 +70,14 @@ def flight_q_from_speeds(v_stall_ms: float, v_loiter_ms: float, settings: Fabric
 def flight_dynamic_pressure_pa(sizing: SizingOutput, settings: FabricationSettings) -> float:
     """q_max for flight torsion and tail loads of a sized design (`flight_q_from_speeds` on its speeds)."""
     return flight_q_from_speeds(sizing.v_stall_ms, sizing.v_loiter_ms, settings, sizing.v_cruise_ms)
+
+
+def tail_manoeuvre_q_pa(v_stall_ms: float, v_loiter_ms: float, settings: FabricationSettings,
+                        v_cruise_ms: Optional[float] = None) -> float:
+    """The pressure R35 multiplies by the tail's CL_max: the full deflection at the flight pressure
+    (`flight_q_from_speeds`), or one third of it at V_D (V_D_DEFLECTION_FRACTION x q_D), the larger. Without a
+    cruise speed there is no V_D: the flight pressure alone."""
+    full: float = flight_q_from_speeds(v_stall_ms, v_loiter_ms, settings, v_cruise_ms)
+    if v_cruise_ms is None:
+        return full
+    return max(full, V_D_DEFLECTION_FRACTION * dynamic_pressure_pa(design_speeds(v_cruise_ms).v_d_ms))

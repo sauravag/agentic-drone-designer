@@ -177,3 +177,24 @@ def test_the_v_c_row_status_agrees_with_the_governing_row() -> None:
     assert "sizes the spar" in v_c_row.values()
     assert f"V_C down gust, n {at_vc.down_load_factor:.2f}" in " ".join(governing.values())
 
+
+# ------------------------------------------------------------------ fix round 1: one-third deflection at V_D
+
+
+def test_g1_tail_one_third_deflection_at_v_d_by_hand() -> None:
+    """CS-VLA 423(c)(iii)/(iv): one third of the maximum deflection at V_D. g1: V_S 13.0, V_C 18.0, loiter 15.0 m/s;
+    full deflection at V_A = V_C: q 198.4 Pa; one third of it at V_D 25.2 m/s: 129.7 Pa, 0.65 of R35, which governs."""
+    from src.tools.structures.spar_tube import tail_panel_load_n
+
+    q_a = 0.5 * RHO0 * 18.0**2
+    q_d_third = 0.5 * RHO0 * 25.2**2 / 3.0
+    assert q_d_third / q_a == pytest.approx(0.653, abs=0.005)
+    assert tail_panel_load_n(0.05, 13.0, 15.0, DEFAULT_FABRICATION, v_cruise_ms=18.0) == pytest.approx(0.05 * q_a)
+
+
+def test_a_slow_stalling_tail_takes_one_third_deflection_at_v_d() -> None:
+    """V_S 6.0 m/s: V_A 12.0 m/s (q 88.2 Pa), below one third of q_D at V_D 25.2 m/s (129.7 Pa): the V_D case governs."""
+    from src.tools.structures.spar_tube import tail_panel_load_n
+
+    q_d_third = 0.5 * RHO0 * 25.2**2 / 3.0
+    assert tail_panel_load_n(0.05, 6.0, 10.0, DEFAULT_FABRICATION, v_cruise_ms=18.0) == pytest.approx(0.05 * q_d_third)

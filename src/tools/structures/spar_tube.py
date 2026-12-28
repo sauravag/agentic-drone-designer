@@ -50,7 +50,7 @@ from src.tools.fabrication.tubes import (
     pick_socket, refusal_rank, spar_member_at, telescoping_members,
     tube_torsional_stiffness_nm2, tube_ratio, tube_size_label, wing_gust_torques,
 )
-from src.tools.fabrication.manoeuvre_speed import flight_q_from_speeds
+from src.tools.fabrication.manoeuvre_speed import flight_q_from_speeds, tail_manoeuvre_q_pa
 from src.tools.fabrication.spar_insert_plan import (attach_inserts, capacity_refusal, first_group_that_builds,
                                                     insert_root_groups, sleeved_members, socket_refusal)
 from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, SparInsert
@@ -584,9 +584,10 @@ def _select_wing_spar(search: _WingSearch) -> WingSpar:
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,
                       settings: FabricationSettings, gust_load_n: float = 0.0,
                       v_cruise_ms: Optional[float] = None) -> float:
-    """One tail panel's design load: the larger of R35, q_max x S_panel x CL_max (`flight_q_pa`, V_A bounded by
-    `v_cruise_ms`), and the panel's gust load (`gust_loads.tail_surface_panel_gust_n`; 0.0: R35 alone)."""
-    return max(flight_q_pa(v_stall_ms, v_loiter_ms, settings, v_cruise_ms) * panel_area_m2 * TAIL_CL_MAX,
+    """One tail panel's design load: the larger of R35, q x S_panel x CL_max (`manoeuvre_speed.tail_manoeuvre_q_pa`:
+    the full deflection at V_A bounded by `v_cruise_ms`, or one third of it at V_D), and the panel's gust load
+    (`gust_loads.tail_surface_panel_gust_n`; 0.0: R35 alone)."""
+    return max(tail_manoeuvre_q_pa(v_stall_ms, v_loiter_ms, settings, v_cruise_ms) * panel_area_m2 * TAIL_CL_MAX,
                gust_load_n)
 
 
