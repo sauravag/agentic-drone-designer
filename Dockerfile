@@ -6,6 +6,10 @@
 ARG OPENVSP_TAG=OpenVSP_3.56.0
 ARG ARDUPILOT_TAG=Plane-4.7.2
 ARG JSBSIM_TAG=v1.3.3
+# AVL (Athena Vortex Lattice, Drela and Youngren, MIT; GNU GPL v2 or later), pinned by version and by the SHA-256 of
+# the source tarball as downloaded on 2026-12-28 (Last-Modified 3 Sep 2025).
+ARG AVL_VERSION=3.52
+ARG AVL_SHA256=0b588ecea9222f5b625d0af0c87ae31daf3cdba1532cf0bbb36f93d6e854849b
 
 # ---------------------------------------------------------------- base ---
 FROM ubuntu:22.04 AS base
@@ -81,6 +85,29 @@ WORKDIR /build/jsbsim
 RUN cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_PYTHON_MODULE=OFF -DBUILD_DOCS=OFF /src/jsbsim \
  && make -j"$(nproc)" JSBSim
 
+# ---------------------------------------------------------- AVL (source) ---
+# Built from the unmodified source with plotting stubbed out (docker/avl/Xwin2_null.c replaces the plot library's X11
+# back-end through the make variable WSRC; no X11 is needed). Make targets as AVL's README and the study's build.
+FROM base AS avl-build
+ARG AVL_VERSION
+ARG AVL_SHA256
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends gfortran && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN curl -fsSL -o avl.tgz "https://web.mit.edu/drela/Public/web/avl/avl${AVL_VERSION}.tgz" \
+ && echo "${AVL_SHA256}  avl.tgz" | sha256sum -c - \
+ && mkdir avl && tar xzf avl.tgz -C avl --strip-components=1
+COPY docker/avl/Xwin2_null.c /src/xnull/Xwin2.c
+RUN cd /src/avl/plotlib && cp config.make.gfortranDP config.make && make -f Makefile.all lib WSRC=/src/xnull INCDIR= \
+ && cd /src/avl/eispack && make -f Makefile.gfortran \
+ && cd /src/avl/bin && make -f Makefile.gfortranDP avl PLTLIB= \
+ && mkdir -p /opt/avl/runs /opt/avl/source \
+ && cp /src/avl/bin/avl /opt/avl/avl \
+ && cp /src/avl/src/gpl.txt /opt/avl/COPYING-AVL-GPL.txt \
+ && cp /src/avl/plotlib/GPL-library /opt/avl/COPYING-PLOTLIB-LGPL.txt \
+ && cp /src/avl/runs/plane.avl /src/avl/runs/plane.mass /src/avl/runs/plane.run /src/avl/runs/plane.eig /opt/avl/runs/ \
+ && cp /src/avl.tgz "/opt/avl/source/avl${AVL_VERSION}.tgz" && cp /src/xnull/Xwin2.c /opt/avl/source/Xwin2_null.c
+
 # --------------------------------------------------------------- runtime ---
 # The new web UI's static files. Built on the machine's own architecture (the output is the same on any), and only the
 # result is copied: the runtime image has no Node.
@@ -148,6 +175,14 @@ COPY docs/images/references ./docs/images/references
 # Outside /app, so mounting a checkout over /app does not hide it. src.api.server serves it at /.
 COPY --from=web-build /web/dist /opt/isr-forge-web
 ENV ISR_FORGE_WEB_DIR=/opt/isr-forge-web
+
+# AVL: the binary, its licences, the source it was built from (the GPL's source offer) and its own `plane` sample, which
+# the Docker test checks the build against. It needs only the Fortran runtime.
+RUN apt-get update && apt-get install -y --no-install-recommends libgfortran5 && rm -rf /var/lib/apt/lists/*
+COPY --from=avl-build /opt/avl /opt/avl
+RUN ln -s /opt/avl/avl /usr/local/bin/avl \
+ && if ldd /usr/local/bin/avl | grep "not found"; then echo "missing libs for avl" && exit 1; fi
+ENV ISR_FORGE_AVL_SAMPLE_DIR=/opt/avl/runs
 
 RUN useradd --create-home --uid 1000 forge && chown -R forge:forge /app "$PROP_TABLE_CACHE_DIR"
 USER forge
