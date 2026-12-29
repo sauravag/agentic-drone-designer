@@ -16,7 +16,6 @@ from src.tools.sizing import aero_model, mission_solver, pod_shape
 from src.tools.sizing.aero_model import (body_form_factor, corner_drag_factor, fuselage_drag_area_m2,
                                          parasite_drag_coefficient, turbulent_skin_friction)
 from src.tools.sizing.built_mass import BuiltMass
-from src.tools.sizing.kit_structure import KitStructure
 from src.tools.sizing.layouts import ROTOR_CLEARANCE_FRACTION, BoomSet, layout_spec
 from src.tools.sizing.mass_model import (FUSELAGE_FINENESS, Geometry, pod_shell_kg, prop_reference_diameter_m,
                                          size_geometry)
@@ -334,11 +333,11 @@ def test_a_lift_run_goes_out_past_half_the_width() -> None:
     assert run == pytest.approx(0.050 + rotor_d * (0.5 + ROTOR_CLEARANCE_FRACTION) + 0.45)
 
 
-def test_the_drag_sees_the_built_pod_then_the_kits_then_the_sized_one() -> None:
-    geom, kit = _geometry(FLAT), KitStructure(DEFAULT_FABRICATION, 0.150)
+def test_the_drag_sees_the_built_pod_else_the_sized_one() -> None:
+    """Task 17b: the kit-structure model's pod floor between the two went with the round kit (Task 16)."""
+    geom = _geometry(FLAT)
     built = BuiltMass({"wing": 1.0}, DEEP, 0.1)
-    assert mission_solver._drag_pod(geom, built, kit) is DEEP
-    assert mission_solver._drag_pod(geom, None, kit) == PodShape.flat(0.150, 0.097, 0.68)  # the kit's floor is a width
+    assert mission_solver._drag_pod(geom, built) is DEEP
     assert mission_solver._drag_pod(geom, None) is FLAT
 
 
