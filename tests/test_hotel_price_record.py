@@ -65,3 +65,19 @@ def test_pass_zero_and_a_hybrid_keep_the_planning_price(g1_settled) -> None:
     hybrid = hotel_price_kg_per_w(req, airframe, "series_hybrid", reserve, DEFAULT_ASSUMPTIONS, "lipo", 900.0,
                                   ev.design.match.model_copy(update={"matched_draw": None}))
     assert hybrid == hotel_energy_kg_per_w(req, airframe, "series_hybrid", reserve, DEFAULT_ASSUMPTIONS, "lipo", 900.0)
+
+
+def test_a_draw_past_the_pack_limit_still_prices_at_its_class(g1_settled) -> None:
+    """Review M4: the price is a mass per joule of the matched class, buildable or not (an over-limit pack is refused
+    by the sizing itself, `PackLimitError`), so it never falls back to the planning figure; and (M5) the share of the
+    delivered energy the mission may use is the draw's own reserve."""
+    from src.tools.database.packs import PACK_MASS_LIMIT_KG
+    req, airframe, reserve, ev = g1_settled
+    match = ev.design.match
+    draw = match.matched_draw
+    huge = draw.model_copy(update={"segments": tuple((p, e * 1000.0) for p, e in draw.segments)})
+    cells = class_cells(match.cell_name, DEFAULT_ASSUMPTIONS)
+    mass = continuous_pack_mass_kg(cells, huge, DEFAULT_ASSUMPTIONS)
+    assert mass > PACK_MASS_LIMIT_KG
+    price = _price(g1_settled, match.model_copy(update={"matched_draw": huge}))
+    assert price == mission_duration_s(req, airframe) / (1.0 - huge.reserve) * mass / huge.delivered_j
