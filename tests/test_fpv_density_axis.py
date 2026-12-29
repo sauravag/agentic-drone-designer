@@ -10,7 +10,8 @@ import pytest
 
 from src.schemas.requirements import ISA_OFFSET_MAX_C, MAX_TAKEOFF_ALTITUDE_M
 from src.tools.propulsion import prop_tables
-from src.tools.propulsion.prop_tables import (FIXED_WING_GRID, FPV_GRID, GRID_SPEC, THIN_AXIS_MARGIN, TWO_BLADES,
+from src.tools.propulsion.prop_tables import (FIXED_WING_GRID, FIXED_WING_SPEC, FPV_GRID, GRID_SPEC, THIN_AXIS_MARGIN,
+                                              TWO_BLADES,
                                               PropellerTable, _cache_path, equivalent_density, propeller_table)
 from src.tools.sizing.aero_model import air_properties, speed_of_sound_ms
 
@@ -35,8 +36,10 @@ def test_fpv_axis_bottom_is_the_hottest_highest_fpv_site_with_the_margin() -> No
 
 
 def test_fixed_wing_grid_keeps_its_key() -> None:
-    assert FIXED_WING_GRID.spec == GRID_SPEC
-    assert FPV_GRID.spec != GRID_SPEC
+    # Rebaseline fixes 2 (s): the fixed-wing grid is keyed by its own spec (GRID_SPEC with its thin-air density
+    # refinement); GRID_SPEC itself, and so the FPV grid's key, is unchanged
+    assert FIXED_WING_GRID.spec == FIXED_WING_SPEC != GRID_SPEC
+    assert FPV_GRID.spec not in (GRID_SPEC, FIXED_WING_SPEC)
     assert _cache_path(*FIVE_INCH) == _cache_path(*FIVE_INCH, TWO_BLADES, FIXED_WING_GRID)
 
 

@@ -44,3 +44,24 @@ def test_the_refined_table_keeps_every_original_node_and_its_j_axis(small: pt.Pr
         for k, kk in enumerate(keep):
             assert small.ct[m][kk] == plain.ct[m][k] and small.cp[m][kk] == plain.cp[m][k]
             assert small.j_limit[m][kk] == plain.j_limit[m][k]
+
+
+def test_bemt_points_are_independent_of_their_batch_for_every_catalogue_propeller() -> None:
+    """Review M9: the refined table's original nodes equal the coarse table's because BEMT solves each point on its own
+    (the batch around it does not change it) and the J axis is set on the original nodes (`_build_to`, which refuses
+    to lengthen it for an added row alone). The first is checked here on every catalogue propeller: each original
+    node's CT and CP solved in the refined batch equal those solved in the coarse batch, bit for bit."""
+    import numpy as np
+    from src.tools.database.seed_data import catalog_rows
+    from src.tools.propulsion.bemt import generic_blade
+    sizes = sorted({(p.diameter_m, p.pitch_m) for p in catalog_rows("propellers")})
+    for diameter_m, pitch_m in sizes:
+        blade = generic_blade(diameter_m, pitch_m)
+        mach, base = pt._axes(diameter_m, pitch_m)
+        refined = pt._refined(base)
+        j_axis = np.array([0.2])
+        coarse = pt._solve(blade, pt._cells(diameter_m, mach, base), j_axis)
+        fine = pt._solve(blade, pt._cells(diameter_m, mach, refined), j_axis)
+        rows = pt._original_rows(base, refined, len(mach))
+        for field in (0, 1):  # CT, CP
+            assert np.array_equal(fine[field][rows], coarse[field], equal_nan=True), (diameter_m, pitch_m)

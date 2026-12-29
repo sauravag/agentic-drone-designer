@@ -183,7 +183,7 @@ class PropellerTable:
     j_limit: tuple[tuple[float, ...], ...]
     n_blades: int = TWO_BLADES
     ceiling_rule: str | None = None  # CEILING_RULE on a table under the per-table tip-Mach ceiling, else None
-    grid: str = GRID_SPEC  # the TableGrid spec it was built on (FIXED_WING_GRID unless an FPV table)
+    grid: str = FIXED_WING_SPEC  # the TableGrid spec it was built on (FIXED_WING_GRID unless an FPV table)
 
     @cached_property
     def _arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -492,6 +492,7 @@ def _build_to(blade: BladeGeometry, mach_top: float, grid: Optional[TableGrid] =
     diameter_m, pitch_m = blade.diameter_m, blade.pitch_m
     mach, base = _axes(diameter_m, pitch_m, mach_top, grid)
     densities: np.ndarray = _refined(base, grid)  # the J axis is set on the original nodes' probe rows
+    original: list[int] = _original_rows(base, densities, len(mach))  # every original node kept, bit for bit
     cells: _Cells = _cells(diameter_m, mach, densities)
     probe_cells: _Cells = _cells(diameter_m, mach, base)
     probes: np.ndarray = _probe_rows(len(mach), len(base))
@@ -503,8 +504,28 @@ def _build_to(blade: BladeGeometry, mach_top: float, grid: Optional[TableGrid] =
                 for r in range(len(cells.rpm))]
         if all(row[0][-1] <= 0.0 for row in rows):
             return replace(_assemble(blade, j_axis, mach, densities, rows), grid=_grid(grid).spec)
+        _require_original_rows_open(rows, original, diameter_m, pitch_m)
         j_top *= J_EXTEND_FACTOR
     raise PropModelError(f"{diameter_m} x {pitch_m} m propeller: CT still positive at J {j_top:.2f}")
+
+
+def _original_rows(base: np.ndarray, densities: np.ndarray, n_mach: int) -> list[int]:
+    """Row indices (Mach-major) of the original density nodes in the refined grid; ValueError when one is missing
+    (the refinement keeps every original node, bit for bit)."""
+    position: dict[float, int] = {float(x): k for k, x in enumerate(densities)}
+    missing: list[float] = [float(x) for x in base if float(x) not in position]
+    if missing:
+        raise ValueError(f"internal: the refined density axis lost original nodes {missing}")
+    return [m * len(densities) + position[float(x)] for m in range(n_mach) for x in base]
+
+
+def _require_original_rows_open(rows: list[tuple[np.ndarray, np.ndarray, float]], original: list[int],
+                                diameter_m: float, pitch_m: float) -> None:
+    """The J axis is lengthened only when an original row needs it, so a refined table keeps the coarse table's J axis
+    (and so its original nodes' values); ValueError when only an added row would lengthen it."""
+    if all(rows[r][0][-1] <= 0.0 for r in original):
+        raise ValueError(f"internal: {diameter_m} x {pitch_m} m propeller: only the refined density rows need a longer "
+                         "J axis, which would move the original nodes")
 
 
 def _assemble(blade: BladeGeometry, j_axis: np.ndarray, mach: np.ndarray, densities: np.ndarray,
