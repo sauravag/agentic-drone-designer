@@ -89,8 +89,9 @@ REFERENCE_ROOTS: dict[str, tuple[tuple[float, float], tuple[float, float]]] = {
     # references carry the NextVision Raptor (lighter), each root one tube down. Master merge, both together (measured,
     # merge-logs/rerun1): g1 (saved, at root x1.06) 12x10 / 14x12; g1_vtail 14x12 / 16x14 (retired, Task 13g); saved
     # g1_hand 24x20 / 28x24
-    "g1": ((0.012, 0.010), (0.014, 0.012)),
-    "g1_hand": ((0.024, 0.020), (0.028, 0.024)),
+    # Task 17b: g1 is its flat closed design (closed design regenerated 2026-12-29): 12x10 / 14x12 -> 14x12 / 16x14;
+    # saved g1_hand's round record gets no kit any more (Task 16), so its row went with the round kit
+    "g1": ((0.014, 0.012), (0.016, 0.014)),
 }
 NARROW_ROOT = TubeStock(od_m=0.010, id_m=0.008)
 WIDE_ROOT = TubeStock(od_m=0.012, id_m=0.010)
@@ -238,26 +239,3 @@ def test_lift_boom_candidates_exclude_a_tube_that_fails_r22():
     limit_m = BOOM_DEFLECTION_FRACTION * LIFT_ARM_M
     assert cantilever_deflection_m(TOO_FLEXIBLE_BOOM, LIFT_THRUST_N, LIFT_ARM_M, S) > limit_m
     assert TOO_FLEXIBLE_BOOM not in lift_boom_candidates(LIFT_THRUST_N, LIFT_ARM_M, LIFT_CAP_M, S)
-
-
-def test_lift_boom_skips_a_tube_whose_clamp_cannot_be_cut(monkeypatch: pytest.MonkeyPatch, kit_designs: dict):
-    from src.tools.fabrication import boom_parts  # CAD stack (M5)
-    from src.tools.fabrication.build_kit import stiffened_spar_plan
-    from tests.cad_helpers import _fitted_layout
-
-    sizing, bom = kit_designs["g2"]
-    real, tried = boom_parts._clamp, []
-
-    def clamp(boom, tube, *args, **kwargs):
-        tried.append(tube)
-        if tube == tried[0]:
-            raise KitUnavailable("BC-R1: no clamp for this tube (test)")
-        return real(boom, tube, *args, **kwargs)
-
-    monkeypatch.setattr(boom_parts, "_clamp", clamp)
-    layout = _fitted_layout(sizing, bom)
-    # the spar's ribs are placed for the chosen boom's own keep-out (ruling L-3), so plan it with the refusal in place
-    spar = stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), S, strict_pin=False)
-    _, tubes = boom_parts.boom_parts(layout, spar, S, lift_thrust_n=sizing.vtol_thrust_per_motor_n)
-    lift = [t.tube for t in tubes if t.role == "lift_boom"]
-    assert lift and tried[0] not in lift

@@ -87,7 +87,7 @@ def _old_root_pin_check(layout, airfoil, spar, settings, outlines) -> tuple[floa
     return edge / pin.diameter_m, None
 
 
-@pytest.fixture(params=["g1_kit_inputs", "g2_kit_inputs"])
+@pytest.fixture(params=["g1_kit_inputs"])  # Task 16: g2 (a VTOL, round) gets no kit
 def wing_inputs(request):  # type: ignore[no-untyped-def]
     """Saved g1's and g2's kit wings (g2's pin is refused at its root doubler: the search's refusals are compared too)."""
     layout, airfoil, spar, _ = request.getfixturevalue(request.param)

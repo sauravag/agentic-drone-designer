@@ -24,6 +24,13 @@ TURNED: Final[dict[str, tuple[str, ...]]] = {"g1": ("vtail",)}
 E_M: Final[float] = 1e-4
 
 
+def _round(case: str) -> AircraftLayout:
+    """The closed design on a round pod (Task 17b: closed g1 is flat since its regeneration, 2026-12-29, so its own
+    layout is no round pod's any more)."""
+    sizing = closed_design(case)[0].model_copy(update={"pod": None, "wing_joint": None})
+    return layout_from_sizing(sizing, 0.36)
+
+
 def _surfaces(layout: AircraftLayout) -> dict[str, PlacedTailSurface]:
     return {t.name: t for t in layout.tail_surfaces}
 
@@ -36,7 +43,7 @@ def _trailing(plan: SurfacePlanform, s: float) -> float:
 @pytest.mark.parametrize("case", tuple(FLAT_CASES))
 def test_a_flat_pod_s_fin_and_v_tail_stand_the_right_way_round(case: str) -> None:
     layout = flat_kit(case).layout
-    round_one = layout_from_sizing(closed_design(case)[0], 0.36)
+    round_one = _round(case)
     for name, tail in _surfaces(layout).items():
         plan, old = tail.planform, _surfaces(round_one)[name].planform
         tip = plan.semi_span_m
@@ -56,7 +63,7 @@ def test_a_flat_pod_s_fin_and_v_tail_stand_the_right_way_round(case: str) -> Non
 
 @pytest.mark.parametrize("case", tuple(FLAT_CASES))
 def test_a_round_pod_s_tail_is_the_same_to_the_last_bit(case: str) -> None:
-    layout = layout_from_sizing(closed_design(case)[0], 0.36)
+    layout = _round(case)
     for tail in layout.tail_surfaces:
         plan = tail.planform
         assert plan.sweep_deg == 0.0 and plan.x_le_at(plan.semi_span_m) == plan.x_le_root_m
@@ -71,7 +78,7 @@ def test_sizing_and_layout_end_the_boom_at_the_same_place(case: str) -> None:
     x_ac = layout.wing.x_ac_m
     ends = [mass_model._surface_trailing_edge_m(t, x_ac, layout.pod) for t in p.sizing.tail_surfaces]
     assert max(ends) == pytest.approx(tail_trailing_edge_m(layout.tail_surfaces), abs=1e-12)
-    was = [mass_model._surface_trailing_edge_m(t, x_ac, layout_from_sizing(closed_design(case)[0], 0.36).pod)
+    was = [mass_model._surface_trailing_edge_m(t, x_ac, _round(case).pod)
            for t in p.sizing.tail_surfaces]
     assert max(was) - max(ends) == pytest.approx({"g1": 0.0359}[case], abs=5e-4)
     if layout_spec(p.sizing.airframe_layout).propeller == "tractor_nose":
