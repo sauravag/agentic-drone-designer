@@ -10,11 +10,13 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, WIRE_HOLE_M
-from src.tools.fabrication.kit import TubePart
+from src.tools.fabrication.kit import Kit, TubePart
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.tail_boom import tail_panel_load_n
-from src.tools.fabrication.tail_measure import ROOT_PLATE, ROOT_RIB, PanelHold, crossing_m
+from src.tools.fabrication.tail_measure import (ROOT_PLATE, ROOT_RIB, PanelHold, crossing_m, out_m, panel_ribs,
+                                                spar_end_out_m)
 from src.tools.fabrication.tail_parts import panel_planform
+from src.tools.fabrication.tail_rib_rule import PAST_M
 from src.units import G0, MM_PER_M
 
 ANGLE_DEG: Final[float] = 0.5
@@ -25,6 +27,7 @@ LEAD_CLEAR_M: Final[float] = 0.030
 LEAD_BASIS: Final[str] = (
     "more than a boom's diameter: what one hole does to the stress in a tube has died away by then (Saint-Venant)")
 POD_CLEAR_M: Final[float] = 0.005
+FLUSH_M: Final[float] = 1e-6  # a rod's end this close to where it ends is there
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "the tail's hinges, horns and pushrods, and the glue of its servos",
     "the film and its hold on the ribs",
@@ -173,8 +176,57 @@ REPAIR: Final[str] = (
     "built new.")
 
 
+def _and(words: Sequence[str]) -> str:
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def _stands_out_m(at: PanelHold) -> float:
+    """How far the spar's far end stands out of the boom's far wall, at its middle."""
+    far = math.hypot(at.spar.start_m[1] - at.boom.start_m[1], at.spar.start_m[2] - at.boom.start_m[2])
+    return far - 0.5 * at.boom.tube.od_m
+
+
+def _is_short(at: PanelHold) -> bool:
+    """The spar ends on the other half's root rib, short of standing PAST_M out (`tail_joint.far_end_m`)."""
+    return _stands_out_m(at) < PAST_M - FLUSH_M
+
+
+def _push_words(holds: Sequence[PanelHold]) -> str:
+    """How far each rod goes through the boom: a tailplane's spars to the other half's root rib, the rest PAST_M out.
+    The tailplane spar's square-cut end slants to the far wall and stands proud of it on one side by r sin(angle), which
+    the builder files flush: the other half's root rib sits there (`tail_clash` lets that wedge be, as it is filed)."""
+    short = [at for at in holds if _is_short(at)]
+    if not short:
+        return (" Then push spar and pin through the boom until they stand out a millimetre on the far side, with slow "
+                "epoxy in both walls, in the ribs and in the gap between rib and boom, and leave a fillet round each.")
+    spars = _and([at.spar.label for at in short])
+    others = [at.spar.label for at in holds if not _is_short(at)] + list(dict.fromkeys(at.pin.label for at in holds))
+    proud = max(0.5 * at.spar.tube.od_m * abs(at.lean) / math.hypot(1.0, at.lean) for at in short) * MM_PER_M
+    stubs = [f"{at.spar.label} {_stands_out_m(at) * MM_PER_M:.1f} mm" for at in short if _stands_out_m(at) > FLUSH_M]
+    reach = ("until each end is flush with its far wall" if not stubs else
+             f"until each end stands out of its far wall as far as the other half's root rib ({_and(stubs)})")
+    return (f" Then push the spars {spars} through the boom {reach}, where the other half's root rib will sit against "
+            f"it: each end slants and stands up to {proud:.2f} mm proud on one side, so file it flush. Push "
+            f"{_and(others)} until they stand out a millimetre on the far side. Glue them all with slow epoxy in "
+            "both walls, in the ribs and in the gap between rib and boom, and leave a fillet round each where it "
+            "stands out.")
+
+
+def _bare_ribs_words(holds: Sequence[PanelHold], kit: Optional[Kit]) -> str:
+    """The ribs outboard of the spars' ends (`tail_joint._outboard`)."""
+    if kit is None:
+        return ""
+    bare = [p.label for at in holds for p in panel_ribs(kit, at.name)
+            if out_m(tuple(p.location.position), at.spar) > spar_end_out_m(at.spar) + FLUSH_M]
+    if not bare:
+        return ""
+    return (f" {_and(bare)} lie outboard of the spars' ends and carry no spar: glue each to the edge strips square "
+            "to them at its place on the plan, the last at the tip, before the film goes on; they hold the section's "
+            "shape to the tip.")
+
+
 def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: SizingOutput, layout: AircraftLayout,
-              settings: FabricationSettings) -> str:
+              settings: FabricationSettings, kit: Optional[Kit] = None) -> str:
     worst = max(found, key=lambda check: check.ratio)
     plugs = [f"{at.plug.label} into {at.spar.label}" for at in holds if at.plug is not None]
     plugged = f" Glue the short rods in first, flush at the inner end: {', '.join(plugs)}." if plugs else ""
@@ -188,9 +240,8 @@ def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: Siz
             "millimetres: from the boom's rear end to the hole's middle, and round the boom from its top line, "
             f"clockwise as seen from behind. {hole_table(holds)}.{plugged} Glue each plate "
             f"({', '.join(f'{at.name}{ROOT_PLATE}' for at in holds)}) on the outer face of its root rib "
-            f"({', '.join(f'{at.name}{ROOT_RIB}' for at in holds)}) with the rods through both. Then push spar and "
-            "pin through the boom until they stand out a millimetre on the far side, with slow epoxy in both walls, "
-            f"in the ribs and in the gap between rib and boom, and leave a fillet round each.{shared} Pull the wires "
+            f"({', '.join(f'{at.name}{ROOT_RIB}' for at in holds)}) with the rods through both."
+            f"{_push_words(holds)}{shared}{_bare_ribs_words(holds, kit)} Pull the wires "
             f"past the spars afterwards: each quarter of the bore lets {quarter_mm(holds):.1f} mm "
             f"through.{_angle_words(holds, sizing, layout)}{_lead_words(holds, layout, settings)}"
             f"{_test_words(holds, sizing, layout, settings)}{REPAIR} Checked "

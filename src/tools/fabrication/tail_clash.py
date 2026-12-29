@@ -4,9 +4,14 @@ Each panel's spar, the rod in its bore and the pins go right through the boom an
 (`tail_joint`); every rib they cross has a hole for them. A rod that runs into a rib or plate without a hole could not
 be built as drawn: the kit is refused, naming both.
 
-One overlap is no clash: a rod whose square-cut end rests on a face (the spar that ends on the other half's root rib,
-`tail_joint.far_end_m`) and slants to it leaves half its end past its middle (`end_wedge_m3`), r sin(angle) deep at
-most (on g1's 4 mm rod 0.33 mm^3, 0.125 mm deep: less than the 0.2 mm fit clearance of the kit's holes)."""
+One overlap is no clash: a rod whose square-cut end rests on a face (the tailplane spar that ends on the other half's
+root rib, `tail_joint.far_end_m`) and slants to it has half its end past its middle (`end_wedge_m3`), r sin(angle) proud
+at most (0.12 mm on g1's 4 mm rod). The build sheet has the builder file that end flush before the root rib goes on
+(`tail_words`), so the wedge is not in the aircraft as built.
+
+Not checked here: rods against rods, which `tail_joint._spread` keeps apart in the boom by its own gaps (APART_M,
+WALL_M); and rods against the boom, which they go right through by design, in holes drilled by hand as the build sheet
+says (`tail_words.tail_note`), not cut in the kit's tube."""
 
 import math
 from typing import Final, Sequence
