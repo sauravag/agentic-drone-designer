@@ -13,9 +13,12 @@ import build123d as bd  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION as S  # noqa: E402
 from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME  # noqa: E402
+from src.tools.aero_cad.structure import SPAR_CHORD_STATION  # noqa: E402
 from src.tools.fabrication import tail_joint  # noqa: E402
 from src.tools.fabrication.kit import KitPart, TubePart, part_solid, tube_solid  # noqa: E402
-from src.tools.fabrication.tail_parts import panel_start_m  # noqa: E402
+from src.tools.fabrication.rib_outline import camber_point, keeps_web, notched_profile  # noqa: E402
+from src.tools.fabrication.tail_parts import (panel_planform, panel_start_m, tail_spar_depth_end_m,  # noqa: E402
+                                              tail_spar_hole)
 from src.tools.fabrication.tail_spars import tail_spar_tubes  # noqa: E402
 from tests.pod_fixtures import closed_design, common_m3  # noqa: E402
 
@@ -92,6 +95,40 @@ def test_no_tail_rib_or_plate_shares_wood_with_a_tail_rod(g1_kit):
             if shared > _end_wedge_m3(rod, part) + CLASH_M3:
                 found += [f"{part.label} / {rod.label}: {shared * 1e9:.2f} mm^3"]
     assert not found, found
+
+
+# ------------------------------------------------------------------------------- (b) the outer end ---
+def _station(rod: TubePart, side: float) -> float:
+    """The panel station (y out along the panel) of a horizontal tail spar's outer end."""
+    return side * (rod.start_m[1] + rod.length_m * rod.axis[1])
+
+
+def _x_at(rod: TubePart, y_m: float) -> float:
+    return rod.start_m[0] + rod.axis[0] * (y_m - rod.start_m[1]) / rod.axis[1]
+
+
+@pytest.mark.parametrize("name, side", [("HR", 1.0), ("HL", -1.0)])
+def test_each_horizontal_tail_spar_runs_to_its_stop(g1_kit, g1_kit_inputs, name, side):
+    """Each spar of g1's horizontal tail ends a rib and PAST_M past its last rib, which stands at the tip, at the depth
+    end, or where a rib 1 mm (`tail_joint.STEP_M`) further out could not keep the web round the spar where the spar
+    is: off its line by as much as the boom made it move (TS-HR 5.78 mm ahead, so its rib stops at 139.29 mm, not at
+    the 158.29 mm the depth on its line would admit)."""
+    layout, tail = g1_kit_inputs[0], load_airfoil(TAIL_AIRFOIL_NAME)
+    rod = _tubes(g1_kit)[f"TS-{name}"]
+    surface = next(t for t in layout.tail_surfaces if t.name == "htail")
+    plan = panel_planform(surface)
+    t_rib = S.sheet_for("rib").thickness_m
+    last = _station(rod, side) - t_rib - tail_joint.PAST_M
+    line = plan.x_le_at(last) + camber_point(tail, plan.chord_at(last), SPAR_CHORD_STATION)[0]
+    shift = _x_at(rod, side * last) - line
+
+    def holds(s: float) -> bool:
+        hole = tail_spar_hole(plan, tail, rod.tube, 1, s, S, shift)
+        return keeps_web(notched_profile(tail, plan.chord_at(s), S), hole, [])
+    start = panel_start_m(layout, surface, S)
+    limit = min(plan.semi_span_m - t_rib - tail_joint.PAST_M, tail_spar_depth_end_m(plan, start, rod.tube, tail, S))
+    assert holds(last)
+    assert last == pytest.approx(limit, abs=1e-9) or not holds(last + tail_joint.STEP_M)
 
 
 # --------------------------------------------------------------------------------- the kit's check ---
