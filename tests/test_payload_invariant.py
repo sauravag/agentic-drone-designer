@@ -122,7 +122,10 @@ def test_every_internal_catalogue_payload_fits(invariant_designs: dict, case: st
     assert room + ROOM_TOL_M >= slider_run_m(sizing, bom), f"slider run {room:.4f} < {slider_run_m(sizing, bom):.4f}"
 
 
-KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_epp_hand")  # the kit-eligible invariant cases
+# the kit-eligible invariant cases (by DoD group). Task 17b re-pin (battery model): g2 and g2_vtail size under 25 kg on
+# the sourced packs (g2_vtail 24.1 kg), Group 2, a group a kit covers; on their round pods they get no kit (Task 16), and
+# their pod search gives the pod their parts need
+KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_epp_hand", "g2", "g2_vtail")
 
 
 def test_kit_cases_are_the_kit_eligible_ones(invariant_designs: dict) -> None:
