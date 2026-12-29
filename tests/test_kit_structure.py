@@ -127,3 +127,26 @@ def test_pod_areal_density_matches_the_kit_pods(kit_closure_db: Path) -> None:
     densities = script.kit_pod_densities(kit_closure_db)
     assert set(densities) == {"g1_epp_hand"}
     assert script.rounded(statistics.fmean(densities.values())) == KIT_POD_AREAL_DENSITY_KG_M2
+
+
+def test_the_foam_blocks_are_booked_on_the_kit_pod_as_the_pod_is(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 13q (g1_epp_hand's ledger at equal geometry): the kit-structure model booked the pod at the kit's floor but
+    the belly pad and nose block on the sized pod (0.084 kg against the kit's 0.137 kg on a 170 mm pod)."""
+    from src.tools.sizing import mass_model
+    from src.tools.sizing.epp_mass import EppFoam
+    from src.tools.sizing.layouts import layout_spec
+    # Arrange: the spars stubbed out; record the pod the blocks are sized on
+    pods: list[PodShape] = []
+    monkeypatch.setattr(mass_model, "wing_spar_inputs", lambda *a, **k: None)
+    monkeypatch.setattr(mass_model, "epp_wing_spar_mass_kg", lambda *a, **k: 0.10)
+    monkeypatch.setattr(mass_model, "epp_tail_spar_mass_kg", lambda *a, **k: 0.02)
+    monkeypatch.setattr(mass_model, "epp_block_mass_kg", lambda mtow, pod, *a: pods.append(pod) or 0.05)
+    foam = EppFoam(45.0, 60.0, 0.09, 0.10, 18.0, 8.3, 12.0, wing_airfoil="sd7037", v_stall_takeoff_ms=8.3)
+    geom = _geometry()
+    geom = Geometry(**{**geom.__dict__, "tail_surfaces": mass_model._tail_surfaces(
+        layout_spec("single_boom_vtail_pusher"), 0.06, 0.03, 0.8)})
+    # Act
+    _structure_mass(2.0, geom, _booms(), foam, KitStructure(S, KIT_POD_M))
+    _structure_mass(2.0, geom, _booms(), foam, None)
+    # Assert: on the kit pod with the kit model, on the sized pod without it
+    assert [pod.width_m for pod in pods] == [pytest.approx(KIT_POD_M), pytest.approx(SIZED_POD_M)]

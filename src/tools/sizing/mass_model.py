@@ -421,8 +421,8 @@ def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam,
     items: dict[str, float] = {
         "wing": wing_foam + wing_spar,
         "tail": tail_foam + tail_spar,
-        "foam_blocks": epp_block_mass_kg(
-            mtow_kg, geom.pod, sizing_pad_end_m(geom.fuselage_length_m, geom.wing_area_m2, geom.wingspan_m), epp),
+        "foam_blocks": epp_block_mass_kg(  # on the kit's pod with the kit model, as the pod is booked (Task 13q)
+            mtow_kg, pod, sizing_pad_end_m(geom.fuselage_length_m, geom.wing_area_m2, geom.wingspan_m), epp),
     }
     return EppStructure(items, wing_spar, tail_spar)
 
