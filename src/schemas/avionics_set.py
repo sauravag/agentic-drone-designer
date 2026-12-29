@@ -25,6 +25,9 @@ LOW_BUS_NOTE: Final[str] = ("no catalogue power module is rated down to the {vol
                             "voltage/current sensing (price not found)")
 HV_BUS_NOTE: Final[str] = ("no COTS power module covers the {voltage:g} V bus; builder supplies HV voltage/current "
                            "sensing (price not found)")
+BELOW_MODULE_MINIMUM_NOTE: Final[str] = (
+    "{module} is not used: its maker rates it from {minimum:.1f} V and the pack's end-of-reserve loaded voltage is "
+    "{loaded:.1f} V")
 OVER_CURRENT_NOTE: Final[str] = ("no catalogue power module carries {current:.0f} A; builder supplies a "
                                  "higher-current sensor (e.g. hall-effect), price not found")
 # The gap each note template reports: read only by `AvionicsSet._legacy_power_module_gap`, for a record saved before
