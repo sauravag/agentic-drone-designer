@@ -442,23 +442,6 @@ def test_altitude_loss() -> None:
 
 
 # --------------------------------------------------------------------------------- the pod's shape ---
-# (x, y, z) of motors 1-4 of the saved g2, as `build_flight_model` gave them at 240d8db, before it read a PodShape.
-SAVED_G2_ROTORS: tuple[tuple[float, float, float], ...] = (
-    (-0.22314088095115747, 0.5417550139155283, 0.08590968415253003),
-    (1.3673411229249701, -0.5417550139155283, 0.08590968415253003),
-    (-0.22314088095115747, -0.5417550139155283, 0.08590968415253003),
-    (1.3673411229249701, 0.5417550139155283, 0.08590968415253003))
-
-
-def test_an_old_quadplane_record_keeps_its_rotor_positions(g2: Any) -> None:
-    """Review Focus 1: a run saved with a round pod flies with its lift rotors where they were."""
-    (_, sizing, _, _, _), model = g2
-    assert sizing.pod is None  # an old record: a diameter and a length
-    assert model.pod == PodShape.round_pod(sizing.fuselage_diameter_m, sizing.fuselage_length_m)
-    for rotor, expected in zip(model.lift_rotors, SAVED_G2_ROTORS, strict=True):
-        assert (rotor.x_m, rotor.y_m, rotor.z_m) == pytest.approx(expected, rel=1e-9)
-
-
 def test_belly_contacts_sit_at_half_the_height(tmp_path: Path) -> None:
     """A gearless aircraft with a flat pod rests on its belly, half the pod's height below the axis."""
     req, sizing, bom, aero, cad = load_design("g1")

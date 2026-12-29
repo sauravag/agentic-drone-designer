@@ -93,6 +93,7 @@ def test_the_cad_record_names_the_booms_the_kernel_fused_on(monkeypatch: pytest.
         layout=layout, analysis=analyse(None), packing=packing, iterations=1,  # type: ignore[arg-type]
         total_iterations=1))
     monkeypatch.setattr(build, "avl_after_cad", lambda *_args: None)  # AVL is not in question here
+    monkeypatch.setattr(build, "vlm_after_cad", lambda *_args: None)  # nor its VLM fallback
     monkeypatch.setattr(build, "payload", lambda *_args, **_named: None)  # the camera's opening is not in question here
     monkeypatch.setattr(build, "camera_open_m2", lambda *_args: 0.0)
     sizing = SimpleNamespace(launch_method="runway")

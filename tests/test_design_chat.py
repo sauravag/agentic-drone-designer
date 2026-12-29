@@ -87,7 +87,7 @@ def test_round_limit_and_invalid_changes(db: Path) -> None:
     llm = ScriptedLLM(designer_turns=loop)
     reply = answer(llm, _ctx(db), (), "try 99C")
     assert reply.rounds == MAX_ROUNDS and reply.what_ifs[0].error
-    assert reply.what_ifs[0].result is None and "Max discharge (Li-ion)" in reply.what_ifs[0].error
+    assert reply.what_ifs[0].result is None and "Max discharge (Li-ion power cells, C)" in reply.what_ifs[0].error
     assert reply.text == f"more\n\n{BASIS_NOTE}\n\n{ROUND_LIMIT_NOTE}"
     assert [json.loads(p)["final_round"] for _, p in llm.calls] == [False] * (MAX_ROUNDS - 1) + [True]
 
@@ -175,7 +175,7 @@ def test_change_labels_are_audited_too(db: Path) -> None:
 def test_an_invalid_proposal_is_dropped_and_its_error_shown(db: Path) -> None:
     reply = answer(ScriptedLLM(designer_turns=[_final("accept this", _c_rate(99))]), _ctx(db), (), "q")
     assert reply.proposal is None
-    assert reply.text.startswith("accept this") and "Max discharge (Li-ion)" in reply.text
+    assert reply.text.startswith("accept this") and "Max discharge (Li-ion power cells, C)" in reply.text
 
 
 def test_a_knob_proposal_is_dropped_outside_airframe_mode(db: Path) -> None:
