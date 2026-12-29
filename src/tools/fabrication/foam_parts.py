@@ -65,7 +65,7 @@ from src.tools.fabrication.belly_window import VIEW_COLUMN_SUFFIX, BellyWindow, 
 from src.tools.fabrication.fittings import CRUISE_MOTOR_NAME
 from src.tools.fabrication.kit import FoamKind, FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
 from src.tools.fabrication.rib_outline import airfoil_face
-from src.tools.fabrication.skin import pod_solid, revolved, ruled_loft, section_bar
+from src.tools.fabrication.skin import pod_solid, ruled_loft, section_bar
 from src.tools.fabrication.tubes import FIT_EPS_M, FOAM_CHANNEL_WALL_M, SparPlan, SparSegment, spar_member_at
 from src.tools.fabrication.tail_parts import (TAIL_HINGE_FRACTION, has_root_block, panel_planform, panel_point,
                                               panel_start_m, tail_panels)
@@ -80,7 +80,7 @@ from src.tools.structures.foam_impact import (NOSE_LENGTH_STEP_M, NOSE_MAX_LENGT
 from src.units import MM_PER_M
 
 __all__ = ["FoamPart", "channel_diameter_m", "check_servo_pocket", "foam_blocks", "foam_panels", "member_od_along",
-           "panel_spans", "servo_pocket_web_m", "wing_panel_start_m", "belly_pad_span_m",
+           "panel_spans", "servo_pocket_web_m", "wing_panel_start_m",
            "front_slice_volume_m3", "external_payload_of", "nose_bay_m", "nose_length_cap_m"]
 
 HINGE_BEVEL_DEG: Final[float] = 45.0  # control-surface underside bevel from the hinge line (deflection room)
@@ -462,14 +462,12 @@ NoseFailure = Callable[[FoamPart], Optional[str]]  # a built nose block's check:
 
 
 def _nose_envelope(layout: AircraftLayout, x0: float, x1: float, pad_thickness_m: float) -> bd.Solid:
-    """A pusher's cap over the pod nose (a disc, or a flat-sided pod's own section grown by the pad's thickness), a
+    """A pusher's cap over the pod nose (the flat-sided pod's own section grown by the pad's thickness), a
     tractor's chin bumper under the motor mount (module docstring), both reaching down to the belly pad's line."""
     pod = layout.pod
     low = pod.height_m / 2.0 + pad_thickness_m
     if layout.propeller.is_pusher:
-        if not pod.is_round:
-            return section_bar(pod.full_section.inset(-pad_thickness_m), x0, x1)
-        return bd.Solid.make_cylinder(low, x1 - x0, bd.Plane(origin=(x0, 0.0, 0.0), z_dir=(1.0, 0.0, 0.0)))
+        return section_bar(pod.full_section.inset(-pad_thickness_m), x0, x1)
     half = pad_width_m(pod) / 2.0
     return _box((x0, -half, -low), (x1, half, 0.0))
 
@@ -565,21 +563,6 @@ def _trimmed_span(x0: float, x1: float, windows: Sequence[BellyWindow], half_wid
     return start, end
 
 
-def belly_pad_span_m(layout: AircraftLayout, bay_m: tuple[float, float],
-                     windows: Sequence[BellyWindow] = ()) -> tuple[float, float]:
-    """The pad's x range: the nose bay's aft end to the wing root's trailing edge, stopped short of a full-width
-    belly window over either end (module docstring)."""
-    x0, x1 = bay_m[1], layout.wing.x_le_root_m + layout.wing.root_chord_m
-    if x1 <= x0 + FIT_EPS_M:
-        raise KitUnavailable(f"EPP belly pad: the nose bay (to x = {x0:.3f} m) reaches past the wing root's "
-                             f"trailing edge (x = {x1:.3f} m)")
-    x0, x1 = _trimmed_span(x0, x1, windows, pad_width_m(layout.pod) / 2.0)
-    if x1 <= x0 + FIT_EPS_M:
-        raise KitUnavailable(f"EPP belly pad: the belly windows leave no pad between the nose bay and the wing root's "
-                             f"trailing edge (x = {layout.wing.x_le_root_m + layout.wing.root_chord_m:.3f} m)")
-    return x0, x1
-
-
 def _pad_pieces(pad: bd.Solid, views: Sequence[bd.Solid]) -> bd.Solid | bd.Compound:
     """The pad less the views cut through it: one solid, or a compound of the pieces a full-width window leaves fore
     and aft of it (slivers below PIECE_EPS_M3 dropped)."""
@@ -610,15 +593,6 @@ def _flat_slab(pod: PodShape, x0: float, x1: float, thickness_m: float) -> bd.So
     return _one_solid(slab.intersect(belly), BELLY_LABEL)
 
 
-def _round_slab(pod: PodShape, x0: float, x1: float, thickness_m: float) -> bd.Solid:
-    """The pad under a round belly: the pod's skin thickened, cut to the pad's width."""
-    skin = [(x, pod.section_at(x).half_height_m) for x in pod.stations(x0, x1)]
-    ring = revolved([*skin, *((x, r + thickness_m) for x, r in reversed(skin))])
-    half, low = pad_width_m(pod) / 2.0, pod.height_m / 2.0 + thickness_m
-    keep = _box((x0 - CUT_MARGIN_M, -half, -low - CUT_MARGIN_M), (x1 + CUT_MARGIN_M, half, 0.0))
-    return _one_solid(ring.intersect(keep), BELLY_LABEL)
-
-
 RUNNER_LABELS: Final[dict[int, str]] = {1: "FB-RUN-R", -1: "FB-RUN-L"}
 
 
@@ -641,14 +615,6 @@ def _flat_belly(layout: AircraftLayout, site: _BlockSite, pad_thickness_m: float
                                                (x1, max(side * y0, side * y1), z1)), density_kg_m3)
                for side, label in RUNNER_LABELS.items()]
     return _block(BELLY_LABEL, "belly_pad", strip, density_kg_m3), *runners
-
-
-def _belly_pad(layout: AircraftLayout, site: _BlockSite, pad_thickness_m: float, density_kg_m3: float) -> FoamPart:
-    x0, x1 = belly_pad_span_m(layout, site.bay_m, site.windows)
-    pad = _round_slab(layout.pod, x0, x1, pad_thickness_m)
-    cutters = [s for s in site.obstacles if _boxes_overlap(pad, s)]
-    pad = _one_solid(pad.cut(*cutters), BELLY_LABEL) if cutters else pad
-    return _block(BELLY_LABEL, "belly_pad", _pad_pieces(pad, [view for _, view in site.views]), density_kg_m3)
 
 
 def _is_view(c: PlacedComponent) -> bool:
@@ -675,15 +641,14 @@ def _obstacles(components: Sequence[PlacedComponent], parts: Sequence[KitPart], 
 def foam_blocks(layout: AircraftLayout, components: Sequence[PlacedComponent], parts: Sequence[KitPart],
                 tubes: Sequence[TubePart], density_kg_m3: float, settings: FabricationSettings,
                 pad_thickness_m: float, nose_failure: NoseFailure,
-                runners_x_m: Optional[tuple[float, float]] = None) -> tuple[FoamPart, ...]:
-    """The nose block and the belly pad (module docstring), fitted to the nose bay and cut clear of the components,
-    the belly windows' view columns and the kit's parts and tubes: the pad at `pad_thickness_m`, the nose block the
-    shortest whose `nose_failure` check holds. `runners_x_m`: where a flat pod's runners stand; None on a round pod."""
+                runners_x_m: tuple[float, float]) -> tuple[FoamPart, ...]:
+    """The nose block and the belly's strip and runners (module docstring), fitted to the nose bay and cut clear of the
+    components, the belly windows' view columns and the kit's parts and tubes: the runners at `pad_thickness_m`, the
+    nose block the shortest whose `nose_failure` check holds. `runners_x_m`: where the (flat) pod's runners stand; a
+    round pod gets no kit (Task 16), so its belly pad went with it."""
     windows = belly_windows(components)
     site = _BlockSite(nose_bay_m(components, layout), windows, _obstacles(components, parts, tubes, settings),
                       _views(components, windows), pod_solid(layout.pod))
     reach = nose_reach_m(layout.pod, pad_thickness_m, settings.epp_belly_pad_thickness_m)
     nose = _sized_nose_block(layout, components, site, reach, density_kg_m3, nose_failure, settings)
-    if runners_x_m is None:
-        return nose, _belly_pad(layout, site, pad_thickness_m, density_kg_m3)
     return nose, *_flat_belly(layout, site, pad_thickness_m, density_kg_m3, runners_x_m)

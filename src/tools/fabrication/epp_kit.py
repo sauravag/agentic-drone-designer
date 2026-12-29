@@ -259,7 +259,7 @@ def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[Airfo
     panels = foam_panels(layout, *airfoils, spar, tail_members, parts, tubes, foam.panel_density_kg_m3, settings)
     hanging = foam_checks.hanging_behind(layout, parts, tubes, components, settings)
     thickness = foam_checks.pad_thickness_m(sizing, layout, components, settings, hanging)
-    runners = None if layout.pod.is_round else runners_x_m(sizing, layout, settings)
+    runners = runners_x_m(sizing, layout, settings)
     blocks = foam_blocks(layout, components, parts, tubes, foam.block_density_kg_m3, settings, thickness,
                          foam_checks.nose_failure(sizing, settings), runners)
     parts_out = (*panels, *blocks)

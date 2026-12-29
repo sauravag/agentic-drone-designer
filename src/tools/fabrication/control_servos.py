@@ -157,9 +157,6 @@ def _note(kit: Kit, layout: AircraftLayout, outputs: Mapping[str, int], has_plat
 def with_servos(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` with its servos on the shopping list, the report on them and their note; any other kit as it
     is."""
-    if layout.pod.is_round:
-        words = thin_rib_words(_thin_ribs(kit)).strip()
-        return kit if not words else dataclasses.replace(kit, notes=(*kit.notes, words))
     names = tuple(servo_stations(layout))
     outputs = output_numbers(layout, (*names, *([SERVO_NAME] if layout.pod.has_blunt_nose else [])),
                              bool(layout.rotor_positions), has_wheels(sizing.launch_method))

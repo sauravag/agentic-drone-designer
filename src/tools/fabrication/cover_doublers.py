@@ -69,9 +69,8 @@ def _spans(frame: Frame) -> list[tuple[Span, Span]]:
 
 
 def crutch_notches(frame: Frame) -> list[bd.Face]:
-    """The notches in the crutch's edges (aircraft x, y) for the sheets; none on a round pod, or
-    where no former stands behind the wing box's first (a crutch drawn without its wing box)."""
-    if frame.layout.pod.is_round or not _behind(frame):
+    """The notches in the crutch's edges (aircraft x, y) for the sheets; none where no former stands behind the wing box's first (a crutch drawn without its wing box)."""
+    if not _behind(frame):
         return []
     gap, edge = frame.settings.fit_clearance_m, inner_face_m(frame.layout.pod, frame.settings)
     inner = edge - frame.settings.sheet_for(SHEET_FAMILY).thickness_m - gap

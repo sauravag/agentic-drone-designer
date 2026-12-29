@@ -245,12 +245,11 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
         first = nose_former_m(layout, settings, components) - FORMER_PITCH_M
     if layout.tail_boom is not None:
         last = min(last, layout.tail_boom.x_start_m - t)  # a former slab never reaches the boom root
-        if not layout.pod.is_round:  # the boom's mount takes the last one's place
-            last = min(last, layout.tail_boom.x_start_m - STATION_MERGE_M)
+        last = min(last, layout.tail_boom.x_start_m - STATION_MERGE_M)  # the boom's mount takes the last one's place
     count = math.floor((last - first) / FORMER_PITCH_M + STATION_EPS) + 1
     firewall = firewall_station(layout, settings, components)
     fore, aft, pin = mount_stations(layout, spar)
-    front = fore if layout.pod.is_round else fore - (box.former_sheets - 1) * t
+    front = fore - (box.former_sheets - 1) * t
     _check_layout_order(layout, firewall, front, pin + t)
     _check_no_collision((firewall, front, aft, pin))
 
@@ -263,41 +262,14 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
 
     regular = (first + k * FORMER_PITCH_M for k in range(1, count))
     stations = sorted((*(x for x in regular if is_kept(x)), fore, aft, pin))
-    if not layout.pod.is_round:
-        taken = (firewall, front, *stations)
+    taken = (firewall, front, *stations)
 
-        def is_free(x: float) -> bool:
-            is_apart = all(abs(x - m) >= STATION_MERGE_M for m in taken)
-            in_the_way = fore < x < aft or x < bolt_hi and x + t > bolt_lo
-            return is_apart and layout.pod.constant_section_m[0] <= x < last and not in_the_way
-        stations = sorted((*stations, *under_trays(components, stations, is_free, t)))
+    def is_free(x: float) -> bool:
+        is_apart = all(abs(x - m) >= STATION_MERGE_M for m in taken)
+        in_the_way = fore < x < aft or x < bolt_hi and x + t > bolt_lo
+        return is_apart and layout.pod.constant_section_m[0] <= x < last and not in_the_way
+    stations = sorted((*stations, *under_trays(components, stations, is_free, t)))
     return (firewall, *stations)
-
-
-def _boom_mount_stations(layout: AircraftLayout, settings: FabricationSettings) -> tuple[float, ...]:
-    """A round pod's: BM-1 at the boom root + t, BM-2 at the aft-most station whose aft face keeps a MIN_WEB_M rim round
-    the stock boom tube hole (the tail cone narrows aft)."""
-    boom = layout.tail_boom
-    if boom is None or not layout.pod.is_round:
-        return ()
-    t, cover = settings.sheet_for("bulkhead").thickness_m, settings.fuselage_cover_thickness_m
-    hole = tail_boom_tube(boom, settings).od_m + settings.fit_clearance_m
-
-    def has_rim(x: float) -> bool:
-        inner = layout.pod.section_at(x + t).inset(cover)
-        return min(inner.half_width_m, inner.half_height_m) - hole / 2.0 - abs(boom.z_m) - abs(boom.y_m) >= MIN_WEB_M
-
-    first = boom.x_start_m + t
-    lower: PodSide = "height" if layout.pod.height_m <= layout.pod.width_m else "width"  # which side sets the rim
-    if not has_rim(first):
-        raise KitUnavailable(f"BM-1: the tail cone is too thin for the {hole * 1e3:.0f} mm boom hole", grows=lower)
-    lo, hi = first, layout.fuselage_length_m - t
-    for _ in range(BISECTION_ITERATIONS):
-        lo, hi = ((lo + hi) / 2.0, hi) if has_rim((lo + hi) / 2.0) else (lo, (lo + hi) / 2.0)
-    if lo - first < BOOM_MOUNT_MIN_SPACING_M:
-        raise KitUnavailable(f"BM-1 and BM-2 would be only {(lo - first) * 1e3:.0f} mm apart "
-                             f"(need {BOOM_MOUNT_MIN_SPACING_M * 1e3:.0f} mm)", grows=lower)
-    return first, lo
 
 
 # ------------------------------------------------------------------------------- wing-box plates ---
@@ -523,19 +495,9 @@ def _boom_mount_parts(frame: Frame) -> list[KitPart]:
     boom = frame.layout.tail_boom
     if boom is None:
         return []
-    if not frame.layout.pod.is_round:
-        parts = boom_mount_parts(frame)
-        for part in (p for p in parts if not p.label.startswith(STRIP_PREFIX)):
-            _assert_clear(frame, part.label, part.location.position.X, part.outline, grows="length")
-        return parts
-    hole = Hole(boom.y_m, boom.z_m, tail_boom_tube(boom, frame.settings).od_m + frame.settings.fit_clearance_m)
-    parts = []
-    for k, x in enumerate(frame.boom_mounts, start=1):
-        label = f"BM-{k}"
-        # the tail cone narrows aft: the aft face bounds the plate
-        plate = section_face(frame.inner_section(x + frame.bulkhead_t_m))
-        _assert_clear(frame, label, x, plate)
-        parts.append(KitPart(label, "bulkhead", drill(plate, (hole,), label), station_location(x)))
+    parts = boom_mount_parts(frame)
+    for part in (p for p in parts if not p.label.startswith(STRIP_PREFIX)):
+        _assert_clear(frame, part.label, part.location.position.X, part.outline, grows="length")
     return parts
 
 
@@ -557,7 +519,7 @@ def fuselage_parts(
     frame = Frame(
         layout=layout, settings=settings, components=tuple(components),
         stations=former_stations(layout, spar, settings, components, box),
-        boom_mounts=_boom_mount_stations(layout, settings), mount=wing_box_mount(layout, spar, settings, box),
+        mount=wing_box_mount(layout, spar, settings, box),
         crutch_t_m=settings.sheet_for("crutch").thickness_m, former_t_m=settings.sheet_for("former").thickness_m,
         bulkhead_t_m=settings.sheet_for("bulkhead").thickness_m,
         boom_crutch_end_m=None if boom_at is None else boom_at.crutch_end_m,

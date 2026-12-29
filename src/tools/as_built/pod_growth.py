@@ -4,8 +4,8 @@ The kit pod search (`kit_pod.kit_pod`) widens the pod until the centreline overw
 wing-box plates (R24), as it always has. This makes that growth visible: the growth is the built pod less the pod the
 same search gives with the overwrap's fit unchecked (`kit_pod.overwrap_free_pod`), never below sizing's own pod
 (what sizing gave is not the overwrap's growth); both pods are the default-station kit's (`kit_gate`). Its cost is
-- pod mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.54 kg/m2, derived by
-  scripts/derive_kit_pod_density.py) over the wetted area the growth adds (of round pods pi POD_WETTED_FACTOR D(D L)),
+- pod mass: the kit pod model's areal density (`kit_structure.KIT_POD_AREAL_DENSITY_KG_M2`, 1.54 kg/m2, frozen
+  2026-12-29 with the round kit) over the wetted area the growth adds (of round pods pi POD_WETTED_FACTOR D(D L)),
   each pod at its own required length (review I-1);
 - drag: sizing's own fuselage term (`aero_model.fuselage_drag_ratio`, times MISC_DRAG_FACTOR) at the built pod less at
   the pod without the overwrap, at the cruise speed and the service ceiling sizing uses.
@@ -139,8 +139,7 @@ def overwrap_growth_text(growth: OverwrapPodGrowth, cd0: float) -> str:
     return (f"{growth.pod_without_m * MM_PER_M:.1f} → {growth.pod_m * MM_PER_M:.1f} mm "
             f"(+{growth.growth_m * MM_PER_M:.1f} mm) in the kit pod search at the default wing station, so the "
             f"centreline overwrap fits between the wing-box plates; cost about +{growth.mass_kg * G_PER_KG:.0f} g "
-            f"of pod (at the kit pod's {KIT_POD_AREAL_DENSITY_KG_M2:.2f} kg/m² areal density, "
-            f"scripts/derive_kit_pod_density.py) "
+            f"of pod (at the kit pod's {KIT_POD_AREAL_DENSITY_KG_M2:.2f} kg/m² areal density, frozen 2026-12-29) "
             f"and CD0 +{growth.cd0_delta:.5f} (+{PERCENT * growth.cd0_delta / cd0:.1f} %)")
 
 

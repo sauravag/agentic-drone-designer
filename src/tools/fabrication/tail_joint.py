@@ -153,9 +153,9 @@ def _stations(surface: PlacedTailSurface, airfoil: AirfoilShape, tube: TubeStock
 
 def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, spars: TailSpars,
           settings: FabricationSettings) -> tuple[PanelSeat, ...]:
-    """Each panel's; none on a round pod or without a boom."""
+    """Each panel's; none without a boom."""
     boom = layout.tail_boom
-    if layout.pod.is_round or boom is None:
+    if boom is None:
         return ()
     panels = [(surface, side, name) for surface in layout.tail_surfaces for side, name in tail_panels(surface)]
     lines = [_spar_line(surface, airfoil) for surface, _, _ in panels]

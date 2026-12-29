@@ -22,7 +22,6 @@ from src.tools.aero_cad.layout import place_tail_surfaces, wing_planform, wing_r
 from src.tools.aero_cad.stability import pod_cm_alpha_per_rad
 from src.tools.sizing.layouts import DEFAULT_WING_STATION, WING_TAPER_RATIO, trapezoid_root_chord_m
 from src.tools.sizing.built_mass import BuiltMass
-from src.tools.sizing.kit_structure import KitStructure, kit_pod
 from src.tools.sizing.mass_model import Geometry
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import WingJoint
@@ -45,15 +44,10 @@ LATTICE_BIAS_BASIS: Final[str] = (
     "(reviews of Task 13r)")
 
 
-def drag_pod(geom: Geometry, built: Optional[BuiltMass], kit: Optional[KitStructure] = None) -> PodShape:
+def drag_pod(geom: Geometry, built: Optional[BuiltMass]) -> PodShape:
     """The pod the fuselage drag sees: the built pod when there is one (kit-fix 5.2: mass and drag only; `geom.pod`
-    stays the sized one, so the gear does not move), else the kit-structure model's pod (the sized pod at the kit's
-    floor width) when sized on it."""
-    if built is not None:
-        return built.pod
-    if kit is not None:
-        return kit_pod(geom.pod, kit)
-    return geom.pod
+    stays the sized one, so the gear does not move), else the sized pod."""
+    return geom.pod if built is None else built.pod
 
 
 def balance_station(built: Optional[BuiltMass]) -> float:

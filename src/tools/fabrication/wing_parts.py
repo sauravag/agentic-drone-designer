@@ -289,10 +289,7 @@ def clear_servo_y(stations: Sequence[float], wing: SurfacePlanform, settings: Fa
 
 
 def _servo_y(stations: Sequence[float], layout: AircraftLayout, settings: FabricationSettings) -> float:
-    """Where the aileron servo sits. A round pod's kits keep it in the middle even with a rib through its plate, as they
-    were cut (they are retired with the round pod)."""
-    if layout.pod.is_round:
-        return _servo_bay_y(stations, layout.wing)
+    """Where the aileron servo sits: clear of the ribs (`clear_servo_y`)."""
     return clear_servo_y(stations, layout.wing, settings)
 
 

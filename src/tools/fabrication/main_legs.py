@@ -131,7 +131,7 @@ def with_main_legs(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, compo
                    settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` on a runway aircraft with its main legs on the shopping list, the report on them and their
     note; any other kit as it is."""
-    if layout.pod.is_round or sizing.launch_method != "runway":
+    if sizing.launch_method != "runway":
         return kit
     whole = _whole(kit, components, settings)
     x_cg, z_cg = whole.cg_m[0], whole.cg_m[2]

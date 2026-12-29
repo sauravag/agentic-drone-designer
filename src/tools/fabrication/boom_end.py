@@ -375,7 +375,7 @@ def fault(found: Sequence[TabCheck], loose: Sequence[str] = ()) -> Optional[str]
 def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
               settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` with the report on its tail boom's mounts and their note; any other kit as it is."""
-    if layout.pod.is_round or layout.tail_boom is None:
+    if layout.tail_boom is None:
         return kit
     at, loose = hold_of(kit, layout, settings)
     if at is None:

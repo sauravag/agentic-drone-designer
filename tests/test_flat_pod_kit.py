@@ -74,7 +74,7 @@ def _frame(layout: AircraftLayout, stations: Sequence[float], components: Sequen
     hole = fuselage_parts.Hole(behind, 0.0, 0.01)
     mount = fuselage_parts.Mount(behind, behind + 0.1, (behind, behind + 0.1), (0.01, 0.02), (0.01, 0.02), 0.01, 0.013,
                                  fuselage_parts.PlateHoles(hole, hole, hole))
-    return Frame(layout=layout, settings=S, components=tuple(components), stations=tuple(stations), boom_mounts=(),
+    return Frame(layout=layout, settings=S, components=tuple(components), stations=tuple(stations),
                  mount=mount, crutch_t_m=CRUTCH_T_M, former_t_m=FORMER_T_M, bulkhead_t_m=0.003)
 
 

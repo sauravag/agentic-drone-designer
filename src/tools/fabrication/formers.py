@@ -125,7 +125,6 @@ class Frame:
     settings: FabricationSettings
     components: tuple[PlacedComponent, ...]
     stations: tuple[float, ...]  # firewall first, then the half-formers
-    boom_mounts: tuple[float, ...]  # BM-1, BM-2 stations of a round pod (empty without a tail boom)
     mount: Mount
     crutch_t_m: float
     former_t_m: float
@@ -269,7 +268,7 @@ def _former_opening(frame: Frame, c: PlacedComponent, sign: int) -> bd.Face:
     """A component's opening in a half-former. Under a part in a flat pod it ends right below the part's tray, which
     stands on the lower former and is glued to it (`slider_mounts`)."""
     opening = yz_opening(c)
-    if frame.layout.pod.is_round or sign == UP or not c.is_internal:
+    if sign == UP or not c.is_internal:
         return opening
     box, tray_m = opening.bounding_box(), frame.settings.sheet_for("plate").thickness_m
     foot = c.center_m[2] - 0.5 * c.size_m[2] - tray_m
@@ -341,7 +340,7 @@ def _check_slivers(section: PodSection, rim: bd.Face, cuts: Sequence[Cut], label
 def _in_a_flat_wing_box(frame: Frame, x_m: float) -> bool:
     """The former at `x_m` stands where a flat pod's side plates take the upper side stringers' place."""
     m = frame.mount
-    return not frame.layout.pod.is_round and m.x_min_m - FIT_EPS_M <= x_m < m.x_max_m
+    return m.x_min_m - FIT_EPS_M <= x_m < m.x_max_m
 
 
 def _half_former(frame: Frame, index: int, x_m: float, sign: int, sheet: int = 1) -> list[KitPart]:

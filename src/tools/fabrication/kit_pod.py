@@ -1,17 +1,7 @@
 """Kit-aware pod sizing (R23; SI, aircraft frame: x aft, y right, z up): `kit_pod`, the smallest pod whose kit builds.
 
-**Round pods.** A laser-cut kit cuts every component an opening of its box + half the component gap in each former and
-plate it crosses, and keeps a MIN_WEB_M web (plus room for the stringer notches) inside the former rim. The battery and
-avionics tray therefore sit as low as their former openings allow (`seat_low`). The wing-box plates and socket
-tubes fill the upper pod at the wing; for Group 1-2 designs (the ones that get a kit) the pod is widened until the
-seated battery passes beneath them with STRUCTURE_CLEARANCE_M to spare, so it can sit at the CG under the wing.
-Every slider also leaves crutch side rails of at least crutch_rail_min_m beside its crutch opening (R28,
-`crutch_rails_fit`), and the wing box's floor includes the centreline overwrap at its wrapped OD (R24) and the
-socket bosses when the plate loads need them (R32).
-Group 3+ designs keep the COTS-fit diameter. One diameter flows through the whole pipeline (OpenVSP included).
-The COTS-fit diameter (`components.required_fuselage_diameter_m`) includes an internal payload, so the search starts
-from a pod that already houses it: growth for the payload is not capped by MAX_POD_GROWTH, which bounds only the kit's
-widening beyond that start (Decision 4).
+**Round pods** get no kit (Task 16, the user's decision of 2026-12-29), so they get no search: `kit_pod` gives the
+pod their parts need (`components.required_fuselage_diameter_m`, an internal payload included), as a Group 3 design's.
 
 **Flat-sided pods.** The search starts from the pod the contents need (`pod_contents.pod_for`), the pack and the bay
 arranged as sizing chose them. Four checks look at it, the cheap ones first: the sliders' openings; the wing's joint and
@@ -26,7 +16,6 @@ and one that has nothing to do with the pod's size (a motor the nose cannot hold
 found then carries the reason (`KitPod.refusal`), and the closure books no kit.
 """
 
-import functools
 import math
 import logging
 import re
@@ -41,21 +30,17 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import (
     DEFAULT_WING_STATION,
     WING_STATION_SCAN,
-    AircraftLayout,
     layout_from_sizing,
 )
 from src.tools.fabrication.build_kit import kit_eligible, stiffened_spar_plan
-from src.tools.fabrication import search_ahead
-from src.tools.parallel import active_workers
 from src.tools.fabrication.flat_wing_box import choose_box
 from src.tools.fabrication.fuselage_parts import wing_box_floor_m
-from src.tools.fabrication.kit_gate import (PodRefusal, default_station_layout, kit_refusal, pod_refusal, refusal_of,
+from src.tools.fabrication.kit_gate import (PodRefusal, default_station_layout, pod_refusal, refusal_of,
                                             settled_on)
 from src.tools.fabrication.kit_structure import STRUCTURE_CLEARANCE_M
 from src.tools.fabrication.slider_fit import (  # noqa: F401  (re-exported: callers import these from here)
     crutch_rails_fit, fits_kit, fits_kit_formers, seat_low, side_too_small)
-from src.tools.fabrication.spar_choice import kit_spar_plan, wing_spar_choice
-from src.tools.fabrication.tubes import FIT_EPS_M, OTHER_ROOTS_REFUSED, KitUnavailable, SparPlan, plate_loads
+from src.tools.fabrication.tubes import FIT_EPS_M, OTHER_ROOTS_REFUSED, KitUnavailable, plate_loads
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.pod_contents import pod_for
 from src.tools.sizing.pod_record import on_contents_pod, sized_pod
@@ -97,113 +82,14 @@ def round_pod_for(sizing: SizingOutput, bom: SelectedBOM, diameter_m: float) -> 
     return PodShape.round_pod(diameter_m, components.required_fuselage_length_m(sizing, bom, diameter_m))
 
 
-def _floor_spar(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
-                fit_overwrap: bool = True) -> SparPlan:
-    """The spar a wing-box floor is taken from: the one the kit builds (`wing_spar_choice`, K-36; its strict root
-    whenever one passes, ruling L-6), pin leniently placed. A legacy design with no cruise speed has no stiffness
-    checks to choose by (the kit refuses it anyway), so it keeps the strength plan the pod search used before (M2)."""
-    airfoil = load_airfoil(layout.airfoil)
-    if sizing.v_cruise_ms is None:
-        return kit_spar_plan(sizing, layout, airfoil, settings, strict_pin=False)
-    return wing_spar_choice(sizing, layout, airfoil, settings, strict_pin=False, fit_overwrap=fit_overwrap)
-
-
-def _wing_box_floor_m(sizing: SizingOutput, pod: PodShape, settings: FabricationSettings,
-                      fit_overwrap: bool = True) -> Optional[float]:
-    """Lowest wing-box floor over every wing station the balance search may pick (stations where no wing box can be
-    built at all are skipped: no kit there anyway, nor where a boom-end pusher's boom would end ahead of its root on
-    this pod, a station balancing books infeasible); None when there is none. Each station's spar is
-    `_floor_spar`'s."""
-    floors: list[float] = []
-    for station in SIZING_STATIONS:
-        try:
-            layout = layout_from_sizing(sizing, station, pod)
-            spar = _floor_spar(sizing, layout, settings, fit_overwrap)
-            floors.append(wing_box_floor_m(layout, spar, settings, plate_loads(sizing, settings),
-                                           fit_overwrap=fit_overwrap))
-        except (KitUnavailable, PusherBoomClearanceError):
-            continue
-    return min(floors) if floors else None
-
-
 def pod_fits_kit(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: FabricationSettings, *,
                  fit_overwrap: bool = True) -> bool:
-    """Every seated slider opens in the formers of the constant section with crutch rails to spare, and the seated
-    battery passes under the wing box (its overwrap included) with STRUCTURE_CLEARANCE_M, at the worst wing station
-    the balance search may choose (`fit_overwrap` False: the overwrap's fit between the plates unchecked). A pod on
-    which a boom-end pusher's boom would end ahead of its root even at DEFAULT_WING_STATION does not fit (a station
-    balancing books infeasible). On a flat pod: every check of its search but the whole kit."""
-    if not pod.is_round:
-        return _first_refusal(_FlatDesign(sizing, bom, settings, fit_overwrap), pod, _CHECKS[:-1]) is None
-    try:
-        layout = layout_from_sizing(sizing, DEFAULT_WING_STATION, pod)
-    except PusherBoomClearanceError:
+    """Every check of a flat pod's kit pod search but the whole kit: the sliders open in the formers, the joint settles
+    and the bay passes under the wing box (`fit_overwrap` False: the overwrap's fit between the plates unchecked). A
+    round pod gets no kit (Task 16), so none fits."""
+    if pod.is_round:
         return False
-    seated = [seat_low(s, pod, settings) for s in components.sliders(sizing, bom)]
-    middle = 0.5 * layout.fuselage_length_m
-    if not all(fits_kit(s.at_x(middle), layout, settings) for s in seated):
-        return False
-    floor = _wing_box_floor_m(sizing, pod, settings, fit_overwrap)
-    battery = seated[0]
-    return floor is not None and battery.center_m[2] + battery.size_m[2] / 2.0 + STRUCTURE_CLEARANCE_M <= floor
-
-
-def _fits_at(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings, fit_overwrap: bool,
-             diameter_m: float) -> bool:
-    """`pod_fits_kit` on the round pod of `diameter_m`."""
-    return pod_fits_kit(sizing, bom, round_pod_for(sizing, bom, diameter_m), settings, fit_overwrap=fit_overwrap)
-
-
-@functools.lru_cache(maxsize=8)
-def _design_of(sizing_json: str, bom_json: str, settings_json: str) -> tuple[SizingOutput, SelectedBOM,
-                                                                            FabricationSettings]:
-    """The design a worker checks pods for, parsed once per worker (the models hold mapping proxies, which do not
-    pickle; their JSON does, exactly, as `closure._fresh` relies on)."""
-    return (SizingOutput.model_validate_json(sizing_json), SelectedBOM.model_validate_json(bom_json),
-            FabricationSettings.model_validate_json(settings_json))
-
-
-def _fits_at_json(sizing_json: str, bom_json: str, settings_json: str, fit_overwrap: bool, diameter_m: float) -> bool:
-    """`_fits_at` from the design's JSON (module level: a worker process runs it, `search_ahead`)."""
-    return _fits_at(*_design_of(sizing_json, bom_json, settings_json), fit_overwrap, diameter_m)
-
-
-def _fits(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
-          fit_overwrap: bool) -> Callable[[float], bool]:
-    """The pod check `search_ahead` looks ahead with: from the JSON in workers, on the models here (one worker)."""
-    if active_workers() < 2:
-        return functools.partial(_fits_at, sizing, bom, settings, fit_overwrap)
-    return functools.partial(_fits_at_json, sizing.model_dump_json(), bom.model_dump_json(),
-                             settings.model_dump_json(), fit_overwrap)
-
-
-def _first_feasible(sizing: SizingOutput, bom: SelectedBOM, start_m: float, settings: FabricationSettings,
-                    fit_overwrap: bool = True) -> Optional[tuple[float, float]]:
-    """(last infeasible, first feasible) diameter stepping up from `start_m`, or None up to MAX_POD_GROWTH; the steps
-    looked ahead in a closure's workers (`search_ahead.first_passing`, the same answer)."""
-    steps: list[float] = []
-    d = start_m * (1.0 + POD_GROWTH_STEP)
-    while d <= start_m * MAX_POD_GROWTH:
-        steps.append(d)
-        d = d * (1.0 + POD_GROWTH_STEP)
-    found = search_ahead.first_passing(_fits(sizing, bom, settings, fit_overwrap), steps)
-    if found is None:
-        return None
-    return (start_m if found == 0 else steps[found - 1]), steps[found]
-
-
-def _slider_fit_diameter_m(sizing: SizingOutput, bom: SelectedBOM, base: float, start: float,
-                           settings: FabricationSettings, fit_overwrap: bool = True) -> float:
-    """The smallest pod whose seated sliders open in the formers and whose battery passes under the wing box
-    (`pod_fits_kit`); `base` when `start` already does or no pod up to MAX_POD_GROWTH does. The bisection is looked
-    ahead in a closure's workers (`search_ahead.bisect`: the same path, so the same pod)."""
-    if _fits_at(sizing, bom, settings, fit_overwrap, start):
-        return base
-    bracket = _first_feasible(sizing, bom, start, settings, fit_overwrap)
-    if bracket is None:
-        logger.warning("no pod up to %.0f %% wider seats the battery under the wing box", 100 * (MAX_POD_GROWTH - 1))
-        return base
-    return search_ahead.bisect(_fits(sizing, bom, settings, fit_overwrap), *bracket, POD_DIAMETER_TOLERANCE_M)
+    return _first_refusal(_FlatDesign(sizing, bom, settings, fit_overwrap), pod, _CHECKS[:-1]) is None
 
 
 def _bisect(passes: Callable[[float], bool], lo: float, hi: float,
@@ -230,73 +116,10 @@ def refusal_kind(refusal: str) -> str:
     return NUMBER_PATTERN.sub("#", lead)
 
 
-class _NoPodCures(Exception):
-    """A refusal no pod cures (`PodRefusal.grows` None), met in the round pod's search."""
-
-
-def _kit_gate_diameter_m(sizing: SizingOutput, bom: SelectedBOM, start_m: float, cap_m: float,
-                         settings: FabricationSettings, fit_overwrap: bool = True) -> float:
-    """The smallest pod from `start_m` (stepping by POD_GROWTH_STEP up to `cap_m`, then the cap itself when the last
-    step falls short of it (ruling K-52), then bisecting) at which the kit builds around the fixed parts
-    (`kit_gate.kit_refusal`). When none does, the smallest stepped pod already refused by the check that still
-    refuses at the last step: pod growth cured the rest, so the kit's refusal is the honest, pod-independent one
-    (logged); `start_m` when that check refuses from the start (e.g. a wing-pin overload)."""
-    def refusal_at(m: float) -> Optional[str]:
-        refused = pod_refusal(sizing, bom, round_pod_for(sizing, bom, m), settings, fit_overwrap=fit_overwrap)
-        if refused is not None and refused.grows is None:
-            raise _NoPodCures(refused.text)
-        return None if refused is None else refused.text
-
-    def builds(m: float) -> bool:
-        return refusal_at(m) is None
-
-    trail: list[tuple[float, str]] = []
-    previous, d = start_m, start_m
-    try:
-        refusal_at(start_m)
-    except _NoPodCures as exc:  # a fault of a part the pod does not change: the kit says it, the pod stays
-        logger.warning("the kit is refused by what no pod cures: %s", exc)
-        return start_m
-    while d <= cap_m:
-        refusal: Optional[str] = refusal_at(d)
-        if refusal is None:
-            return d if d == start_m else _bisect(builds, previous, d)
-        trail.append((d, refusal))
-        previous, d = d, d * (1.0 + POD_GROWTH_STEP)
-    if trail and trail[-1][0] < cap_m - POD_DIAMETER_TOLERANCE_M and builds(cap_m):
-        return _bisect(builds, trail[-1][0], cap_m)  # K-52: the cap pod, between the last step and the next
-    last = refusal_kind(trail[-1][1])
-    first = next((m for m, r in trail if all(refusal_kind(rr) == last for mm, rr in trail if mm >= m)), start_m)
-    logger.warning("no pod up to %.3f m builds the kit; from %.3f m it is refused only by: %s", cap_m, first,
-                   trail[-1][1])
-    return first
-
-
 def pod_search_start_m(sizing: SizingOutput, bom: SelectedBOM, anchor_m: Optional[float] = None) -> float:
     """Where the kit pod search starts: max(COTS-fit base, `anchor_m` or sizing's diameter); its cap is this x
     MAX_POD_GROWTH (the effective cap: a later pass's base above the anchor moves it)."""
     return max(components.required_fuselage_diameter_m(sizing, bom), anchor_m or sizing.fuselage_diameter_m)
-
-
-def _round_diameter_m(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
-                      anchor_m: Optional[float], fit_overwrap: bool) -> float:
-    """Pod diameter floor: the COTS-fit diameter, widened for Group 1-2 designs to the smallest pod whose seated
-    battery passes under the wing box (module docstring), then on to the smallest pod at which the kit itself builds
-    around the fixed parts (every check the kit build runs: spar insertion, plate webs, payload crutch rails,
-    overwrap..., ruling T4-1), within the same MAX_POD_GROWTH cap over the COTS-fit/sized pod. Unchanged for
-    Group 3+; when no pod within the cap builds the kit, the smallest pod refused only by the check that still refuses
-    at the cap (the slider-fit pod when that check refuses from the start), and the kit refuses with that reason.
-    `anchor_m` (the kit/mass closure's first-pass pod, kit-fix 5.2) replaces sizing's diameter in the start, so the
-    MAX_POD_GROWTH cap cannot ratchet up across the closure's passes. `fit_overwrap` False runs the same search with
-    the overwrap's fit between the wing-box plates unchecked (`overwrap_free_pod`)."""
-    base = components.required_fuselage_diameter_m(sizing, bom)
-    if not kit_eligible(sizing):
-        return base
-    start = pod_search_start_m(sizing, bom, anchor_m)
-    fitted: float = _slider_fit_diameter_m(sizing, bom, base, start, settings, fit_overwrap=fit_overwrap)
-    floor: float = max(fitted, start)
-    gated: float = _kit_gate_diameter_m(sizing, bom, floor, start * MAX_POD_GROWTH, settings, fit_overwrap=fit_overwrap)
-    return fitted if gated <= floor else gated
 
 
 # ------------------------------------------------------------------------------------------------ flat pods ---
@@ -488,7 +311,8 @@ def kit_pod(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSetting
     (`overwrap_free_pod`)."""
     if not sized_pod(sizing).is_round:
         return _flat_kit_pod(_FlatDesign(sizing, bom, settings, fit_overwrap), anchor_m, _CHECKS)
-    return KitPod(round_pod_for(sizing, bom, _round_diameter_m(sizing, bom, settings, anchor_m, fit_overwrap)))
+    # Task 16: no kit on a round pod, so no search: the pod its parts need, as a Group 3 design's always was
+    return KitPod(round_pod_for(sizing, bom, components.required_fuselage_diameter_m(sizing, bom)))
 
 
 def pod_before_kit(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
@@ -505,19 +329,11 @@ def overwrap_free_pod(sizing: SizingOutput, bom: SelectedBOM, settings: Fabricat
     growth from the search's start, or a pod a tolerance narrower still refused with the fit unchecked (another
     check binds there), so a design the overwrap does not widen runs no second search. In a flat pod the wrap sets
     the width alone."""
-    if not built.is_round:
+    if not built.is_round:  # a round pod has no kit (Task 16), so the overwrap widens nothing
         sizing = on_contents_pod(sizing)
         if built.width_m <= _FlatDesign(sizing, bom, settings, False).pod_at().width_m + POD_DIAMETER_TOLERANCE_M:
             return built
         free = kit_pod(sizing, bom, settings, anchor_m, fit_overwrap=False).pod
         return PodShape.flat(min(free.width_m, built.width_m), built.height_m, built.length_m,
                              built.nose_length_m)
-    start = pod_search_start_m(sizing, bom, anchor_m)
-    narrower_m = built.width_m - POD_DIAMETER_TOLERANCE_M
-    if not kit_eligible(sizing) or narrower_m < start:
-        return built
-    narrower = round_pod_for(sizing, bom, narrower_m)
-    if not (pod_fits_kit(sizing, bom, narrower, settings, fit_overwrap=False)
-            and kit_refusal(sizing, bom, narrower, settings, fit_overwrap=False) is None):
-        return built
-    return kit_pod(sizing, bom, settings, anchor_m, fit_overwrap=False).pod
+    return built  # a round pod: no kit, so no overwrap growth (Task 16)

@@ -22,8 +22,7 @@ from src.tools.sizing.epp_mass import (
     wing_spar_inputs,
 )
 from src.tools.sizing.genset_mass import genset_mass_kg, in_window_genset
-from src.tools.sizing.kit_structure import (KIT_POD_AREAL_DENSITY_KG_M2, KitStructure, kit_pod,
-                                            kit_structure_items)
+from src.tools.sizing.kit_structure import KIT_POD_AREAL_DENSITY_KG_M2
 from src.tools.sizing.layouts import (
     DEFAULT_WING_STATION,
     HTAIL_ASPECT_RATIO,
@@ -387,28 +386,25 @@ def as_built_gear(sizing: SizingOutput, x_cg_m: float, propeller: PropellerDisc,
 
 @dataclass(frozen=True)
 class EppStructure:
-    """The EPP structure items (`items`: wing, tail, foam_blocks) and the spar tubes inside the wing and tail items
-    (the glued share the kit-structure model books glue on)."""
+    """The EPP structure items (`items`: wing, tail, foam_blocks) and the spar tubes inside the wing and tail items."""
 
     items: dict[str, float]
     wing_spar_kg: float
     tail_spar_kg: float
 
 
-def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam,
-                        kit: Optional[KitStructure] = None) -> EppStructure:
+def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam) -> EppStructure:
     """Foam wing and tail with their spar tubes (+ the wing socket) and the foam blocks: replaces the built-up wing
-    and tail. With `kit`, the wing spar is selected as the kit selects it: at the kit pod's joint, with the R14
-    insertion checked there, and with the run's fabrication settings."""
+    and tail."""
     tails: Sequence[TailSurface] = geom.tail_surfaces
-    pod: PodShape = geom.pod if kit is None else kit_pod(geom.pod, kit)
-    settings: FabricationSettings = DEFAULT_FABRICATION if kit is None else kit.settings
+    pod: PodShape = geom.pod
+    settings: FabricationSettings = DEFAULT_FABRICATION
     wing_spar: float = epp_wing_spar_mass_kg(wing_spar_inputs(
         mtow_kg, geom.wing_area_m2, geom.wingspan_m, geom.aspect_ratio, pod, epp.v_cruise_ms,
         epp.wing_airfoil, v_stall_ms=epp.v_stall_ms, v_loiter_ms=epp.v_loiter_ms, settings=settings,
         root_thickness_scale=epp.root_thickness_scale, gust_rating_ms=epp.gust_rating_ms,
         altitude_m=epp.service_ceiling_m),
-        settings, insertion=kit is not None)
+        settings, insertion=False)
     tail_foam: float = sum(
         epp_surface_mass_kg(t.area_m2, t.area_m2 / t.span_m, epp.tail_thickness_ratio, epp.panel_density_kg_m3)
         for t in tails)
@@ -421,21 +417,10 @@ def _epp_structure_mass(mtow_kg: float, geom: Geometry, epp: EppFoam,
     items: dict[str, float] = {
         "wing": wing_foam + wing_spar,
         "tail": tail_foam + tail_spar,
-        "foam_blocks": epp_block_mass_kg(  # on the kit's pod with the kit model, as the pod is booked (Task 13q)
+        "foam_blocks": epp_block_mass_kg(  # on the sized pod, as the pod is booked
             mtow_kg, pod, sizing_pad_end_m(geom.fuselage_length_m, geom.wing_area_m2, geom.wingspan_m), epp),
     }
     return EppStructure(items, wing_spar, tail_spar)
-
-
-def _kit_items(geom: Geometry, booms: Sequence[BoomSet], epp: Optional[EppStructure],
-               kit: KitStructure) -> dict[str, float]:
-    """The kit-structure model's fuselage, tail boom and glue (`kit_structure.kit_structure_items`), the glued wing
-    and tail being the foam surfaces' spar tubes. EPP designs only (ruling L-13): a built-up design keeps the generic
-    model, whose wing and tail estimates are not the kit's."""
-    if epp is None:
-        raise ValueError("the kit-structure model covers EPP (foam) designs only (ruling L-13)")
-    return kit_structure_items(geom, booms, epp.items["wing"], epp.items["tail"], epp.wing_spar_kg,
-                               epp.tail_spar_kg, kit)
 
 
 def pod_shell_areal_kg_m2(mtow_kg: float, kit_built: bool) -> float:
@@ -445,15 +430,14 @@ def pod_shell_areal_kg_m2(mtow_kg: float, kit_built: bool) -> float:
 
 
 def pod_shell_kg(mtow_kg: float, pod: PodShape, kit_built: bool) -> float:
-    """The pod shell's mass: the generic model's `fuselage` item, or the kit's pod areal density for a kit-built pod
-    (`kit_structure_items`, before its pod-width adjustment)."""
+    """The pod shell's mass: the generic model's `fuselage` item, or the kit's pod areal density for a kit-built
+    pod."""
     return pod_shell_areal_kg_m2(mtow_kg, kit_built) * pod.wetted_area_m2
 
 
 def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
-                    epp: Optional[EppFoam] = None, kit: Optional[KitStructure] = None) -> dict[str, float]:
-    """The structure items: the built-up estimate, with the EPP wing, tail and blocks for a foam wing (`epp`) and
-    the kit-structure model's fuselage, tail boom and glue for a kit-built EPP design (`kit`)."""
+                    epp: Optional[EppFoam] = None) -> dict[str, float]:
+    """The structure items: the built-up estimate, with the EPP wing, tail and blocks for a foam wing (`epp`)."""
     wing_loading: float = mtow_kg * G0 / geom.wing_area_m2
     sigma_wing: float = (WING_AREAL_DENSITY_BASE + WING_AREAL_DENSITY_PER_LOADING * wing_loading) * (
         geom.aspect_ratio / WING_AR_REFERENCE
@@ -464,9 +448,9 @@ def _structure_mass(mtow_kg: float, geom: Geometry, booms: Sequence[BoomSet],
         "fuselage": pod_shell_kg(mtow_kg, geom.pod, kit_built=False),
         **{boom.name: boom_mass_kg(boom) for boom in booms},
     }
-    foam: Optional[EppStructure] = None if epp is None else _epp_structure_mass(mtow_kg, geom, epp, kit)
+    foam: Optional[EppStructure] = None if epp is None else _epp_structure_mass(mtow_kg, geom, epp)
     items: dict[str, float] = built_up if foam is None else {**built_up, **foam.items}
-    return items if kit is None else {**items, **_kit_items(geom, booms, foam, kit)}
+    return items
 
 
 def _generator_kg(loads: PropulsionLoads) -> float:
@@ -517,15 +501,13 @@ def airframe_mass_kg(empty_mass_kg: float, loads: PropulsionLoads, avionics_mass
 def empty_mass_breakdown(
     mtow_kg: float, geom: Geometry, airframe: Airframe, loads: PropulsionLoads, avionics_mass_kg: float,
     booms: Sequence[BoomSet], gear: GearGeometry, epp: Optional[EppFoam] = None, wiring_kg: float = 0.0,
-    kit: Optional[KitStructure] = None,
 ) -> dict[str, float]:
     """Itemised empty mass [kg]. `avionics_mass_kg` is the named avionics' (`AvionicsSet.mass_kg`) and `wiring_kg`
     the geometric wiring estimate (`estimated_wiring_kg`); `booms` from
     `sizing_booms` (booked under their names, e.g. "tail_boom" and "lift_booms"); `gear` from `sizing_gear`.
-    `epp` (EPP wing and tail, `epp_mass`) swaps the wing and tail items for foam + spar and adds "foam_blocks";
-    `kit` (`kit_structure`) books the kit's fuselage, tail boom and "glue_hardware"."""
+    `epp` (EPP wing and tail, `epp_mass`) swaps the wing and tail items for foam + spar and adds "foam_blocks"."""
     return {
-        **_structure_mass(mtow_kg, geom, booms, epp, kit),
+        **_structure_mass(mtow_kg, geom, booms, epp),
         **_propulsion_mass(loads),
         **gear_items(gear, airframe, mtow_kg, cuts_nose_leg(geom.pod)),
         "avionics": avionics_mass_kg,

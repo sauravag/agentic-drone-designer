@@ -197,9 +197,7 @@ def _strip_place(edge_m: float, way: int, whole: Sequence[Span]) -> Span:
 
 def hatches(layout: AircraftLayout, spar: SparPlan, components: Sequence[PlacedComponent],
             settings: FabricationSettings) -> tuple[Hatch, ...]:
-    """The pod's hatches, fore to aft; none on a round pod."""
-    if layout.pod.is_round:
-        return ()
+    """The pod's hatches, fore to aft (a round pod gets no kit, Task 16)."""
     mount, t = wing_box_mount(layout, spar, settings), settings.sheet_for("former").thickness_m
     fore = mount.body_x_m[0] - MOST_SHEETS * t, mount.body_x_m[0]
     others = [x for x in former_stations(layout, spar, settings, components)[1:] if not fore[0] <= x < fore[1]]
@@ -223,8 +221,6 @@ def hatch_columns(layout: AircraftLayout, spar: SparPlan, components: Sequence[P
                   settings: FabricationSettings) -> tuple[PlacedComponent, ...]:
     """A box without mass over each opening, from the battery's top or the wing bolts to above the pod: the formers give
     way to it as they do to a component, half a component gap wider."""
-    if layout.pod.is_round:
-        return ()
     top = 0.5 * layout.pod.height_m + ABOVE_POD_M
     columns = []
     for n, o in enumerate(_openings(layout, spar, components, settings), start=1):

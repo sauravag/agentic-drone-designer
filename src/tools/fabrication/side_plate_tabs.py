@@ -24,12 +24,11 @@ The magnitudes are added, because each load can act either way.
 Every ratio is a stress over its allowable, the settings' safety factor included. A beam's shear is taken at its peak,
 1.5 times the average of a rectangle; the wood that a sleeve pushes out is taken at the average on two planes, as the
 kit's R32 rule does (`wing_box_bosses`). `side_plate_geometry` measures the parts as cut, openings and holes included.
-NOT_CHECKED lists what no check covers; `tab_note` puts the result and that list on the build sheet.
+NOT_CHECKED lists what no check covers; the flat wing box's report (`flat_wing_box`) puts it on the build sheet.
 
-A flat-sided pod's kit has more checks (`flat_box_checks`), built with the functions here, and its own report.
+Only a flat-sided pod's kit is built (Task 16): its checks (`flat_box_checks`) are built with the functions here.
 """
 
-import dataclasses
 import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Final, Iterable, Literal, Optional, Sequence
@@ -38,7 +37,6 @@ from src.schemas.fabrication import FabricationSettings
 from src.tools.fabrication.load_case_basis import PLY_ROLLING_SHEAR_ALLOW_PA, PLY_TENSILE_ALLOW_PA
 from src.tools.fabrication.tubes import RATIO_EPS, KitUnavailable
 from src.tools.fabrication.wing_joint_loads import WINGS, JointCase
-from src.units import MM_PER_M
 
 if TYPE_CHECKING:  # flat_box_checks imports this module
     from src.tools.fabrication.flat_box_checks import FlatBox
@@ -380,21 +378,6 @@ def choose_tabs(geometry_of: Callable[[int, int], TabGeometry], cases: Sequence[
                      f"former of {SHEET_WORDS[former_sheets]}", grows="height")
 
 
-def with_sheets(geometry: TabGeometry, tab_sheets: int, former_sheets: int,
-                settings: FabricationSettings) -> TabGeometry:
-    """The same joint with other sheets. A former's extra sheets go on its front face, away from the sleeve, which moves
-    the middle of the fore tab's load forward by half of each. A second tab sheet widens the slot inboard: the former's
-    wood is what was measured round that slot (`fore_wood`); unmeasured, its post loses the sheet's thickness."""
-    shift_m = 0.5 * (former_sheets - geometry.former_sheets) * settings.sheet_for("former").thickness_m
-    wider_m = (tab_sheets - geometry.tab_sheets) * settings.sheet_for("plate").thickness_m
-    wood = FormerWood(geometry.wood_over_m, max(0.0, geometry.posts_m - wider_m))
-    if geometry.fore_wood is not None:
-        wood = geometry.fore_wood[tab_sheets - 1]
-    return dataclasses.replace(geometry, tab_sheets=tab_sheets, former_sheets=former_sheets,
-                               wood_over_m=wood.wood_over_m, posts_m=wood.posts_m,
-                               gap_m=geometry.gap_m + shift_m, socket_m=geometry.socket_m + shift_m)
-
-
 # ------------------------------------------------------------------------------------------ the build sheet ---
 @dataclass(frozen=True)
 class TabReport:
@@ -414,77 +397,3 @@ class TabReport:
         return self.fault is None
 
 
-def _cure_steps(cure: TabGeometry, settings: FabricationSettings) -> list[str]:
-    """How to make the parts of `cure`, for someone with a laser cutter and glue."""
-    plate_mm = settings.sheet_for("plate").thickness_m * MM_PER_M
-    former_mm = settings.sheet_for("former").thickness_m * MM_PER_M
-    tab_mm, former, extra = cure.former_sheets * former_mm, cure.fore_former, cure.former_sheets - 1
-    boss = ("Cut it in one piece with the boss WM-LD or WM-RD and fit it in place of the boss"
-            if cure.plate is not None and cure.plate.boss_glue_m2 > 0.0 else "End it at the sleeve's hole")
-    steps = []
-    if extra:
-        steps += [f"cut WM-L and WM-R again with the fore tab {tab_mm:g} mm long instead of {former_mm:g} mm, just as "
-                  "high"]
-    if cure.tab_sheets > 1:
-        copy = f" and in what step {len(steps) + 3} adds" if extra else ""
-        steps += [f"for each plate cut a second {plate_mm:g} mm sheet for its inner face, as deep as the plate, from "
-                  f"the plate's front edge back to the sleeve, with the same {tab_mm:g} mm long tab in front. {boss}. "
-                  "Glue it on all over",
-                  f"in {former}{copy}, widen both slots of the plates from {plate_mm:g} to "
-                  f"{cure.tab_sheets * plate_mm:g} mm, towards the middle of the pod, and leave their outer edges "
-                  "where they are"]
-    if extra:
-        copies, them, their = ((f"a second {former}", "it", "its") if extra == 1 else
-                               (f"{extra} more copies of {former}", "them", "their"))
-        steps += [f"cut {copies} and leave off {their} two bottom tabs, so that the crutch C-1 stays as it is. Glue "
-                  f"{them} to the front face of {former}, the slots in line"]
-    return steps
-
-
-def _cure_text(geometry: TabGeometry, cases: Sequence[JointCase], settings: FabricationSettings) -> Optional[str]:
-    """What would carry the tabs' load, step by step; None when nothing in the kit's plywood does."""
-    try:
-        cure = choose_tabs(lambda tab, former: with_sheets(geometry, tab, former, settings), cases, settings)
-    except TabRefusal:
-        return None
-    steps = _cure_steps(cure, settings)
-    return "To carry that: " + "; ".join(f"({n}) {step}" for n, step in enumerate(steps, 1))
-
-
-def _over_text(check: TabCheck, load_on: str, settings: FabricationSettings) -> str:
-    times = f"{check.ratio:.1f}" if check.ratio >= 1.1 else f"{check.ratio:.3f}"  # never "1.0 times the limit"
-    return (f"In {check.case} {load_on} carries {check.load_n:.0f} N, {times} times the limit ({check.name}, safety "
-            f"factor {settings.safety_factor:g} included)")
-
-
-def tab_report(geometry: TabGeometry, cases: Sequence[JointCase], settings: FabricationSettings) -> TabReport:
-    """The joint's worst check and, when it is over the limit, why the kit is not ready to build and what cures it."""
-    tabs, plate = tab_checks(geometry, cases, settings), plate_checks(geometry, cases, settings)
-    worst = worst_check((*tabs, *plate))
-    if passes((*tabs, *plate)):
-        return TabReport(worst, None)
-    sentences, has_cure = [], passes(plate)
-    if not passes(tabs):
-        cure = _cure_text(geometry, cases, settings)
-        has_cure = has_cure and cure is not None
-        sentences += [_over_text(worst_check(tabs), "one tab", settings),
-                      cure or "No number of sheets in the tabs and the former cures it"]
-    if not passes(plate):
-        sentences += [_over_text(worst_check(plate), "one plate", settings), "More sheets in the tabs do not cure that"]
-    if not has_cure:
-        sentences += ["Do not fly this kit"]
-    return TabReport(worst, "Do not build this kit as drawn: the side plates WM-L and WM-R, which carry the wing, are "
-                            f"too weak. {'. '.join(sentences)}")
-
-
-def report_note(report: TabReport) -> str:
-    """The build sheet's note on the side plates: the result, and everything on this load path that is not checked."""
-    result = report.fault
-    if result is None and report.worst is not None:
-        result = (f"Side plates WM-L and WM-R: every check passes, the tightest at {report.worst.ratio:.2f} of its "
-                  f"limit ({report.worst.name}, {report.worst.case})")
-    return f"{result}. Not checked where the wing joins the pod: {'; '.join(NOT_CHECKED)}"
-
-
-def tab_note(geometry: TabGeometry, cases: Sequence[JointCase], settings: FabricationSettings) -> str:
-    return report_note(tab_report(geometry, cases, settings))

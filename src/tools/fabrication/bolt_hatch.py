@@ -33,9 +33,7 @@ def least_bolt_x_m(layout: AircraftLayout, spar: SparPlan, settings: Fabrication
 
 def bolt_hatch_reason(layout: AircraftLayout, spar: SparPlan, settings: FabricationSettings) -> Optional[str]:
     """Why the wing bolt at `spar.bolt`'s station stands too close behind the aft socket former for its hatch (None
-    when it does not, or in a round pod)."""
-    if layout.pod.is_round:
-        return None
+    when it does not; a round pod gets no kit, Task 16)."""
     least_m = least_bolt_x_m(layout, spar, settings)
     at_m = wing_box_mount(layout, spar, settings).holes.bolt.x_m
     if at_m >= least_m - FIT_EPS_M:

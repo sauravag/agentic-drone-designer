@@ -71,9 +71,9 @@ class BoomPlaces:
 
 
 def boom_places(layout: AircraftLayout, settings: FabricationSettings) -> Optional[BoomPlaces]:
-    """None on a round pod or without a tail boom."""
+    """None without a tail boom (a round pod gets no kit, Task 16)."""
     boom = layout.tail_boom
-    if boom is None or layout.pod.is_round:
+    if boom is None:
         return None
     t, root, cone = settings.sheet_for(FAMILY).thickness_m, tail_boom_root_m(layout.pod), tail_cone_mount_m(layout.pod)
     collar = root + BOOM_ROOT_AHEAD_M, root + BOOM_ROOT_AHEAD_M + RINGS * t

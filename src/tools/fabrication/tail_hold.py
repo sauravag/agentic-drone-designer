@@ -162,7 +162,7 @@ def fault(found: Sequence[TabCheck], loose: Sequence[str] = ()) -> Optional[str]
 def with_tail(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
               settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` with the report on its tail's hold and the note on it; any other kit as it is."""
-    if layout.pod.is_round or layout.tail_boom is None:
+    if layout.tail_boom is None:
         return kit
     holds, loose = tail_holds(kit, layout, settings)
     loose = (*loose, *(f"the spar {at.spar.label} is hollow where the boom's walls press it" for at in holds

@@ -45,7 +45,7 @@ from typing import Callable, Final, Iterable, Mapping, Optional, Sequence
 
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.belly_landing import (POD_NAME, TURRET_NAME, BellyContact, BellyGeometry, Hole, Point,
+from src.tools.aero_cad.belly_landing import (POD_NAME, TURRET_NAME, BellyContact, BellyGeometry, Point,
                                              belly_landing_clearance)
 from src.tools.aero_cad.clearance import always_folds_propeller
 from src.tools.aero_cad.components import PlacedComponent
@@ -53,10 +53,9 @@ from src.tools.aero_cad.layout import (AILERON_CHORD_FRACTION, AILERON_ETA, TAIL
                                        TAIL_CONTROL_CHORD_FRACTION, TAIL_CONTROL_ETA, AircraftLayout,
                                        PlacedTailSurface)
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
-from src.tools.fabrication.foam_parts import (BELLY_LABEL, NOSE_LABEL, WING_PANEL_NAME, NoseFailure, belly_pad_span_m,
+from src.tools.fabrication.foam_parts import (BELLY_LABEL, NOSE_LABEL, WING_PANEL_NAME, NoseFailure,
                                               channel_diameter_m, external_payload_of, front_slice_volume_m3,
-                                              member_od_along, nose_bay_m, panel_spans, wing_panel_start_m)
-from src.tools.fabrication.belly_window import belly_windows, pad_holes
+                                              member_od_along, panel_spans, wing_panel_start_m)
 from src.tools.fabrication.kit import FoamPart, KitPart, KitUnavailable, TubePart, part_solid, tube_solid
 from src.tools.fabrication.tubes import (AC_CHORD_FRACTION, ELLIPTIC_LIFT_FACTOR, HALF_WING_FRACTION, SparPlan,
                                          SparSegment, design_gust_cases, spar_member_at)
@@ -347,16 +346,6 @@ def _energy_where(stroke_m: float, crushed_m3: float) -> str:
     return f" over a {stroke_m * MM_PER_M:.1f} mm stroke, {crushed_m3 * CM3_PER_M3:.0f} cm³ crushed"
 
 
-def belly_pad_energy_check(mass_kg: float, line: Sequence[Point], width_m: float, thickness_m: float,
-                           settings: FabricationSettings, holes: Sequence[Hole] = ()) -> FoamCheck:
-    """1/2 m BELLY_SINK_MS^2 over the round pad's crushed volume within the stroke, at the belly-landing attitude,
-    net of `holes` (the belly windows cut through it)."""
-    stress = pad_crush_stress_pa(mass_kg, line, width_m, thickness_m, holes)
-    energy = impact_energy_j(mass_kg, BELLY_SINK_MS)
-    return FoamCheck(f"EPP belly pad {BELLY_LABEL}", "belly-landing crush", stress, settings.epp_block_crush_allow_pa,
-                     _energy_where(PAD_STROKE_FRACTION * thickness_m, energy / stress))
-
-
 def nose_block_energy_check(mass_kg: float, speed_ms: float, crushed_volume_m3: float, length_m: float,
                             settings: FabricationSettings) -> FoamCheck:
     """1/2 m V^2 over the foam crushed in the first NOSE_STROKE_FRACTION of the block's length."""
@@ -382,13 +371,6 @@ def nose_failure(sizing: SizingOutput, settings: FabricationSettings) -> NoseFai
     return failure
 
 
-def pad_line(layout: AircraftLayout, span_m: tuple[float, float], thickness_m: float) -> tuple[Point, ...]:
-    """The belly pad's bottom line (side view): the pod skin's bottom offset by the thickness, fore to aft (the
-    bottom is the pad's outer skin, which the cuts for the components and parts never reach)."""
-    pod = layout.pod
-    return tuple((x, -(pod.section_at(x).half_height_m + thickness_m)) for x in pod.stations(*span_m))
-
-
 def _tail_points(surface: PlacedTailSurface) -> list[Point]:
     """Root and tip, leading and trailing edge, of a tail surface. `dihedral_deg` is the true dihedral (90 for a
     fin), so a fin's tip is its height above the root, a V-tail's tip rises with sin G and a flat tail's stays."""
@@ -412,9 +394,7 @@ def _turret(components: Sequence[PlacedComponent]) -> tuple[Point, ...]:
 def hanging_behind(layout: AircraftLayout, parts: Sequence[KitPart], tubes: Sequence[TubePart],
                    components: Sequence[PlacedComponent], settings: FabricationSettings) -> Hanging:
     """Everything of the kit that reaches behind a flat pod, as it is cut: the boom, the motor and its plates, the tail's
-    root and its tubes. Each counts as its box, fore and aft. A round pod's landing goes on without them."""
-    if layout.pod.is_round:
-        return ()
+    root and its tubes. Each counts as its box, fore and aft."""
     solids = ((p.label, part_solid(p, settings)) for p in parts)
     boxes = [(label, solid.bounding_box()) for label, solid in (*solids, *((t.label, tube_solid(t)) for t in tubes),
                                                                *((c.name, c.solid()) for c in components))]
@@ -470,17 +450,8 @@ def _runner_result(sizing: SizingOutput, layout: AircraftLayout, components: Seq
 
 def pad_result(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
                thickness_m: float, settings: FabricationSettings, hanging: Hanging = ()) -> PadResult:
-    if not layout.pod.is_round:
-        return _runner_result(sizing, layout, components, thickness_m, settings, hanging)
-    # A window splitting the pad leaves the pod skin (and the window) inside the gap t above the pad line, and the
-    # pieces either side carry the ground there: crushed by PAD_STROKE_FRACTION (< 1) of t, the line never reaches it.
-    windows = belly_windows(components)
-    line = pad_line(layout, belly_pad_span_m(layout, nose_bay_m(components, layout), windows), thickness_m)
-    contact = belly_landing_clearance(belly_geometry(sizing, layout, components, line),
-                                      crush_m=PAD_STROKE_FRACTION * thickness_m)
-    energy = belly_pad_energy_check(sizing.mtow_kg, line, pad_width_m(layout.pod), thickness_m, settings,
-                                    pad_holes(windows))
-    return PadResult(thickness_m, line, energy, contact)
+    """The landing on the (flat) pod's runners; a round pod gets no kit (Task 16), so its belly pad went with it."""
+    return _runner_result(sizing, layout, components, thickness_m, settings, hanging)
 
 
 def pad_thickness_m(sizing: SizingOutput, layout: AircraftLayout, components: Sequence[PlacedComponent],
@@ -495,7 +466,7 @@ def pad_thickness_m(sizing: SizingOutput, layout: AircraftLayout, components: Se
     cap = belly_pad_cap_m(settings.epp_belly_pad_thickness_m)
     result = pad_result(sizing, layout, components, cap, settings, hanging)
     is_behind = result.energy.passes and result.contact.struck not in UNDER_THE_POD
-    refusal = BellyTailStrike if is_behind and not layout.pod.is_round else KitUnavailable
+    refusal = BellyTailStrike if is_behind else KitUnavailable
     raise refusal(f"{result.failure}; no belly pad {BELLY_LABEL} up to the {cap * MM_PER_M:.1f} mm cap passes")
 
 
