@@ -270,23 +270,39 @@ def _plate(seat: PanelSeat, airfoil: AirfoilShape, settings: FabricationSettings
 
 def far_end_m(boom_m: float, opposite_root_m: Optional[float]) -> float:
     """How far behind the boom's axis a rod through the boom ends: PAST_M out of its far wall, `boom_m` from the axis,
-    but no further than the inner face of a root rib that stands there (`opposite_root_m`: the other half of a flat
-    horizontal tail), which has no hole for it. There the rod's middle ends on the rib's face, still right through the
-    wall (`tail_measure.goes_through`); a rod that slants has its square-cut end r sin(angle) proud on one side (0.12 mm
-    on g1), which the builder files flush before the rib goes on, as the build sheet says (`tail_words`, `tail_clash`)."""
+    but no further than the inner face of a root rib that stands there (`opposite_root_m`, `_opposite_face_m`: the
+    other half of a flat horizontal tail), which has no hole for it. There the rod's middle ends on the rib's face,
+    still right through the wall (`tail_measure.goes_through`); a rod that slants to the face has its square-cut end
+    R sin(angle) proud on one side (0.12 mm on g1), which the builder files flush before the rib goes on, as the build
+    sheet says (`tail_words`, `tail_clash`)."""
     out = boom_m + PAST_M
     return out if opposite_root_m is None else min(out, opposite_root_m)
 
 
-def _opposite_root_m(seat: PanelSeat, found: Sequence[PanelSeat]) -> Optional[float]:
-    """The inner face of the root rib across the boom from `seat`'s panel, on its line: the other half's of a flat
-    horizontal tail (its root rib lies outboard of its first station). None for a fin or a V-tail panel, whose other
-    panel does not stand across the boom on its line."""
+def _opposite_face_m(seat: PanelSeat, found: Sequence[PanelSeat]) -> Optional[float]:
+    """How far behind the boom's axis, in `seat`'s stations along its spar, the spar's axis meets the inner face of the
+    root rib across the boom as it is built: the other half's of a flat horizontal tail (its root rib lies outboard of
+    its first station), turned with its panel about its own spar (`_turn`). That spar leans, so the turned face leaves
+    the plane of its station away from that spar's axis, and this spar stands ahead of it or behind it (`_spread`):
+    where it meets the face, the face stands off that plane by up to a micrometre or so (1.13 on g1's contents design
+    with its wing x 1.10, 0.44 on g1's own TS-HL), too far for the end to rest on it (`tail_clash.ON_FACE_M`). None
+    for a fin or a V-tail panel, whose other panel does not stand across the boom on its line."""
     plan = seat.surface.planform
     if not plan.is_symmetric or not math.isclose(plan.dihedral_deg, 0.0, abs_tol=1e-9):
         return None
-    return next((other.ribs.stations[0] for other in found
-                 if other.surface is seat.surface and other.side == -seat.side), None)
+    other = next((o for o in found if o.surface is seat.surface and o.side == -seat.side), None)
+    if other is None:
+        return None
+    root, turn = other.ribs.stations[0], _turn(other)
+    corner, ahead, up = ((turn * bd.Location(panel_point(other.surface, other.side, root, x, w))).position
+                         for x, w in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)))
+    normal = (ahead - corner).cross(up - corner)
+
+    def height(s_m: float) -> float:
+        return (bd.Vector(*seat.on_spar(s_m)) - corner).dot(normal)
+    # `on_spar` is straight in its station: the face is where the height, straight in it too, comes to nothing.
+    at_axis, behind = height(0.0), height(-1.0)
+    return at_axis / (at_axis - behind)
 
 
 def _rods(seat: PanelSeat, far_m: float, settings: FabricationSettings) -> list[TubePart]:
@@ -335,7 +351,7 @@ def joined_rods(layout: AircraftLayout, found: Sequence[PanelSeat],
     assert boom is not None
     reach = 0.5 * tail_boom_tube(boom, settings).od_m
     rods = {rod.label: rod for seat in reversed(found)
-            for rod in reversed(_rods(seat, far_end_m(reach, _opposite_root_m(seat, found)), settings))}
+            for rod in reversed(_rods(seat, far_end_m(reach, _opposite_face_m(seat, found)), settings))}
     return tuple(reversed(rods.values()))  # a shared pin once
 
 

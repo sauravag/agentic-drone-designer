@@ -26,7 +26,8 @@ from src.tools.fabrication.tail_parts import tail_panels
 from src.tools.fabrication.tubes import KitUnavailable
 
 CLASH_VOLUME_M3: Final[float] = 1e-12  # as `build_kit`'s: solids sharing more than this volume intersect
-ON_FACE_M: Final[float] = 1e-6  # a rod's end this close to a face rests on it
+ON_FACE_M: Final[float] = 1e-6  # a rod's end this close to a face rests on it: `tail_joint` ends it on the rib's
+# face as built (`_opposite_face_m`), so all that is left is round-off, far less
 ROD_PREFIXES: Final[tuple[str, ...]] = (SPAR_PREFIX, PIN_PREFIX, PLUG_PREFIX)
 
 Clash = tuple[str, str, float]  # (rod, part, volume shared, m^3)
@@ -45,6 +46,13 @@ def end_wedge_m3(od_m: float, id_m: float, cos_angle: float) -> float:
         return 0.0
     cubes = (0.5 * od_m) ** 3 - (0.5 * id_m) ** 3
     return 2.0 / 3.0 * cubes * math.sqrt(max(1.0 - cos_angle**2, 0.0)) / cos_angle
+
+
+def end_proud_m(rod: TubePart, part: KitPart) -> float:
+    """How far past its middle the square-cut end of `rod` reaches along `part`'s normal: R sin(angle), the most an
+    end that rests on the part's face stands into it."""
+    cos = abs(sum(a * n for a, n in zip(rod.axis, _normal(part))))
+    return 0.5 * rod.tube.od_m * math.sqrt(max(1.0 - cos**2, 0.0))
 
 
 def _end_allowance_m3(rod: TubePart, part: KitPart, settings: FabricationSettings) -> float:
