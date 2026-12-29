@@ -7,6 +7,7 @@ from src.schemas.pod import PodRecord, WingJointRecord
 from src.schemas.state import CADArtifacts, SizingOutput
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import WingJoint
+from src.units import MM_PER_M
 
 
 def record_of(shape: PodShape) -> PodRecord:
@@ -78,3 +79,12 @@ def cad_pod(cad: CADArtifacts) -> Optional[PodShape]:
     if cad.built_pod_m is not None:
         return PodShape.round_pod(*cad.built_pod_m)
     return _old_round_pod(cad.fuselage_diameter_m, cad.fuselage_length_m)
+
+
+def pod_size_text(pod: PodShape) -> str:
+    """The pod's size in the words the report, the form and the README use (plan Task 15): a flat-sided pod as
+    "110 × 112 × 759 mm (W × H × L)", a round one as "162 mm round × 809 mm"."""
+    if pod.is_round:
+        return f"{pod.width_m * MM_PER_M:.0f} mm round × {pod.length_m * MM_PER_M:.0f} mm"
+    sides = " × ".join(f"{side * MM_PER_M:.0f}" for side in (pod.width_m, pod.height_m, pod.length_m))
+    return f"{sides} mm (W × H × L)"

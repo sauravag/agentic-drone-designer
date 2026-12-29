@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final, Mapping, Optional, Sequence
 
+from src.agent.report_pod import pod_section
 from src.agent.report_stability import stability_section
 from src.agent import critic
 from src.agent.agent_schemas import OptionsExplanation, ReportNarrative
@@ -28,6 +29,7 @@ from src.schemas.structure import StructureChecks
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
 from src.tools.as_built.closure_notes import NOT_CONVERGED_PREFIX
+from src.tools.sizing.pod_record import built_pod, cad_pod, pod_size_text, sized_pod
 from src.tools.database.battery_notes import battery_notes
 from src.tools.aero_cad.payload_fit import (PAYLOAD_POD_PREFIX, flown_pod_name, growth_text, no_growth_text,
                                             payload_fits_without_growth, payload_pod_growth)
@@ -40,7 +42,6 @@ from src.ui import cost_presenters
 from src.ui import electrical_presenters as electrical
 from src.ui import presenters
 from src.viewer.build import VIEWER_FILE
-from src.units import MM_PER_M
 
 logger = logging.getLogger(__name__)
 FABRICATION_FILE: Final[str] = "fabrication.json"  # written by both pipelines
@@ -306,20 +307,18 @@ def hand_launch_section(requirements: OperationalRequirements) -> list[str]:
     return ["### Hand-launch limits\n", "\n".join(f"- {estimate}" for estimate in estimates) + "\n"]
 
 
-def _pod_mm(diameter_m: float, length_m: float) -> str:
-    return f"{diameter_m * MM_PER_M:.1f} × {length_m * MM_PER_M:.1f} mm"
-
-
 def _built_pod_line(sizing: SizingOutput, cad: Optional[CADArtifacts], bom: Optional[SelectedBOM]) -> str:
-    """The built pod the closure sized on and, when the CAD packed a kit, the CAD's (balanced wing station)."""
-    if sizing.built_pod_diameter_m is None or sizing.built_pod_length_m is None:
+    """The built pod the closure sized on and, when the CAD packed a kit, the CAD's (balanced wing station), with its
+    shape (`pod_record.pod_size_text`, plan Task 15)."""
+    closed = built_pod(sizing)
+    if closed is None:
         return "built pod: none (no kit)"
     if sizing.kit_pod_anchor_m is None:  # no kit: sizing flies the pod the design needs (payload_fit, final review M2)
-        return (f"built pod: none (no kit); flown pod (D × L): "
-                f"{_pod_mm(sizing.built_pod_diameter_m, sizing.built_pod_length_m)} ({flown_pod_name(sizing, bom)})")
-    line = f"built pod (D × L): {_pod_mm(sizing.built_pod_diameter_m, sizing.built_pod_length_m)} (sizing closure)"
-    if cad is not None and cad.built_pod_m is not None:
-        line += f"; {_pod_mm(*cad.built_pod_m)} (CAD)"
+        return f"built pod: none (no kit); flown pod: {pod_size_text(closed)} ({flown_pod_name(sizing, bom)})"
+    line = f"built pod: {pod_size_text(closed)} (sizing closure)"
+    packed = None if cad is None or cad.built_pod_m is None else cad_pod(cad)
+    if packed is not None:
+        line += f"; {pod_size_text(packed)} (CAD)"
     return line
 
 
@@ -387,7 +386,7 @@ def as_built_section(inputs: ReportInputs) -> list[str]:
                       f"agreement: {critic.agreement_gate(sizing, cad, inputs.requirements, inputs.bom).detail}")
     lines: list[str] = [
         f"structure: {sizing.structure_source}",
-        f"sized pod (D × L): {_pod_mm(sizing.fuselage_diameter_m, sizing.fuselage_length_m)}",
+        f"sized pod: {pod_size_text(sized_pod(sizing))}",
         _built_pod_line(sizing, cad, inputs.bom),
         f"passes: pack {sizing.pack_passes or '-'}, built {sizing.built_mass_passes or '-'}, {_rerun_text(cad)}",
         _pack_line(sizing, inputs.bom), agreement, *_pod_growth_lines(inputs),
@@ -566,6 +565,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
                   "the same tubes on.\n"]
         s += structure_section(inputs)
     s += as_built_section(inputs)
+    s += pod_section(inputs)
     if inputs.fcs:
         s += [f"## {SECTION_SITL}\n", table(presenters.fcs_rows(inputs.fcs))]
         s += [f"Parameters: `{Path(inputs.fcs.param_path).name}`; telemetry: `{Path(inputs.fcs.sitl_report_path).name}`"

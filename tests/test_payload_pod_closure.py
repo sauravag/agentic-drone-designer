@@ -140,7 +140,7 @@ def test_g2_hyperspectral_report_line_states_true_sizes(g2h_closed, tmp_path: Pa
     expected = (f"payload pod: the Custom payload fits inside the {_g2_parts_pod_text(sizing, bom)} pod the other "
                 "parts need; sizing flies that pod")
     assert expected in lines and "the sized pod" not in lines
-    assert "flown pod (D × L): " in lines and "(the pod the other parts need)" in lines
+    assert "flown pod: " in lines and "(the pod the other parts need)" in lines
 
 
 def test_g2_hyperspectral_results_row_states_true_sizes(g2h_closed) -> None:
@@ -162,7 +162,7 @@ def test_g3_built_pod_line_names_the_payload_pod(g3_closed, tmp_path: Path) -> N
     inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=G3_HYBRID_VTOL, sizing=g3_closed.sizing,
                                  bom=g3_closed.bom, aero=None, cad=None, fcs=None, converged=True, iterations=1)
     lines = report.as_built_section(inputs)[1]
-    assert "built pod: none (no kit); flown pod (D × L): " in lines and "(the pod the payload needs)" in lines
+    assert "built pod: none (no kit); flown pod: " in lines and "(the pod the payload needs)" in lines
     assert "where the other parts need " in lines and "sized pod" not in lines.split("payload pod:")[1]
 
 
@@ -187,7 +187,7 @@ def test_a_kit_refused_lever_iteration_reports_no_kit_and_its_flown_pod(g1_close
     inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=G1_ELECTRIC_FW, sizing=g1_closed.sizing,
                                  bom=g1_closed.bom, aero=None, cad=None, fcs=None, converged=False, iterations=1)
     lines = report.as_built_section(inputs)[1]
-    assert "built pod: none (no kit); flown pod (D × L): " in lines and "(the pod the other parts need)" in lines
+    assert "built pod: none (no kit); flown pod: " in lines and "(the pod the other parts need)" in lines
     assert "(sizing closure)" not in lines and "payload pod:" not in lines  # an external payload grows no pod
 
 

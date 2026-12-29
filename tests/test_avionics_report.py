@@ -8,6 +8,9 @@ from typing import Final
 
 import pytest
 
+from src.tools.sizing.pod_record import pod_size_text, record_of, sized_pod
+from src.tools.sizing.pod_shape import PodShape
+
 from src.agent import report
 from src.ui.cost_presenters import NOT_PRICED_TEXT
 from src.schemas.avionics_set import ESTIMATE_LABEL, POWER_ESTIMATE_W
@@ -121,13 +124,17 @@ def test_report_sets_routed_wiring_and_pod_against_sizing(tmp_path: Path,
                                                           g1: tuple[SizingOutput, SelectedBOM]) -> None:
     sizing, _ = g1
     assert sizing.estimated_wiring_kg is not None
+    # Task 17a (plan Task 15's words): the pods are given with their shape; the CAD's packed pod is 20 mm wider
+    sized = sized_pod(sizing)
+    packed = PodShape(sized.width_m + 0.02, sized.height_m, min(sized.corner_radius_m, 0.5 * sized.height_m),
+                      sized.length_m, sized.nose_length_m)
     cad = _cad(connections_path=str(tmp_path / "electrical" / "connections.csv"), routed_wiring_kg=0.15,
-               fuselage_diameter_m=sizing.fuselage_diameter_m + 0.02, fuselage_length_m=sizing.fuselage_length_m)
+               pod=record_of(packed))
     section = _section(_report(tmp_path, g1, cad), electrical_presenters.SECTION_ELECTRICAL)
     assert "0.150 kg" in section and f"{0.15 / sizing.estimated_wiring_kg:.2f}" in section
     assert "electrical/connections.csv (from, to" in section
-    assert f"{sizing.fuselage_diameter_m * 1000:.0f} mm" in section
-    assert f"{(sizing.fuselage_diameter_m + 0.02) * 1000:.0f} mm" in section and "+20 mm" in section
+    assert f"| Pod, sized | {pod_size_text(sized)} |" in section
+    assert f"| Pod, as built | {pod_size_text(packed)} (+20 mm width, +0 mm height, +0 mm length)" in section
 
 
 def test_report_references_the_rc_loss_script(tmp_path: Path, g1: tuple[SizingOutput, SelectedBOM]) -> None:

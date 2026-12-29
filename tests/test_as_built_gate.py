@@ -16,6 +16,7 @@ from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, 
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
 from src.tools.as_built.closure import CYCLE_RESOLVED_KIT_SOURCE, CYCLE_SKIP_FLAG, KIT_SOURCE, MODEL_ESTIMATE
 from src.tools.database.matcher import MTOW_TOLERANCE
+from src.tools.sizing.pod_record import pod_size_text, sized_pod
 from tests.as_built_fixtures import CAD_POD_M, agreement_gate, cad, kit_sizing, nokit_sizing, sized_on
 from tests.matched_design import matched_g1
 from tests.reference_designs import G1_ELECTRIC_FW
@@ -168,9 +169,9 @@ def test_report_lists_pods_pack_reserve_and_margins(tmp_path: Path) -> None:
 def test_the_as_built_section_gives_the_figures(tmp_path: Path) -> None:
     sizing, bom = kit_sizing(4.278), matched_g1()[1]
     section = _section(render_report(_inputs(tmp_path, sizing, cad(4.144, built_pod_m=CAD_POD_M, cad_reruns=0))))
-    assert f"sized pod (D × L): {sizing.fuselage_diameter_m * 1e3:.1f} × {sizing.fuselage_length_m * 1e3:.1f} mm" \
-        in section
-    assert "163.8 × 892.8 mm (sizing closure)" in section and "165.0 × 895.0 mm (CAD)" in section
+    # Task 17a (plan Task 15's words): each pod with its shape, `pod_record.pod_size_text`
+    assert f"sized pod: {pod_size_text(sized_pod(sizing))}" in section
+    assert "164 mm round × 893 mm (sizing closure)" in section and "165 mm round × 895 mm (CAD)" in section
     assert f"passes: pack {sizing.pack_passes}, built 3, CAD re-run 0" in section
     assert f"pack {sizing.battery_pack_name}" in section and str(sizing.battery_cell_name) in section
     assert f"installed reserve {critic.installed_reserve(sizing, bom):.0%}" in section

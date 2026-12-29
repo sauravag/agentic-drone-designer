@@ -43,7 +43,7 @@ designs.*
 | | Status |
 |---|---|
 | **Group 1 and Group 2**, battery-electric or series-hybrid, fixed-wing (runway or hand launch) or quadplane VTOL (vertical take-off and landing) | Supported. |
-| **Laser-cut kits** for Group 1-2 designs | Supported up to the Group 2 line, 24.95 kg. Sizing closes on the mass of the kit it builds (see "Building the laser-cut kit"). |
+| **Laser-cut kits** for Group 1 runway tractors | Only a Group 1 tractor that takes off from a runway with its payload outside gets a kit, on its flat-sided pod. Every other design is sized, checked and flown without one (its pod is round). Sizing closes on the mass of the kit it builds (see "Building the laser-cut kit"). |
 | **Group 3** | Experimental. Designs are sized, but the results page and the report label them experimental. The models are not validated at this size: there is no Group 3 structure model (masses are extrapolated from small-UAV methods), parked-rotor drag and the high-Reynolds airfoil switch are not recalibrated, high-voltage hybrid buses have no off-the-shelf power module, and convergence is not reliable. No laser-cut kit is built. |
 | **FPV quadcopter** (7-inch) | In progress. Step 1 sizes a 7-inch quad and picks its parts list, through the design pipeline only (`src.pipeline.run_design`). It is not in the web form, the command line or the agent yet. 3- to 6-inch quads are refused: no maker publishes thrust tables for those propellers to calibrate on. |
 | Twin-boom and flying-wing layouts | Recognised but rejected with "not available yet". |
@@ -364,6 +364,19 @@ ISR_FORGE_MODEL=openai/gpt-5.6-sol      # the name your router uses; there is no
   kit adds the V-tail root block, per-panel spars and ribs, and a boom-end motor plate and clamp. The parser maps
   "V-tail" with "pusher" to it.
 
+**The pod.** A Group 1 aircraft that takes off from a runway with its payload outside gets a flat-sided pod, given as
+width × height × length (G1: 110 × 112 × 759 mm as built). Every other design keeps a round pod, given as its diameter
+and length: a hand-launched aircraft lands on its belly, and a flat pod that can land on its belly does not exist yet;
+a quadplane has lift booms; an internal payload, or Group 2 and up, was never checked on a flat pod's kit. **No kit is
+made on a round pod** (the user's decision of 2026-12-29): those designs are sized once on the model estimate, and
+their reports say "no kit" with the reason. The pod is
+sized on its contents, widened when the wing joint's carbon overwrap needs more room between the plates that hold the
+wing, and lengthened when the CAD's balance search needs it; the report says which and why. The wing joint (socket,
+overwrap, boss, wood over the socket) and the check that governs it, the tail arm in chords and millimetres with its
+tube, the trim travel, the natural motions, the battery, the loads with the gust cap, and what is not modelled or
+checked are in the report's "Pod, wing joint and tail", "Stability and control (flight model)", "Battery" and "Gust loads and
+flutter" sections.
+
 Both layouts use the 8-14 % static-margin band (target 11 %). Tail surfaces sit on the centreline; the lateral
 offset that twin booms need is not built yet.
 
@@ -486,8 +499,8 @@ series hybrid and passes SITL, the same figures as the notes.*
 
 ## Building the laser-cut kit
 
-Group 1-2 designs (MTOW up to 24.95 kg) get a laser-cut internal structure: plywood ribs, formers, crutch and
-wing-mount plates cut from sheet, with stock carbon tubes for the spars and booms. Everything is in `kit/` inside the
+A Group 1 tractor that takes off from a runway with its payload outside, on its flat-sided pod, gets a laser-cut internal
+structure: plywood ribs, formers, crutch and wing-mount plates cut from sheet, with stock carbon tubes for the spars and booms. Everything is in `kit/` inside the
 run folder:
 
 - `kit/sheets/<stock>-<n>.dxf`: one file per sheet, in millimetres, with parts nested on the bed. Layers are
@@ -504,7 +517,7 @@ run folder:
 **Sizing closes on the kit.** The kit's own mass replaces sizing's structure estimate, and sizing repeats until the
 two agree. The CAD then re-runs once if the kit or pod moved by more than 0.5 % of MTOW or 0.5 mm. The report's
 "As built: sized vs built" section and gate 5 show how close sized and built mass ended up. A design that grows past
-the Group 2 line on the way is reported in its new group, without a kit.
+Group 1 on the way closes on the round pod instead, without a kit.
 
 **The gust case.** The wing's up-gust load factor is the CS-VLA 341 (Pratt) figure at V_C and V_Cmax, capped at
 1.25 (V/V_S)², the most the wing can lift with a 25 % dynamic overshoot (CS-22 22.341(b), NACA Report 997). These wings

@@ -59,7 +59,10 @@ FIELD_HELP: Final[dict[str, str]] = {
     "airframe_topology": "auto: fixed-wing with a runway or a hand launch, VTOL quadplane without.",
     "airframe_layout": "Pod-and-boom tractor: nose propeller, conventional tail. Single-boom V-tail pusher: "
                        "propeller at the boom end behind a V-tail, launched by hand or vertically (quadplane), "
-                       "never from a runway: wheels tall enough to keep its propeller off the ground tip it over.",
+                       "never from a runway: wheels tall enough to keep its propeller off the ground tip it over. "
+                       "The pod is flat-sided (width × height × length) on a Group 1 aircraft that takes off from "
+                       "a runway with its payload outside; otherwise it is round (a hand-launched aircraft lands on "
+                       "its belly, a quadplane has lift booms, an internal payload or Group 2 and up).",
     "launch_method": "auto: off a runway if there is one, else VTOL. hand: a hand-launched fixed-wing "
                      "(Group 1, no runway). A V-tail pusher never takes off from a runway: on auto it is thrown.",
     "propulsion_type": "auto: battery-electric, falling back to series-hybrid when electric cannot close or its "
