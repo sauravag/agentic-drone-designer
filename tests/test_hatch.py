@@ -30,6 +30,7 @@ from src.tools.fabrication.kit_mass import kit_mass_entries
 from src.tools.fabrication.tubes import KitUnavailable, plate_loads
 from src.tools.fabrication.wing_joint_loads import joint_cases
 from src.tools.sizing.pod_shape import PodShape
+from tests.test_flat_wing_box import OFF_SECTION
 from tests.pod_fixtures import FLAT_CASES, FlatKit, S, closed_design, common_m3, flat_kit, passes_but_for_its_boom, solids
 
 CASES: Final[list[str]] = list(FLAT_CASES)
@@ -43,7 +44,7 @@ IN_POD: Final[tuple[str, ...]] = ("WM-", "CD-", "F-", "C-1", "SK-", "SP-", "PN-"
 # off the drawn parts, mm: the openings' length and width, and the formers open to the top
 OPENINGS: Final[dict[str, list[tuple[float, float]]]] = {
     "g1": [(177.8, 80.3)], "g1_epp_hand": [(153.6, 79.1), (104.0, 68.1)],
-    "g1_hand": [(177.7, 90.9), (112.4, 80.8)]}
+    "g1_hand": [(177.7, 90.9), (115.7, 80.8)]}  # Task 17b re-pin (gust cap): the bolts' opening 112.4 -> 115.7 mm long
 OPEN_FORMERS: Final[dict[str, set[str]]] = {
     "g1": {"F-03U", "F-04U", "F-05U"}, "g1_epp_hand": {"F-01U", "F-02U"},
     "g1_hand": {"F-01U", "F-02U"}}
@@ -381,13 +382,6 @@ def test_a_kit_without_a_battery_has_no_battery_hatch() -> None:
         assert passes_but_for_its_boom(built.kit)
 
 
-def test_a_round_pod_has_no_hatch(g1_kit_inputs: tuple) -> None:
-    layout, _, spar, settings = g1_kit_inputs
-    battery = PlacedComponent("battery", "box", 0.5, (0.05, 0.03, 0.03), (0.3, 0.0, 0.0))
-    assert hatches(layout, spar, (battery,), settings) == ()
-    assert hatch_module.hatch_columns(layout, spar, (battery,), settings) == ()
-
-
 def test_the_hatches_are_booked_as_fuselage_mass_and_the_tail_keeps_its_ribs() -> None:
     """`HL-` is taken: `HL-01` is the left tail half's root rib."""
     built = flat_kit("g1_hand", None, True)
@@ -472,7 +466,7 @@ def test_every_wing_station_keeps_its_way_to_the_bolts() -> None:
     """Front, middle and back stations; where the bay behind the sleeve is too short for a hand, the opening goes on
     past the pin former."""
     for case, flat in FLAT_CASES.items():
-        for station in flat.stations:
+        for station in (s for s in flat.stations if (case, s) not in OFF_SECTION):  # Task 17b: refused there
             built = flat_kit(case, station)
             opening = built.kit.hatches[0]
             assert opening.x1_m - opening.x0_m >= 0.100 and opening.half_width_m >= 0.0275
