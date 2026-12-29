@@ -285,7 +285,8 @@ def test_nothing_touches_the_ground_or_the_wheel_on_the_legs_whole_way() -> None
     layout = dataclasses.replace(p.layout, propeller=p.result.propeller)
     out, dipped = tip_ground_m(layout, p.result.gear, p.leg)
     main = next(c.x_m for c in p.result.gear.contacts if not c.steerable)
-    assert out == pytest.approx(p.result.gear.leg_height_m - 0.1016)
+    # the tip is the propeller's radius under the hub (Task 17b: g1's 10 in propeller, 127 mm; was the 8 in, 101.6 mm)
+    assert out == pytest.approx(p.result.gear.leg_height_m - 0.5 * p.bom.cruise_propeller.diameter_m)
     assert out - dipped == pytest.approx(0.035 * (main - layout.propeller.x_m) / (main - p.leg.x_m)) and dipped >= 0.010
     assert p.leg.wheel[0][0] - (layout.propeller.x_m + 0.005) > 0.020
     assert p.leg.wheel[1][2] == pytest.approx(p.leg.ground_z_m + 0.040 + 0.035)
@@ -310,8 +311,10 @@ def test_the_gear_is_tall_enough_for_the_spring_and_for_the_tip_with_the_leg_in(
     ("payload", (-0.030, 0.0, 0.0), "leg or its block stands in the camera"),
     ("payload", (-0.008, 0.0, -0.030), "comes within 2 mm of the camera"),
     ("cruise_motor", (0.070, 0.0, 0.0), "leg or its block stands in the motor"),  # Task 13f: into the leg's bay
-    ("cruise_esc", (0.040, 0.0, 0.0), "leg or its block stands in the speed controller"),
-    ("nose_servo", (0.040, 0.0, 0.0), "leg or its block stands in the steering servo")])
+    # Task 17b (closed design regenerated): the speed controller and the servo now stand 41 and 38 mm off the centreline,
+    # clear of the leg however far aft they go, so they are moved onto the leg's line too (were 40 mm aft only)
+    ("cruise_esc", (0.047, 0.041, 0.0), "leg or its block stands in the speed controller"),
+    ("nose_servo", (0.045, -0.038, 0.0), "leg or its block stands in the steering servo")])
 def test_what_stands_in_the_legs_way_is_named(name: str, by: tuple[float, float, float], said: str) -> None:
     p = packed("g1")
     item = p.part(name)
@@ -596,10 +599,11 @@ def test_a_nose_too_weak_says_so_in_the_kits_fault() -> None:
 def test_the_sheet_says_how_the_nose_is_built_and_what_is_not_checked(case: str) -> None:
     kit = packed(case).kit
     (note,) = [n for n in kit.notes if n.startswith("The nose:")]
-    for words in ("its outline an ellipse", "Leave the belly's cover open from 121 to 216 mm", "every check passes",
+    # Task 17b re-pin (closed design regenerated): the belly opening 121-216 -> 124-219 mm, the hangers 97 -> 94 mm
+    for words in ("its outline an ellipse", "Leave the belly's cover open from 124 to 219 mm", "every check passes",
                   "Not checked: whether the air", "a nylon block", "turns that give", "N/mm", "35 mm of travel",
                   "rod with a clevis at each end joins the arm",
-                  "there are 97 mm" if case == "g1" else "there are 101 mm",
+                  "there are 94 mm" if case == "g1" else "there are 101 mm",
                   "one so wide does not fit"):
         assert words in note, words
     assert ("glue MP-C on the front of the box" in note) == (case == "g1")
@@ -681,7 +685,9 @@ def test_the_search_ends_on_a_blunt_pod_whose_kit_is_ready(case: str) -> None:
     found = kit_pod(sizing, bom, S)
     assert found.pod.has_blunt_nose
     assert found.pod.length_m == pytest.approx({"g1": 0.771}[case], abs=1e-3)  # +46: the leg
-    assert (found.pod.width_m, found.pod.height_m) == pytest.approx((PODS[case].width_m, PODS[case].height_m), abs=2e-4)
+    # Task 17b re-pin (closed design regenerated): the search's width 112.2 -> 111.3 mm (the fixture's pod stays 112.2)
+    assert (found.pod.width_m, found.pod.height_m) == pytest.approx(({"g1": 0.1113}[case], PODS[case].height_m),
+                                                                      abs=2e-4)
     assert found.refusal is None
     layout = default_station_layout(on_pod(sizing, found.pod), bom, found.pod, S)
     if case == "g1":

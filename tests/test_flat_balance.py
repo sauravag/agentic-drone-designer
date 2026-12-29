@@ -49,8 +49,14 @@ def test_each_control_servo_weighs_where_it_sits_and_nothing_is_added(case: str)
     assert sum(at[0] > tail for at in stations.values()) == {"g1": 3}[case]
 
 
+def _on_round(case: str):
+    """The closed design on a round pod (Task 17b: closed g1 is flat since its regeneration, 2026-12-29)."""
+    sizing, bom = closed_design(case)
+    return sizing.model_copy(update={"pod": None, "wing_joint": None}), bom
+
+
 def test_a_round_design_books_its_servos_as_before() -> None:
-    sizing, bom = closed_design("g1")
+    sizing, bom = _on_round("g1")
     layout = layout_from_sizing(sizing, 0.36)
     assert layout.pod.is_round
     items = placement.avionics_bay(sizing, bom).systems_items((0.2, 0.0, 0.0))
@@ -155,7 +161,7 @@ def test_the_sheet_says_where_the_aircraft_balances_and_how_to_check(case: str) 
 
 def test_a_kit_with_a_round_pod_gets_no_such_note() -> None:
     p = packed("g1")
-    result = dataclasses.replace(p.result, pod=layout_from_sizing(closed_design("g1")[0], 0.36).pod)
+    result = dataclasses.replace(p.result, pod=layout_from_sizing(_on_round("g1")[0], 0.36).pod)
     assert with_balance_note(result, 0.2, 0.1) is result
 
 
