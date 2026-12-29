@@ -13,7 +13,8 @@ aircraft frame; `tail_hold` checks them).
 - **The tail's angle** is in the root ribs: the pin's hole lies off the chord line, so a panel pushed onto its spar and
   its pin has its leading edge as low as cruise asks for (`aero_cad.tail_trim`), with both rows of holes in the boom on
   its own middle line.
-- **Ribs** no further apart than RIB_GAP_M, the last where the spar ends. The film pulls at the panel's two edges, and
+- **Ribs** no further apart than RIB_GAP_M (`tail_rib_rule`), those with the spar's hole to where it ends, then ribs
+  without it, glued to the edge strips, to a tip rib. The film pulls at the panel's two edges, and
   only a rib brings that to the spar.
 
 A round pod's tail, and a foam one, are as they were (`tail_parts.tail_ribs`, `boom_parts.tail_root_blocks`)."""
@@ -39,6 +40,7 @@ from src.tools.fabrication.servo_fit import least_pin_m
 from src.tools.fabrication.surface_holes import LEAD_HOLE_M, oblique_hole
 from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, SPAR_PREFIX
 from src.tools.fabrication.tail_loads import OFF_LINE_M
+from src.tools.fabrication.tail_rib_rule import PAST_M, RIB_GAP_M, check_ribbed, tip_allowance_m
 from src.tools.fabrication.tubes import KitUnavailable, tail_boom_tube
 from src.tools.fabrication.tail_parts import (RibSeat, TailSpars, mirrored_tail_part, panel_planform,
                                               panel_point, panel_rib_location, panel_start_m, surface_ribs,
@@ -47,11 +49,9 @@ from src.tools.fabrication.wing_parts import FLAT_ROTATION_DEG
 
 APART_M: Final[float] = 0.001  # between two rods that cross in the boom, at their closest
 WALL_M: Final[float] = 0.004  # of the boom's wall between two holes that lie in one line along it
-PAST_M: Final[float] = 0.001  # a rod stands out this far
 PIN_CHORD: Final[float] = 0.5  # of the root's chord: ahead of the hinge, far behind the spar
 PIN_LAST_CHORD: Final[float] = 0.58  # no further back than this, for the hinge
 PIN_OD_M: Final[float] = 0.003  # the thinnest rod in stock
-RIB_GAP_M: Final[float] = 0.100
 PLATE_END_M: Final[float] = 0.005  # of the root plate beyond its holes
 PLUG_PAST_M: Final[float] = 0.005  # of the rod in the spar beyond the root plate
 STEP_M: Final[float] = 0.001
@@ -135,8 +135,9 @@ def _spar_line(surface: PlacedTailSurface, airfoil: AirfoilShape) -> tuple[float
 
 
 def _stations(surface: PlacedTailSurface, airfoil: AirfoilShape, tube: TubeStock, start_m: float, shift_m: float,
-              settings: FabricationSettings) -> tuple[float, ...]:
-    """The ribs' stations, the last where the spar still fits its rib."""
+              settings: FabricationSettings) -> tuple[tuple[float, ...], int]:
+    """(the ribs' stations, how many of them carry the spar): the spar's ribs to the last where it still fits its rib,
+    then ribs without it (`_outboard`) on to the tip."""
     plan, half = panel_planform(surface), 0.5 * settings.sheet_for("rib").thickness_m
 
     def holds(s: float) -> bool:
@@ -148,7 +149,20 @@ def _stations(surface: PlacedTailSurface, airfoil: AirfoilShape, tube: TubeStock
     if last <= start_m:
         raise KitUnavailable(f"the tail spar of {surface.name} fits no rib outside the boom")
     bays = max(1, math.ceil((last - start_m) / RIB_GAP_M))
-    return tuple(start_m + (last - start_m) * k / bays for k in range(bays + 1))
+    spar = tuple(start_m + (last - start_m) * k / bays for k in range(bays + 1))
+    return (*spar, *_outboard(last, plan.semi_span_m - 2.0 * half - PAST_M, 2.0 * half)), len(spar)
+
+
+def _outboard(last_m: float, tip_m: float, rib_m: float) -> tuple[float, ...]:
+    """Ribs without the spar from the spar's last rib at `last_m` to a tip rib at `tip_m` (as far in from the tip as a
+    spar rib would stand there), no further apart than RIB_GAP_M; none where the spar's last rib is close enough to the
+    tip to be the tip rib: within the tip allowance (`tail_rib_rule.tip_allowance_m`) less the half rib and PAST_M it
+    leaves past its station, which is just the room a tip rib needs clear of the spar's end (a rib and PAST_M past its
+    last rib)."""
+    if tip_m - last_m <= tip_allowance_m(rib_m) - 0.5 * rib_m - PAST_M:
+        return ()
+    bays = math.ceil((tip_m - last_m) / RIB_GAP_M)
+    return tuple(last_m + (tip_m - last_m) * k / bays for k in range(1, bays + 1))
 
 
 def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, spars: TailSpars,
@@ -180,11 +194,14 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
         turn = 0.0 if trim is None or not surface.planform.is_symmetric else math.radians(
             trim.panel_deg(surface.planform.dihedral_deg))
         tube = spars[surface.name]
+        stations, carried = _stations(surface, airfoil, tube, start, x - line_x, settings)
+        plan = panel_planform(surface)
+        check_ribbed(name, stations, plan.semi_span_m, 2.0 * half, is_centred=plan.is_symmetric)
         found += [PanelSeat(name, side, surface, tube, x, lean, pin_x, turn, RibSeat(
-            _stations(surface, airfoil, tube, start, x - line_x, settings), x - line_x,
+            stations, x - line_x,
             (_pin_hole(x + lean * (start + half), pin_x, surface.planform.x_le_at(start), turn, settings),
              *_lead_hole(airfoil, surface.planform.chord_at(start), x + lean * start - surface.planform.x_le_at(start),
-                         tube.od_m, settings))))]
+                         tube.od_m, settings)), carried))]
     return tuple(found)
 
 
@@ -255,8 +272,8 @@ def far_end_m(boom_m: float, opposite_root_m: Optional[float]) -> float:
     """How far behind the boom's axis a rod through the boom ends: PAST_M out of its far wall, `boom_m` from the axis,
     but no further than the inner face of a root rib that stands there (`opposite_root_m`: the other half of a flat
     horizontal tail), which has no hole for it. There the rod's middle ends on the rib's face, still right through the
-    wall (`tail_measure.goes_through`); a rod that slants leaves the wedge of its square-cut end in the rib, r sin
-    (angle) deep at most (on g1 0.125 mm, less than the fit clearance; `tail_clash`)."""
+    wall (`tail_measure.goes_through`); a rod that slants has its square-cut end r sin(angle) proud on one side (0.12 mm
+    on g1), which the builder files flush before the rib goes on, as the build sheet says (`tail_words`, `tail_clash`)."""
     out = boom_m + PAST_M
     return out if opposite_root_m is None else min(out, opposite_root_m)
 
@@ -276,7 +293,7 @@ def _rods(seat: PanelSeat, far_m: float, settings: FabricationSettings) -> list[
     """The spar, the rod in its bore and the pin, each from `far_m` behind the boom's axis (`far_end_m`)."""
     start = seat.ribs.stations[0]
     outer = start + settings.sheet_for("rib").thickness_m + settings.sheet_for("plate").thickness_m
-    end = seat.ribs.stations[-1] + settings.sheet_for("rib").thickness_m + PAST_M
+    end = seat.ribs.stations[seat.ribs.carried - 1] + settings.sheet_for("rib").thickness_m + PAST_M
     back = -far_m
     pin = TubeStock(od_m=PIN_OD_M, id_m=0.0)
     found = [_rod(f"{SPAR_PREFIX}{seat.name}", seat.spar, seat.on_spar(back), seat.on_spar(end)),

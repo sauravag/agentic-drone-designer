@@ -23,12 +23,24 @@ from src.tools.sizing.layouts import TAILED_BAND  # noqa: E402
 from tests.sizing_helpers import sizing_output_gear  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml, part_solid, tube_solid  # noqa: E402
 from tests.cad_helpers import _pack, _synthetic_analyser  # noqa: E402
+from src.tools.electrical import placement  # noqa: E402
+from src.tools.electrical.placement import SYSTEMS_ITEM  # noqa: E402
+from src.tools.electrical.servo_masses import SERVO_PREFIX  # noqa: E402
+from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
+from src.tools.fabrication.round_pod_kit import round_pod_text  # noqa: E402
+from src.tools.sizing.pod_pass import ROUND_FOR_BOOMS  # noqa: E402
 
 DEG: float = math.pi / 180.0
 
 
 # ---------------------------------------------------------------------------------- laser-cut kit ---
-SLIDERS: tuple[str, ...] = ("battery", "avionics_tray")
+SLIDERS: tuple[str, ...] = ("battery", "avionics_tray")  # a round pod's (a flat pod's bay is itemised)
+
+
+def _sliders_in(r) -> list:
+    """The packed parts in the pod that the packer slides: the battery and the avionics (on a flat pod the bay's own
+    boxes, its tray itemised: Task 16)."""
+    return [c for c in r.components if c.name in SLIDERS or (c.is_internal and c.name != "payload")]
 SOLID_TOL_M3: float = 1e-12
 
 
@@ -37,9 +49,9 @@ def _box(c: components.PlacedComponent) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(c.center_m) - half, np.asarray(c.center_m) + half
 
 
-# Task 7: saved g2's kit refuses at WR-01 (tests/test_fabrication_kit.py pins the reason); saved g1_hand is the second
-# packed kit.
-PACKED_KIT_CASES: list[str] = ["g1", "g1_hand"]
+# Task 7: saved g2's kit refuses at WR-01 (tests/test_fabrication_kit.py pins the reason); saved g1_hand was the second
+# packed kit. Task 16: g1's flat kit is the one packed kit (a round pod, g1_hand's, gets none).
+PACKED_KIT_CASES: list[str] = ["g1"]
 
 
 @pytest.mark.parametrize("case", ["g1"])  # Task 7: g2's kit refuses; g1_hand, hand-launched, carries no landing gear
@@ -55,9 +67,13 @@ def test_kit_replaces_the_shell_mass(case: str, packed) -> None:
 def test_as_built_mass_is_kit_plus_gear_plus_components(case: str, kit_designs: dict, packed) -> None:
     r = packed(case)
     sizing, bom = kit_designs[case]
-    item = residual_gear_item(sizing, _fitted_layout(sizing, bom), sizing_output_gear(sizing))
-    gear = 0.0 if item is None else item.mass_kg  # Task 7: g1_hand (hand-launched) carries no landing gear
-    expected = kit_mass_kg(r.kit, DEFAULT_FABRICATION) + gear + sum(c.mass_kg for c in r.components)
+    # Task 16 (the flat g1 as closed): the residual gear of the gear the packer built (`r.gear`; the round g1's was the
+    # sized one), and the systems, servos and wiring booked at the avionics bay, which carry no solid (`placement`)
+    item = residual_gear_item(sizing, _fitted_layout(sizing, bom), r.gear)
+    gear = 0.0 if item is None else item.mass_kg
+    booked = sum(i.mass_kg for i in r.mass_items
+                 if i.name == SYSTEMS_ITEM or i.name.startswith((SERVO_PREFIX, WIRING_ITEM_PREFIX)))
+    expected = kit_mass_kg(r.kit, DEFAULT_FABRICATION) + gear + booked + sum(c.mass_kg for c in r.components)
     assert r.mass.mass_kg == pytest.approx(expected, rel=1e-9)
     assert r.mass.mass_kg == pytest.approx(sum(i.mass_kg for i in r.mass_items), rel=1e-12)
     lay = _fitted_layout(sizing, bom)
@@ -78,7 +94,8 @@ def test_kit_designs_pack_with_the_kit_and_a_positive_margin(case: str, kit_desi
 
 def test_group_3_falls_back_with_a_warning(packed) -> None:
     r = packed("g3")
-    assert r.kit is None and "Group 1–2" in r.kit_warning and r.kit_warning.startswith("No laser kit: ")
+    # Task 16: g3 (lift booms) keeps a round pod, so its refusal is the round pod's, before the Group 1-2 check
+    assert r.kit is None and r.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BOOMS)
     assert r.structure is not None and r.shell_areal_density_kg_m2 > 0
     names = {i.name for i in r.mass_items}
     assert "oml_shell" in names and GLUE_NAME not in names and GEAR_NAME not in names
@@ -90,9 +107,8 @@ def test_battery_never_overlaps_the_socket(case: str, packed) -> None:
     r = packed(case)
     sockets = [t for t in r.kit.tubes if t.role == "socket"]
     assert len(sockets) == 2
-    for name in SLIDERS:
-        c = next(p for p in r.components if p.name == name)
-        lo, hi = _box(c)
+    for c in _sliders_in(r):
+        name, (lo, hi) = c.name, _box(c)
         for tube in sockets:
             t_lo, t_hi = (np.asarray(corner) for corner in kit_structure.tube_box(tube))
             gap = np.maximum(t_lo - hi, lo - t_hi)  # per-axis separation (negative = overlap)
@@ -104,13 +120,13 @@ def test_battery_never_overlaps_the_socket(case: str, packed) -> None:
 def test_formers_have_openings_for_the_placed_battery(case: str, packed) -> None:
     """The rebuilt kit cuts openings (or crutch notches) for the sliders: no part solid touches them."""
     r = packed(case)
-    for name in SLIDERS:
-        c = next(p for p in r.components if p.name == name)
-        lo, hi = _box(c)
-        solids = {p.label: part_solid(p, DEFAULT_FABRICATION) for p in r.kit.parts}
+    solids = {p.label: part_solid(p, DEFAULT_FABRICATION) for p in r.kit.parts}
+    for c in _sliders_in(r):
+        name, (lo, hi) = c.name, _box(c)
         crossing = [label for label, s in solids.items() if label.startswith("F-")
                     and s.bounding_box().min.X < hi[0] and lo[0] < s.bounding_box().max.X]
-        assert crossing, f"no former crosses the {name}: the test would be vacuous"
+        # Task 16: the battery must cross a former (the flat bay's small boxes may stand between two)
+        assert crossing or name != "battery", f"no former crosses the {name}: the test would be vacuous"
         for label, solid in solids.items():
             volume = cad_packer.overlap_volume_m3(solid, c.solid())
             assert volume < SOLID_TOL_M3, f"{label} intersects the {name}: {volume:.3e} m^3"
@@ -145,8 +161,13 @@ def test_kit_rebuild_failure_falls_back_to_the_shell(kit_designs: dict, tmp_path
     names = {i.name for i in r.mass_items}
     assert "oml_shell" in names and GLUE_NAME not in names
     assert r.mass.mass_kg == pytest.approx(sum(i.mass_kg for i in r.mass_items), rel=1e-12)
-    sliders = [c for c in r.components if c.name in SLIDERS]
-    assert all(c.center_m[2] == 0.0 for c in sliders)  # re-solved for the shell model: on the axis, not seated
+    # re-solved for the shell model: on the axis, not seated. Task 16 (flat kit): the battery group's envelope is on the
+    # axis, so its battery stands where the group puts it about an envelope at z = 0 (the round g1's battery was the
+    # slider itself, at z = 0)
+    sizing, bom = kit_designs["g1"]
+    battery = next(c for c in r.components if c.name == "battery")
+    on_axis = next(c for c in placement.battery_group(sizing, bom).placed((0.0, 0.0, 0.0)) if c.name == "battery")
+    assert battery.center_m[2] == pytest.approx(on_axis.center_m[2], abs=1e-12)
 
 
 def test_unexpected_kit_error_falls_back_to_the_shell(designs: dict, tmp_path: Path,
@@ -191,9 +212,11 @@ def test_artifacts_carry_kit_paths(kit_designs: dict, tmp_path: Path) -> None:
     assert art.build_sheet_path is not None and Path(art.build_sheet_path).exists()
     assert list((tmp_path / "kit" / "sheets").glob("*.dxf")) and (tmp_path / "kit" / "parts.csv").exists()
     assert art.kit_mass_kg is not None and art.kit_mass_kg > 0
-    # the side plates' check reaches the CAD record and the written build sheet (pod-boom plan, Task 7b)
-    assert art.side_plates_checked and art.side_plate_fault.startswith("Do not build this kit as drawn")
-    assert "Not ready to build" in Path(art.build_sheet_path).read_text(encoding="utf-8").split("## Summary")[0]
+    # the side plates' check reaches the CAD record and the written build sheet (pod-boom plan, Task 7b). Task 16: g1's
+    # flat kit passes it (the round g1's kit did not), so the record says it was checked and carries no fault, and the
+    # sheet has no "not ready" banner
+    assert art.side_plates_checked and art.side_plate_fault is None
+    assert "Not ready to build" not in Path(art.build_sheet_path).read_text(encoding="utf-8").split("## Summary")[0]
 
 
 def test_artifact_kit_mass_is_the_packed_kit_mass(packed, tmp_path: Path) -> None:

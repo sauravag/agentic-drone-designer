@@ -60,7 +60,7 @@ def test_g1s_right_spar_is_a_millimetre_shorter(g1_kit_inputs):
     times hypot(1, 0.0625) = 1.00195 for its sweep, 154.59 mm long (155.59 mm when it started at -13.5 mm)."""
     layout = g1_kit_inputs[0]
     seats = _seats(layout)
-    assert seats["HR"].ribs.stations[-1] == pytest.approx(0.13929, abs=1e-5)
+    assert seats["HR"].ribs.stations[seats["HR"].ribs.carried - 1] == pytest.approx(0.13929, abs=1e-5)
     rods = {r.label: r for r in tail_joint.joined_rods(layout, tuple(seats.values()), S)}
     assert rods["TS-HR"].length_m == pytest.approx(0.15459, abs=2e-5)
 
