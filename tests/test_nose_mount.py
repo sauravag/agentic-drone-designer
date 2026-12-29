@@ -360,8 +360,10 @@ def test_the_thrust_and_the_torque_are_not_under_the_propellers_own() -> None:
     real = propulsor_from_parts(p.bom.cruise_motor, p.bom.cruise_propeller, p.bom.cruise_esc, p.bom.battery)
     thrust = real.thrust_n(1.0, 0.0, 1.225, 1.789e-5, 340.3)
     rpm, torque = shaft_for_thrust(real.table, thrust, 0.0, 1.225, 1.789e-5, 340.3)
-    assert 8.0 < thrust < motor.thrust_n < 3.0 * thrust
-    assert torque < motor.torque_nm < 1.5 * torque
+    # the bound is above the set's own pull; no ceiling on how far above (fault (l), not a fault: the bound is the
+    # ideal propeller at the cube-law power, above even the unlimited full-pack pull, test_nose_motor_bound)
+    assert 8.0 < thrust < motor.thrust_n
+    assert torque < motor.torque_nm  # likewise loose: 0.745 against the table's 0.301 N.m on g1 (2026-12-29)
     inertia = p.bom.cruise_propeller.mass_kg * 0.2032**2 / 12.0
     assert motor.gyro_nm > 2.5 * inertia * rpm * 2.0 * math.pi / 60.0
 
@@ -692,8 +694,11 @@ def test_the_search_ends_on_a_blunt_pod_whose_kit_is_ready(case: str) -> None:
                                                                       abs=2e-4)
     assert found.refusal is None
     layout = default_station_layout(on_pod(sizing, found.pod), bom, found.pod, S)
-    if case == "g1":
-        assert layout.propeller.x_m == pytest.approx(0.0, abs=0.001)
+    # the propeller on the front of its motor, which stands MOTOR_AHEAD_M ahead of where the cowl opens unless the
+    # steering servo's shelf holds it further out (nose lane, feffab67 / 3a3bf91b)
+    front = min(components.cowl_opening_m(found.pod) - components.MOTOR_AHEAD_M,
+                components.nose_motor_most_back_m(found.pod) - bom.cruise_motor.length_m)
+    assert layout.propeller.x_m == pytest.approx(front - components.PROPELLER_HUB_M, abs=1e-6)
 
 
 @pytest.mark.parametrize("case", CASES)

@@ -273,9 +273,12 @@ def test_the_cooling_air_has_as_wide_a_way_out_as_in() -> None:
         assert math.pi * box.size.X * (camera.x_min - 0.066) >= 0.9 * math.pi / 4.0 * box.size.X**2
 
 
-def test_the_sheet_puts_the_motor_on_before_the_leg() -> None:
+def test_the_sheet_puts_the_motor_on_before_the_cowl() -> None:
+    # nose lane (99159ddd, 3a3bf91b): the leg stands behind the firewall, out of the motor's way; the cowl comes off
     said = _sheet("g1")
-    assert "Screw the motor on before the leg goes in" in said and "take the leg out first" in said
+    assert "Screw the motor on before the cowl goes on" in said
+    assert "To change the motor: take the propeller and the spinner off, then the cowl" in said
+    assert "leg stand behind the firewall, out of its way" in said
 
 
 @pytest.mark.parametrize("case", CASES)

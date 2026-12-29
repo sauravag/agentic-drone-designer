@@ -12,6 +12,8 @@ from typing import Final
 import build123d as bd
 import pytest
 
+from src.tools.fabrication.refusals import KitUnavailable
+
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication import flat_wing_box, joint_access, joint_assembly
 from src.tools.fabrication.flat_box_checks import flat_checks
@@ -174,8 +176,8 @@ def test_the_bolts_nut_is_checked_on_the_root_rib(case: str) -> None:
 # ------------------------------------------------------------------------------------------- the build sheet ---
 def test_a_crashed_check_keeps_the_flat_pods_wrap_order(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The sleeve of a flat pod is wrapped before the plates go on, whether the check ran or not."""
-    def crash(*_: object) -> None:
-        raise RuntimeError("no")
+    def crash(*_: object) -> None:  # a check that fails on the kit (the kit fix lane narrowed the catch to KitUnavailable)
+        raise KitUnavailable("no")
     monkeypatch.setattr(flat_wing_box, "access_faults", crash)
     kit = _reported(flat_kit("g1"))
     export_kit(kit, S, tmp_path)
