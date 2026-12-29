@@ -29,7 +29,8 @@ from src.tools.structures.gust_loads import (
     vertical_gust_alleviation, vtail_gust_increment_n, wing_gust_basis, wing_gust_cases,
 )
 from tests.cad_helpers import fitted_layout
-from tests.reference_designs import CASES, DESIGN_KNOBS, G1_EPP_HAND_GUST_RATING_MS, saved_kit_design
+from tests.reference_designs import (CASES, DESIGN_KNOBS, G1_EPP_HAND_GUST_RATING_MS, G1_HAND_REFERENCE_AR,
+                                     saved_kit_design)
 
 SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
@@ -328,7 +329,7 @@ def test_hand_worked_g1_hand_tail_gust_loads_at_the_upper_bound():
 
 # Review minor 1: g1_hand at its Task 6 lever end (AR 9.07) is a kit/no-kit cycle. With the tail gust its pass 2
 # (6.574 kg) is refused on the overwrap, so it resolves to pass 1 (task7-logs/g1_hand-limits.log).
-G1_HAND_AR = 9.073724
+G1_HAND_AR = G1_HAND_REFERENCE_AR  # held in tests/reference_designs.py (Task 13q)
 # Master merge: g1_hand on the NextVision Raptor (payload placement Task 11c) at the same AR: pass 1 4.4168 kg, as
 # built 4.6958 kg, pass 2 (4.829 kg) refused at its wing spar (merge-logs/g1-hand-closed-probe.log)
 G1_HAND_RESOLVED_MTOW_KG = 4.4168
