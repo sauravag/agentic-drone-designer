@@ -161,8 +161,7 @@ def catalog(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(scope="session")
 def kit_closure_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """One catalogue for the tests that close the kit references (`size_as_built` caches on the DB path), so the
-    pod-density guard (test_kit_structure) and the reference agreement close each reference once per session
-    (Tasks 12-13 review M5: a g1_epp_hand closure takes ~100 s cold)."""
+    reference agreement closes each reference once per session (Tasks 12-13 review M5)."""
     return seed_database(tmp_path_factory.mktemp("kit_closure_db") / "catalog.db")
 
 
@@ -288,12 +287,30 @@ def dbox_stand_in_kit_inputs(dbox_stand_in_designs: dict) -> KitInputs:
 
 
 @pytest.fixture(scope="module")
-def dbox_3mm_stand_in_kit_inputs(dbox_stand_in_designs: dict) -> KitInputs:
-    """Saved g1_hand_custom with `cad_helpers.DBOX_3MM_STAND_IN_SETTINGS`: the ladder's 3 mm sheet (K-32's nesting
-    row)."""
-    from tests.cad_helpers import DBOX_3MM_STAND_IN_SETTINGS
+def dbox_3mm_stand_in_designs() -> dict[str, tuple[SizingOutput, SelectedBOM]]:
+    """{"g1_hand_flat": the synthetic flat g1_hand (`pod_fixtures`: its pinned inputs on its flat pod with the joint its
+    kit settles, at its balanced station)}: the one flat wing the 3 mm D-box stand-in takes to the 3 mm sheet (Task 17a;
+    `cad_helpers.DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR`). The app builds g1_hand no kit; this exercises the rule."""
+    from tests.pod_fixtures import FLAT_CASES, closed_design, flat_design  # noqa: PLC0415
 
-    return _kit_inputs(dbox_stand_in_designs, "g1", settings=DBOX_3MM_STAND_IN_SETTINGS)
+    closed, bom = closed_design("g1_hand")
+    case = FLAT_CASES["g1_hand"]
+    return {"g1_hand_flat": (flat_design(closed, bom, case.pod, case.balanced), bom)}
+
+
+@pytest.fixture(scope="module")
+def dbox_3mm_stand_in_kit_inputs(dbox_3mm_stand_in_designs: dict) -> KitInputs:
+    """(layout, airfoil, spar plan, settings) of `dbox_3mm_stand_in_designs["g1_hand_flat"]` with
+    `cad_helpers.DBOX_3MM_STAND_IN_SETTINGS`: the ladder's 3 mm sheet (K-32's nesting row)."""
+    from src.tools.fabrication.build_kit import stiffened_spar_plan  # noqa: PLC0415
+    from tests.cad_helpers import DBOX_3MM_STAND_IN_SETTINGS  # noqa: PLC0415
+    from tests.pod_fixtures import FLAT_CASES, flat_layout  # noqa: PLC0415
+
+    sizing, bom = dbox_3mm_stand_in_designs["g1_hand_flat"]
+    layout = flat_layout(sizing, bom, FLAT_CASES["g1_hand"].balanced)
+    airfoil = load_airfoil(layout.airfoil)
+    return layout, airfoil, stiffened_spar_plan(sizing, layout, airfoil, DBOX_3MM_STAND_IN_SETTINGS), \
+        DBOX_3MM_STAND_IN_SETTINGS
 
 
 @pytest.fixture(scope="module")

@@ -243,7 +243,7 @@
     "payload: builder-supplied regulator (BEC/DC-DC), price not found, 14 g (estimate, in the wiring mass); regulated rail: the part's input range not found - the builder sets the output to its rated input (12 V is the wiring estimate)"
   ],
   "propulsion_match": {
-    "cell_name": "LG INR18650 MJ1",
+    "cell_name": "Molicel INR-18650-M35A",
     "series": 6,
     "cruise_motor": "QX-MOTOR QAA2814-600KV",
     "cruise_propeller": "Carbon cruise prop 10x7in folding",
@@ -349,8 +349,8 @@
     "max_mtow_kg": 15.0,
     "max_endurance_h": 3.0
   },
-  "battery_pack_name": "LG INR18650 MJ1 6S4P",
-  "battery_cell_name": "LG INR18650 MJ1",
+  "battery_pack_name": "Molicel INR-18650-M35A 6S4P",
+  "battery_cell_name": "Molicel INR-18650-M35A",
   "battery_series": 6,
   "battery_parallel": 4,
   "pack_passes": 1,

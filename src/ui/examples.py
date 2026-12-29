@@ -55,8 +55,7 @@ G1_HAND_LAUNCH: Final = _variant(G1_ELECTRIC_FW, mission_name="G1 hand-launched 
 # Task 13): it replaced the NextVision Raptor (0.64 kg, 7 W), whose mission does not close on the kit's real masses
 # (the kit-structure model, later-queue Task 12). A different mass needs Custom, which is
 # sized and built at the stated mass and power. The closer-mass SIYI UniPod MT11 (141.5 mm wide) stays a supported
-# option: it builds a kit in the EPP pod at the cap, 176.37 mm (1.5x the 117.58 mm sized pod; kit-fix Task 8, rulings
-# K-49, K-51, K-52; tests/test_pod_search_mt11.py).
+# payload option; no kit is built for a hand-launched design (its pod is round; Task 16, 2026-12-29).
 EPP_PAYLOAD_MODEL: Final[str] = "NextVision NightHawk2-UZ"
 EPP_PAYLOAD_KG: Final[float] = 0.32  # NextVision NightHawk2-UZ datasheet mass (payload_catalog)
 EPP_PAYLOAD_W: Final[float] = 6.0  # ... and datasheet power
