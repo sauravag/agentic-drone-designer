@@ -26,6 +26,7 @@ from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_AFT_M, BLOCK_WIDTH_M, LOW
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import MIN_WEB_M
 from src.tools.fabrication import nose_leg_parts, nose_leg_strength as strength
+from src.tools.fabrication.cowl_fit import cowl_faults
 from src.tools.fabrication import nose_mount as nose
 from src.tools.fabrication import nose_plate
 from src.tools.fabrication import side_plate_tabs as tabs
@@ -680,6 +681,8 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
     clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))
     faults += [f"Do not build or fly this kit: {'; '.join(clashes)}"] if clashes else []
+    cowl = cowl_faults(layout, components)
+    faults += [f"Do not build or fly this kit: {'; '.join(cowl)}"] if cowl else []
     low = None if camera is None or loads.leg is None else low_camera_fault(camera, -loads.leg.ground_z_m)
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
