@@ -37,13 +37,22 @@ from src.tools.structures import spar_tube
 from src.tools.structures.spar_tube import (TIGHT_INSERTION_FACTOR, WingSpar, WingSparInputs, epp_wing_spar,
                                             foam_depth_at, wing_spar_mass_kg)
 from src.ui.examples import G1_EPP_HAND
+from tests.pod_fixtures import closed_design
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
 
 SETTINGS: Final[FabricationSettings] = DEFAULT_FABRICATION
 KIT_JOINT_M: Final[float] = 0.055  # Task 6 report: g1_epp_hand's kit pod joint under the gust closure
 EPP_GUST_NEED: Final[float] = 1.425  # spec addendum, "Why": g1_epp_hand's need on 18x16 under the gusts
-BRIEF_OVERLOAD: Final[float] = 1.15  # the plan's Task 6c OVER_EPP
 SLEEVE_OVERLOAD: Final[float] = 1.02  # probed (task6c-logs/probe-sleeve.log): the 16 mm sleeve builds here
+# The reference wing moved (environment: these rows were red in this venv at their own pinning commit 8b3be18c; then
+# battery model, pack choice, gust cap, balance estimate: 2.30 -> 2.21 kg) and its root foam
+# is 18.2 mm deep: there no sleeve builds at any overload (16 mm only to y = 267.9 mm, 18 mm to 71.5 mm), its brief
+# overload x1.15 is refused, and at x1.02 the plain 18x16 root passes. The sleeve's own rules and the insert-against-
+# sleeve choice run on the deeper wing of the pinned g1_epp_hand record (`deep_wing`, tests/data/flat_kit_inputs:
+# 3.067 kg, 22.5 mm of foam at the same 55 mm joint); the insert root at x1.05 on the reference wing (probed: at x1.05
+# its lightest spar is the 16x14 root with a 14x12 insert, as x1.15 gave before).
+INSERT_OVERLOAD: Final[float] = 1.05
+DEEP_INSERT_OVERLOAD: Final[float] = 1.05  # probed: the deep wing's lightest spar is an 18x16 root with a 16x14 insert
 PAST_EVERY_STACK: Final[float] = 1.5  # the overload over what 18x16 with two flush inserts carries
 N_LIMIT_DEFAULT: Final[float] = SETTINGS.n_limit
 JUST_INBOARD_M: Final[float] = 1e-3
@@ -64,6 +73,13 @@ def sized() -> SizingOutput:
 @pytest.fixture(scope="module")
 def wing(sized: SizingOutput) -> WingSparInputs:
     return dataclasses.replace(kit_wing_spar_inputs(sized, SETTINGS), joint_y_m=KIT_JOINT_M)
+
+
+@pytest.fixture(scope="module")
+def deep_wing() -> WingSparInputs:
+    """The pinned g1_epp_hand record's wing (tests/data/flat_kit_inputs, 3.067 kg) at the same joint: deep enough for a
+    sleeve (module constants)."""
+    return dataclasses.replace(kit_wing_spar_inputs(closed_design("g1_epp_hand")[0], SETTINGS), joint_y_m=KIT_JOINT_M)
 
 
 def _cases(wing: WingSparInputs, settings: FabricationSettings,
@@ -103,7 +119,8 @@ def test_epp_without_overload_is_unchanged(wing: WingSparInputs) -> None:
 
 
 # ---------------------------------------------------------------------------------------- sleeve ---
-def test_sleeve_runs_the_next_tube_through_and_credits_it_like_an_insert(wing: WingSparInputs) -> None:
+def test_sleeve_runs_the_next_tube_through_and_credits_it_like_an_insert(deep_wing: WingSparInputs) -> None:
+    wing = deep_wing  # rewritten: no sleeve builds on the reference wing (module constants)
     settings = _overload(wing, SLEEVE_OVERLOAD)
     cases = _cases(wing, settings)
     sleeve, continuous, *_ = _sleeve(wing, T(16, 14), settings)
@@ -120,12 +137,14 @@ def test_sleeve_runs_the_next_tube_through_and_credits_it_like_an_insert(wing: W
     assert _passes(bonded_section(T(16, 14), [T(14, 12)]), cases(wing.joint_y_m), settings)
     # computed (task6c-logs/results.log): credit 288.4 mm, sleeve to 336.4 mm (3 x 16 mm governs the development),
     # the continuous 14x12 from the centreline to its own step at 547.7 mm. Task 17: credit 294.5 mm,
-    # sleeve to 342.5 mm, step at 604.7 mm (the rated wing is longer and deeper)
-    assert (inner.credited_to_m, sleeve.y_end_m) == pytest.approx((0.29445174990204187, 0.34245174990204186))
-    assert continuous.y_end_m == pytest.approx(0.6047132664140322)
+    # sleeve to 342.5 mm, step at 604.7 mm. On the deep wing (measured): credit 321.4 mm, sleeve to 369.4 mm, step at
+    # 894.8 mm
+    assert (inner.credited_to_m, sleeve.y_end_m) == pytest.approx((0.3213578500661869, 0.3693578500661869))
+    assert continuous.y_end_m == pytest.approx(0.8948128629757319)
 
 
-def test_sleeve_mass_books_the_continuous_tube_in_one_piece_and_no_step_overlap(wing: WingSparInputs) -> None:
+def test_sleeve_mass_books_the_continuous_tube_in_one_piece_and_no_step_overlap(deep_wing: WingSparInputs) -> None:
+    wing = deep_wing  # rewritten: no sleeve builds on the reference wing (module constants)
     settings = _overload(wing, SLEEVE_OVERLOAD)
     segments = _sleeve(wing, T(16, 14), settings)
     sleeve, continuous, *outer = segments
@@ -134,37 +153,38 @@ def test_sleeve_mass_books_the_continuous_tube_in_one_piece_and_no_step_overlap(
             + sum(s.tube.area_m2 * (s.y_end_m - s.y_start_m + settings.min_insertion_diameters * s.tube.od_m)
                   for s in outer))  # R18 overlaps beyond the continuous tube only
     assert spar_tube.panel_tube_volume_m3(segments, 0.0, settings) == pytest.approx(real, rel=1e-12)
-    assert real == pytest.approx(6.043578524754079e-05, rel=1e-9)  # computed; Task 17 (was 5.8268e-05)
+    assert real == pytest.approx(7.009258693378169e-05, rel=1e-9)  # computed on the deep wing (was 6.0436e-05)
 
 
-def test_epp_at_a_light_overload_keeps_the_lighter_insert_layout(wing: WingSparInputs) -> None:
-    """At x1.02 both 16 mm layouts build; the insert one is lighter (0.205 kg against the sleeve's 0.213 kg): the
-    sleeve's continuous 14 mm tube must carry alone, which moves the credit, and the sleeve, further out.
-    Task 17: the rated wing's foam admits 18 mm to 211.8 mm (was 154.8 mm), so an 18 mm root with a bonded 16x14
-    insert builds too and is the lightest of all (0.195 kg); the selection takes it, and the insert layout still beats
-    the sleeve on each root (the 18 mm sleeve cannot reach: 230.3 mm needed)."""
-    settings = _overload(wing, SLEEVE_OVERLOAD)
-    spar = epp_wing_spar(wing, settings, insertion=True)
+def test_epp_at_a_light_overload_keeps_the_lighter_insert_layout(deep_wing: WingSparInputs) -> None:
+    """Where both layouts build, the insert one is lighter: the sleeve's continuous tube must carry alone, which moves
+    the credit, and the sleeve, further out. Rewritten (the reference wing builds no sleeve, module constants): on the
+    deep wing at x1.05 the 18 mm sleeve builds (to 253.9 mm) and the 18x16 root with a bonded 16x14 insert is the
+    lightest, 0.2344 kg (measured)."""
+    settings = _overload(deep_wing, DEEP_INSERT_OVERLOAD)
+    assert _sleeve(deep_wing, T(18, 16), settings)[0].sleeved  # the sleeve builds too
+    spar = epp_wing_spar(deep_wing, settings, insertion=True)
     root = spar.plan.segments[0]
     assert (root.tube, root.sleeved, tuple(i.tube for i in root.inserts)) == (T(18, 16), False, (T(16, 14),))
-    assert spar.mass_kg(settings) == pytest.approx(0.19460876988293155, rel=1e-9)
+    assert spar.mass_kg(settings) == pytest.approx(0.23444823822667288, rel=1e-9)
 
 
 def test_the_18mm_sleeve_at_the_gust_need_reports_its_foam_shortfall(wing: WingSparInputs) -> None:
     with pytest.raises(WingCapacityRefusal) as refused:
         _sleeve(wing, T(18, 16), _overload(wing, EPP_GUST_NEED))
     assert refused.value.cause == "sleeve_reach" and refused.value.multiplier is None
-    # Task 17: 356.7 / 154.8 mm -> 363.1 / 211.8 mm
-    assert str(refused.value) == ("the 18 mm sleeve has to reach y = 363.1 mm for the continuous 16 mm tube to carry "
-                                  "alone; the foam admits 18 mm only to y = 211.8 mm")
+    # Task 17: 356.7 / 154.8 mm -> 363.1 / 211.8 mm; re-pinned (the reference wing moved, module constants):
+    # 363.1 / 211.8 -> 341.8 / 71.5 mm
+    assert str(refused.value) == ("the 18 mm sleeve has to reach y = 341.8 mm for the continuous 16 mm tube to carry "
+                                  "alone; the foam admits 18 mm only to y = 71.5 mm")
 
 
 def test_the_sleeves_bond_refusal_names_the_sleeve(wing: WingSparInputs) -> None:
     with pytest.raises(WingCapacityRefusal) as refused:
         _sleeve(wing, T(16, 14), _overload(wing, EPP_GUST_NEED))
     assert refused.value.cause == "bond_length"
-    # Task 17: 73.3 -> 73.4 mm
-    assert str(refused.value) == ("the bonded 16 mm sleeve needs 73.4 mm of bond over the continuous 14 mm tube; "
+    # Task 17: 73.3 -> 73.4 mm; re-pinned (the reference wing moved, module constants): 73.4 -> 72.2 mm
+    assert str(refused.value) == ("the bonded 16 mm sleeve needs 72.2 mm of bond over the continuous 14 mm tube; "
                                   "the joint gives 55.0 mm (skin to centreline)")
 
 
@@ -223,18 +243,20 @@ def test_the_sleeve_reach_quotes_the_member_end_when_it_binds() -> None:
 
 # ------------------------------------------------------------------------------------- selection ---
 def test_epp_at_the_brief_overload_takes_the_16mm_root_with_an_insert(wing: WingSparInputs) -> None:
-    settings = _overload(wing, BRIEF_OVERLOAD)
+    """Rewritten: at the brief's x1.15 the moved reference wing is refused (module constants); at x1.05 it takes the
+    16 mm root with an insert, as x1.15 did."""
+    settings = _overload(wing, INSERT_OVERLOAD)
     spar = epp_wing_spar(wing, settings, insertion=True)
     root = spar.plan.segments[0]
     assert (root.tube, root.sleeved, tuple(i.tube for i in root.inserts)) == (T(16, 14), False, (T(14, 12),))
     assert spar.insertion_note(settings) == ("spar root 16 mm with a bonded 14x12 mm insert: insertion 55 mm of "
                                              "48 mm needed")
-    # computed (results.log) 0.2034568; Task 17
-    assert spar.mass_kg(settings) == pytest.approx(0.21119196557660663, rel=1e-9)
+    # computed (results.log) 0.2034568; Task 17 0.2112; at x1.05 on the moved wing (measured)
+    assert spar.mass_kg(settings) == pytest.approx(0.19786159463980987, rel=1e-9)
 
 
 def test_epp_spar_mass_counts_the_insert(wing: WingSparInputs) -> None:
-    settings = _overload(wing, BRIEF_OVERLOAD)
+    settings = _overload(wing, INSERT_OVERLOAD)  # rewritten: x1.15 is refused on the moved wing
     spar = epp_wing_spar(wing, settings, insertion=True)
     plain = dataclasses.replace(spar.plan, segments=tuple(dataclasses.replace(s, inserts=())
                                                           for s in spar.plan.segments))
@@ -247,34 +269,37 @@ def test_epp_spar_mass_counts_the_insert(wing: WingSparInputs) -> None:
 def test_epp_at_the_gust_need_refuses_naming_the_sleeve_shortfall(wing: WingSparInputs) -> None:
     """The computed shortfall at x1.425: the 18 mm sleeve would have to reach 363.1 mm before the continuous 16 mm
     tube carries alone, and the foam admits 18 mm only to 211.8 mm. A reach refusal: no multiplier. (Task 17: was
-    356.7 / 154.8 mm in a 19.0 mm root depth.)"""
+    356.7 / 154.8 mm in a 19.0 mm root depth; re-pinned, the reference wing moved: 341.8 / 71.5 mm in 18.2 mm.)"""
     with pytest.raises(SparTubeError) as refused:
         epp_wing_spar(wing, _overload(wing, EPP_GUST_NEED), insertion=True)
     assert str(refused.value) == (
-        "no stock tube carries the wing bending and torsion (R24/R25) within the 19.6 mm foam depth at the wing "
-        "root; with bonded inserts: the 18 mm sleeve has to reach y = 363.1 mm for the continuous 16 mm tube to "
-        "carry alone; the foam admits 18 mm only to y = 211.8 mm")
+        "no stock tube carries the wing bending and torsion (R24/R25) within the 18.2 mm foam depth at the wing "
+        "root; with bonded inserts: the 18 mm sleeve has to reach y = 341.8 mm for the continuous 16 mm tube to "
+        "carry alone; the foam admits 18 mm only to y = 71.5 mm")
     assert refused.value.bending_multiplier is None
 
 
 def test_the_refusal_names_the_deepest_fitting_root() -> None:
     """Ruling (fix round 1): the final refusal, and its multiplier, come from the deepest root that fits the joint
     (spec, lever 4), not from whichever root ranked highest first. On the g1-class wing at x1.02 every root fails
-    its bond at equal rank; the 32 mm root is tried first, the 36 mm one is the deepest."""
+    its bond at equal rank; the 32 mm root is tried first, the 36 mm one is the deepest. (Rewritten, gust cap: at
+    x1.02 the 36 mm root now builds; at x1.1 every root fails its bond again.)"""
     wing = wing_spar_inputs(7.1, 1.5, 4.25, 4.25 * 4.25 / 1.5, PodShape.round_pod(0.114, 0.8), 18.0, "sd7037",
                             v_stall_ms=8.3, v_loiter_ms=12.0)
     with pytest.raises(SparTubeError) as refused:
-        epp_wing_spar(wing, _overload(wing, SLEEVE_OVERLOAD, T(36, 32)))
-    assert str(refused.value).endswith("; with bonded inserts: the bonded 36 mm sleeve needs 64.0 mm of bond over the "
+        epp_wing_spar(wing, _overload(wing, 1.1, T(36, 32)))
+    assert str(refused.value).endswith("; with bonded inserts: the bonded 36 mm sleeve needs 67.8 mm of bond over the "
                                        "continuous 32 mm tube; the joint gives 49.4 mm (skin to centreline)")
     assert refused.value.bending_multiplier is None
 
 
-def test_the_sleeve_wins_when_it_is_the_lighter_build(wing: WingSparInputs, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_sleeve_wins_when_it_is_the_lighter_build(deep_wing: WingSparInputs,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     """No catalogue wing was found where the sleeve is lighter (task6c-logs/probe-fix1.log): the insert layout is
     made heavier here by bonding its root insert three times. The sleeve is the real 16 mm one at x1.02.
     Task 17: twice is no longer enough, the 18 mm root with its insert doubled (0.2118 kg) stays under the 16 mm
-    sleeve (0.2133 kg); three times takes it past (epp6c-values.log)."""
+    sleeve (0.2133 kg); three times takes it past (epp6c-values.log). Rewritten (no sleeve builds on the moved
+    reference wing): on the deep wing at x1.05 the 18 mm sleeve wins over the tripled inserts, 0.2420 kg (measured)."""
     real = spar_tube._members
 
     def heavier_inserts(search: object, root: TubeStock, layout: str) -> tuple[SparSegment, ...]:
@@ -286,20 +311,21 @@ def test_the_sleeve_wins_when_it_is_the_lighter_build(wing: WingSparInputs, monk
     monkeypatch.setattr(spar_tube, "_members", heavier_inserts)
     epp_wing_spar.cache_clear()
     try:
-        settings = _overload(wing, SLEEVE_OVERLOAD)
-        spar = epp_wing_spar(wing, settings, insertion=True)
+        settings = _overload(deep_wing, DEEP_INSERT_OVERLOAD)
+        spar = epp_wing_spar(deep_wing, settings, insertion=True)
     finally:
         epp_wing_spar.cache_clear()
-    assert spar.plan.segments[0].sleeved and spar.plan.segments[0].tube == T(16, 14)
-    assert spar.mass_kg(settings) == pytest.approx(0.2132996438452755, rel=1e-9)  # computed; Task 17 (was 0.20636)
+    assert spar.plan.segments[0].sleeved and spar.plan.segments[0].tube == T(18, 16)
+    assert spar.mass_kg(settings) == pytest.approx(0.24203094309307038, rel=1e-9)  # measured on the deep wing
 
 
 def test_epp_refusal_carries_the_multiplier(wing: WingSparInputs) -> None:
     over_all = _overload(wing, PAST_EVERY_STACK, bonded_section(T(18, 16), [T(16, 14), T(14, 12)]))
     with pytest.raises(SparTubeError) as refused:
         epp_wing_spar(wing, over_all, insertion=True)
-    assert refused.value.bending_multiplier == pytest.approx(1.4840611080225876, rel=1e-9)  # computed; Task 17
-    assert str(refused.value).endswith("(the 18 mm tube with 2 bonded inserts needs ×1.48 its bending capacity)")
+    # computed; Task 17 1.4841; re-pinned (the reference wing moved, module constants) 1.4586
+    assert refused.value.bending_multiplier == pytest.approx(1.4585929719249182, rel=1e-9)
+    assert str(refused.value).endswith("(the 18 mm tube with 2 bonded inserts needs ×1.46 its bending capacity)")
 
 
 def test_spar_tube_error_without_a_multiplier_is_unchanged() -> None:

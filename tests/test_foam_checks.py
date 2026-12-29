@@ -4,9 +4,9 @@ from the settings' minimums, crushed-pad belly clearances; every failure is a re
 the check. Sizing books the blocks with the same rules.
 
 Task 16 (the round kit retired, 2026-12-29): the kit's checks run on g1_epp_hand's foam kit on its flat pod
-(`test_flat_foam_blocks._foam_kit`, from pinned inputs); the round examples (the Raptor pusher and tractor) are sized and
-their foam panels checked without a kit, and asked for one they get the round-pod refusal. The round belly pad's energy
-check went with the round kit."""
+(`test_flat_foam_blocks._foam_kit`, from pinned inputs); the round examples (the Raptor pusher and tractor) are sized
+and their foam panels checked without a kit, and asked for one they get the round-pod refusal. The round belly pad's
+energy check went with the round kit."""
 
 import math
 from dataclasses import dataclass

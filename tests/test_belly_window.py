@@ -67,8 +67,8 @@ def _packed(name: str) -> Built:
     pod = pod_for(components.pod_contents(sizing, bom), True, min_width_m=MIN_WIDTH_M)
     design = flat_design(sizing, bom, pod, STATION)
     layout = flat_layout(design, bom, STATION)
-    packed = pack_layout(design, bom, _synthetic_aero(layout), layout, _synthetic_oml(layout, Path(mkdtemp()) / "o.step"),
-                         DEFAULT_FABRICATION)
+    oml = _synthetic_oml(layout, Path(mkdtemp()) / "oml.step")
+    packed = pack_layout(design, bom, _synthetic_aero(layout), layout, oml, DEFAULT_FABRICATION)
     assert packed.kit is not None, packed.kit_warning
     if packed.pod != pod:  # the packer lengthened it
         design = flat_design(sizing, bom, packed.pod, STATION)
@@ -195,8 +195,8 @@ def test_window_note_names_the_cut_and_the_split_stringers() -> None:
 
 
 def test_no_window_for_an_rf_payload() -> None:
-    """An internal payload that does not look out gets no window, and its tray no aperture. (Task 16: the flat kit's tray
-    has two smaller holes of its own, off its middle, so this asks that none is the window's aperture.)"""
+    """An internal payload that does not look out gets no window, and its tray no aperture. (Task 16: the flat kit's
+    tray has two smaller holes of its own, off its middle, so this asks that none is the window's aperture.)"""
     kit = _packed("rf")[0]
     assert kit.windows == ()
     aperture = WINDOW_CAMERA.length_m - 2.0 * WINDOW_LEDGE_M

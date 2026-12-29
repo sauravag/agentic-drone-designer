@@ -47,9 +47,10 @@ CASE: Final[str] = "g1_epp_hand"
 # (wing station, tail arm in wing chords; None: the design's own 2.07): front, middle, and further back with its battery
 # and avionics in, with a shorter arm for the ground. Rewritten (battery model): the front station 0.17 -> 0.19, the
 # first in steps of 0.01 where the wing box stands on the full section of the pod the search finds for the record on
-# the sourced battery model (6aedc512; at 0.17 and 0.18 its box would start on the nose taper). 0.41, where it should balance, went in Task 13e fix round 2: the
-# wing bolt's hatch clearance (`bolt_hatch`) puts the wing box off the full section there, and hand launch on a flat
-# balsa pod is no product path (the belly and foam-block mechanics are product on the foam-pod branch).
+# the sourced battery model (6aedc512; at 0.17 and 0.18 its box would start on the nose taper).
+# 0.41, where it should balance, went in Task 13e fix round 2: the wing bolt's hatch clearance (`bolt_hatch`) puts
+# the wing box off the full section there, and hand launch on a flat balsa pod is no product path (the belly and
+# foam-block mechanics are product on the foam-pod branch).
 PLACES: Final[tuple[tuple[float, Optional[float]], ...]] = ((0.19, None), (0.30, None), (0.38, 1.9))
 LOADED: Final[float] = 0.38
 LOADED_ARM: Final[float] = 1.9
@@ -219,7 +220,8 @@ def test_the_flat_epp_kit_builds_its_blocks(station: float, arm: Optional[float]
 
 @pytest.mark.parametrize(("station", "arm"), PLACES)
 def test_the_runners_stand_at_the_lowest_place_and_the_strip_ahead_of_them(station: float, arm: Optional[float]) -> None:
-    """Two blocks of 45 x 15 x 40 mm (RUNNER_M) at the back end of the full section, on the outermost flat; from the camera to them
+    """Two blocks of 45 x 15 x 40 mm (RUNNER_M) at the back end of the full section, on the outermost flat; from the
+    camera to them
     a strip half the pod wide and 10 mm thick, which the runners' stroke of 20 mm never brings to the ground."""
     built = _foam_kit(station, arm)
     pod, (_, strip, right, left) = built.layout.pod, _blocks(built.kit)
@@ -227,11 +229,13 @@ def test_the_runners_stand_at_the_lowest_place_and_the_strip_ahead_of_them(stati
     flat = 0.5 * pod.width_m - pod.corner_radius_m
     for side, block in ((1, right), (-1, left)):
         box = _box(block.solid)
-        assert (box.min.X, box.max.X) == (pytest.approx(0.8 * pod.length_m - RUNNER_M), pytest.approx(0.8 * pod.length_m))
+        assert (box.min.X, box.max.X) == (pytest.approx(0.8 * pod.length_m - RUNNER_M),
+                                          pytest.approx(0.8 * pod.length_m))
         assert sorted((side * box.min.Y, side * box.max.Y)) == pytest.approx([flat - 0.015, flat])
         assert (box.min.Z, box.max.Z) == (pytest.approx(-half - 0.040), pytest.approx(-half))
     box = _box(strip.solid)
-    assert (box.min.X, box.max.X) == (pytest.approx(camera.x_max, abs=1e-6), pytest.approx(0.8 * pod.length_m - RUNNER_M))
+    assert (box.min.X, box.max.X) == (pytest.approx(camera.x_max, abs=1e-6),
+                                      pytest.approx(0.8 * pod.length_m - RUNNER_M))
     assert box.size.Y == pytest.approx(0.5 * pod.width_m, abs=1e-6)
     assert box.min.Z == pytest.approx(-half - 0.010, abs=1e-6)
     assert common_m3(strip.solid.moved(bd.Location((0.0, 0.0, 1e-4))), pod_solid(pod)) == pytest.approx(

@@ -8,6 +8,10 @@ g1 is the saved kit design (tests/data/kit_designs/g1_custom: the old saved g1 r
 saved g1 carries the Raptor since payload placement Task 11c, master merge) with `root_thickness_scale` set on its sizing record: a
 constructed case (a real run that reaches the scale re-sizes, and its drag moves MTOW a little). g1_epp_hand is
 sized at the scale (`size_aircraft` with the override), so its sizing books the blended foam itself.
+
+Task 16 (the round kit retired, 2026-12-29): what builds a kit runs on flat kits: the EPP kit on g1_epp_hand's synthetic
+flat foam kit with the scale set on its pinned record, and the soft-carbon D-box rows on g1's flat kit as the closure
+closed it. The saved round g1 stays for the geometry rows, which build no kit.
 """
 
 import dataclasses
@@ -24,15 +28,14 @@ from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.knobs import ROOT_THICKNESS_CAP, ROOT_THICKNESS_SCALE_KEY
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import components, root_blend
+from src.tools.aero_cad.placed import chin_payload
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.aero_cad.root_blend import blend_volume_weight, section_at
-from src.tools.database.matcher import select_bom
 from src.tools.fabrication import epp_kit
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.foam_parts import channel_diameter_m
-from src.tools.fabrication.fuselage_parts import socket_axis_m
-from src.tools.fabrication.kit import Kit
+from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.fabrication.spar_choice import _spar_inputs, wing_spar_choice
 from src.tools.fabrication.structure_checks import wing_panel_geometry
 from src.tools.fabrication.tubes import SparPlan
@@ -48,10 +51,10 @@ from src.tools.aero_cad.root_blend import scaled_section
 from tests.cad_helpers import real_components
 from src.tools.sizing.epp_mass import airfoil_thickness_ratio, epp_surface_mass_kg, epp_wing_foam_mass_kg
 from src.tools.sizing.layouts import WING_TAPER_RATIO
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures.spar_tube import epp_wing_spar
 from src.ui.examples import G1_EPP_HAND
-from tests.cad_helpers import _test_battery, fitted_layout
+from tests.cad_helpers import fitted_layout
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated, saved_kit_design
 
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
@@ -59,7 +62,9 @@ SCALE: Final[float] = 1.06  # the spec's probe: x1.06 builds g1 under the gust (
 TUBE_16_MM: Final[float] = 0.016
 # the options study: g1's joint depth at x1.00 (14 mm the deepest stock), 15.3 mm; Task 17 re-pin: 15.18 mm, the saved
 # g1's kit pod widens 165.9 -> 180.9 mm for its gust overwrap and its joint moves outboard (task17-logs/e/soft-dbox-probe.log)
-DEPTH_AT_ONE_M: Final[float] = 0.01518
+# Re-pinned (flat kit, Task 16: the round kit pod search went; a round pod is the pod its parts need): saved g1's
+# fitted pod 165.9 -> 157.1 mm, its joint 71.9 -> 68.0 mm, its depth there 15.25 -> 15.28 mm (a9c698fd -> 6e72d81e)
+DEPTH_AT_ONE_M: Final[float] = 0.01528
 STATIONS: Final[int] = 41
 QUADRATURE_POINTS: Final[int] = 10_001
 SECTION_REL: Final[float] = 2e-3  # the scaled section's thickness is the scale x the base within this (Task 6e)
@@ -266,20 +271,27 @@ class EppDesign(NamedTuple):
     placed: tuple
 
     def kit(self, scale: float) -> EppKit:
+        sizing = self.sizing.model_copy(update={"root_thickness_scale": scale})
         layout = _blended(self.layout, scale)
-        return EppKit(self.sizing, layout, build_kit(self.sizing, layout, load_airfoil(layout.airfoil), self.placed, S))
+        return EppKit(sizing, layout, build_kit(sizing, layout, load_airfoil(layout.airfoil), self.placed, S))
 
 
 @pytest.fixture(scope="module")
-def epp_design(catalog) -> EppDesign:
-    """g1_epp_hand sized at x1.06 (its sizing books the blended foam, and its MTOW moves with it), at its gust rating
-    (Task 17: under the full V_C gust its kit is refused on the centreline overwrap, 84 vs 47 mm; at its rating both the
-    blended and the thin kit build, task17-logs/b3/blend-9.1.log)."""
-    sizing = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: SCALE, **rated(G1_EPP_HAND_GUST_RATING_MS)})
-    bom = select_bom(catalog, component_needs(sizing, G1_EPP_HAND))
-    layout = fitted_layout(sizing, bom, with_propeller=True)
-    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
-    return EppDesign(sizing, layout, (components.payload(bom, layout), components.cruise_motor(bom, layout), battery))
+def epp_design() -> EppDesign:
+    """Task 16 (the round kit retired): g1_epp_hand's synthetic flat foam kit (`test_flat_foam_blocks`: the pinned
+    record on the pod the kit pod search finds, its camera and motor), its root scale set on the record (constructed:
+    the record is not re-sized at the scale; sizing's own booking at the scale is tested on the sized design). It was
+    g1_epp_hand sized at x1.06 on its round pod."""
+    from tests.test_flat_foam_blocks import CASE, _found  # noqa: PLC0415
+    from tests.pod_fixtures import contents_design, flat_design, flat_layout  # noqa: PLC0415
+
+    design, bom = contents_design(CASE)
+    sizing = flat_design(design, bom, _found().pod, EPP_STATION)
+    layout = flat_layout(sizing, bom, EPP_STATION)
+    return EppDesign(sizing, layout, (components.cruise_motor(bom, layout), chin_payload(bom, layout)))
+
+
+EPP_STATION: Final[float] = 0.30  # the middle of the flat foam kit's wing stations (test_flat_foam_blocks.PLACES)
 
 
 @pytest.fixture(scope="module")
@@ -342,14 +354,20 @@ def _outboard_share(start_eta: float, taper: float) -> float:
 
 
 def test_sizing_books_the_epp_wing_foam_on_the_blended_section(epp_thin: EppKit, epp_blended: EppKit) -> None:
+    sized = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: SCALE, **rated(G1_EPP_HAND_GUST_RATING_MS)})
+    base_kg = epp_surface_mass_kg(sized.wing_area_m2, sized.mean_chord_m, airfoil_thickness_ratio(sized.airfoil),
+                                  sized.epp_panel_density_kg_m3)
+    # sizing books the blended section on its own planform: the blend's chord-squared-weighted share thicker
+    assert _booked_wing_foam_kg(sized) == pytest.approx(
+        base_kg * (1.0 + (SCALE - 1.0) * blend_volume_weight(WING_TAPER_RATIO)), rel=1e-6)
+    # ... and the kit builds that addition, less the share inside the pod (sizing books the whole planform). Task 16:
+    # the kit is the flat foam kit's (its record not re-sized at the scale), so the addition is what sizing's rule
+    # books on that record's own wing
     sizing = epp_blended.sizing
     base_kg = epp_surface_mass_kg(sizing.wing_area_m2, sizing.mean_chord_m, airfoil_thickness_ratio(sizing.airfoil),
                                   sizing.epp_panel_density_kg_m3)
-    booked_kg = _booked_wing_foam_kg(sizing)
-    # sizing books the blended section on its own planform: the blend's chord-squared-weighted share thicker
-    assert booked_kg == pytest.approx(base_kg * (1.0 + (SCALE - 1.0) * blend_volume_weight(WING_TAPER_RATIO)),
-                                      rel=1e-6)
-    # ... and the kit builds that addition, less the share inside the pod (sizing books the whole planform)
+    booked_kg = epp_wing_foam_mass_kg(sizing.wing_area_m2, sizing.mean_chord_m, airfoil_thickness_ratio(sizing.airfoil),
+                                      sizing.epp_panel_density_kg_m3, root_thickness_scale=SCALE)
     start = epp_blended.kit.spar.joint_y_m + S.sheet_for("doubler").thickness_m
     share = _outboard_share(start / epp_blended.layout.wing.semi_span_m, WING_TAPER_RATIO)
     kit_added_kg = _wing_foam_kg(epp_blended.kit) - _wing_foam_kg(epp_thin.kit)
@@ -383,18 +401,35 @@ SOFT: Final[FabricationSettings] = S.model_copy(
 # D-box against aileron reversal: the 3 mm sheet on the thin root, the 2 mm sheet on the x1.06 root (its D-cells are
 # deeper), so the stiffness check's section shows in the sheet the root choice takes.
 # Task 17 re-pin: under the V_C gust the thin root is a 14x12 with a bonded insert and takes the 2.5 mm sheet (was 3 mm);
-# the x1.06 root (16x14) still takes 2 mm (task17-logs/e/soft-dbox-probe.log)
-SOFT_SHEET_THIN_M: Final[float] = 0.0025
-SOFT_SHEET_BLENDED_M: Final[float] = 0.002
+# the x1.06 root (16x14) still takes 2 mm (task17-logs/e/soft-dbox-probe.log).
+# Rewritten (Task 16; gust cap, cbee9ada): these three run on g1's flat kit as the closure closed it (the round g1's kit
+# is gone). There, with half the shear modulus, the thin root is refused even with the 3 mm sheet (aileron reversal at
+# 28.2 m/s, 29.0 needed) and the x1.06 root takes the 3 mm sheet (measured); on the saved round g1 the gust cap had
+# already left the thin root refused (29.0 m/s against 29.0) and the blended one on 2.5 mm.
+SOFT_SHEET_BLENDED_M: Final[float] = 0.003
 
 
 @pytest.fixture(scope="module")
-def g1_soft(g1: G1) -> SparPlan:
-    return wing_spar_choice(g1.sizing, _blended(g1.layout), g1.airfoil, SOFT)
+def g1_flat() -> G1:
+    from tests.cad_helpers import _fitted_layout  # noqa: PLC0415
+    from tests.pod_fixtures import closed_design  # noqa: PLC0415
+
+    sizing, bom = closed_design("g1")
+    layout = _fitted_layout(sizing, bom)
+    airfoil = load_airfoil(layout.airfoil)
+    spar = wing_spar_choice(sizing, layout, airfoil, S)
+    return G1(sizing, bom, layout, airfoil, spar, _spar_inputs(sizing, layout, airfoil, S).joint_m)
 
 
-def test_the_root_choice_checks_the_stiffness_on_the_blended_section(g1: G1, g1_soft: SparPlan) -> None:
-    assert wing_spar_choice(g1.sizing, g1.layout, g1.airfoil, SOFT).dbox_thickness_m == SOFT_SHEET_THIN_M
+@pytest.fixture(scope="module")
+def g1_soft(g1_flat: G1) -> SparPlan:
+    return wing_spar_choice(g1_flat.sizing, _blended(g1_flat.layout), g1_flat.airfoil, SOFT)
+
+
+def test_the_root_choice_checks_the_stiffness_on_the_blended_section(g1_flat: G1, g1_soft: SparPlan) -> None:
+    g1 = g1_flat
+    with pytest.raises(KitUnavailable, match="too flexible even with the 3 mm balsa D-box"):
+        wing_spar_choice(g1.sizing, g1.layout, g1.airfoil, SOFT)  # the thin section: no sheet saves it
     assert g1_soft.dbox_thickness_m == SOFT_SHEET_BLENDED_M
     wing = g1.layout.wing
     # Task 9: the spar choice also carries the wing's TN 4197 estimate on `stiffness.flutter` (`wing_stiffness` alone
@@ -413,7 +448,8 @@ def _choice_dbox_kg(g1: G1, spar: SparPlan) -> float:
     return total - wing_spar_mass_kg(spar, SOFT) - overwrap.mass_kg
 
 
-def test_the_root_choice_books_the_blended_dbox_sheet(g1: G1, g1_soft: SparPlan) -> None:
+def test_the_root_choice_books_the_blended_dbox_sheet(g1_flat: G1, g1_soft: SparPlan) -> None:
+    g1 = g1_flat
     wing = g1.layout.wing
     area = dbox_material_m2(g1_soft, g1.airfoil, wing.semi_span_m, wing.chord_at, SOFT,
                             section_of=_sections(g1.layout, g1.airfoil, SCALE))
@@ -422,7 +458,8 @@ def test_the_root_choice_books_the_blended_dbox_sheet(g1: G1, g1_soft: SparPlan)
     assert area > dbox_material_m2(g1_soft, g1.airfoil, wing.semi_span_m, wing.chord_at, SOFT)
 
 
-def test_the_kit_dbox_is_the_blended_area_the_root_choice_booked(g1: G1, g1_soft: SparPlan) -> None:
+def test_the_kit_dbox_is_the_blended_area_the_root_choice_booked(g1_flat: G1, g1_soft: SparPlan) -> None:
+    g1 = g1_flat
     layout = _blended(g1.layout)
     kit = build_kit(g1.sizing, layout, g1.airfoil, real_components({"g1": (g1.sizing, g1.bom)}, "g1", layout), SOFT)
     assert kit.spar.dbox_thickness_m == SOFT_SHEET_BLENDED_M

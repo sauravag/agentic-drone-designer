@@ -4,8 +4,8 @@ pad; no ribs, LE/TE stock, film or D-box on foam surfaces; the plywood root rib 
 mass from solid volume x density, and the as-built mass agreeing with sizing (`MASS_CONVERGENCE_TOLERANCE`).
 
 Task 16 (the round kit retired, 2026-12-29): the app builds no kit for an EPP design (hand-launched, so on a round pod).
-The foam kit's rules live on in the flat kit: the kit here is g1_epp_hand's, a foam-winged V-tail pusher, on the flat pod
-the kit pod search finds for it (`test_flat_foam_blocks._foam_kit`, from the pinned inputs of
+The foam kit's rules live on in the flat kit: the kit here is g1_epp_hand's, a foam-winged V-tail pusher, on the flat
+pod the kit pod search finds for it (`test_flat_foam_blocks._foam_kit`, from the pinned inputs of
 tests/data/flat_kit_inputs). The round examples (the pusher and tractor on the NextVision Raptor) stay for what needs no
 kit: their sizing, their spar plan and the tractor's surface parts; asked for a kit they get the round-pod refusal."""
 
