@@ -26,19 +26,25 @@ def test_a_thin_neck_whose_row_fails_is_refused():
 
 
 def test_g1s_necks_as_cut_and_their_row_by_hand(g1_kit):
-    """g1, measured on the kit as cut: the firewall's face at x 60.0 mm, the servo's hole from y 26.3 to 49.7 mm, the
-    tabs at 24.0-27.5 and 49.0-51.5 mm: necks of 2.3 and 1.8 mm. The servo's 0.157 N m on its ears 23.4 mm apart is
-    6.71 N on each, 6.1 mm ahead of the firewall (the servo's middle at 53.9 mm): 0.0409 N m across a neck 1.8 mm wide
-    and 3 mm thick, 6 M / (b t^2) = 15.2 MPa; with the 1.5 safety factor, 0.45 of birch plywood's 50.9 MPa."""
-    lines = [n for n in g1_kit.notes if "NV-1" in n and "under the 2 mm" in n]
-    assert len(lines) == 1 and "1.8 mm" in lines[0]
+    """g1, measured on the kit as cut (review B1): the servo moved 0.2 mm inboard (y 26.3 to 49.3 mm), its hole 26.1 to
+    49.5 mm, the tabs at 24.0-27.5 and 49.0-51.5 mm: necks of 2.1 and 2.0 mm, no thin wood to tell.
+
+    The loads, in the shelf's plane (the servo's shaft is upright; it hangs from its ears with its output and arm down):
+    A, its stall torque 0.157 N m as a couple on its ears 23.4 mm apart: 6.71 N along each neck. B, the steering rod at
+    its arm, 0.157 / 0.008 = 19.6 N (`nose_leg_strength.PIN_AT_M`) and 18 mm below the ears (SHELF_UP_M 16 mm, a
+    stand-in, and SERVO_FOOT_M 2 mm): pushed forward, the servo tips about its ears and its upper back, 11 mm above them,
+    bears on the firewall, at 2/3 of that, 7.33 mm: B = 19.6 x 18 / 7.33 = 48.2 N, and the ears carry 19.6 + 48.2 = 67.8
+    N, 33.9 N along each neck: 33.9 / (2.0 x 3 mm^2) = 5.65 MPa, with the 1.5 safety factor 0.36 of plywood's 23.4 MPa
+    in tension."""
+    assert not [n for n in g1_kit.notes if "NV-1" in n and "under the 2 mm" in n]
     from src.tools.fabrication.shelf_neck import shelf_necks  # noqa: PLC0415
 
     necks = {n.side: n for n in shelf_necks(g1_kit, S)}
-    assert necks["inner"].neck_m == pytest.approx(0.0023, abs=2e-5)
-    assert necks["outer"].neck_m == pytest.approx(0.0018, abs=2e-5)
+    assert necks["inner"].neck_m == pytest.approx(0.0021, abs=2e-5)
+    assert necks["outer"].neck_m == pytest.approx(0.0020, abs=2e-5)
     row = necks["outer"].row
-    assert row is not None and row.ratio == pytest.approx(0.45, abs=0.02)
-    assert any(r.name == row.name for r in g1_kit.nose.checks)
-    assert f"{row.ratio:.2f}" in lines[0]
+    assert row is not None and row.ratio == pytest.approx(0.36, abs=0.01)
+    assert "in the shelf's plane" in row.name and row.case.startswith("the steering rod pushing")
+    names = [r.name for r in g1_kit.nose.checks]
+    assert row.name in names and any("bears on the firewall" in n for n in names)
     assert g1_kit.side_plates is not None and g1_kit.side_plates.is_ready
