@@ -93,8 +93,19 @@ def g1_plain():
     return sizing, layout, load_airfoil(layout.airfoil)
 
 
-def test_a_design_that_passes_gets_no_inserts(g1_plain):
-    plan = kit_spar_plan(*g1_plain, S)
+@pytest.fixture(scope="module")
+def g1_flat():
+    """g1 as the closure closed it, on its built flat pod (Task 16: the round g1's kit spar plan is refused at its
+    root doubler's pin station on the round pod the kit no longer searches)."""
+    from tests.pod_fixtures import closed_design  # noqa: PLC0415
+
+    sizing, bom = closed_design("g1")
+    layout = _fitted_layout(sizing, bom)
+    return sizing, layout, load_airfoil(layout.airfoil)
+
+
+def test_a_design_that_passes_gets_no_inserts(g1_flat):
+    plan = kit_spar_plan(*g1_flat, S)
     assert all(segment.inserts == () for segment in plan.segments)
 
 
@@ -158,13 +169,14 @@ def test_spar_mass_counts_the_inserts(over_plan):
 
 def test_the_g1_insert_extents_and_mass_are_pinned(over_plan):
     # Code output at 6b (fitted pod, joint 0.0718 m): the root insert is credited to 0.115 m and runs 42 mm (3 x the
-    # 14 mm OD) beyond it; both panels' inserts weigh 26.8 g (the spec's estimate was ~25 g).
+    # 14 mm OD) beyond it; both panels' inserts weigh 26.8 g (the spec's estimate was ~25 g). Re-pinned (gust cap,
+    # cbee9ada: the capped up-gust loads the root less): it ends at 153.9 mm (was 157 mm), 26.2 g (was 26.8 g).
     root_insert = over_plan.segments[0].inserts[0]
-    assert root_insert.y_end_m == pytest.approx(0.157, abs=5e-4)
+    assert root_insert.y_end_m == pytest.approx(0.1539, abs=5e-4)
     assert root_insert.y_end_m - root_insert.credited_to_m == pytest.approx(0.042, abs=1e-6)
     stripped = replace(over_plan, segments=tuple(replace(s, inserts=()) for s in over_plan.segments))
     insert_mass_g = (wing_spar_mass_kg(over_plan, OVER) - wing_spar_mass_kg(stripped, OVER)) * 1e3
-    assert insert_mass_g == pytest.approx(26.8, abs=0.1)
+    assert insert_mass_g == pytest.approx(26.2, abs=0.1)
 
 
 def test_the_credit_ends_where_the_plain_tube_starts_to_pass(g1, over_plan):

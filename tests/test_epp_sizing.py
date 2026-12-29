@@ -91,9 +91,10 @@ def test_wing_spar_is_the_smallest_stock_tube_passing_strength_and_stiffness() -
         weak = tube_ratio(tube, load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, None, SETTINGS,
                                            gusts=gusts), SETTINGS) > 1.0
         assert weak or not report.passes  # every smaller tube fails strength or a stiffness check
-    # the reviewer's pick was 24x20; Task 6 (Task 17 re-pin): the V_C gust cases take it to 28x24
-    # (task17-logs/e/epp-sizing-probe.log)
-    assert (round(member.tube.od_m * 1e3), round(member.tube.id_m * 1e3)) == (28, 24)
+    # the reviewer's pick was 24x20; Task 6 (Task 17 re-pin): the V_C gust cases took it to 28x24
+    # (task17-logs/e/epp-sizing-probe.log); re-pinned (gust cap, cbee9ada: the up-gust capped by the wing's lift)
+    # 28x24 -> 24x20
+    assert (round(member.tube.od_m * 1e3), round(member.tube.id_m * 1e3)) == (24, 20)
 
 
 def test_wing_spar_mass_is_the_shared_selection_as_cut() -> None:
@@ -103,8 +104,9 @@ def test_wing_spar_mass_is_the_shared_selection_as_cut() -> None:
     (member,) = spar.plan.segments
     both = 2.0 * member.tube.area_m2 * wing.semi_span_m * SETTINGS.carbon_density_kg_m3  # centreline to tip
     # about 0.9 kg for the 7 kg, 4.25 m wing on the reviewer's 24x20 (0.91 kg); Task 6 (Task 17 re-pin): 1.111 kg on
-    # the gust-sized 28x24 (task17-logs/e/epp-sizing-probe.log)
-    assert both == pytest.approx(1.1108671623, rel=1e-6)
+    # the gust-sized 28x24 (task17-logs/e/epp-sizing-probe.log); re-pinned (gust cap, cbee9ada) 1.1109 -> 0.9400 kg on
+    # the 24x20 the capped gust leaves
+    assert both == pytest.approx(0.939964521954066, rel=1e-6)
     assert spar.mass_kg(SETTINGS) > both  # plus the sockets
 
 
@@ -311,8 +313,10 @@ def test_the_analysis_gives_the_openvsp_drag_the_pods_own_corner_factor(
     monkeypatch.setattr(builder, "ensure_whole_oml", lambda *_: "")
     monkeypatch.setattr(builder, "derive_stability", lambda *_: None)
     monkeypatch.setattr(builder, "parasite_cd0", lambda *_, pod_factor: given.append(pod_factor) or 0.02)
+    # the landing gear's drag, counted since ef32340c, reads the whole layout: stubbed as the other collaborators are
+    monkeypatch.setattr(builder, "layout_gear_drag_m2", lambda *_: 0.0)
     layout = SimpleNamespace(pod=pod, wing_station=0.3)
-    sizing = SimpleNamespace(launch_method="runway", wing_material=EPP_WING, cl_cruise=0.5)
+    sizing = SimpleNamespace(launch_method="runway", wing_material=EPP_WING, cl_cruise=0.5, wing_area_m2=0.5)
     builder.analyse_layout(layout, sizing, 0.0, tmp_path)
     assert given == [corner_drag_factor(pod)]
 
