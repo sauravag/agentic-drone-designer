@@ -192,17 +192,17 @@ def _is_short(at: PanelHold) -> bool:
     return _stands_out_m(at) < PAST_M - FLUSH_M
 
 
-def _proud_m(at: PanelHold, holds: Sequence[PanelHold], kit: Optional[Kit]) -> float:
+def _proud_m(at: PanelHold, holds: Sequence[PanelHold], kit: Kit) -> float:
     """How far the spar's slanting far end stands proud on one side: R sin(angle) to the face of the other half's root
-    rib as it is built, turned with its panel (`tail_clash.end_proud_m`); to the boom's side without the kit."""
+    rib as it is built, turned with its panel (`tail_clash.end_proud_m`), the one source of that figure."""
     other = next((f"{o.name}{ROOT_RIB}" for o in holds if o.surface is at.surface and o.name != at.name), None)
-    rib = next((p for p in (kit.parts if kit is not None else ()) if p.label == other), None)
-    if rib is not None:
-        return end_proud_m(at.spar, rib)
-    return 0.5 * at.spar.tube.od_m * abs(at.lean) / math.hypot(1.0, at.lean)
+    rib = next((p for p in kit.parts if p.label == other), None)
+    if rib is None:
+        raise ValueError(f"{at.spar.label} ends on the other half's root rib {other}, which is not in the kit")
+    return end_proud_m(at.spar, rib)
 
 
-def _push_words(holds: Sequence[PanelHold], kit: Optional[Kit] = None) -> str:
+def _push_words(holds: Sequence[PanelHold], kit: Kit) -> str:
     """How far each rod goes through the boom: a tailplane's spars to the other half's root rib, the rest PAST_M out.
     The tailplane spar's square-cut end slants to the far wall and stands proud of it on one side by R sin(angle)
     (`_proud_m`), which the builder files flush: the other half's root rib sits there (`tail_clash` lets that wedge
@@ -239,7 +239,7 @@ def _bare_ribs_words(holds: Sequence[PanelHold], kit: Optional[Kit]) -> str:
 
 
 def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: SizingOutput, layout: AircraftLayout,
-              settings: FabricationSettings, kit: Optional[Kit] = None) -> str:
+              settings: FabricationSettings, kit: Kit) -> str:
     worst = max(found, key=lambda check: check.ratio)
     plugs = [f"{at.plug.label} into {at.spar.label}" for at in holds if at.plug is not None]
     plugged = f" Glue the short rods in first, flush at the inner end: {', '.join(plugs)}." if plugs else ""
