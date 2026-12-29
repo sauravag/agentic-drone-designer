@@ -7,6 +7,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from src.schemas.assumptions import Chemistry
+from src.schemas.pack_draw import PackDraw
 
 PropulsorRole = Literal["cruise", "lift"]
 
@@ -67,6 +68,10 @@ class PropulsionMatch(BaseModel):
     cruise_propeller_diameter_m: Optional[float] = Field(None, gt=0)
     lift_rotor_diameter_m: Optional[float] = Field(None, gt=0)
     cell_chemistry: Optional[Chemistry] = None
+    # The draw the set was matched on (`MatchContext.draw`): a matched pass prices its hotel load at it
+    # (`sizing.hotel_price`). It travels with the record by value, so every copy of the set keeps it; it is left out
+    # of what is saved (a working figure of the sizing, not part of the design). None: matched on no draw.
+    matched_draw: Optional[PackDraw] = Field(None, exclude=True)
 
     @field_validator("efficiencies", mode="after")
     @classmethod

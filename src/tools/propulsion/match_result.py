@@ -122,7 +122,7 @@ def assemble_match(context: MatchContext, cruise: Option, lift: Optional[Option]
         lift_motor=lift.drive.motor.name if lift else None, lift_rotor=lift.drive.propeller.name if lift else None,
         lift_esc=lift.esc.name if lift else None, operating_points=ops, efficiencies=_efficiencies(options, ops),
         propulsion_mass_kg=hardware, notes=_notes(context, options, hotel_kg, pack, skipped),
-        **_part_records(cruise, lift), cell_chemistry=cell.chemistry,
+        **_part_records(cruise, lift), cell_chemistry=cell.chemistry, matched_draw=context.draw,
     )
 
 
