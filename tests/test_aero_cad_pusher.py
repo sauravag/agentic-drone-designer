@@ -13,8 +13,9 @@ build123d = pytest.importorskip("build123d")
 
 from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
 from src.tools.aero_cad import build, cad_packer, components, stability  # noqa: E402
+from src.tools.aero_cad.camera_fit import camera_note  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
-from src.tools.fabrication.kit import BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE  # noqa: E402
+from src.tools.fabrication.kit import FOLDING_PROP_NOTE  # noqa: E402
 from src.tools.fabrication.kit_mass import GEAR_NAME  # noqa: E402
 from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.sizing.topology import surface_laminar_fraction  # noqa: E402
@@ -22,7 +23,9 @@ from src.tools.sizing.pod_record import sized_pod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
-from tests.cad_helpers import G2_VTAIL_PACK_REFUSAL, _cases, _coeffs, _synthetic_analyser  # noqa: E402
+from tests.cad_helpers import _cases, _coeffs, _pack, _synthetic_analyser  # noqa: E402
+from src.tools.fabrication.round_pod_kit import round_pod_text  # noqa: E402
+from src.tools.sizing.pod_pass import ROUND_FOR_BELLY, ROUND_FOR_BOOMS  # noqa: E402
 
 DEG: float = math.pi / 180.0
 
@@ -31,7 +34,7 @@ DEG: float = math.pi / 180.0
 from dataclasses import replace as _replace  # noqa: E402
 
 from src.tools.aero_cad.clearance import BELLY_LANDING_PITCH_DEG, PropClearance, prop_clearance  # noqa: E402
-from src.tools.gear import (PROP_TIP_CLEARANCE_FRACTION, GearGeometry,
+from src.tools.gear import (PROP_TIP_CLEARANCE_FRACTION, GearGeometry, cuts_nose_leg,
                             GearInputs, PropellerDisc, gear_mass_kg, landing_gear)  # noqa: E402
 from src.tools.sizing import layouts as sizing_layouts  # noqa: E402
 
@@ -146,57 +149,46 @@ def test_vtail_pusher_balances_on_host(vtail_hand, tmp_path: Path) -> None:
     assert design.layout.propeller.diameter_m == bom.cruise_propeller.diameter_m
     assert packing.gear.kind == "none" and packing.clearance.ground_m is None
     assert packing.clearance.tail_gap_m > 0 and packing.clearance.belly_m is not None
-    assert packing.kit is not None, packing.kit_warning  # Task 8: the balanced V-tail pusher gets its kit
-    assert BOOM_MOTOR_WIRING_NOTE in packing.kit.notes
+    # Task 16 rewrite (was: Task 8's kit, with its motor wiring note): a hand-launched design keeps a round pod and gets
+    # no kit; the V-tail pusher kit's own notes: test_fabrication_kit_vtail.py
+    assert packing.kit is None and packing.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BELLY)
 
 
-# the balance scan's span (it was g1_vtail's). Task 13g finding: on g1_epp_hand at 0.35 the GPS mast finds no clear spot
-# on the pod's top (wing root, payload, V-tail root and propeller disc block the constant section; run of 2026-12-26)
-NO_MAST_SPOT_REASON: str = "Task 13g finding: g1_epp_hand at 0.35 has no clear spot on the pod top for the GPS mast"
-NO_MAST_SPOT = pytest.mark.xfail(strict=True, reason=NO_MAST_SPOT_REASON)
-VTAIL_SCAN_STATIONS: tuple = (0.30, pytest.param(0.35, marks=NO_MAST_SPOT), 0.40, 0.45, 0.50)
-
-
-@pytest.mark.parametrize("station", VTAIL_SCAN_STATIONS)
-def test_vtail_pusher_kit_builds_across_the_balance_scan(vtail_hand, station: float, tmp_path: Path) -> None:
-    """The packed V-tail pusher gets its kit at every wing station the balance search visits (not just a lucky one).
-    Task 13g: on the hand-launched V-tail pusher, which folds its propeller (the wheeled G1 V-tail is retired)."""
-    sizing, bom = vtail_hand
-    lay = _pusher_layout(sizing, bom, station)
-    result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
-    assert result.kit is not None, result.kit_warning
-    assert BOOM_MOTOR_WIRING_NOTE in result.kit.notes and FOLDING_PROP_NOTE in result.kit.notes
+# Task 16: the round V-tail pusher's kit at every balance station went with the round kit (a hand-launched design
+# keeps a round pod and gets no kit); the flat V-tail pusher kit: test_fabrication_kit_vtail.py
 
 
 def test_g2_vtail_pusher_packs_no_kit_and_says_why(vtail_g2, tmp_path: Path) -> None:
-    """Task 7 (M5; was "packs its kit with the default stock", on a 6 mm pin at e/d 1.04 / 1.69): the heavier G2
-    V-tail's root torque, carried as a couple with the wing bolt (K-41), overloads every stock rod at every pin station,
-    so the run falls back to the shell model naming the root doubler."""
+    """Task 7 (M5; was "packs its kit with the default stock", on a 6 mm pin at e/d 1.04 / 1.69): the run falls back to
+    the shell model and says why. Task 16: the reason is its round pod (lift booms)."""
     sizing, bom = vtail_g2
     lay = _pusher_layout(sizing, bom, 0.35)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
-    assert result.kit is None and result.kit_warning == G2_VTAIL_PACK_REFUSAL
+    # Task 16 rewrite: the G2 V-tail (lift booms) keeps a round pod, which gets no kit (was the socket's refusal)
+    assert result.kit is None and result.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BOOMS)
 
 
 KIT_BUILDING_VTAIL_STATION: float = 0.30  # the station the host V-tail balance settles at
 
 
-def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(vtail_hand, tmp_path: Path,
+def test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one(kit_designs: dict, tmp_path: Path,
                                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 16: on g1's flat kit, the one packed kit (was the round V-tail pusher's kit, which a hand-launched design no
+    longer gets; its motor wiring note: test_fabrication_kit_vtail.py)."""
     real = cad_packer.prop_clearance
 
     def folding(layout, gear, launch, **kwargs):
         return _replace(real(layout, gear, launch, **kwargs), needs_folding_prop=True)
 
     monkeypatch.setattr(cad_packer, "prop_clearance", folding)
-    sizing, bom = vtail_hand
-    lay = _pusher_layout(sizing, bom, KIT_BUILDING_VTAIL_STATION)
-    result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
+    result = _pack(kit_designs, "g1", tmp_path)
     assert result.kit is not None, result.kit_warning
-    # Task 13g: the boom-end motor's wiring, then the packer's folding-prop note last, once (the exact list of notes
-    # between them was the retired wheeled G1 V-tail's)
-    assert BOOM_MOTOR_WIRING_NOTE in result.kit.notes
-    assert result.kit.notes[-1] == FOLDING_PROP_NOTE and result.kit.notes.count(FOLDING_PROP_NOTE) == 1
+    # the packer's folding-prop note last, once; on a flat pod only the camera's note, which the packer adds after it
+    # when the camera stands out (`cad_packer._noted_kit`), may follow it
+    camera = camera_note(result.camera)
+    notes = result.kit.notes if camera is None else result.kit.notes[:-1]
+    assert camera is None or result.kit.notes[-1] == camera
+    assert notes[-1] == FOLDING_PROP_NOTE and result.kit.notes.count(FOLDING_PROP_NOTE) == 1
 
 
 def test_packing_carries_the_real_gear_and_clearance(kit_designs: dict, packed) -> None:
@@ -207,7 +199,11 @@ def test_packing_carries_the_real_gear_and_clearance(kit_designs: dict, packed) 
     assert r.gear.kind == "tricycle" and isinstance(r.clearance, PropClearance)
     assert r.clearance.tail_gap_m > 0 and r.clearance.ground_m > 0
     gear_item = next(i for i in r.mass_items if i.name == GEAR_NAME)
-    assert gear_item.mass_kg == pytest.approx(gear_mass_kg(r.gear, sizing.airframe_topology, sizing.mtow_kg))
+    # Task 16 re-pin (flat kit): g1's blunt nose has its nose leg cut by the kit, so the residual gear item leaves it out
+    # (0.3725 -> 0.1756 kg on the flat g1 as closed)
+    assert cuts_nose_leg(lay.pod)
+    assert gear_item.mass_kg == pytest.approx(gear_mass_kg(r.gear, sizing.airframe_topology, sizing.mtow_kg,
+                                                           nose_leg_cut=True))
 
 
 def test_a_mount_shorter_than_its_motor_is_made_as_long_as_the_motor(vtail_hand,
@@ -315,8 +311,11 @@ def test_live_tractor_thrust_station_matches_the_legacy_path(round_designs: dict
     packing = build.balance_design(sizing, bom, _synthetic_analyser(tmp_path)).packing
     assert (packing.propeller.x_m, packing.propeller.z_m) == (0.0, 0.0) and not packing.propeller.is_pusher
     req, fsizing, fbom, aero, cad = load_design("g1")
+    # Task 16 rewrite: the stored g1 record is now the flat g1's, which carries its own blunt nose's station; the
+    # legacy record is that record with no station (was the stored record itself, the round g1's, which had none)
+    legacy = cad.model_copy(update={"propeller_x_m": None, "propeller_z_m": None})
     live = cad.model_copy(update={"propeller_x_m": packing.propeller.x_m, "propeller_z_m": packing.propeller.z_m})
-    legacy_xml = export_jsbsim(build_flight_model(req, fsizing, fbom, aero, cad), tmp_path / "legacy").xml_path
+    legacy_xml = export_jsbsim(build_flight_model(req, fsizing, fbom, aero, legacy), tmp_path / "legacy").xml_path
     live_model = build_flight_model(req, fsizing, fbom, aero, live)
     assert (live_model.propeller_x_m, live_model.propeller_z_m) == (packing.propeller.x_m, packing.propeller.z_m)
     live_xml = export_jsbsim(live_model, tmp_path / "live").xml_path
@@ -349,15 +348,16 @@ def test_g2_vtail_reference_has_no_kit_on_default_stock(designs: dict, tmp_path:
     assert packing.kit is None and (packing.kit_warning or "").startswith(NO_KIT_PREFIX)
 
 
-def test_hand_launched_g1_closes(kit_designs: dict, tmp_path: Path) -> None:
-    sizing, _ = kit_designs["g1_hand"]
+def test_hand_launched_g1_closes(designs: dict, tmp_path: Path) -> None:
+    """Task 16 rewrite (was saved g1_hand's record and its round kit, with the folding-propeller note in the kit's
+    notes): the hand-launched G1 as sized closes on its round pod with the round pod's refusal and no kit."""
+    sizing, _ = designs["g1_hand"]
     assert sizing.launch_method == "hand" and sizing.gear_kind == "none"
-    packing = _close("g1_hand", kit_designs, tmp_path).packing
+    packing = _close("g1_hand", designs, tmp_path).packing
     assert packing.is_balanced and packing.interference_count == 0
     assert packing.gear.kind == "none" and GEAR_NAME not in {i.name for i in packing.mass_items}
     assert packing.clearance.ground_m is None and packing.clearance.belly_m is not None
-    assert packing.kit is not None, packing.kit_warning
-    assert (FOLDING_PROP_NOTE in packing.kit.notes) == packing.clearance.needs_folding_prop
+    assert packing.kit is None and packing.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BELLY)
 
 
 # --------------------------------------- hand launch assumes 30 % laminar flow (phase 2, Task 9 fix round 2) ---

@@ -38,8 +38,9 @@ class VTailCase:
 
 
 # Task 13g: the hand-launched g1_epp_hand keeps the V-tail pusher kit covered (the wheeled g1_vtail is retired). Its
-# panels are foam on a spar; the built-up panels' own parts are tested on the tail-part builders
-# (tests/test_fabrication_vtail_panels.py). Task 16: a hand-launched design keeps a round pod and gets no kit, so the
+# panels are foam on a spar; the built-up panels' own parts were tested on the tail-part builders, on saved g2_vtail's
+# round record (tests/test_fabrication_vtail_panels.py, gone with the round kit: every V-tail pusher keeps a round pod
+# and gets no kit). Task 16: a hand-launched design keeps a round pod and gets no kit, so the
 # V-tail pusher kit is g1_epp_hand's on its flat test pod (`pod_fixtures.flat_kit`: at its balanced station 0.40, with
 # its motor, battery and avionics bay; its foam blocks left out, as in every flat fixture). Its root block stands aft
 # of that pod. The G2 V-tail (lift booms) keeps a round pod and gets no kit before its socket is looked at
