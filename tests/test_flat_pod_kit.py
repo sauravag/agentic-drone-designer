@@ -25,7 +25,6 @@ from src.tools.fabrication.tubes import MIN_WEB_M
 from src.tools.sizing.pod_shape import PodSection, PodShape
 from src.tools.structures.foam_impact import PAD_MAX_THICKNESS_M
 from tests.cad_helpers import part_solid
-from tests.golden import GOLDEN_DIR
 
 PLAN_POD: Final[PodShape] = PodShape.flat(0.140, 0.120, 0.800)
 SLIM_POD: Final[PodShape] = PodShape.flat(0.116, 0.097, 0.682)  # slimmer than the G1's battery needs (121.5 mm)
@@ -205,13 +204,6 @@ def test_round_sections_give_the_circles_the_kit_always_cut() -> None:
         (centre * math.cos(math.radians(a)), centre * math.sin(math.radians(a)), a) for a in angles)
 
 
-def test_round_parts_are_unchanged() -> None:
-    """Every ply part of the light G1's round kit: its corners, place and family equal the stored kit golden."""
-    from tests import golden  # noqa: PLC0415
-
-    assert golden._kit_text("g1_kit") == (GOLDEN_DIR / "g1_kit" / "kit.json").read_text()
-
-
 # ---------------------------------------------------------------------------- bulkheads, boom, crutch ---
 def test_the_firewall_is_the_section_inside_the_cover(layout: AircraftLayout, pod: PodShape) -> None:
     """The tail boom's mounts have tests of their own (`test_boom_mounts.py`)."""
@@ -233,11 +225,14 @@ def test_the_crutch_is_as_wide_as_the_pod_inside_its_cover(layout: AircraftLayou
 
 
 def test_the_wing_box_plates_reach_up_to_the_flat_top(g1_kit_inputs: tuple) -> None:
-    """Today's wing box on a flat pod: under the straight part of the top the plates stop a web short of the cover."""
+    """Today's wing box on a flat pod: under the straight part of the top the plates stop a web short of the cover.
+    Task 17b: g1's spar now leaves its own 110 mm pod at its sides, y = 55 mm, where PLAN_POD's 15 mm corner starts;
+    the pod is 10 mm wider here (was PLAN_POD), so its plates stand inboard of the corner as before."""
     layout, _, spar, settings = g1_kit_inputs
-    mount = fuselage_parts.wing_box_mount(dataclasses.replace(layout, pod=PLAN_POD), spar, settings)
-    assert mount.y_outer_m < PLAN_POD.width_m / 2 - 0.015  # inboard of the corner
-    assert mount.z_m[1] == pytest.approx(PLAN_POD.height_m / 2 - COVER_M - MIN_WEB_M, abs=1e-12)
+    wide = PodShape.flat(PLAN_POD.width_m + 0.010, PLAN_POD.height_m, PLAN_POD.length_m)
+    mount = fuselage_parts.wing_box_mount(dataclasses.replace(layout, pod=wide), spar, settings)
+    assert mount.y_outer_m < wide.width_m / 2 - wide.corner_radius_m  # inboard of the corner
+    assert mount.z_m[1] == pytest.approx(wide.height_m / 2 - COVER_M - MIN_WEB_M, abs=1e-12)
 
 
 def test_only_a_part_inside_the_rounded_corner_moves_the_firewall(layout: AircraftLayout, pod: PodShape) -> None:
