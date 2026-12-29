@@ -21,12 +21,14 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.camera_fit import low_camera_fault
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_AFT_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, SEAT_M,
+from src.tools.aero_cad.nose_gear import (CRUISE_MOTOR_NAME, ARM_M, BLOCK_AFT_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, SEAT_M,
                                           SERVO_TORQUE_NM, UPPER_SEAT_M, WORDS, NoseLeg, leg_clashes)
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import MIN_WEB_M
 from src.tools.fabrication import nose_leg_parts, nose_leg_strength as strength
+from src.tools.fabrication.boom_parts import MOTOR_BOLT_CIRCLES_M
 from src.tools.fabrication.cowl_fit import cowl_fit
+from src.tools.fabrication.motor_screws import Pocket, ScrewAccess, screw_access
 from src.tools.fabrication import nose_mount as nose
 from src.tools.fabrication import nose_plate
 from src.tools.fabrication import side_plate_tabs as tabs
@@ -560,16 +562,20 @@ def _camera_words(camera: Optional[PlacedComponent], free_m: float) -> str:
 def _motor_words(loads: NoseLoads) -> str:
     if loads.motor is None:
         return ""
-    return (" The motor: glue MP-C on the front of the box MB-F, drill through its slots and screw the motor on with "
-            "four M3 screws and 9 mm washers behind MB-F. Fit a hollow plastic spinner 40 mm across and at least 40 mm "
+    return (" The motor: glue MP-C on the front of the box MB-F, drill through its slots and screw the motor on from "
+            "behind MB-F with four M3 x 10 hexagon head screws (ISO 4017) and 9 mm washers (ISO 7093-1): they go 3.2 "
+            "mm into the motor; check with the motor's own screws that its holes take that much and no more (not "
+            "checked). Fit a hollow plastic spinner 40 mm across and at least 40 mm "
             "long: it goes on with the cowl's outline, and it is what is crushed first. Open the cowl's front to 5 "
             "mm all round the spinner and 5 mm round the motor behind it: the cooling air goes in there, past the "
             "motor and its speed controller, which stands on the firewall left of the box, and out through the two "
             "holes in the firewall, 22 mm across, and round the camera. The motor's wires go out through the open "
-            "bottom of the box. Screw the motor on before the cowl goes on: the screws go from behind MB-F into the "
-            "motor's back, and their heads and washers sit behind MB-F inside the box, which is open above and below: "
-            "to change the motor take the foam cowl off the firewall and reach them between the box's sides; the leg "
-            "stays in")
+            "bottom of the box. Screw the motor on before the cowl goes on, and hold the cowl on the firewall's edge "
+            "with tape (the sheet's choice: its hold is not checked), so that it comes off. To change the motor: take "
+            "the propeller and the spinner off, then the cowl; the screws' heads stand behind MB-F inside the box, "
+            "which is open above and below; turn them with a 5.5 mm open-ended spanner, from above for the upper pair "
+            "and from below for the lower pair (lift the nose or turn the aircraft over), turning the spanner over at "
+            "each bite; the nose wheel and its leg stand behind the firewall, out of its way")
 
 
 def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
@@ -655,6 +661,17 @@ def _loads_with_its_own_mass(sizing: SizingOutput, layout: AircraftLayout, compo
     return loads
 
 
+def _screw_access(kit: Kit, components: Sequence[PlacedComponent], settings: FabricationSettings) -> ScrewAccess:
+    """Whether the motor's screws are put in and turned behind MB-F (`motor_screws`); nothing without a nose motor's
+    box. The motor's record carries no bolt pattern: its swing is said, not checked."""
+    held = {p.label: p for p in kit.parts if p.label in (nose.BOX_LABELS[0], nose.FIREWALL_LABELS[0])}
+    if len(held) < 2 or not any(c.name == CRUISE_MOTOR_NAME for c in components):
+        return ScrewAccess((), None)
+    back = part_solid(held[nose.BOX_LABELS[0]], settings).bounding_box().max.X
+    front = part_solid(held[nose.FIREWALL_LABELS[0]], settings).bounding_box().min.X
+    return screw_access(Pocket(back, front, nose.BOX_INNER_Y_M, nose.BOX_HALF_HEIGHT_M), MOTOR_BOLT_CIRCLES_M, None)
+
+
 def ring_parts(leg: NoseLeg, spring: strength.LegSpring) -> tuple[KitPart, KitPart]:
     """The spring's two centring rings, cut from the kit's plywood: on the upper seat's underside and on the lower
     seat, with the leg out (`nose_leg_parts.leg_solids`)."""
@@ -681,7 +698,8 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     plate = () if loads.leg is None or loads.spring is None else nose_plate.plate_parts(
         loads.leg, loads.spring, _half_inside_m(at), settings)
     kit = dataclasses.replace(kit, parts=(*kit.parts, *plate))
-    found = checks(at, loads, camera, _plate_width_m(kit), settings)
+    access = _screw_access(kit, components, settings)
+    found = (*checks(at, loads, camera, _plate_width_m(kit), settings), *access.checks)
     faults = _fault([c for c in found if not tabs.passes((c,))])
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
     clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))
@@ -694,4 +712,4 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m)
     rings = () if loads.leg is None or loads.spring is None else ring_parts(loads.leg, loads.spring)
     return dataclasses.replace(kit, parts=(*kit.parts, *rings), nose=MountReport(found, tuple(faults)), extras=bought,
-                               notes=(said, *([cowl.note] if cowl.note else []), *kit.notes))
+                               notes=(said, *(n for n in (cowl.note, access.note) if n), *kit.notes))

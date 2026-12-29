@@ -15,7 +15,9 @@ from src.tools.aero_cad.components import COWL_FRONT_M, cowl_opening_m
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import BLOCK_WIDTH_M, CRUISE_ESC_NAME, CRUISE_MOTOR_NAME, SERVO_NAME, NoseLeg
 from src.tools.aero_cad.placed import PlacedComponent
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.fabrication.kit import BoughtPart
+from src.tools.fabrication.motor_screws import motor_screws_part
 from src.tools.fabrication.tubes import KitUnavailable
 from src.tools.fabrication.nose_leg_parts import CLEAR_M, FIT_M, PIN_LENGTH_M, leg_solids
 from src.tools.fabrication.nose_leg_strength import (NOSE_WHEEL_KG, NYLON_KG_M3, STEERING_KG,  # noqa: F401
@@ -137,6 +139,8 @@ def extras(layout: AircraftLayout, components: Sequence[PlacedComponent], leg: O
     if motor is not None and not layout.propeller.is_pusher:
         found += [BoughtPart("spinner", SPINNER_KG, (motor.x_min - 0.5 * SPINNER_M, 0.0, 0.0), (SPINNER_M,) * 3,
                              "1 hollow plastic spinner, 40 mm across and at least 40 mm long")]
+        plates = 2.0 * DEFAULT_FABRICATION.sheet_for("plate").thickness_m  # MP-C and MB-F (`nose_mount._motor_box`)
+        found += [motor_screws_part(motor, motor.x_max + plates)]
     if leg is not None and spring is not None and wire_m is not None:
         found += _leg_parts(leg, spring, wire_m)
     return tuple(found)

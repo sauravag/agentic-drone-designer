@@ -130,9 +130,9 @@ def test_g1s_motor_box_front_stays_clear_of_what_stands_beside_it(g1_kit: Kit, g
             assert (front & other).volume < 1e-12
 
 
-def test_g1s_sheet_says_how_the_motor_is_reached_now_the_leg_is_behind_the_firewall(g1_kit) -> None:
-    """Since ccec07b3 the leg stands behind the firewall: the motor's screws are reached in its open box, the leg stays."""
+def test_g1s_sheet_says_how_the_motor_is_reached_now_the_leg_is_behind_the_firewall(g1_kit: Kit) -> None:
+    """Since ccec07b3 the leg stands behind the firewall: the motor's screws are reached in its open box, the leg stays
+    (the words themselves: `test_motor_screws`)."""
     note = next(n for n in g1_kit.notes if n.startswith("The nose:"))
     assert "upper block" not in note and "take the leg out" not in note
-    assert ("their heads and washers sit behind MB-F inside the box, which is open above and below: to change the "
-            "motor take the foam cowl off the firewall and reach them between the box's sides; the leg stays in") in note
+    assert "the nose wheel and its leg stand behind the firewall, out of its way" in note

@@ -55,7 +55,7 @@ def ahead_note(motor: PlacedComponent, opening_m: float) -> Optional[str]:
         return None
     return (f"The motor's front stands {out_m * MM_PER_M:.2f} mm further ahead of the cowl's opening than the "
             f"{MOTOR_AHEAD_M * MM_PER_M:.0f} mm the spinner is drawn for: the gap between the spinner and the cowl is "
-            f"that much wider. Nothing to do; to close it, trim the cowl's front back by {out_m * MM_PER_M:.2f} mm.")
+            f"that much wider. Nothing to do; to close it, trim the cowl's front back by {out_m * MM_PER_M:.2f} mm")
 
 
 def _outline_fault(motor: PlacedComponent, layout: AircraftLayout, opening_m: float) -> list[str]:
