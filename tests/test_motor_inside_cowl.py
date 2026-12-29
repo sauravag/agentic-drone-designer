@@ -1,46 +1,126 @@
-"""A motor in a blunt nose stands in its cowl (fault (k) of Task 17b): its front MOTOR_AHEAD_M ahead of where the cowl
-opens (COWL_FRONT_M high), so that the spinner goes on with the cowl's outline as the build sheet says, and its body
-behind that opening inside the cowl's outline with the build sheet's 5 mm of air round it. Its box's front plates
-stay clear of what stands on the firewall's front beside them."""
+"""A motor in a blunt nose and its cowl (fault (k) of Task 17b, its review I1 / M3 / M9, and the controller's rulings of
+2026-12-29). Refused: behind the cowl's opening the motor with its air and foam lip outside the cowl's section in any
+direction; the motor running into its plate, box, shelf or the firewall; the spinner's back behind the cowl's front;
+the motor ahead of the pod's front. Said with its figure, not refused: the motor's front further ahead of the opening
+than the 5 mm the spinner is drawn for. The checks are reached through the module by name, so that on code without
+them a test fails on an assertion, not at import."""
 
 import dataclasses
+import importlib
+from typing import Any, Callable, Sequence
 
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION as S
-from src.tools.aero_cad.components import COWL_FRONT_M, MOTOR_AHEAD_M, PROPELLER_HUB_M
-from src.tools.fabrication.cowl_fit import cowl_faults
-from src.tools.fabrication.kit import part_solid
+from src.tools.aero_cad import components
+from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.fabrication.kit import Kit, KitPart, part_solid
 from tests.cad_helpers import _placed
 
 BOX_FRONT: tuple[str, ...] = ("MP-C", "MB-F")
 BESIDE: tuple[str, ...] = ("cruise_esc", "nose_servo")
+MOTOR: str = "cruise_motor"
 
 
-def _part(placed, name: str):
+def _check(name: str) -> Callable[..., Any]:
+    module = importlib.import_module("src.tools.fabrication.cowl_fit")
+    assert hasattr(module, name), f"the cowl check has no {name}"
+    return getattr(module, name)
+
+
+def _part(placed: Sequence[PlacedComponent], name: str) -> PlacedComponent:
     return next(c for c in placed if c.name == name)
 
 
+def _with_motor(placed: Sequence[PlacedComponent], **change: Any) -> list[PlacedComponent]:
+    return [dataclasses.replace(c, **change) if c.name == MOTOR else c for c in placed]
+
+
+def _moved(placed: Sequence[PlacedComponent], dx: float = 0.0, dy: float = 0.0, dz: float = 0.0) -> list[PlacedComponent]:
+    x, y, z = _part(placed, MOTOR).center_m
+    return _with_motor(placed, center_m=(x + dx, y + dy, z + dz))
+
+
+def _fit(layout: AircraftLayout, placed: Sequence[PlacedComponent], parts: Sequence[KitPart] = ()) -> Any:
+    return _check("cowl_fit")(layout, placed, parts, S)
+
+
 @pytest.fixture(scope="module")
-def g1_placed(kit_designs, g1_kit_inputs):
-    return _placed(kit_designs, "g1", g1_kit_inputs[0])
+def g1_placed(kit_designs: dict, g1_kit_inputs: tuple) -> list[PlacedComponent]:
+    return list(_placed(kit_designs, "g1", g1_kit_inputs[0]))
 
 
-def test_g1s_motor_front_stands_where_its_spinner_goes_on_with_the_cowl(g1_placed, g1_kit_inputs) -> None:
-    layout = g1_kit_inputs[0]
-    motor = _part(g1_placed, "cruise_motor")
-    opening = layout.pod.section_at(motor.x_min + MOTOR_AHEAD_M).half_height_m
-    assert opening == pytest.approx(COWL_FRONT_M, abs=2e-4)  # was 16.1 mm: the motor 5.4 mm too far out
-    assert layout.propeller.x_m == pytest.approx(motor.x_min - PROPELLER_HUB_M, abs=1e-9)
+def test_g1s_cowl_opens_where_its_smaller_side_is_28_mm_from_the_axis(g1_kit_inputs: tuple) -> None:
+    pod = g1_kit_inputs[0].pod
+    section = pod.section_at(components.cowl_opening_m(pod))
+    assert min(section.half_width_m, section.half_height_m) == pytest.approx(0.028, abs=1e-6)
+    assert section.half_width_m < section.half_height_m  # g1: 110 mm wide, 112 high: the width sets it (8.81 mm)
 
 
-def test_g1s_kit_is_ready_with_its_motor_inside_its_cowl(g1_kit, g1_placed, g1_kit_inputs) -> None:
-    pod, motor = g1_kit_inputs[0].pod, _part(g1_placed, "cruise_motor")
-    assert pod.section_at(motor.x_min + MOTOR_AHEAD_M).half_height_m >= COWL_FRONT_M - 2e-4
+def test_g1s_motor_stands_at_its_cap_and_its_excess_is_said_not_refused(g1_placed: list, g1_kit_inputs: tuple,
+                                                                        g1_kit: Kit) -> None:
+    layout, motor = g1_kit_inputs[0], _part(g1_placed, MOTOR)
+    assert motor.x_max == pytest.approx(components.nose_motor_most_back_m(layout.pod), abs=1e-9)  # 39.60 mm
+    assert layout.propeller.x_m == pytest.approx(motor.x_min - components.PROPELLER_HUB_M, abs=1e-9)
+    fit = _fit(layout, g1_placed, g1_kit.parts)
+    assert fit.faults == ()
+    assert fit.note is not None and fit.note.startswith("The motor's front stands 0.21 mm further ahead")
+    assert fit.note in g1_kit.notes
     assert g1_kit.side_plates is not None and g1_kit.side_plates.is_ready, g1_kit.side_plates.fault
 
 
-def test_g1s_motor_box_front_stays_clear_of_what_stands_beside_it(g1_kit, g1_placed) -> None:
+def test_the_original_placement_ahead_of_the_pods_front_is_refused(g1_placed: list, g1_kit_inputs: tuple) -> None:
+    """The fault as found: the motor at -2 to 34 mm, 2 mm ahead of the pod's front."""
+    back = 0.034
+    motor = _part(g1_placed, MOTOR)
+    placed = _moved(g1_placed, dx=back - motor.x_max)
+    fit = _fit(g1_kit_inputs[0], placed)
+    assert fit.faults == ("the motor stands 2.0 mm ahead of the pod's front, outside the nose altogether",)
+
+
+def test_a_motor_a_millimetre_behind_the_pods_front_gets_only_the_note(g1_placed: list, g1_kit_inputs: tuple) -> None:
+    layout, motor = g1_kit_inputs[0], _part(g1_placed, MOTOR)
+    fit = _fit(layout, _moved(g1_placed, dx=0.001 - motor.x_min))
+    excess = components.cowl_opening_m(layout.pod) - components.MOTOR_AHEAD_M - 0.001
+    assert fit.faults == () and f"stands {excess * 1e3:.2f} mm further ahead" in fit.note
+
+
+@pytest.mark.parametrize("where, move", [("above", (0.0, 0.0, 0.020)), ("below", (0.0, 0.0, -0.020)),
+                                         ("beside", (0.0, 0.030, 0.0))])
+def test_a_motor_off_the_axis_out_of_its_cowl_is_refused_by_name(g1_placed: list, g1_kit_inputs: tuple, where: str,
+                                                                  move: tuple[float, float, float]) -> None:
+    fit = _fit(g1_kit_inputs[0], _moved(g1_placed, *move))
+    assert len(fit.faults) == 1 and fit.faults[0].startswith("the motor, 35 x 35 mm across")
+    assert "stands outside the cowl's outline by" in fit.faults[0]
+
+
+def test_a_motor_too_tall_for_its_cowl_is_refused_by_name(g1_placed: list, g1_kit_inputs: tuple) -> None:
+    motor = _part(g1_placed, MOTOR)
+    fit = _fit(g1_kit_inputs[0], _with_motor(g1_placed, size_m=(motor.size_m[0], motor.size_m[1], 0.090)))
+    assert len(fit.faults) == 1 and fit.faults[0].startswith("the motor, 35 x 90 mm across")
+
+
+def test_a_motor_too_long_runs_into_its_plate_and_box_by_name(g1_placed: list, g1_kit_inputs: tuple,
+                                                              g1_kit: Kit) -> None:
+    motor = _part(g1_placed, MOTOR)
+    x, y, z = motor.center_m
+    longer = _with_motor(g1_placed, size_m=(motor.size_m[0] + 0.040, *motor.size_m[1:]), center_m=(x + 0.020, y, z))
+    said = " ".join(_fit(g1_kit_inputs[0], longer, g1_kit.parts).faults)
+    for label in ("MP-C", "MB-F", "FW-1a"):
+        assert f"the motor runs" in said and f"into {label}" in said
+
+
+def test_a_motor_whose_spinner_would_turn_in_the_foam_is_refused(g1_placed: list, g1_kit_inputs: tuple) -> None:
+    layout, motor = g1_kit_inputs[0], _part(g1_placed, MOTOR)
+    behind = components.cowl_opening_m(layout.pod) + 0.002 - motor.x_min
+    fit = _fit(layout, _moved(g1_placed, dx=behind))
+    assert any(f.startswith("the motor's front, where the spinner's back face stands, is 2.0 mm behind the cowl's front")
+               for f in fit.faults)
+
+
+def test_g1s_motor_box_front_stays_clear_of_what_stands_beside_it(g1_kit: Kit, g1_placed: list) -> None:
+    """A guard: it passed before this round too."""
     fronts = [part_solid(p, S) for p in g1_kit.parts if p.label in BOX_FRONT]
     shelf = [part_solid(p, S) for p in g1_kit.parts if p.label == "NV-1"]
     beside = [c.solid() for c in g1_placed if c.name in BESIDE]
@@ -50,31 +130,9 @@ def test_g1s_motor_box_front_stays_clear_of_what_stands_beside_it(g1_kit, g1_pla
             assert (front & other).volume < 1e-12
 
 
-def _with_motor(placed, **change):
-    return [dataclasses.replace(c, **change) if c.name == "cruise_motor" else c for c in placed]
-
-
-def test_g1s_own_motor_stands_in_its_cowl(g1_placed, g1_kit_inputs) -> None:
-    assert cowl_faults(g1_kit_inputs[0], g1_placed) == ()
-
-
-def test_a_motor_further_out_than_its_spinner_lets_it_is_refused_by_name(g1_placed, g1_kit_inputs) -> None:
-    motor = _part(g1_placed, "cruise_motor")
-    x, y, z = motor.center_m
-    said = cowl_faults(g1_kit_inputs[0], _with_motor(g1_placed, center_m=(x - 0.004, y, z)))
-    assert len(said) == 1 and said[0].startswith("the motor stands 4.0 mm further out of the cowl")
-
-
-def test_a_motor_too_fat_for_the_cowl_is_refused_with_its_overlap(g1_placed, g1_kit_inputs) -> None:
-    motor = _part(g1_placed, "cruise_motor")
-    long = motor.size_m[0]
-    said = cowl_faults(g1_kit_inputs[0], _with_motor(g1_placed, size_m=(long, 0.060, 0.060)))
-    assert len(said) == 1 and "the motor, 60 mm across with 5 mm of air round it, stands 7.5 mm outside" in said[0]  # 35 against 27.5 half-width
-
-
-def test_g1s_sheet_says_how_the_motor_is_reached_now_the_leg_is_behind_the_firewall(g1_kit) -> None:
-    """Since ccec07b3 the leg stands behind the firewall: the motor's screws are reached in its open box, the leg stays."""
+def test_g1s_sheet_says_how_the_motor_is_reached_now_the_leg_is_behind_the_firewall(g1_kit: Kit) -> None:
+    """Since ccec07b3 the leg stands behind the firewall: the motor's screws are reached in its open box, the leg stays
+    (the words themselves: `test_motor_screws`)."""
     note = next(n for n in g1_kit.notes if n.startswith("The nose:"))
     assert "upper block" not in note and "take the leg out" not in note
-    assert ("their heads and washers sit behind MB-F inside the box, which is open above and below: to change the "
-            "motor take the foam cowl off the firewall and reach them between the box's sides; the leg stays in") in note
+    assert "the nose wheel and its leg stand behind the firewall, out of its way" in note

@@ -5,19 +5,19 @@ must still end in a kit or a refusal, never in an exception."""
 import dataclasses
 import math
 
-import build123d as bd
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION as S
 from src.schemas.payload_catalog import payload_spec
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
-from src.tools.fabrication import nose_checks
+from src.tools.fabrication import nose_checks, nose_extras
 from src.tools.fabrication.build_kit import build_kit
-from src.tools.fabrication.kit import KitPart
+from src.tools.fabrication.kit import Kit
 from src.tools.fabrication.kit_gate import default_station_parts
 from src.tools.fabrication.nose_loads import NoseLoads
 from src.tools.fabrication.nose_mount import camera_of
 from src.tools.fabrication.tubes import KitUnavailable
+from src.tools.sizing.pod_shape import PodShape
 from tests.cad_helpers import _fitted_layout, _placed
 from tests.pod_fixtures import closed_design
 
@@ -32,19 +32,16 @@ def windowed_g1() -> tuple:
     return sizing, bom, _fitted_layout(sizing, bom)
 
 
-def test_g1_with_an_internal_window_payload_ends_in_a_kit_or_a_refusal(windowed_g1: tuple) -> None:
+def test_g1_with_an_internal_window_payload_builds_a_kit_with_its_nose_checked(windowed_g1: tuple) -> None:
     sizing, bom, layout = windowed_g1
-    try:
-        placed = default_station_parts(sizing, bom, layout, S)
-        kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, S)
-    except KitUnavailable as refusal:  # a typed refusal in plain words is an answer too
-        assert str(refusal) and "\n" not in str(refusal)
-        return
-    assert kit.nose is not None
+    placed = default_station_parts(sizing, bom, layout, S)
+    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, S)
+    assert kit.nose is not None and kit.nose.checks
     assert all(c.name != BUCKLED for c in kit.nose.checks)  # no camera, no free length beside it
 
 
-def test_cheeks_held_by_the_crutch_from_the_firewall_on_have_nothing_to_buckle(g1_kit, g1_kit_inputs) -> None:
+def test_cheeks_held_by_the_crutch_from_the_firewall_on_have_nothing_to_buckle(g1_kit: Kit,
+                                                                               g1_kit_inputs: tuple) -> None:
     layout = g1_kit_inputs[0]
     at = nose_checks.geometry_of(g1_kit.parts, layout, S)
     flush = dataclasses.replace(at, crutch_m=at.x_m[0])
@@ -57,20 +54,29 @@ def test_cheeks_held_by_the_crutch_from_the_firewall_on_have_nothing_to_buckle(g
 
 
 
-def _along(part: KitPart, by_m: float) -> KitPart:
-    """The part drawn `by_m` further along the pod (a hanger's outline holds its station)."""
-    return dataclasses.replace(part, outline=part.outline.moved(bd.Location((by_m, 0.0, 0.0))))
-
-
-def test_a_camera_shorter_than_its_hangers_is_refused_by_name_not_divided_by_zero(kit_designs, g1_kit,
-                                                                                  g1_kit_inputs) -> None:
-    """Hangers that stand one on the other (as on a camera 56 mm long) leave no lever along the pod: a refusal."""
+@pytest.mark.parametrize("long_mm, refused", [(2.0, True), (30.0, True), (55.0, True), (56.0, False)])
+def test_a_camera_shorter_than_its_four_hangers_is_refused_by_its_length(kit_designs: dict, g1_kit: Kit,
+                                                                         g1_kit_inputs: tuple, long_mm: float,
+                                                                         refused: bool) -> None:
+    """Two hangers 26 mm wide a side, each 2 mm in from an end: 56 mm. Shorter, they are cut one into the other."""
     layout = g1_kit_inputs[0]
     at = nose_checks.geometry_of(g1_kit.parts, layout, S)
-    middle = {label: at.parts[label].outline.bounding_box().center().X for label in ("CM-R1", "CM-R2")}
-    by_m = middle["CM-R1"] - middle["CM-R2"]
-    stacked = {label: (_along(p, by_m) if label in ("CM-R2", "CM-L2") else p) for label, p in at.parts.items()}
-    camera = camera_of(_placed(kit_designs, "g1", layout))
-    loads = NoseLoads(None, None, (), 0.0, 10.0)
-    rows = nose_checks._camera_rows(dataclasses.replace(at, parts=stacked), camera, loads, S)
-    assert len(rows) == 1 and math.isinf(rows[0][1]) and "hangers, which run into each other" in rows[0][0]
+    real = camera_of(_placed(kit_designs, "g1", layout))
+    camera = dataclasses.replace(real, size_m=(long_mm / 1e3, *real.size_m[1:]))
+    rows = nose_checks._camera_rows(at, camera, NoseLoads(None, None, (), 0.0, 10.0), S)
+    said = f"the camera's hangers, which run into each other: the camera is {long_mm:.0f} mm long"
+    assert (len(rows) == 1 and math.isinf(rows[0][1]) and rows[0][0].startswith(said)) == refused
+    assert all(math.isfinite(r[1]) for r in rows) != refused
+
+
+def test_a_pod_never_as_wide_as_the_spinners_opening_is_refused_in_words(kit_designs: dict,
+                                                                        g1_kit_inputs: tuple) -> None:
+    """A 54 x 54 mm blunt pod is nowhere 56 mm across: its cowl has no opening and nothing to weigh (review M1)."""
+    layout = g1_kit_inputs[0]
+    small = dataclasses.replace(layout, pod=PodShape.flat(0.054, 0.054, layout.pod.length_m, layout.pod.nose_length_m))
+    try:
+        nose_extras._cowl(small, _placed(kit_designs, "g1", layout), None)
+    except Exception as said:  # noqa: BLE001  (the class is what is tested: a refusal, not a crash)
+        assert isinstance(said, KitUnavailable) and "nowhere 56 mm across" in str(said), repr(said)
+    else:
+        raise AssertionError("a cowl was weighed on a pod with no room for its opening")

@@ -5,7 +5,6 @@ propeller's table at full throttle on a fully charged pack, with no current limi
 controllers do not limit it; the table's own figure is held at the motor's rated current)."""
 
 import dataclasses
-import math
 
 import pytest
 
@@ -23,21 +22,24 @@ UNLIMITED_A: float = 1e6
 
 
 @pytest.fixture(scope="module")
-def g1_bound():
+def g1_bound() -> tuple:
     sizing, bom = closed_design("g1")
     layout = _fitted_layout(sizing, bom)
     return sizing, bom, layout, motor_loads(sizing, layout, (components.cruise_motor(bom, layout),))
 
 
-def test_the_bound_is_the_ideal_propellers_thrust_at_the_cube_law_power(g1_bound) -> None:
-    sizing, _, layout, motor = g1_bound
+def test_the_bound_is_what_an_ideal_propeller_pulls_at_rest_with_the_full_throttle_power(g1_bound: tuple) -> None:
+    """Checked through the propulsor's own figure of merit (ideal power over shaft power, an independent piece of code):
+    at the bound's thrust and the cube-law shaft power it is 1, an ideal propeller standing still."""
+    sizing, bom, _, motor = g1_bound
     power_w, _, throttle = _hardest_point(sizing)
+    real = propulsor_from_parts(bom.cruise_motor, bom.cruise_propeller, bom.cruise_esc, bom.battery)
     density, _ = air_properties(0.0)
-    disc_m2 = 0.25 * math.pi * layout.propeller.diameter_m**2
-    assert motor.thrust_n == pytest.approx((2.0 * density * disc_m2 * (power_w / throttle**3) ** 2) ** (1 / 3))
+    assert real._efficiency(motor.thrust_n, 0.0, density, power_w / throttle**3) == pytest.approx(1.0, rel=1e-9)
+    assert motor.thrust_n == pytest.approx(46.97, abs=0.01)  # g1 on 2026-12-29: 913.7 W on a 10 in disc
 
 
-def test_the_bound_is_over_the_real_sets_pull_on_a_full_pack_without_a_current_limit(g1_bound) -> None:
+def test_the_bound_is_over_the_real_sets_pull_on_a_full_pack_without_a_current_limit(g1_bound: tuple) -> None:
     _, bom, _, motor = g1_bound
     real = propulsor_from_parts(bom.cruise_motor, bom.cruise_propeller, bom.cruise_esc, bom.battery)
     free = dataclasses.replace(real, max_current_a=UNLIMITED_A)

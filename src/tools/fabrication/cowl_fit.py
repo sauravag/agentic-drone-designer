@@ -1,51 +1,106 @@
 """Whether the motor in a blunt nose stands in its cowl (SI, aircraft frame), as the build sheet builds it
-(`nose_checks._motor_words`): the cowl opens where its outline is COWL_FRONT_M high each side of the axis
-(`components.cowl_opening_m`); the motor's front stands MOTOR_AHEAD_M ahead of that, so that its spinner goes on with
-the cowl's outline; behind the opening the motor runs in a bore with RING_M of air round it, cut in the foam, which
-has to lie inside the cowl's outline. Task 17b, fault (k): a motor longer than the nose's room ahead of its box stood
-further out and no check saw it."""
+(`nose_checks._motor_words`). The cowl opens where its outline is COWL_FRONT_M from the axis on its smaller side
+(`components.cowl_opening_m`), and the motor's front is drawn MOTOR_AHEAD_M ahead of that, where the spinner goes on
+with the cowl's outline.
 
-from typing import Final, Sequence
+Refused (`CowlFit.faults`), each a fit the builder cannot make:
+- behind the opening, the motor's box across the pod, at its own place, with RING_M of air and COWL_LIP_M of foam round
+  it, outside the cowl's section at any station;
+- the motor running into its plate MP-C, its box MB-*, the servo's shelf NV-* or the firewall FW-*;
+- the motor's front, where the spinner's back face stands, behind the cowl's front: the spinner turns against the foam;
+- the motor's front ahead of the pod's own front (x = 0): outside the aircraft's nose altogether.
+Said, not refused (`CowlFit.note`): the motor's front further ahead of the opening than MOTOR_AHEAD_M, with the figure.
+Ahead of the opening the cowl is cut away, so no section of foam bounds the motor there: only the pod's front and that
+stated excess apply (the controller's ruling of 2026-12-29). Task 17b, fault (k), and its review (I1, M9)."""
 
-from src.tools.aero_cad.components import MOTOR_AHEAD_M, PROPELLER_HUB_M, cowl_opening_m
+from dataclasses import dataclass
+from typing import Final, Optional, Sequence
+
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.tools.aero_cad.components import COWL_LIP_M, MOTOR_AHEAD_M, cowl_opening_m
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME
 from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.fabrication.kit import KitPart, part_solid
 from src.tools.fabrication.nose_extras import RING_M
 from src.tools.fabrication.tubes import FIT_EPS_M
 from src.units import MM_PER_M
 
 LOOKS: Final[int] = 60  # stations along the motor behind the cowl's opening
+NEIGHBOURS: Final[tuple[str, ...]] = ("MP-C", "MB-", "NV-", "FW-")  # what stands behind the motor, by label
+OVERLAP_M3: Final[float] = 1e-10  # touching faces are no overlap
 
 
-def _ahead_fault(motor: PlacedComponent, opening_m: float) -> list[str]:
+def _pod_front_fault(motor: PlacedComponent) -> list[str]:
+    """Ahead of the pod's front (x = 0) the motor is outside the aircraft's nose altogether: a fact, not a tolerance."""
+    if motor.x_min >= -FIT_EPS_M:
+        return []
+    return [f"the motor stands {-motor.x_min * MM_PER_M:.1f} mm ahead of the pod's front, outside the nose altogether"]
+
+
+def _behind_fault(motor: PlacedComponent, opening_m: float) -> list[str]:
+    """The spinner's back face stands on the motor's front; behind the cowl's front it turns against the foam."""
+    in_m = motor.x_min - opening_m
+    if in_m <= FIT_EPS_M:
+        return []
+    return [f"the motor's front, where the spinner's back face stands, is {in_m * MM_PER_M:.1f} mm behind the cowl's "
+            f"front ({opening_m * MM_PER_M:.1f} mm behind the pod's front): the spinner would turn against the foam"]
+
+
+def ahead_note(motor: PlacedComponent, opening_m: float) -> Optional[str]:
+    """How much further ahead of the cowl's opening than MOTOR_AHEAD_M the motor's front stands: a wider gap behind the
+    spinner, not a fault (the controller's ruling of 2026-12-29: inform, with the figure)."""
     out_m = opening_m - MOTOR_AHEAD_M - motor.x_min
     if out_m <= FIT_EPS_M:
-        return []
-    return [f"the motor stands {out_m * MM_PER_M:.1f} mm further out of the cowl than the "
-            f"{MOTOR_AHEAD_M * MM_PER_M:.0f} mm that let its spinner go on with the cowl's outline: its front is "
-            f"{motor.x_min * MM_PER_M:.1f} mm behind the pod's front, the propeller's hub "
-            f"{(motor.x_min - PROPELLER_HUB_M) * MM_PER_M:.1f} mm, and the cowl opens at {opening_m * MM_PER_M:.1f} mm"]
+        return None
+    return (f"The motor's front stands {out_m * MM_PER_M:.2f} mm further ahead of the cowl's opening than the "
+            f"{MOTOR_AHEAD_M * MM_PER_M:.0f} mm the spinner is drawn for: the gap between the spinner and the cowl is "
+            f"that much wider. Nothing to do; to close it, trim the cowl's front back by {out_m * MM_PER_M:.2f} mm")
 
 
 def _outline_fault(motor: PlacedComponent, layout: AircraftLayout, opening_m: float) -> list[str]:
-    start, need = max(opening_m, motor.x_min), 0.5 * motor.size_m[1] + RING_M
-    if motor.x_max <= start:
+    """The motor's box across the pod, with its air and the foam's lip round it, inside the section at its own place."""
+    start, end = max(opening_m, motor.x_min), min(motor.x_max, layout.pod.nose_length_m)
+    if end <= start:
         return []
-    stations = [start + (motor.x_max - start) * k / LOOKS for k in range(LOOKS + 1)]
-    short_m, at_m = max((need - min(s.half_width_m, s.half_height_m), x)
-                        for x, s in ((x, layout.pod.section_at(x)) for x in stations))
-    if short_m <= FIT_EPS_M:
-        return []
-    return [f"the motor, {motor.size_m[1] * MM_PER_M:.0f} mm across with {RING_M * MM_PER_M:.0f} mm of air round it, "
-            f"stands {short_m * MM_PER_M:.1f} mm outside the cowl's outline {at_m * MM_PER_M:.0f} mm behind the "
-            "pod's front"]
+    (_, y, z), (_, wide, high) = motor.center_m, motor.size_m
+    half_y, half_z = 0.5 * wide + RING_M + COWL_LIP_M, 0.5 * high + RING_M + COWL_LIP_M
+    for x in (start + (end - start) * k / LOOKS for k in range(LOOKS + 1)):
+        section = layout.pod.section_at(x)
+        if section.holds_box(y, z, half_y, half_z, FIT_EPS_M):
+            continue
+        out_m = max(abs(y) + half_y - section.half_width_m, abs(z) + half_z - section.half_height_m)
+        how = f"by {out_m * MM_PER_M:.1f} mm" if out_m > 0.0 else "in its rounded corner"
+        return [f"the motor, {wide * MM_PER_M:.0f} x {high * MM_PER_M:.0f} mm across at {y * MM_PER_M:.0f} mm "
+                f"beside and {z * MM_PER_M:.0f} mm above the pod's axis, with {RING_M * MM_PER_M:.0f} mm of air and "
+                f"{COWL_LIP_M * MM_PER_M:.0f} mm of foam round it, stands outside the cowl's outline {how}, "
+                f"{x * MM_PER_M:.0f} mm behind the pod's front"]
+    return []
 
 
-def cowl_faults(layout: AircraftLayout, components: Sequence[PlacedComponent]) -> tuple[str, ...]:
-    """What keeps the motor from standing in its cowl, in words; none without a motor in a blunt nose."""
+def _parts_fault(motor: PlacedComponent, parts: Sequence[KitPart], settings: FabricationSettings) -> list[str]:
+    solid, said = motor.solid(), []
+    for part in (p for p in parts if p.label.startswith(NEIGHBOURS)):
+        common = solid & part_solid(part, settings)
+        if common.volume > OVERLAP_M3:
+            said += [f"the motor runs {common.bounding_box().size.X * MM_PER_M:.1f} mm into {part.label}"]
+    return said
+
+
+@dataclass(frozen=True)
+class CowlFit:
+    faults: tuple[str, ...]  # the motor does not fit its cowl or runs into its box: the kit is refused
+    note: Optional[str]  # the gap behind the spinner wider than drawn: said, not refused
+
+
+def cowl_fit(layout: AircraftLayout, components: Sequence[PlacedComponent], parts: Sequence[KitPart] = (),
+             settings: FabricationSettings = DEFAULT_FABRICATION) -> CowlFit:
+    """Whether the motor fits its cowl; nothing to say without a motor in a blunt nose. `parts`: the kit's, which the
+    motor must not run into."""
     motor = next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)
     if motor is None or not layout.pod.has_blunt_nose or layout.propeller.is_pusher:
-        return ()
+        return CowlFit((), None)
     opening = cowl_opening_m(layout.pod)
-    return (*_ahead_fault(motor, opening), *_outline_fault(motor, layout, opening))
+    faults = (*_pod_front_fault(motor), *_behind_fault(motor, opening), *_outline_fault(motor, layout, opening),
+              *_parts_fault(motor, parts, settings))
+    return CowlFit(faults, ahead_note(motor, opening))
