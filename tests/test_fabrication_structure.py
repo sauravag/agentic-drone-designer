@@ -193,39 +193,23 @@ def test_overwrap_is_a_packing_obstacle_at_its_wrapped_od(g1_kit, g1_kit_inputs)
     assert lowest <= centre_z - wrap.od_m / 2 + 1e-9
 
 
-def test_wing_box_floor_sits_under_the_wrap(kit_designs, g2_kit_inputs):
-    layout, airfoil = g2_kit_inputs[0], g2_kit_inputs[1]
-    # Task 7: g2's pin no station takes sits at its best station (the floor does not depend on it)
-    spar = kit_spar_plan(kit_designs["g2"][0], layout, airfoil, SETTINGS, strict_pin=False)
+def test_wing_box_floor_sits_under_the_wrap(kit_designs, g1_kit_inputs):
+    layout, airfoil = g1_kit_inputs[0], g1_kit_inputs[1]
+    # Task 16: on g1's flat kit (was saved g2's round kit, which no longer builds: a VTOL gets no kit)
+    spar = kit_spar_plan(kit_designs["g1"][0], layout, airfoil, SETTINGS, strict_pin=False)
     wrap = size_overwrap(spar.centre_moment_nm, spar.socket, WIDE_GAP_M, SETTINGS)
     wrap_bottom = socket_axis_m(layout, 0.0)[1] - wrap.od_m / 2
     assert wing_box_floor_m(layout, spar, SETTINGS, NO_PLATE_LOADS) <= wrap_bottom + 1e-9
 
 
-# -------------------------------------------------------------------------------------- torsion ---
-def test_hover_pitch_torque_checked_at_boom_station(kit_designs, g2_kit_inputs):
-    sizing = kit_designs["g2"][0]
-    layout, airfoil = g2_kit_inputs[0], g2_kit_inputs[1]
-    spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS, strict_pin=False)  # Task 7: g2's pin refuses; not checked
-    torsion = kit_spar_torsion(sizing, layout, SETTINGS)
-    boom_y = max(abs(b.y_m) for b in layout.vtol_booms)
-    spar_x = socket_axis_m(layout, boom_y)[0]
-    arm = max(abs(x - spar_x) for x, y, _ in layout.rotor_positions if y > 0)
-    assert torsion.hover_torque_nm == pytest.approx(sizing.vtol_thrust_per_motor_n * arm)
-    mtow, semi = sizing.mtow_kg, layout.wing.semi_span_m
-    at_clamp = load_cases(mtow, semi, boom_y, boom_y, torsion, SETTINGS)
-    assert max(t for _, t in at_clamp) >= torsion.hover_torque_nm
-    outboard = load_cases(mtow, semi, boom_y + 0.01, boom_y, torsion, SETTINGS)
-    assert max(t for _, t in outboard) < torsion.hover_torque_nm
-    for seg in spar.segments:
-        for y in (seg.y_start_m, min(max(boom_y, seg.y_start_m), seg.y_end_m)):
-            assert tube_ratio(seg.tube, load_cases(mtow, semi, y, boom_y, torsion, SETTINGS), SETTINGS) <= 1.0
+# Task 16: the hover pitch torque at the lift booms' station was checked on saved g2's round kit; a VTOL gets no kit
 
 
 # ------------------------------------------------------------------------------------ tail boom ---
-def test_tail_boom_too_weak_falls_back(kit_designs, g1_hand_kit_inputs):
-    # Task 11c: on saved g1_hand (saved g1 on the Raptor is light enough for even a 10x tail on the thinnest boom)
-    sizing, layout = kit_designs["g1_hand"][0], g1_hand_kit_inputs[0]
+def test_tail_boom_too_weak_falls_back(kit_designs, g1_kit_inputs):
+    # Task 11c: on saved g1_hand (saved g1 on the Raptor was light enough for even a 10x tail on the thinnest boom).
+    # Task 16: on the flat g1 as closed (saved g1_hand's round kit no longer builds)
+    sizing, layout = kit_designs["g1"][0], g1_kit_inputs[0]
     scale = 10.0  # each tail surface's chords: ten times the area, and the load
     big = tuple(dataclasses.replace(t, planform=dataclasses.replace(
         t.planform, root_chord_m=scale * t.planform.root_chord_m, tip_chord_m=scale * t.planform.tip_chord_m))
@@ -236,7 +220,7 @@ def test_tail_boom_too_weak_falls_back(kit_designs, g1_hand_kit_inputs):
         tail_boom_check(tiny, sizing, big_tail, SETTINGS)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", ["g1"])  # Task 16: g2 (lift booms, round pod) gets no kit
 def test_reference_tail_booms_pass(case, kit_designs, request):
     layout = request.getfixturevalue(f"{case}_kit_inputs")[0]
     tube = boom_tube(layout.tail_boom.diameter_m, SETTINGS)
@@ -387,20 +371,24 @@ def test_pin_beyond_bosses_is_unavailable():
         size_pin(5.0 * PIN_ALLOW * 0.005 * PLATE_T * 0.1, 0.1, SETTINGS)
 
 
-def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_hand_kit_inputs):
+def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_kit_inputs):
     """Task 7 (K-41; on a design whose stock pin a station takes: saved g1_hand since Task 11c, saved g1 on the Raptor
-    taking the fallbacks): the pin reacts the root torque as a couple with the wing bolt, so its load is the torque
-    over its arm to the bolt at its chosen station."""
-    sizing, (layout, airfoil) = kit_designs["g1_hand"][0], g1_hand_kit_inputs[:2]
+    taking the fallbacks; Task 16: the flat g1 as closed, whose 3 mm stock rod a station takes): the pin reacts the
+    root torque as a couple with the wing bolt, so its load is the torque over its arm to the bolt at its chosen
+    station."""
+    sizing, (layout, airfoil) = kit_designs["g1"][0], g1_kit_inputs[:2]
     spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS)
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
     # Master merge: the gust-flutter branch's R31 pin also takes the V_C / V_Cmax gust torques (Task 6, `spar_gusts`),
-    # which govern on saved g1_hand (the design master moved this test to)
+    # which governed on saved g1_hand (the design master moved this test to)
     joint = spar.joint_y_m
     torque = max(torsion.hover_torque_nm, torsion.flight_torque_at(joint), *(g.torque_at(joint) for g in torsion.gusts))
-    station = spar.pin.chord_fraction  # g1_hand: 70 % (the first station), its lever to the M3 bolt at 47.5 %
+    # Task 16 re-pin (flat kit): g1 takes its pin at 40 % chord, its lever to the M2.5 bolt at 47.5 % (saved g1_hand
+    # took 70 %, the first station, and an M3 bolt at 47.5 %)
+    station = spar.pin.chord_fraction
     arm = abs(station - spar.bolt.chord_fraction) * layout.wing.chord_at(spar.joint_y_m)
-    assert (station, spar.bolt.chord_fraction, spar.bolt.size.name) == (pytest.approx(0.70), pytest.approx(0.475), "M3")
+    assert (station, spar.bolt.chord_fraction, spar.bolt.size.name) == (pytest.approx(0.40), pytest.approx(0.475),
+                                                                         "M2.5")
     assert spar.pin.load_n == pytest.approx(torque / arm)
     assert spar.pin == dataclasses.replace(size_pin(torque, arm, SETTINGS), chord_fraction=station)
 
@@ -409,10 +397,11 @@ def test_g1_pin_is_a_plain_rod_and_bossed_pins_cut_their_bosses(g1_kit, g1_kit_i
     """Task 7 (was "g2's pin is a bossed 5 mm rod"; g2's kit refuses at WR-01): g1's pin is the plain 3 mm rod (K-42).
     A pin calling for bosses gets the plate bosses `WM-RPD`/`WM-LPD`, each one drilled hole; a root boss that crowds
     the nut plate is refused. Task 11c: saved g1 on the Raptor takes the plain 2 mm fallback rod (its root is too
-    shallow for the 3 mm rod's hole at e/d 2.5)."""
-    assert g1_kit.spar.pin.rod_m == pytest.approx(0.002) and not g1_kit.spar.pin.plate_boss
+    shallow for the 3 mm rod's hole at e/d 2.5). Task 16 re-pin (flat kit): the flat g1 as closed takes the 3 mm stock
+    rod (was the 2 mm fallback)."""
+    assert g1_kit.spar.pin.rod_m == pytest.approx(0.003) and not g1_kit.spar.pin.plate_boss
     assert not [p for p in g1_kit.parts if p.label in (*PIN_BOSS_LABELS, "WR-PD", "WL-PD")]
-    assert [t.tube.od_m for t in g1_kit.tubes if t.role == "pin"] == pytest.approx([0.002, 0.002])
+    assert [t.tube.od_m for t in g1_kit.tubes if t.role == "pin"] == pytest.approx([0.003, 0.003])
     layout, airfoil, spar, settings = g1_kit_inputs
     labels = {p.label: p for p in fuselage_parts(layout, _bossed(spar), (), settings, loads=NO_PLATE_LOADS)}
     for label in PIN_BOSS_LABELS:
@@ -586,16 +575,18 @@ def test_g2_needs_the_dbox(kit_designs):
 
 
 # ------------------------------------------------------------------- V-tail boom-end motor (Task 8) ---
-def test_vtail_boom_check_includes_motor_mass(vtail_g2):
+def test_vtail_boom_check_includes_motor_mass():
     """The boom-end motor (with its propeller) at n_limit g adds its moment about the boom root to the tail loads'
     bending; the torque is unchanged; the reference V-tail boom still passes with it (Task 13g: saved g2_vtail at its
-    balanced station, for the retired g1_vtail)."""
+    balanced station, for the retired g1_vtail; Task 16: the V-tail pusher g1_epp_hand on its flat test pod,
+    `pod_fixtures.flat_kit`, as the round V-tail pusher kit is gone)."""
     from src.tools.aero_cad import components
     from src.units import G0
+    from tests.pod_fixtures import closed_design, flat_kit
 
-    sizing, bom = vtail_g2
-    layout = _fitted_layout(sizing, bom, 0.35, with_propeller=True)
-    motor = components.cruise_motor(bom, layout)
+    built = flat_kit("g1_epp_hand")
+    sizing, layout = built.sizing, built.layout
+    motor = components.cruise_motor(closed_design("g1_epp_hand")[1], layout)
     tip = BoomTipMass(mass_kg=motor.mass_kg, x_m=motor.center_m[0])
     bare, loaded = tail_boom_loads(sizing, layout, SETTINGS), tail_boom_loads(sizing, layout, SETTINGS, tip)
     arm = motor.center_m[0] - layout.tail_boom.x_start_m
