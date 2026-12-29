@@ -32,9 +32,9 @@ from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_loads import control_twist_nm, glue_ratio
 from src.tools.fabrication.tail_measure import (PanelHold, crossing_m, has_lead_hole, out_m, panel_ribs,
                                                 spar_end_out_m, tail_holds)
-from src.tools.fabrication.tail_words import lead_fault, lead_words, tail_note, thin_pin_notes
+from src.tools.fabrication.tail_words import fin_on_skin_words, lead_fault, lead_words, tail_note, thin_pin_notes
 from src.tools.fabrication.tubes import elliptic_root_moment_nm, tube_ratio
-from src.tools.fabrication.tail_parts import panel_planform
+from src.tools.fabrication.tail_parts import has_fin_mount, panel_planform
 from src.tools.fabrication.wood_basis import BALSA_CRUSH_PA
 
 FAULT: Final[str] = "Do not build or fly this kit: what holds its tail on the boom is too weak or loose"
@@ -177,7 +177,9 @@ def with_tail(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     found += [boom_check(holds, kit, sizing, layout, components, settings)]
     said = fault(found)
     covers = tuple(cover for at, checks in zip(holds, rows) for cover in pin_covers(at, checks))
-    notes = (tail_note(holds, found, sizing, layout, settings, kit), *thin_pin_notes(holds, covers))
+    on_cover = tuple(fin_on_skin_words(at) for at in holds
+                     if not at.surface.planform.is_symmetric and not has_fin_mount(layout))
+    notes = (tail_note(holds, found, sizing, layout, settings, kit), *on_cover, *thin_pin_notes(holds, covers))
     return dataclasses.replace(kit, tail=MountReport(tuple(found), (said,) if said else ()),
                                notes=(*notes, *kit.notes), web_covers=(*kit.web_covers, *covers))
 

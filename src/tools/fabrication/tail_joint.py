@@ -40,11 +40,11 @@ from src.tools.fabrication.rib_outline import (Hole, camber_point, common, conta
 from src.tools.fabrication.servo_fit import least_pin_m
 from src.tools.fabrication.surface_holes import LEAD_HOLE_M, oblique_hole
 from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, ROOT_RIB, SPAR_PREFIX
-from src.tools.fabrication.tail_lead_notch import check_room, cut_notch, room_m, wood_above_m
+from src.tools.fabrication.tail_lead_notch import cut_notch, wood_above_m
 from src.tools.fabrication.tail_loads import OFF_LINE_M
 from src.tools.fabrication.tail_rib_rule import PAST_M, RIB_GAP_M, check_ribbed, tip_allowance_m
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, tail_boom_tube
-from src.tools.fabrication.tail_parts import (RibSeat, TailSpars, mirrored_tail_part, panel_planform,
+from src.tools.fabrication.tail_parts import (RibSeat, TailSpars, is_flat_pair, mirrored_tail_part, panel_planform,
                                               panel_point, panel_rib_location, panel_start_m, surface_ribs,
                                               tail_panels, tail_spar_depth_end_m, tail_spar_hole)
 from src.tools.fabrication.wing_parts import FLAT_ROTATION_DEG
@@ -205,6 +205,11 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
         check_ribbed(name, stations, plan.semi_span_m, 2.0 * half, is_centred=plan.is_symmetric)
         pin = _pin_hole(x + lean * (start + half), pin_x, surface.planform.x_le_at(start), turn, settings)
         _check_pin_room(name, pin, notched_profile(airfoil, surface.planform.chord_at(start), settings), turn)
+        plate_at = start + 2.0 * half + settings.sheet_for("plate").thickness_m  # the plate's outer face
+        plate_pin = _pin_hole(x + lean * (plate_at - 0.5 * settings.sheet_for("plate").thickness_m), pin_x,
+                              surface.planform.x_le_at(plate_at), turn, settings)
+        _check_pin_room(name, plate_pin, notched_profile(airfoil, surface.planform.chord_at(plate_at), settings),
+                        turn, ROOT_PLATE)
         found += [PanelSeat(name, side, surface, tube, x, lean, pin_x, turn, RibSeat(
             stations, x - line_x,
             (pin,
@@ -227,9 +232,8 @@ def _pins(wanted: Sequence[float], names: Sequence[str], boom_m: float) -> list[
 
 
 def _is_flat_pair(surface: PlacedTailSurface) -> bool:
-    """A flat horizontal tail: its halves stand across the boom from each other, on one line."""
-    plan = surface.planform
-    return plan.is_symmetric and math.isclose(plan.dihedral_deg, 0.0, abs_tol=1e-9)
+    """A flat horizontal tail (`tail_parts.is_flat_pair`)."""
+    return is_flat_pair(surface)
 
 
 def _end_across(own_m: float, other_m: float, other_lean: float, other_od_m: float, turn_rad: float) -> Hole:
@@ -275,8 +279,9 @@ def _pin_hole(spar_x_m: float, pin_x_m: float, front_m: float, turn_rad: float,
                 PIN_OD_M + settings.fit_clearance_m)
 
 
-def _check_pin_room(name: str, pin: Hole, profile: bd.Face, turn_rad: float) -> None:
-    """Refuses a root rib whose pin hole would break out of its section, saying which and by how much. The tail's
+def _check_pin_room(name: str, pin: Hole, profile: bd.Face, turn_rad: float, part: str = ROOT_RIB) -> None:
+    """Refuses a root rib, or the root plate on it (`part`, review A-M4), whose pin hole would break out of its
+    section, saying which and by how much. The tail's
     angle is in that hole (`_pin_hole`): it lies off the chord line by the pin's distance behind the spar times the
     angle's sine, and far enough off it leaves the rib (on g1's contents design with its wing x 1.2, 3.44 mm below
     it where the rib is thinner). A true limit of the tail, which no place of the pin in the kit cures: the servo
@@ -289,7 +294,8 @@ def _check_pin_room(name: str, pin: Hole, profile: bd.Face, turn_rad: float) -> 
         return
     way = ("below", "lower") if pin.y_m < 0.0 else ("above", "upper")
     raise KitUnavailable(
-        f"the tail's pin {pin_label(name)} does not fit in the root rib {name}{ROOT_RIB}: to set the tail's leading "
+        f"the tail's pin {pin_label(name)} does not fit in the root {'rib' if part == ROOT_RIB else 'plate'} "
+        f"{name}{part}: to set the tail's leading "
         f"edge {math.degrees(turn_rad):.1f} degrees down on the boom, its hole's middle lies "
         f"{abs(pin.y_m) * MM_PER_M:.2f} mm {way[0]} the rib's chord line, {pin.x_m * MM_PER_M:.1f} mm behind its "
         f"leading edge, and the {pin.diameter_m * MM_PER_M:.1f} mm hole would break out of the rib's {way[1]} edge by "
@@ -403,7 +409,6 @@ def joined_ribs(layout: AircraftLayout, airfoil: AirfoilShape, found: Sequence[P
             plate = plate if seat.side > 0.0 else mirrored_tail_part(plate, surface, settings)
             own = [_notched(r, seat) for r in cut if r.label.startswith(f"{seat.name}-")]
             parts += [_turned(p, seat) for p in (*own, plate)]
-            _check_lead_room(layout, seat, parts, settings)
     return tuple(parts)
 
 
@@ -417,18 +422,6 @@ def _notched(rib: KitPart, seat: PanelSeat) -> KitPart:
     top = _lead_top(seat)
     is_root = rib.label == f"{seat.name}{ROOT_RIB}"
     return cut_notch(rib, top) if is_root and top is not None and _is_flat_pair(seat.surface) else rib
-
-
-def _check_lead_room(layout: AircraftLayout, seat: PanelSeat, parts: Sequence[KitPart],
-                     settings: FabricationSettings) -> None:
-    """Refuses a panel whose lead has too little room under its root rib to rise into the notch (`check_room`)."""
-    top, boom = _lead_top(seat), layout.tail_boom
-    rib = next((p for p in parts if p.label == f"{seat.name}{ROOT_RIB}"), None)
-    if top is None or boom is None or rib is None or not _is_flat_pair(seat.surface):
-        return
-    room = room_m(rib, top, (boom.y_m, boom.z_m), tail_boom_tube(boom, settings).od_m, seat.ribs.stations[0],
-                  settings.sheet_for(rib.family).thickness_m)
-    check_room(seat.name, room)
 
 
 def joined_rods(layout: AircraftLayout, found: Sequence[PanelSeat],

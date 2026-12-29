@@ -36,7 +36,8 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the tail's hinges, horns and pushrods, and the glue of its servos",
     "the film and its hold on the ribs",
     "a tail that is dropped or knocked",
-    "a boom whose fibres run round it badly or hardly at all",
+    "a boom whose fibres run round it badly or hardly at all")
+NOTCH_NOT_CHECKED: Final[str] = (  # only where a notch is cut (review A-M2)
     "a tailplane root rib where the notch for the lead opens its lower edge: the wood ahead of the notch holds on by "
     "what stands above it, which no check counts, so handle that rib with care until it is glued")
 
@@ -123,11 +124,11 @@ def lead_fault(holds: Sequence[PanelHold], layout: AircraftLayout, settings: Fab
 def _to_servos(holds: Sequence[PanelHold]) -> str:
     """The way of each lead into its panel: up into the notch in a flat tailplane's root rib, whose inner face lies
     against the boom (`tail_lead_notch`), or through the hole in a fin's, which stands clear of it."""
-    flat = [at.name for at in holds if at.surface.planform.is_symmetric
-            and math.isclose(at.surface.planform.dihedral_deg, 0.0, abs_tol=1e-9)]
+    flat = [at.name for at in holds if is_notched(at.surface)]
     rest = [at.name for at in holds if at.name not in flat]
     said = ([f" The leads of {_and(flat)} run along the boom's lower flank, under the root rib's lower edge and up "
-             "into the notch in it, to their servos."] if flat else [])
+             "into the notch in it, to their servos. Keep the covering film off the notch's mouth under each "
+             "root rib: the lead comes up there."] if flat else [])
     said += [f" The lead of {name} goes through the 4 mm hole in its root rib to its servo." for name in rest]
     return "".join(said)
 
@@ -254,6 +255,18 @@ def _bare_ribs_words(holds: Sequence[PanelHold], kit: Optional[Kit]) -> str:
             "shape to the tip.")
 
 
+def _not_checked(holds: Sequence[PanelHold]) -> tuple[str, ...]:
+    """What the tail's checks leave out; the notch's wood only where a root rib has the notch (a flat tailplane)."""
+    return (*NOT_CHECKED, *((NOTCH_NOT_CHECKED,) if any(is_notched(at.surface) for at in holds) else ()))
+
+
+def fin_on_skin_words(at: PanelHold) -> str:
+    """A fin whose root stands on the pod's covering, not on the boom (review A-M3): its lead's hole faces the cover,
+    so the lead goes into the pod through a hole in the cover under it, which the builder drills."""
+    return (f"{at.name}{ROOT_RIB} stands on the pod's cover, not on the boom: drill a {LEAD_HOLE_M * MM_PER_M:.0f} mm "
+            f"hole through the cover under its hole for the servo's lead, and take the lead into the pod there.")
+
+
 def lead_words(at: PanelHold) -> str:
     """Why a panel's servo has no way out for its lead (`tail_measure.has_lead_hole`): a flat tailplane's root rib has
     no notch for it (`tail_lead_notch`), any other's no hole."""
@@ -303,4 +316,4 @@ def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: Siz
             f"{_test_words(holds, sizing, layout, settings)}{REPAIR} Checked "
             f"with each panel's greatest load and its control at the stop: "
             f"{'every check passes' if tabs.passes(found) else 'not every check passes'}, the worst at "
-            f"{worst.ratio:.2f} of its limit ({worst.name}). Not checked: {'; '.join(NOT_CHECKED)}")
+            f"{worst.ratio:.2f} of its limit ({worst.name}). Not checked: {'; '.join(_not_checked(holds))}")
