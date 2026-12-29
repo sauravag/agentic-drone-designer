@@ -8,6 +8,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.tools.gear import NOSE_INSIDE_M, NOSE_LEG_BAY_M
+
 from src.schemas.pod import PodRecord
 from src.tools.aero_cad import build, components
 from src.tools.aero_cad.camera_fit import camera_fit, camera_note, camera_open_m2
@@ -128,13 +131,16 @@ def test_a_camera_inside_the_pod_needs_no_blunt_nose() -> None:
 
 
 def test_a_longer_nose_makes_the_pod_as_much_longer() -> None:
-    """What lies behind the firewall keeps its room."""
+    """What lies behind the firewall keeps its room. The blunt nose on wheels also has the nose leg's bay behind its
+    firewall (Task 13f), which a pointed nose has no leg for (Task 17b: rewritten, it was the nose's 38 mm alone)."""
     sizing, bom = contents_design("g1")
     held = components.pod_contents(sizing, bom)
     pointed = pod_for(dataclasses.replace(held, has_nose_camera_on_wheels=False), True)
     blunt = pod_for(held, True)
-    assert blunt.length_m == pytest.approx(pointed.length_m + 0.038)
-    assert (blunt.width_m, blunt.height_m) == (pointed.width_m, pointed.height_m)
+    assert blunt.length_m == pytest.approx(pointed.length_m + 0.038 + NOSE_LEG_BAY_M)
+    # and the leg's height inside the pod (Task 13f: the spring and its cover, as `pod_for` asks for them)
+    leg_high_m = NOSE_INSIDE_M + 2.0 * DEFAULT_FABRICATION.fuselage_cover_thickness_m
+    assert blunt.width_m == pointed.width_m and blunt.height_m == pytest.approx(max(pointed.height_m, leg_high_m))
 
 
 # ------------------------------------------------------------------------------------------------- its readers ---
