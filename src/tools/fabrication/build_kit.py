@@ -85,6 +85,7 @@ from src.tools.fabrication.belly_window import (
 from src.tools.fabrication.boom_parts import lift_boom_keep_out, tail_root_blocks
 from src.tools.fabrication.control_servos import with_servos
 from src.tools.fabrication.main_legs import with_main_legs
+from src.tools.fabrication.round_pod_kit import payload_inside, round_pod_refusal
 from src.tools.fabrication.covering import LE_FRACTION, TE_FRACTION, fuselage_cover, kit_covering
 from src.tools.fabrication.fittings import (
     CRUISE_MOTOR_NAME,
@@ -94,7 +95,7 @@ from src.tools.fabrication.fittings import (
     join_notes,
     split_to_bed,
 )
-from src.tools.fabrication.flat_box import WingBox, stopped_at_the_box
+from src.tools.fabrication.flat_box import stopped_at_the_box
 from src.tools.fabrication.flat_wing_box import choose_box, with_box_report
 from src.tools.fabrication.formers import STRINGER_COUNT, inner_section, seating_faces, stringer_points
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_mount
@@ -121,8 +122,6 @@ from src.tools.fabrication.spar_inserts import (CutLengths, insert_host_label, i
 from src.tools.fabrication.rib_outline import camber_point
 from src.tools.fabrication.landing_checks import with_landing
 from src.tools.fabrication.nose_checks import with_nose
-from src.tools.fabrication.side_plate_geometry import check_side_plates
-from src.tools.fabrication.side_plate_tabs import report_note
 from src.tools.fabrication.slider_mounts import with_mounts
 from src.tools.fabrication.structure_checks import flutter_altitude_m, structure_checks, tail_members_from_tubes
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check
@@ -392,14 +391,6 @@ def _strip(label: str, kind: LinearKind, section_m2: float, line: Line, s0: floa
     return LinearStock(label, kind, section_m2, settings.stringer_density_kg_m3, math.dist(a, b), a, b)
 
 
-def _stringer_line(layout: AircraftLayout, settings: FabricationSettings, index: int) -> Line:
-    """Centre of the notch of stringer `index` (`stringer_points` inside the cover), by station x."""
-    def point(x: float) -> Vec3:
-        y, z, _ = stringer_points(inner_section(layout, settings, x), settings.stringer_side_m)[index]
-        return x, y, z
-    return point
-
-
 def _bends(knots: Sequence[Vec3]) -> list[Vec3]:
     """The ends of a line through `knots` (fore to aft) and the knots it turns at."""
     kept = [knots[0]]
@@ -434,12 +425,9 @@ def _flat_stringers(layout: AircraftLayout, stations: Sequence[float], settings:
 
 def _stringers(layout: AircraftLayout, stations: Sequence[float], settings: FabricationSettings,
                has_backing: bool = False) -> list[LinearStock]:
-    """In the former notches, from the first former after the firewall to the last former's aft face."""
-    if not layout.pod.is_round:
-        return _flat_stringers(layout, stations, settings, has_backing)
-    x0, x1 = stations[1], stations[-1] + settings.sheet_for("former").thickness_m
-    return [_strip(f"ST-{k + 1}", "stringer", settings.stringer_side_m**2, _stringer_line(layout, settings, k), x0, x1,
-                   settings) for k in range(STRINGER_COUNT)]
+    """In the former notches, from the first former after the firewall to the last former's aft face (a flat pod's:
+    a round pod gets no kit, Task 16)."""
+    return _flat_stringers(layout, stations, settings, has_backing)
 
 
 def _edge_strips(layout: AircraftLayout, spar: SparPlan, airfoil: AirfoilShape, tail: AirfoilShape,
@@ -614,10 +602,10 @@ def _check_tail_root_clear(items: Sequence[tuple[str, bd.Shape]], fuselage: Sequ
                 raise KitUnavailable(f"{label}: the V-tail root inside the tail cone runs into {other_label}")
 
 
-def _split_all(parts: Sequence[KitPart], settings: FabricationSettings, is_flat: bool = False) -> tuple[KitPart, ...]:
-    """Every part in pieces that fit the bed; a flat pod's crutch is doubled from below, clear of the wing box."""
+def _split_all(parts: Sequence[KitPart], settings: FabricationSettings) -> tuple[KitPart, ...]:
+    """Every part in pieces that fit the bed; the (flat) pod's crutch is doubled from below, clear of the wing box."""
     return tuple(piece for part in parts
-                 for piece in split_to_bed(part, settings, doublers_below=is_flat and part.family == "crutch"))
+                 for piece in split_to_bed(part, settings, doublers_below=part.family == "crutch"))
 
 
 def kit_covers_group(group: int) -> bool:
@@ -637,6 +625,8 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     """The whole kit for a Group 1-2 design; raises `KitUnavailable` when any part cannot be made from stock.
     `fit_overwrap` False leaves the overwrap's fit between the wing-box plates unchecked: only the pod search's
     overwrap-free counterfactual asks for that (`kit_pod.overwrap_free_pod`), never a kit that is exported."""
+    if layout.pod.is_round:  # Task 16: no kit on a round pod, before any of its geometry
+        raise round_pod_refusal(sizing, payload_inside(components))
     if not kit_eligible(sizing):
         raise KitUnavailable(KIT_GROUPS_REFUSAL)
     spec = layout_spec(sizing.airframe_layout)
@@ -657,8 +647,8 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     kit_components = (*kit_components, *hatch_columns(layout, spar, components, settings))  # the formers open upwards
     top = hatches(layout, spar, components, settings)
     loads = plate_loads(sizing, settings)
-    flat_box = None if layout.pod.is_round else choose_box(sizing, layout, spar, kit_components, settings, loads)
-    box = WingBox() if flat_box is None else flat_box.box
+    flat_box = choose_box(sizing, layout, spar, kit_components, settings, loads)
+    box = flat_box.box
     fuselage = fuselage_parts(layout, spar, kit_components, settings, loads=loads, box=box)
     overwrap = wing_box_overwrap(layout, spar, loads, settings, fit=fit_overwrap)
     trays = component_plates(kit_components, layout, settings, spar=spar)
@@ -671,28 +661,25 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
         _check_tail_root_clear(_tail_root_items(layout, (*ribs, *blocks), tail_tubes, settings), fuselage, settings)
     booms = (*booms, *blocks)
     motor = cruise_motor_plate(kit_components, layout, settings, at_boom_end=boom_end)
-    parts = _split_all((*ribs, *fuselage, *trays, *booms, *motor, *hatch_parts(top, layout.pod, settings)), settings,
-                       is_flat=flat_box is not None)
+    parts = _split_all((*ribs, *fuselage, *trays, *booms, *motor, *hatch_parts(top, layout.pod, settings)), settings)
     tubes = (*spar_tubes(layout, spar, settings), *_socket_and_pins(layout, spar, fuselage, settings),
              *boom_tubes, *tail_tubes)
     stations = former_stations(layout, spar, settings, kit_components, box)
     boom_at = boom_places(layout, settings)
     held_at = stations if boom_at is None else (*stations, boom_at.full_m[0])  # the boom's mount is the last former
     stringers = _stringers(layout, held_at, settings, has_backing=epp_kit.is_epp(sizing))
-    if flat_box is not None:
-        mount = wing_box_mount(layout, spar, settings, box)
-        next_former = min(x for x in stations if x > mount.body_x_m[0] - FIT_EPS_M)
-        stringers = split_stringers(stopped_at_the_box(stringers, mount, next_former), stringer_cuts(top),
-                                    settings.stringer_side_m, is_top=True)
+    mount = wing_box_mount(layout, spar, settings, box)
+    next_former = min(x for x in stations if x > mount.body_x_m[0] - FIT_EPS_M)
+    stringers = split_stringers(stopped_at_the_box(stringers, mount, next_former), stringer_cuts(top),
+                                settings.stringer_side_m, is_top=True)
     linear = (*split_stringers(stringers, windows, settings.stringer_side_m), *surfaces.edges)
     assert_unique_labels(parts, tubes)
-    side_plates = None if flat_box else check_side_plates(sizing, layout, spar, settings, fuselage)
-    notes = (*((report_note(side_plates),) if side_plates else ()), *((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()),
+    notes = (*((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()),
              *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()),
              *hatch_notes(top, parts, layout.pod, settings, layout.propeller.is_pusher),
              *(window_note(w, crossing_stringers(stringers, w, settings.stringer_side_m)) for w in windows))
     backed = None
-    if epp_kit.is_epp(sizing) and flat_box is not None:
+    if epp_kit.is_epp(sizing):
         backed = belly_backing.backed(layout, parts, linear, mount, kit_components,
                                       epp_kit.runners_x_m(sizing, layout, settings), settings)
         parts, linear = backed.parts, backed.linear
@@ -708,10 +695,8 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     kit = Kit(parts=parts, tubes=tubes, linear=linear, covering=covering,
               spar=spar, joins=join_notes(parts), overwrap=overwrap,
               wing_bolt=_wing_bolt(layout, spar, fuselage, settings), notes=(*notes, *bonding), foam=foam,
-              spar_insert_notes=bonding, windows=windows, hatches=top, side_plates=side_plates,
+              spar_insert_notes=bonding, windows=windows, hatches=top,
               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
-    if flat_box is None:
-        return kit
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
     kit = with_tail(with_boom(kit, sizing, layout, components, settings), sizing, layout, components, settings)
     kit = with_main_legs(with_servos(kit, sizing, layout, settings), sizing, layout, components, settings)

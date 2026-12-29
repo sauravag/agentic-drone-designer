@@ -70,18 +70,29 @@ class PodPass:
         return FlatPodSizes(self.pod, self.tail_arm_chords, self.tail_boom_tube_m)
 
 
+ROUND_FOR_BELLY: Final[str] = "it lands on its belly, and a flat pod that can land on its belly does not exist yet"
+ROUND_FOR_BOOMS: Final[str] = "it has lift booms, and the flat pod's kit was never built with any"
+ROUND_FOR_INSIDE: Final[str] = "its payload rides inside, and beside it the flat pod's kit has no place for the battery"
+ROUND_FOR_GROUP: Final[str] = "it is past Group 1, and the flat pod's kit was checked in Group 1 only"
+
+
+def round_pod_reason_for(launch: str, payload_inside: bool, mtow_kg: float = 0.0) -> Optional[str]:
+    """Why an aircraft with this launch, payload and weight keeps a round pod; None when it gets a flat one (the one
+    owner of the rule's sentences: the kit's round-pod refusal quotes them, Task 16)."""
+    if launch == "hand":
+        return ROUND_FOR_BELLY
+    if launch != FLAT_LAUNCH:
+        return ROUND_FOR_BOOMS
+    if payload_inside:
+        return ROUND_FOR_INSIDE
+    if mtow_kg >= GROUP1_UPPER_KG:
+        return ROUND_FOR_GROUP
+    return None
+
+
 def round_pod_reason(req: OperationalRequirements, mtow_kg: float = 0.0) -> Optional[str]:
     """Why this aircraft keeps a round pod; None when it gets a flat one. `mtow_kg`: what it sized to with one."""
-    launch = resolved_launch_method(req)
-    if launch == "hand":
-        return "it lands on its belly, and a flat pod that can do that, a foam one, is not designed yet"
-    if launch != FLAT_LAUNCH:
-        return "it has lift booms, and the flat pod's kit was never built with any"
-    if is_internal_mount(requirement_mount(req)):
-        return "its payload rides inside, and beside it the flat pod's kit has no place for the battery"
-    if mtow_kg >= GROUP1_UPPER_KG:
-        return "it is past Group 1, and the flat pod's kit was checked in Group 1 only"
-    return None
+    return round_pod_reason_for(resolved_launch_method(req), is_internal_mount(requirement_mount(req)), mtow_kg)
 
 
 def same_pod(a: Optional[PodPass], b: Optional[PodPass]) -> bool:

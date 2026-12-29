@@ -173,7 +173,6 @@ class ClosureState:
     anchor_m: Optional[float] = None
     refusal: Optional[str] = None
     pod_cap_m: Optional[float] = None  # the effective cap of the pod search that built `next_built`
-    kit_model_pod_m: Optional[float] = None  # the pod floor the first pass was re-sized on (kit-structure model)
     # The capacity record of the refusal that left the pass with no kit (`spar_insert_plan.refusal_capacity`; None: a
     # kit was cut, or the refusal is not the wing spar's): what the root step reads of a full pass (`root_step`).
     capacity: Optional[CapacityRecord] = None

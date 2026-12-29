@@ -7,7 +7,6 @@ from src.tools.aero_cad.payload_fit import exceeds, pod_size_text
 from src.tools.sizing.pack_loop import SIZING_BUDGET
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.topology import GROUP2_UPPER_KG
-from src.units import MM_PER_M
 
 # Controller's call (spec 6): the cap on closure passes. A kit design takes at least 2 (sized without its kit, then
 # on it). Ruling L-14 (later-queue A, 2026-12-10): raised from 8 (the matched loop's slowest reference, g3, 8 matched
@@ -25,9 +24,6 @@ KIT_EXTENSION_LINE_KG: Final[float] = 30.0
 # Controller's call (plan Task 15): sizing -> BOM -> CAD re-runs at most once per CAD stage. Basis: one correction pass
 # on the balanced station's kit (each re-run is another OpenVSP balance search), recorded at the re-baseline.
 MAX_CAD_RERUNS: Final[int] = 1
-# Later-queue A (ruling L-13): an EPP (foam) kit design's first pass sizes twice, plain and then on the kit-structure
-# model (`_on_kit_model`); the closure budget counts this extra sizing for EPP designs (Tasks 12-13 review I1).
-KIT_MODEL_RESIZES: Final[int] = 1
 
 def margin_note(mtow_kg: float) -> str:
     """The margins of `mtow_kg` to the Group 2 line (the kit cap) and to the 30 kg line (the report states them)."""
@@ -36,28 +32,21 @@ def margin_note(mtow_kg: float) -> str:
             "the Group 2 line not enabled)")
 
 
-def budget_note(kit_model: bool = False, pod_flight: bool = False, flat: bool = False) -> str:
-    """The whole sizing budget (spec 5.1, final review M4): each closure pass, the kit-model re-size of an EPP design's
-    first pass (`kit_model`, Tasks 12-13 review I1), the passes that fly a no-kit design's needed pod (`pod_flight`,
-    final review M1) and the CAD re-size are one sizing, whose own budget the pack loop states (SIZING_BUDGET). A flat
-    design's closure gets MAX_BUILT_PASSES more after a pin and after a held tube's failed check afresh (`_close`,
-    review I3 of Task 13e); a round design's text stays as it was until the re-baseline."""
-    resizes = KIT_MODEL_RESIZES if kit_model else 0
+def budget_note(pod_flight: bool = False, flat: bool = False) -> str:
+    """The whole sizing budget (spec 5.1, final review M4): each closure pass, the passes that fly a no-kit design's
+    needed pod (`pod_flight`, final review M1) and the CAD re-size are one sizing, whose own budget the pack loop states
+    (SIZING_BUDGET). A flat design's closure gets MAX_BUILT_PASSES more after a pin and after a held tube's failed
+    check afresh (`_close`, review I3 of Task 13e). (An EPP design's kit-model re-size went with the round kit, Task
+    16.)"""
     pod_passes = POD_FLIGHT_PASSES if pod_flight else 0
     extra = 2 * MAX_BUILT_PASSES if flat else 0
-    sizings = MAX_BUILT_PASSES + extra + resizes + pod_passes + MAX_CAD_RERUNS
-    kit_term = f" + {resizes} kit-model re-size" if resizes else ""
+    sizings = MAX_BUILT_PASSES + extra + pod_passes + MAX_CAD_RERUNS
     pod_term = f" + {pod_passes} pod-flight passes" if pod_passes else ""
     flat_term = (f" + {MAX_BUILT_PASSES} after a pin + {MAX_BUILT_PASSES} after a held tube's check afresh"
                  if flat else "")
-    return (f"closure budget ({MAX_BUILT_PASSES} closure passes{flat_term}{kit_term}{pod_term} + {MAX_CAD_RERUNS} CAD "
+    return (f"closure budget ({MAX_BUILT_PASSES} closure passes{flat_term}{pod_term} + {MAX_CAD_RERUNS} CAD "
             "re-size) x "
             f"{SIZING_BUDGET} sizings each = {sizings * SIZING_BUDGET} sizings")
-
-
-def kit_model_note(pod_m: float) -> str:
-    """What the structure note gains when the first pass was re-sized on the kit-structure model."""
-    return f"first pass sized on the kit-structure model (pod {pod_m * MM_PER_M:.1f} mm)"
 
 
 # The two refusals that state the length they need (`kit_pod._cured`, Task 13p): the nose's lap and the contents' row.

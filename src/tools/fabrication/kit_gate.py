@@ -23,6 +23,7 @@ from typing import Final, Optional, Sequence
 from pydantic import BaseModel
 
 from src.schemas.components import SelectedBOM
+from src.schemas.payload_mount import is_internal_mount, mount_of
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad import components
@@ -37,6 +38,7 @@ from src.tools.fabrication.kit import Kit, KitUnavailable
 from src.tools.fabrication.kit_structure import (Box3, clear_of_structure, clear_payload_stations, component_box,
                                                  structure_boxes, wing_box_keepout)
 from src.tools.fabrication.refusals import PodSide
+from src.tools.fabrication.round_pod_kit import round_pod_refusal
 from src.tools.fabrication.side_plate_tabs import passes
 from src.tools.fabrication.slider_fit import fits_kit, seat_low, side_too_small
 from src.tools.fabrication.spar_choice import wing_box_overwrap
@@ -120,7 +122,7 @@ def default_station_layout(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape
     """The layout the kit gate builds on: `pod` (never below sizing's own, `layout_from_sizing`) with the wing at
     DEFAULT_WING_STATION, in a flat pod at the height of the joint settled there (`settled_on`)."""
     layout = _unseated_layout(sizing, bom, pod, settings)
-    if layout.pod.is_round:
+    if layout.pod.is_round:  # no kit on it (Task 16); the layout is still asked for (`closure._spar_refusal`)
         return layout
     return components.with_bom_propeller(seated_layout(sizing, layout, settled_joint(sizing, layout, settings)), bom)
 
@@ -151,8 +153,6 @@ def default_station_parts(sizing: SizingOutput, bom: SelectedBOM, layout: Aircra
                           settings: FabricationSettings, *, fit_overwrap: bool = True) -> list[PlacedComponent]:
     """What `default_station_kit` builds the kit around."""
     parts = _fixed_parts(sizing, bom, layout, settings)
-    if layout.pod.is_round:
-        return parts
     parts = [part for part in parts if part.name not in GPS_NAMES]
     return [*parts, stand_in_battery(sizing, bom, layout, settings, parts, fit_overwrap=fit_overwrap)]
 
@@ -161,7 +161,10 @@ def default_station_kit(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape,
                         settings: FabricationSettings, *, fit_overwrap: bool = True) -> Kit:
     """The kit built on `pod` at DEFAULT_WING_STATION around the fixed parts, in a flat pod with the stand-in battery;
     raises `KitUnavailable` or `PusherBoomClearanceError` when it cannot be built (`fit_overwrap` as `build_kit`). A
-    flat pod's comes without the GPS: its mast goes between the lids, which the packer knows, and which checks it."""
+    flat pod's comes without the GPS: its mast goes between the lids, which the packer knows, and which checks it. A
+    round pod gets no kit (Task 16): refused before its layout is worked out."""
+    if pod.is_round:
+        raise round_pod_refusal(sizing, is_internal_mount(mount_of(bom.built_payload)))
     layout = default_station_layout(sizing, bom, pod, settings)
     parts = default_station_parts(sizing, bom, layout, settings, fit_overwrap=fit_overwrap)
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), parts, settings, fit_overwrap=fit_overwrap)
@@ -220,7 +223,7 @@ def _refusal(sizing_json: str, bom_json: str, pod: PodShape, settings_json: str,
     settings = FabricationSettings.model_validate_json(settings_json)
     try:
         kit = default_station_kit(sizing, bom, pod, settings, fit_overwrap=fit_overwrap)
-        refused = None if pod.is_round else not_ready(kit)
+        refused = not_ready(kit)
     except (KitUnavailable, PusherBoomClearanceError) as exc:
         refused = refusal_of(exc)
     return None if refused is None else replace(refused, of_whole_kit=True)

@@ -45,7 +45,7 @@ from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.knobs import ALL_SERIES_COUNTS_KEY, BATTERY_CLASS_KG_KEY, MIN_POD_DIAMETER_KEY, ROOT_THICKNESS_SCALE_KEY
-from src.schemas.requirements import EPP_WING, OperationalRequirements
+from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import AS_BUILT_LEDGER_SOURCE, SizingOutput
 from src.tools.aero_cad import components
 from src.tools.aero_cad.payload_fit import exceeds, flown_pod_needed_m, needed_pod_m, pod_size_text
@@ -55,9 +55,9 @@ from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL
                                              CYCLE_RESOLVED_KIT_SOURCE, GEAR_KEY, REPORT_NOTE_COUNT, ClosedDesign,
                                              _cad_result, _cap_result, cad_moved, cap_reason, needs_rerun,
                                              rerun_skipped)
-from src.tools.as_built.closure_notes import (KIT_EXTENSION_LINE_KG, KIT_MODEL_RESIZES, LENGTH_REASONS,  # noqa: F401
+from src.tools.as_built.closure_notes import (KIT_EXTENSION_LINE_KG, LENGTH_REASONS,  # noqa: F401
                                              MAX_BUILT_PASSES, MAX_CAD_RERUNS, NOT_CONVERGED_PREFIX,  # noqa: F401
-                                             POD_FLIGHT_PASSES, budget_note, kit_model_note, larger_pod_notes,
+                                             POD_FLIGHT_PASSES, budget_note, larger_pod_notes,
                                              margin_note, not_converged_note)
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.as_built.pack_pin import (_pack_pin, _pinned_note, lighter_raise, raised_pin,  # noqa: F401
@@ -74,13 +74,12 @@ from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.fabrication.build_kit import KIT_GROUPS_REFUSAL, stiffened_spar_plan
 from src.tools.fabrication.closure_kit import flat_closure_kit, forget_kits
 from src.tools.fabrication.kit import KitUnavailable
-from src.tools.fabrication.kit_gate import (default_station_kit, default_station_layout,
+from src.tools.fabrication.kit_gate import (default_station_layout,
                                             kit_eligible, settled_on)
-from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M, kit_pod, pod_search_start_m
+from src.tools.fabrication.kit_pod import MAX_POD_GROWTH, POD_DIAMETER_TOLERANCE_M, pod_search_start_m
 from src.tools.fabrication.spar_insert_plan import CapacityRecord, refusal_capacity
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.errors import SizingDivergenceError
-from src.tools.sizing.kit_structure import KitStructure
 from src.tools.sizing.layouts import PusherBoomClearanceError
 from src.tools.sizing.mass_model import pod_shell_kg
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
@@ -88,6 +87,7 @@ from src.tools.sizing.pack_loop import SIZING_BUDGET  # noqa: F401 (re-exported:
 from src.tools.sizing.pod_record import built_pod_fields, joint_record_of, sized_pod
 from src.tools.gear import cuts_nose_leg, kit_gear
 from src.tools.propulsion.series_offer import class_text, offered_series
+from src.tools.fabrication.round_pod_kit import round_pod_text
 from src.tools.sizing.pod_pass import round_pod_reason
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.sizing.wing_seat import least_pod_width_m
@@ -176,16 +176,7 @@ def _kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float,
 def _kit_verdict(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, settings: FabricationSettings,
                  sized_on: Optional[BuiltMass] = None) -> KitVerdict:
     """`_kit_built` with the capacity record of a wing spar refusal that left it with no kit (`refusal_capacity`)."""
-    if not sized_pod(sizing).is_round:
-        return _flat_kit_built(sizing, bom, anchor_m, settings, sized_on)
-    found = kit_pod(sizing, bom, settings, anchor_m=anchor_m)
-    try:
-        kit = default_station_kit(sizing, bom, found.pod, settings)
-    except (KitUnavailable, PusherBoomClearanceError) as exc:
-        return None, str(exc), refusal_capacity(exc)
-    layout = default_station_layout(sizing, bom, found.pod, settings)
-    ledger = kit_ledger(kit, sizing.empty_mass_breakdown["landing_gear"], sizing.estimated_wiring_kg, settings)
-    return BuiltMass(ledger, layout.pod, anchor_m), None, None
+    return _flat_kit_built(sizing, bom, anchor_m, settings, sized_on)  # a round pod has no kit (Task 16, `_pass`)
 
 
 def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, settings: FabricationSettings,
@@ -214,26 +205,16 @@ def _flat_kit_built(sizing: SizingOutput, bom: SelectedBOM, anchor_m: float, set
     return built, refusal, None
 
 
-def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass],
-           kit: Optional[KitStructure] = None) -> tuple[SizingOutput, SelectedBOM]:
-    """`req` sized (on `sized_on`, or on the kit-structure model `kit`) and its BOM; on neither, once per closure
-    (`pass_memo`: the root step repeats the first pass's and its probes' sizings)."""
+def _sized(inputs: _Inputs, sized_on: Optional[BuiltMass]) -> tuple[SizingOutput, SelectedBOM]:
+    """`req` sized (on `sized_on`) and its BOM; without it, once per closure (`pass_memo`: the root step repeats the
+    first pass's and its probes' sizings)."""
     def sized() -> tuple[SizingOutput, SelectedBOM]:
-        sizing = size_aircraft(inputs.req, dict(inputs.overrides), inputs.assumptions, _sizing_input(sized_on), kit,
+        sizing = size_aircraft(inputs.req, dict(inputs.overrides), inputs.assumptions, _sizing_input(sized_on),
                                round_pod=inputs.round_only, pack_pin=inputs.pack_pin)
         return sizing, select_bom(inputs.db_path, component_needs(sizing, inputs.req), inputs.assumptions)
-    if sized_on is not None or kit is not None:
+    if sized_on is not None:
         return sized()
     return sized_once(f"{_cache_key(inputs)}|{inputs.round_only}|{inputs.pack_pin!r}", sized, _fresh)
-
-
-def _on_kit_model(inputs: _Inputs, sizing: SizingOutput, bom: SelectedBOM,
-                  anchor_m: float) -> Optional[tuple[SizingOutput, SelectedBOM, float]]:
-    """The first pass re-sized on the kit-structure model at the kit's pod floor (later-queue A), with its BOM and
-    that floor; None when the re-sized design is past the kit's groups (the plain state then stands)."""
-    pod_m = kit_pod(sizing, bom, inputs.settings, anchor_m=anchor_m).pod.width_m
-    kit_sizing, kit_bom = _sized(inputs, None, KitStructure(inputs.settings, pod_m))
-    return (kit_sizing, kit_bom, pod_m) if kit_eligible(kit_sizing) else None
 
 
 def _at_joint_width(inputs: _Inputs, sizing: SizingOutput,
@@ -250,41 +231,27 @@ def _at_joint_width(inputs: _Inputs, sizing: SizingOutput,
     return _sized(replace(inputs, overrides={**inputs.overrides, MIN_POD_DIAMETER_KEY: least_m}), None)
 
 
-def _on_foam(sizing: SizingOutput) -> bool:
-    """The kit-structure model covers EPP (foam) designs only (ruling L-13)."""
-    return sizing.wing_material == EPP_WING
-
-
 def _pass(inputs: _Inputs, sized_on: Optional[BuiltMass], anchor_m: Optional[float]) -> ClosureState:
-    """One closure pass (module docstring, steps 1-3); the first re-sizes a kit design on the kit-structure model."""
+    """One closure pass (module docstring, steps 1-3). A round pod gets no kit (Task 16): one pass, the model
+    estimate, with the refusal that says why."""
     sizing, bom = _sized(inputs, sized_on)
     if not kit_eligible(sizing):
         refusal = f"Group {sizing.dod_group}: {KIT_GROUPS_REFUSAL}"
         return ClosureState(sizing, bom, sized_on, None, anchor_m, refusal)
-    if sized_on is None and not sized_pod(sizing).is_round:
+    if sized_pod(sizing).is_round:  # Task 16: no kit on a round pod, so no kit pass: the model estimate, once
+        return ClosureState(sizing, bom, sized_on, None, anchor_m,
+                            round_pod_text(round_pod_reason(inputs.req, sizing.mtow_kg)))
+    if sized_on is None:
         sizing, bom = _at_joint_width(inputs, sizing, bom) or (sizing, bom)
     anchor = _anchor_m(sizing, bom) if anchor_m is None else anchor_m
-    kit_model = _on_kit_model(inputs, sizing, bom, anchor) if sized_on is None and _on_foam(sizing) else None
-    kit_pod_m: Optional[float] = None
-    if kit_model is not None:
-        sizing, bom, kit_pod_m = kit_model
     built, refusal, capacity = _kit_verdict(sizing, bom, anchor, inputs.settings, sized_on)
     record_weighing(sizing, built, sized_on is None)  # measured only (Task 13n step 5)
     cap = pod_search_start_m(sizing, bom, anchor) * MAX_POD_GROWTH
-    return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap, kit_pod_m, capacity)
-
-
-def _with_kit_model_note(closed: ClosedDesign, first: ClosureState) -> ClosedDesign:
-    """`closed` with its structure note naming the kit-structure model the first pass was sized on (if it was)."""
-    if first.kit_model_pod_m is None:
-        return closed
-    notes = (f"{closed.notes[0]}; {kit_model_note(first.kit_model_pod_m)}", *closed.notes[1:])
-    return replace(closed, notes=notes)
+    return ClosureState(sizing, bom, sized_on, built, anchor, refusal, cap, capacity=capacity)
 
 
 def _structure_note(state: ClosureState, built: Optional[BuiltMass], passes: int, pod_flight: bool = False) -> str:
-    budget = budget_note(kit_model=_on_foam(state.sizing), pod_flight=pod_flight,
-                         flat=not sized_pod(state.sizing).is_round)
+    budget = budget_note(pod_flight=pod_flight, flat=not sized_pod(state.sizing).is_round)
     if built is None or state.pod_cap_m is None:
         return f"structure: {MODEL_ESTIMATE} (no kit: {state.refusal}); {passes} closure pass(es); {budget}"
     kit, made = ("kit built", "built") if state.refusal is None else ("kit cut but not ready", "cut")
@@ -529,12 +496,8 @@ def _closed_on(inputs: _Inputs, found: tuple[ClosedDesign, Optional[Sequence[Clo
     pinned = () if pin is None or cycle is None else (_pinned_note(pin, cycle),)
     outcome = replace(outcome, notes=(*outcome.notes, *(() if pin_note is None else (pin_note,)), *pinned),
                       pack_pin=pin)
-    outcome = _with_kit_model_note(_with_overwrap_growth(outcome, inputs), states[0])
-    # An EPP design whose first pass was re-sized on the kit-structure model (a kit sizing that the kit then refused)
-    # is left as it is: its sizing carries the kit model's structure, which a pod-only built mass would replace. No
-    # reference design is both EPP, kit-refused and carrying a pod-growing payload.
-    no_kit_on_model = outcome.built is None and states[0].kit_model_pod_m is None
-    return _fly_needed_pod(inputs, outcome, states[-1].refusal) if no_kit_on_model else outcome
+    outcome = _with_overwrap_growth(outcome, inputs)
+    return _fly_needed_pod(inputs, outcome, states[-1].refusal) if outcome.built is None else outcome
 
 
 def _spar_refusal(inputs: _Inputs) -> Optional[CapacityRecord]:
