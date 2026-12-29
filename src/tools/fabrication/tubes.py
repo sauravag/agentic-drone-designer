@@ -65,6 +65,14 @@ AIRFOIL_CM0_DEFAULT: Final[float] = -0.10  # no airfoil Cm0 in SizingOutput: con
 AC_CHORD_FRACTION: Final[float] = QUARTER_CHORD  # aerodynamic centre of the section
 TORQUE_INTEGRATION_STEPS: Final[int] = 400  # midpoint rule, tip to station
 WRAP_LAP_DIAMETERS: Final[float] = 2.0  # the overwrap laps at least 2 socket OD onto each side
+# Review 13q, I3: the 2 OD minimum sets g1_hand's 88 mm wrap (2 sides x 2 x 22 mm). Searched for a source on
+# 2026-12-29 (docs/research, the laser-cut airframe spec and plan): none found. It is the external review's rule as the
+# spec writes it (docs/superpowers/specs/2026-11-19-laser-cut-airframe-design.md, "Centreline joint": L = max(2 OD,
+# sigma n t FS / lap shear), added 2026-11-20, user-approved with rulings R24-R28); only the shear term is sourced
+# (docs/research/2026-12-16-epoxy-lap-shear-sources.md, DP460 composite row). Not changed: labelled as a stand-in.
+WRAP_LAP_DIAMETERS_BASIS: Final[str] = (
+    "stand-in: the overwrap's minimum lap of 2 socket diameters a side is the external review's rule (laser-cut "
+    "airframe spec, 2026-11-20, user-approved); no test or datasheet source was found for it")
 WRAP_SIDES: Final[int] = 2  # the wrap laps both socket tubes
 NOMINAL_PIN_ROD_M: Final[float] = 0.004  # geometry-only callers' pin (no torsion: NOMINAL_PIN); not the ladder's start
 PIN_CHORD_FRACTION: Final[float] = 0.70  # the pin's first (aftmost) chord station; `pin_station` may step it forward
