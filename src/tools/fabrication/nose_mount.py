@@ -171,6 +171,12 @@ def shelf_tabs_y_m(frame: Frame) -> tuple[Span, ...]:
     inner = in0 if _nose_motor(frame) is None else max(in0, BOX_INNER_Y_M + BOX_SIDE_SHEETS * sheet + MIN_WEB_M)
     outer = min(out1, frame.inner_section(frame.stations[0]).half_width_m - MIN_WEB_M)
     tabs = ((inner, inner + in1 - in0), (outer - (out1 - out0), outer))
+    servo = _held(frame, SERVO_NAME)
+    if servo is not None and outer <= servo.center_m[1] + 0.5 * servo.size_m[1] + SHELF_SPARE_M + FIT_EPS_M:
+        # the tab would stand wholly beside the servo's hole, which reaches the firewall: joined to the shelf nowhere
+        raise KitUnavailable("the steering servo shelf's outer tab has no room in the firewall beside the servo: the "
+                             f"firewall's edge keeps it {MIN_WEB_M * MM_PER_M:.0f} mm inside, beside the servo's hole",
+                             grows="width")
     if tabs[0][1] + MIN_WEB_M > tabs[1][0] + FIT_EPS_M:
         raise KitUnavailable("the steering servo shelf's tabs have no room in the firewall beside the motor's box",
                              grows="width")

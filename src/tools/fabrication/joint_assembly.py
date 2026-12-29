@@ -206,14 +206,20 @@ def _at_the_cover(parts: Sequence[KitPart]) -> list[Move]:
     """The cover's doublers go on from outside, over the ends of the sleeve."""
     found = {side: tuple(p.label for p in parts if p.label.startswith(prefix)) for side, prefix in
              COVER_PREFIXES.items()}
-    return [Move(f"glue {_and(labels)} against the formers from outside, {_sleeve_sheet(labels)} over the end of the "
-                 "sleeve; the sheets go into the notches in the crutch's edge", labels, (0.0, side * 2.0 * CLEAR_M, 0.0))
+    return [Move(f"glue {_and(labels)} against the formers from outside, {_sleeve_sheet(labels, COVER_PREFIXES[side])} "
+                 "over the end of the sleeve; the sheets go into the notches in the crutch's edge", labels,
+                 (0.0, side * 2.0 * CLEAR_M, 0.0))
             for side, labels in found.items() if len(labels) > 1]
 
 
-def _sleeve_sheet(labels: Sequence[str]) -> str:
-    """The doubler with the sleeve's hole (`cover_doublers`' second), whether or not a cheek took the first's place."""
-    return next(label for label in labels if label.endswith("2"))
+def _sleeve_sheet(labels: Sequence[str], prefix: str) -> str:
+    """The doubler with the sleeve's hole (`cover_doublers`' second), whether or not a cheek took the first's place. One
+    the kit does not have is said so here, and the cover's own check names what its absence costs (rb-faults (g): this
+    stopped the whole wing box report on a StopIteration)."""
+    found = next((label for label in labels if label.endswith("2")), None)
+    if found is not None:
+        return found
+    return f"the doubler with the sleeve's hole ({prefix}2, which the kit does not have)"
 
 
 def _belly_backing(parts: Sequence[KitPart]) -> list[Move]:

@@ -248,7 +248,8 @@ def with_box_report(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, compone
     others. A check that cannot run leaves a kit that does not read as ready to build (as `check_side_plates`)."""
     try:
         report, geometry, how_to = _checked(kit, layout, chosen, components, loads, settings)
-    except Exception as exc:  # noqa: BLE001 - reported on the build sheet and logged with its traceback
+    except KitUnavailable as exc:  # a kit the checks cannot measure, said on the build sheet; any other error is a
+        # fault of the code and goes up (rb-faults (g): a catch-all hid a StopIteration and a duplicate field)
         logger.exception("the wing box could not be checked")
         reason = " ".join(str(exc).split()) or type(exc).__name__
         report = TabReport(None, "Do not build this kit as drawn: the wing box, which carries the wing, could not be "
