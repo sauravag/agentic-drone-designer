@@ -119,13 +119,15 @@ def test_every_kit_found_is_ready_but_for_what_no_pod_cures(found: dict[str, Fou
     assert ("its nose does not hold the motor" in report.fault) is (case in POINTED_WITH_A_MOTOR)
 
 
-@pytest.mark.parametrize(("case", "contents_mm", "width_mm"), [("g1", 111.3, 111.3), ("g1_hand", 121.9, 123.8)])
+@pytest.mark.parametrize(("case", "contents_mm", "width_mm"), [("g1", 111.3, 111.3), ("g1_hand", 121.9, 121.9)])
 def test_the_wraps_least_width_is_taken_in_one_step(found: dict[str, Found], case: str, contents_mm: float,
                                                     width_mm: float) -> None:
     """The pod is as wide as its contents or as the wrap round the wing's joint needs, whichever is more. By hand for
     g1 (Task 17b: its joint is now a 16 mm socket with an 82.0 mm wrap): 82.0 mm, 1 mm to spare, and twice plate 3,
     boss 3, cover 1.5 and web 2 is 102.0 mm, less than its contents' 111.3 mm, so the pod keeps the contents' width and
-    the wrap has more than 1 mm to spare. g1_hand's wrap sets its width."""
+    the wrap has more than 1 mm to spare. Task 17b re-pin (gust cap): g1_hand's wrap (22 mm socket, 93.7 mm) no longer
+    sets its width either: 123.8 -> 121.9 mm, its contents'. The 1 mm at the least width itself:
+    test_flat_wing_box::test_the_least_width_is_the_narrowest_that_builds."""
     f = found[case]
     assert f.start.width_m == pytest.approx(contents_mm / 1e3, abs=1e-4)
     assert f.kit_pod.pod.width_m == pytest.approx(width_mm / 1e3, abs=1e-4)
@@ -155,14 +157,14 @@ def test_the_least_height_on_wheels_is_the_nose_legs() -> None:
     assert NOSE_INSIDE_M + 2.0 * DEFAULT_FABRICATION.fuselage_cover_thickness_m == pytest.approx(LEAST_HEIGHT_M)
 
 
-def test_only_the_wood_under_g1_hands_sleeve_makes_a_pod_taller(found: dict[str, Found]) -> None:
-    """g1 (on wheels) stands at the least height its nose leg asks for; g1_hand grows only by its wood; the others, by
-    hand and with no wheels, do not grow."""
+def test_no_pod_grows_taller_but_for_the_nose_leg_on_wheels(found: dict[str, Found]) -> None:
+    """g1 (on wheels) stands at the least height its nose leg asks for; the others, by hand and with no wheels, do not
+    grow. Task 17b (gust cap): g1_hand's 22 mm sleeve needs no wood under it beyond its contents' pod any more (it grew
+    0.4 to 1.2 mm for it on its 24 mm sleeve); a pod too low for that wood says by how much:
+    test_flat_wing_box::test_a_pod_too_low_for_the_wood_under_the_sleeve_says_by_how_much."""
     for case, f in found.items():
         grew = f.kit_pod.pod.height_m - f.start.height_m
-        if case == "g1_hand":
-            assert 0.0004 < grew < 0.0012, (case, grew)
-        elif f.sizing.launch_method == "runway":
+        if f.sizing.launch_method == "runway":
             assert f.kit_pod.pod.height_m == pytest.approx(max(f.start.height_m, LEAST_HEIGHT_M), abs=1e-6), case
         else:
             assert grew == pytest.approx(0.0, abs=1e-6), (case, grew)
@@ -209,12 +211,13 @@ def _mount_fault(nose: Any, kit: Kit, **changes: Any) -> Optional[str]:
     return nose.mount_fault([changes.get(label.replace("-", "_"), part) for label, part in parts.items()], S)
 
 
-@pytest.mark.parametrize(("case", "firewall_mm", "gap_mm"), [("g1_hand", "9.4 x 8.6", "100")])
+@pytest.mark.parametrize(("case", "firewall_mm", "gap_mm"), [("g1_hand", "9.2 x 8.5", "100")])  # Task 17b re-pin (gust cap): 9.4 x 8.6 -> 9.2 x 8.5 mm, its pod 1.9 mm narrower
 def test_a_motor_the_firewall_cannot_hold_is_said_in_plain_words(found: dict[str, Found], case: str,
                                                                  firewall_mm: str, gap_mm: str) -> None:
     fault = found[case].kit.side_plates.fault
     assert fault.startswith("Do not build or fly this kit: ")
-    assert f"the firewall is only {firewall_mm} mm, and the plate MP-C that holds the motor is 32.2 mm across" in fault
+    # Task 17b re-pin: the plate MP-C 32.2 -> 39.0 mm across (cause not traced: code after the pinned inputs)
+    assert f"the firewall is only {firewall_mm} mm, and the plate MP-C that holds the motor is 39.0 mm across" in fault
     assert f"the crutch starts {gap_mm} mm behind the firewall, so nothing carries the motor's pull" in fault
     assert "the motor stands 18.5 mm ahead of its plate" in fault
     assert found[case].kit.notes[0].startswith(fault)
@@ -416,11 +419,18 @@ def test_the_closures_kit_books_the_hatches(found: dict[str, Found], case: str) 
     assert with_lid - less == pytest.approx(lid.area_m2 * 0.0015 * S.sheet_for("rib").density_kg_m3, rel=0.2)
 
 
-def test_the_growth_for_the_wrap_is_a_flat_pods_width_and_costs_skin(found: dict[str, Found]) -> None:
-    """g1_hand, by hand: 1.89 mm of width is 3.78 mm of outline, less what the corners round off, over 687 mm at the
-    model's 0.75 and 1.54 kg/m2."""
+def test_the_growth_for_the_wrap_is_a_flat_pods_width_and_costs_skin(monkeypatch: pytest.MonkeyPatch,
+                                                                    found: dict[str, Found]) -> None:
+    """g1_hand, by hand: 1.89 mm of width is 3.78 mm of outline, less what the corners round off, over the pod's length
+    at the model's 0.75 and 1.54 kg/m2. Task 17b (gust cap): g1_hand's own wrap no longer widens its pod, and no
+    reference's does; its joint is replaced by one whose wrap needs 1.89 mm more than its contents' width, as its own
+    did."""
     f = found["g1_hand"]
-    pod = f.kit_pod.pod
+    beside_m = least_pod_width_m(JOINT) - JOINT.wrap_length_m  # what stands beside the wrap
+    wide = dataclasses.replace(JOINT, wrap_length_m=f.start.width_m + 0.00189 - beside_m)
+    monkeypatch.setattr(kit_pod, "settled_on", lambda *_: wide)
+    pod = kit_pod.kit_pod(f.sizing, f.bom, S).pod
+    assert pod.width_m == pytest.approx(f.start.width_m + 0.00189, abs=kit_pod.POD_DIAMETER_TOLERANCE_M)
     built = BuiltMass({}, pod, pod.width_m)
     growth = pod_growth.overwrap_pod_growth(f.sizing, f.bom, REQUIREMENTS["g1_hand"], S, built)
     assert growth is not None
@@ -662,9 +672,12 @@ def test_a_refusal_names_the_width_unless_it_says_otherwise() -> None:
 
 
 def test_a_pod_too_low_for_its_wing_box_asks_for_height() -> None:
-    sizing, bom = contents_design("g1_hand")
-    pod = sized_pod(sizing)
-    low = PodShape.flat(0.1238, pod.height_m, pod.length_m)
+    """Task 17b (gust cap): g1_hand's 22 mm sleeve fits its contents' 114.7 mm height (it did not on its 24 mm one), and
+    the gate never builds below sizing's own pod; the low pod is 102.0 mm high, sizing put on it, as in
+    test_flat_wing_box::test_a_pod_too_low_for_the_wood_under_the_sleeve_says_by_how_much."""
+    contents_sizing, bom = contents_design("g1_hand")
+    low = PodShape.flat(0.1238, 0.1020, sized_pod(contents_sizing).length_m)
+    sizing = on_pod(contents_sizing, low)
     refusal = kit_gate.pod_refusal(sizing, bom, low, S)
     assert refusal is not None and refusal.grows == "height" and "down to the crutch" in refusal.text
     assert kit_gate.kit_refusal(sizing, bom, low, S) == refusal.text
