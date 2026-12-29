@@ -20,6 +20,8 @@ from tests.cad_helpers import epp_requirements
 from tests.reference_designs import G1_HAND_LAUNCH, G3_HYBRID_VTOL
 from tests.test_propulsion_loop import _match, _sequence_matcher
 
+BUS_CLOSED_NOTE: str = "were closed to their own take-off mass"  # `propulsion_loop._closure_note`
+
 SEED = seed_efficiencies(layout_spec("pod_boom_tractor"), 0.95)
 OTHER_CELL = "Molicel INR-18650-M35A"
 # The light-pusher variant at the endurance where the stale 2.9744 kg design appeared (K-37).
@@ -125,7 +127,7 @@ class _Converged:
 
 def _converged(req) -> _Converged:
     """Size `req`, then re-match and re-pick at the final design's own evaluation."""
-    from src.tools.propulsion.matching import match_propulsion  # noqa: PLC0415
+    from src.tools.propulsion.matching import match_propulsion, on_bus  # noqa: PLC0415
     from src.tools.sizing import mission_solver as ms  # noqa: PLC0415
 
     captured: dict[str, object] = {}
@@ -141,8 +143,11 @@ def _converged(req) -> _Converged:
         ms.size_aircraft(req)
     result = captured["result"]
     evaluation = result.evaluation
-    return _Converged(evaluation, result.match, match_propulsion(captured["context_for"](evaluation)),
-                      ms._pick_pack(evaluation), result.passes)
+    context = captured["context_for"](evaluation)
+    if any(BUS_CLOSED_NOTE in note for note in result.match.notes):
+        # rebaseline fixes 2 (t): the bus closure chose this bus by take-off mass; it is matched on its own bus
+        context = on_bus(context, (result.match.series, result.match.cell_name))
+    return _Converged(evaluation, result.match, match_propulsion(context), ms._pick_pack(evaluation), result.passes)
 
 
 def _close(a: float, b: float, rel_tol: float) -> bool:

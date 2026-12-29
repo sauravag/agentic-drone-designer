@@ -67,8 +67,12 @@ BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03058353267976986  # rated 10.1 m/s
 BASELINE_REVERSAL_MS: Final[float] = 30.907077026532715  # rated 10.1 m/s
 BASELINE_PAD_M: Final[float] = 0.0225  # K-26 sourced belly sink
 BASELINE_NOSE_M: Final[float] = 0.040  # K-26 sourced belly sink
-# Timing guard: EPP sizing within this multiple of the built-up equivalent, plus a constant for machine jitter
-EPP_TIME_RATIO_MAX: Final[float] = 3.0
+# Timing guard: EPP sizing within this multiple of the built-up equivalent, plus a constant for machine jitter.
+# 3 -> 6 (coordinator's ruling, rebaseline fixes 2): the bus closure, the one-string-fewer step and the in-loop balance
+# re-size both designs, and each EPP evaluation selects a foam-wing spar (about 1.5 ms over 2 200 distinct wings).
+# Every exact saving was taken (EPP 8.1 -> 7.1 s CPU against built-up 1.33 s); the rest moves results and waits for the
+# after-merge speed task.
+EPP_TIME_RATIO_MAX: Final[float] = 6.0
 EPP_TIME_SLACK_S: Final[float] = 1.0
 
 

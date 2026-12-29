@@ -38,7 +38,7 @@ PARAM_NAMES = Path(__file__).parent / "data" / "arduplane_4.7.2_param_names.txt"
 GPS_TYPE = {"CubePilot Here3": 9, "CubePilot Here4": 9}
 ARSPD_TYPE_BY_BUS = {"i2c": 1, "dronecan": 8}
 BATT_MONITOR = {"ARK PAB power module": 21, "Holybro PM06 V2-14S power module": 4,
-                "CSKY GaN DroneCAN PMU (4S-14S)": 8}
+                "CSKY GaN DroneCAN PMU (10S-14S)": 8}
 CRSF_BIT = 9
 MAVLINK2 = 2
 

@@ -197,6 +197,10 @@ def test_built_epp_structure_skips_sizing_own_spar_check(monkeypatch: pytest.Mon
     pin predates later-queue Task 13's NightHawk2-UZ swap; on the lighter NightHawk the sizing on the frozen items
     settles 1.4 % off the model's, a concern recorded in the Task 12-13 report)."""
     raptor = rated(RAPTOR_EPP_PUSHER_RATING_MS)  # Task 17: the Raptor EPP sizes at its gust rating only
+    # Rebaseline fixes 2 (q): each run keeps the neutral point it was sized on while the one found on its geometry is
+    # within balance.BALANCE_REFRESH_TOL_MAC, so two paths may settle 7e-6 MAC apart (7.9e-8 in MTOW): path dependence
+    # by design of that hysteresis, not a lost digit. With it tight the frozen-items sizing reproduces the model.
+    monkeypatch.setattr("src.tools.sizing.balance.BALANCE_REFRESH_TOL_MAC", 1e-9)
     model = size_aircraft(RAPTOR_EPP_HAND, raptor)
     built = BuiltMass({key: model.empty_mass_breakdown[key] for key in EPP_STRUCTURE_KEYS},
                       sized_pod(model), model.fuselage_diameter_m)
