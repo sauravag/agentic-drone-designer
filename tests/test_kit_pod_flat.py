@@ -216,7 +216,9 @@ def test_a_motor_the_firewall_cannot_hold_is_said_in_plain_words(found: dict[str
                                                                  firewall_mm: str, gap_mm: str) -> None:
     fault = found[case].kit.side_plates.fault
     assert fault.startswith("Do not build or fly this kit: ")
-    # Task 17b re-pin: the plate MP-C 32.2 -> 39.0 mm across (cause not traced: code after the pinned inputs)
+    # Task 17b re-pin (battery model): the plate MP-C 32.2 -> 39.0 mm across. It is the motor's diameter and a 2 mm rim
+    # each side, at least the bolt slots' 32.2 mm (`boom_parts.motor_plate_diameter_m`): g1_hand's record on the battery
+    # model (6aedc512, pinned in bf9992b0) carries a QX-MOTOR QAA2814-600KV, 35 mm, where the pin's had a 28 mm 2212
     assert f"the firewall is only {firewall_mm} mm, and the plate MP-C that holds the motor is 39.0 mm across" in fault
     assert f"the crutch starts {gap_mm} mm behind the firewall, so nothing carries the motor's pull" in fault
     assert "the motor stands 18.5 mm ahead of its plate" in fault
