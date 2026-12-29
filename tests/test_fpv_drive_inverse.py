@@ -64,3 +64,10 @@ def test_every_forward_thrust_has_its_operating_point_at_its_throttle() -> None:
                               f"current {point.current_a!r} of {drive.propulsor.max_current_a!r} A")
     assert checked > 0
     assert not misses, f"{len(misses)} of {checked + len(misses)}: " + "; ".join(misses[:5])
+
+
+def test_the_limit_tolerance_is_not_tighter_than_the_inverse_s_own_stop() -> None:
+    """Review round 2 N4: a point counts as on a limit within POINT_LIMIT_RTOL, which on principle is no tighter than
+    the thrust residual the inverse stops at."""
+    from src.tools.propulsion import propulsor
+    assert propulsor.POINT_LIMIT_RTOL >= propulsor.ROOT_THRUST_RTOL
