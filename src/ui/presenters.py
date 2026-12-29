@@ -36,7 +36,10 @@ from src.ui.gust_presenters import (gust_case_rows, gust_flight_note, gust_summa
                                     kit_structure_rows, rated_flight_text, structure_estimates, structure_rows)
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
 from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
+from src.tools.sizing.pod_record import pod_size_text, sized_pod
 from src.units import WH_TO_J
+
+POD_ROW: Final[str] = "Pod (sized)"  # the sizing table's pod row, with its shape (`pod_size_text`)
 
 # The two avionics inputs; the form-fill test sets them before the other fields.
 HARDWARE_KEYS: Final[tuple[str, ...]] = ("flight_controller", "companion_computer")
@@ -187,7 +190,7 @@ def sizing_summary(s: SizingOutput, correction_area_m2: float = 0.0) -> list[tup
         ("Wingspan", f"{s.wingspan_m:.2f} m"),
         ("Wing area", f"{s.wing_area_m2:.3f} m²"),
         ("Aspect ratio", f"{s.aspect_ratio:.1f}"),
-        ("Fuselage (L × D)", f"{s.fuselage_length_m:.2f} × {s.fuselage_diameter_m:.2f} m"),
+        (POD_ROW, pod_size_text(sized_pod(s))),  # plan Task 15: the pod with its shape
         ("Cruise L/D", f"{s.assumed_ld_cruise:.1f}"),
         *cd0_rows(s, correction_area_m2),
         ("Stall speed (SL)", f"{s.v_stall_ms:.1f} m/s"),

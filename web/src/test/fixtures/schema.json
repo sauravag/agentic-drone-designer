@@ -1627,7 +1627,7 @@
       "type": "object"
     },
     "form": {
-      "caption": "The laser bed, sheet and tube stock, and structural allowables for the cut kit of Group 1-2 designs. Defaults describe a 600 x 400 mm bed and birch ply.",
+      "caption": "The laser bed, sheet and tube stock, and structural allowables for the cut kit. Only a Group 1 tractor that takes off from a runway with its payload outside gets a kit, on its flat-sided pod; every other design is sized, checked and flown without one, because its pod is round. Defaults describe a 600 x 400 mm bed and birch ply.",
       "advanced_title": "Structural allowables (advanced)",
       "advanced_caption": "Stock sizes, material properties and structural allowables the kit sizing uses. Defaults are typical values; change them to match your material test data.",
       "core": [

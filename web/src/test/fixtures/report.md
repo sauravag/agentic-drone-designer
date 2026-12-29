@@ -4,8 +4,6 @@ Run `20261220T101500Z-fixture` · 2026-12-20 10:15 UTC · status **NOT CONVERGED
 
 > **Experimental — Group 3 designs use models not yet validated for this size (structure, high-Reynolds aerodynamics, high-voltage power); treat results as preliminary.**
 
-> **Kit not ready to build.** Do not build this kit: it was saved before the check of the side plates' tabs, which carry the wing. Re-run the design to check them.
-
 Derived from run 20261219T101500Z-parent (chat): More battery | _less_ \[span\] &lt;b>
 
 ## Executive summary
@@ -21,6 +19,7 @@ Done. \[click\](http://evil.example/x) !\[p\](http://evil.example/i.png) &lt;scr
 | Mission name | Survey \| tile_7 [north] <b>x</b> Φ22.5*7.6mm vs Φ28*10mm |
 | Size class (US DoD group) | auto |
 | Propulsion | auto |
+| Battery chemistry | auto |
 | Airframe | auto |
 | Airframe layout | pod_boom_tractor |
 | Payload | NextVision Raptor |
@@ -55,12 +54,12 @@ Done. \[click\](http://evil.example/x) !\[p\](http://evil.example/i.png) &lt;scr
 
 | Assumption | Value | Default | Changed |
 |---|---|---|---|
-| liion_specific_energy_wh_kg | 200.0 | 200.0 |  |
-| liion_energy_density_wh_l | 250.0 | 250.0 |  |
-| liion_max_c_rate | 3.0 | 3.0 |  |
-| lipo_specific_energy_wh_kg | 155.0 | 155.0 |  |
-| lipo_energy_density_wh_l | 280.0 | 280.0 |  |
-| lipo_max_c_rate | 25.0 | 25.0 |  |
+| liion_energy_cell_max_c_rate | 2.0 | 2.0 |  |
+| liion_power_cell_max_c_rate | 4.0 | 4.0 |  |
+| lipo_pack_max_c_rate | 25.0 | 25.0 |  |
+| lipo_hv_max_c_rate | 2.73 | 2.73 |  |
+| semi_solid_max_c_rate | 2.0 | 2.0 |  |
+| allow_tentative_or_unconfirmed_cells | 0.0 | 0.0 |  |
 | battery_reserve_fraction | 0.2 | 0.2 |  |
 | fuel_reserve_fraction | 0.1 | 0.1 |  |
 | bsfc_kg_per_kwh | 0.5 | 0.5 |  |
@@ -90,45 +89,50 @@ Done. \[click\](http://evil.example/x) !\[p\](http://evil.example/i.png) &lt;scr
 
 | Quantity | Value |
 |---|---|
-| MTOW | 3.18 kg |
+| MTOW | 4.03 kg |
 | Size class (US DoD group) | Group 3 |
 | Airframe | fixed wing |
 | Layout | Pod-and-boom tractor |
 | Launch | runway |
 | Propulsion | electric |
 | Airfoil | sd7037 |
-| Wingspan | 1.75 m |
-| Wing area | 0.256 m² |
+| Wingspan | 1.95 m |
+| Wing area | 0.316 m² |
 | Aspect ratio | 12.0 |
-| Fuselage (L × D) | 0.81 × 0.12 m |
-| Cruise L/D | 17.7 |
+| Pod (sized) | 102 × 112 × 693 mm (W × H × L) |
+| Cruise L/D | 14.8 |
 | Stall speed (SL) | 13.0 m/s |
 | Stall speed at take-off site | 13.0 m/s |
-| Loiter speed | 16.7 m/s |
-| Empty mass | 1.46 kg |
-| Battery mass | 1.08 kg |
+| Loiter speed | 16.0 m/s |
+| Empty mass | 2.01 kg |
+| Battery mass | 1.38 kg |
 | Fuel mass | 0.00 kg |
-| Cruise power | 67 W |
+| Cruise power | 91 W |
 | Peak hover power | 0 W |
+
+### Balance and aerodynamic cross-check
+
+- Neutral point 0.216 MAC aft of the wing's aerodynamic centre (AeroSandbox's vortex lattice on the lifting surfaces, 0.254, with the handbook pod term); sizing's CG, which places the gear and the battery, 0.106 MAC aft of it: static margin 0.110 (target 0.11)
+- Drag, sizing / AeroSandbox: cruise 0.0447 / 0.0412, loiter 0.0548 / 0.0515; wing CL_max 1.208 / 1.275. Sizing's figures are the ones used
 
 ## Mission energy budget
 
 | Phase | Duration (min) | Propulsive power (W) | Total power (W) | Energy (Wh) | Fuel burned (kg) |
 |---|---|---|---|---|---|
-| Climb | 3.3 | 203 | 219 | 12.2 | 0.0 |
-| Ingress | 13.9 | 50 | 67 | 15.4 | 0.0 |
-| Loiter | 120.0 | 47 | 63 | 127.0 | 0.0 |
-| Egress | 13.9 | 50 | 67 | 15.4 | 0.0 |
+| Climb | 3.3 | 252 | 268 | 14.9 | 0.0 |
+| Ingress | 13.9 | 75 | 91 | 21.1 | 0.0 |
+| Loiter | 120.0 | 66 | 82 | 164.4 | 0.0 |
+| Egress | 13.9 | 75 | 91 | 21.1 | 0.0 |
 
 ## Propulsion match
 
 | Flight point | Propulsor | RPM | Current (A) | Throttle | Propeller efficiency | Motor efficiency | Tip Mach |
 |---|---|---|---|---|---|---|---|
-| Climb | cruise | 9895 | 22.3 | 80% | 0.63 | 0.87 | 0.31 |
-| Climb (end-of-reserve voltage) | cruise | 9895 | 22.3 | 87% | 0.63 | 0.87 | 0.31 |
-| Ingress | cruise | 6911 | 8.4 | 53% | 0.76 | 0.88 | 0.22 |
-| Loiter | cruise | 6669 | 8.1 | 51% | 0.74 | 0.87 | 0.21 |
-| Egress | cruise | 6911 | 8.4 | 53% | 0.76 | 0.88 | 0.22 |
+| Climb | cruise | 7263 | 17.7 | 62% | 0.67 | 0.87 | 0.28 |
+| Climb (end-of-reserve voltage) | cruise | 7263 | 17.7 | 75% | 0.67 | 0.87 | 0.28 |
+| Ingress | cruise | 5375 | 7.5 | 44% | 0.78 | 0.86 | 0.21 |
+| Loiter | cruise | 5038 | 7.0 | 41% | 0.76 | 0.86 | 0.20 |
+| Egress | cruise | 5375 | 7.5 | 44% | 0.78 | 0.86 | 0.21 |
 
 Hover efficiency is the figure of merit (FM); forward flight is thrust power over shaft power.
 
@@ -142,14 +146,18 @@ Hover efficiency is the figure of merit (FM); forward flight is thrust power ove
 - Windmilling drag is not modelled: a propeller gives zero thrust beyond its zero-thrust advance ratio.
 - Propeller tables cover tip Mach up to 0.80 and air from 10 km on an ISA+40 day (the highest ceiling and hottest day the requirements allow) to a -30 C sea-level day.
 
+## Battery
+
+- Cold: the Samsung INR21700-50E (energy cell) holds less in the cold, so the 151 min flight shortens: at 0 °C about 90% of its capacity, about 136 min, at -10 °C about 70% of its capacity, about 106 min (datasheets: Molicel P45B keeps 92 % of its 23 °C capacity at 0 °C (energy falls a little more, so about 90 %) and 86 % at -20 °C at 1C (about 85 %); Samsung 50E keeps 70 % at -10 °C at 1C (an energy cell). Flight time is taken in proportion to capacity, the reserve kept as it is).
+
 ## Bill of materials
 
 | Part | Item | Qty | Unit mass (kg) | Mass (kg) | Power (W) | Cost (USD) |
 |---|---|---|---|---|---|---|
-| Cruise motor | Outrunner 2212-1288KV | 1 | 0.056 | 0.056 |  | not priced — re-run to price |
-| Cruise propeller | Carbon cruise prop 8x8in | 1 | 0.012 | 0.012 |  | not priced — re-run to price |
-| Cruise ESC | ESC 30A 3S | 1 | 0.019 | 0.019 |  | not priced — re-run to price |
-| Battery | Li-ion 18650 high-drain 2.5Ah 3S8P | 1 | 1.081 | 1.081 |  | not priced — re-run to price |
+| Cruise motor | QX-MOTOR QAA2814-600KV | 1 | 0.092 | 0.092 |  | not priced — re-run to price |
+| Cruise propeller | Carbon cruise prop 10x10in | 1 | 0.02 | 0.02 |  | not priced — re-run to price |
+| Cruise ESC | ESC 30A 6S | 1 | 0.029 | 0.029 |  | not priced — re-run to price |
+| Battery | Samsung INR21700-50E 6S3P | 1 | 1.377 | 1.377 |  | not priced — re-run to price |
 | Payload | NextVision Raptor | 1 | 0.64 | 0.64 |  | not priced — re-run to price |
 | Flight controller | CubePilot Cube Orange+ (ADS-B carrier) | 1 | 0.073 | 0.073 | 2.5 (estimate — vendor gives no figure) | not priced — re-run to price |
 | GPS | CubePilot Here3 | 1 | 0.049 | 0.049 | 1 (estimate — vendor gives no figure) | not priced — re-run to price |
@@ -157,7 +165,7 @@ Hover efficiency is the figure of merit (FM); forward flight is thrust power ove
 | Power module | Holybro PM06 V2-14S power module | 1 | 0.024 | 0.024 | 0 (estimate — vendor gives no figure) | not priced — re-run to price |
 | RC receiver | TBS Crossfire Nano RX | 1 | 0.001 | 0.001 | 0.5 (estimate — vendor gives no figure) | not priced — re-run to price |
 | Datalink (air unit) | Doodle Labs Mini Mesh Rider | 1 | 0.034 | 0.034 | 8 | not priced — re-run to price |
-| Total |  |  |  | 2.001 |  |  |
+| Total |  |  |  | 2.35 |  |  |
 
 ## Cost estimate
 
@@ -194,11 +202,11 @@ not priced — re-run to price
 
 | Quantity | Value |
 |---|---|
-| Wiring (sizing estimate) | 0.160 kg (incl. 28 g regulator estimate) |
-| Wiring (routed) | 0.187 kg (incl. 28 g regulator estimate) (1.17 x the estimate); the as-built mass books the routed runs |
+| Wiring (sizing estimate) | 0.179 kg (incl. 28 g regulator estimate) |
+| Wiring (routed) | 0.184 kg (incl. 28 g regulator estimate) (1.03 x the estimate); the as-built mass books the routed runs |
 | Connection table | electrical/connections.csv (from, to, voltage, current, gauge, length, connector) |
-| Pod, sized (D x L) | 116 mm x 0.809 m |
-| Pod, as built (D x L) | 153 mm x 0.809 m (+37 mm diameter, +0 mm length); the as-built mass and the aerodynamics book this pod |
+| Pod, sized | 102 × 112 × 693 mm (W × H × L) |
+| Pod, as built | 110 × 112 × 759 mm (W × H × L) (+8 mm width, +0 mm height, +66 mm length); the as-built mass and the aerodynamics book this pod |
 
 ### Avionics notes
 
@@ -215,43 +223,138 @@ not priced — re-run to price
 
 | Quantity | Symbol | Value | Unit |
 |---|---|---|---|
-| Zero-alpha lift | CL0 | 0.2806 |  |
-| Lift-curve slope | CLα | 5.782 | /rad |
-| Zero-lift drag | CD0 | 0.02586 |  |
-| Cruise lift-to-drag | L/D | 15.65 |  |
-| Pitch stability | Cmα | -0.7599 | /rad |
-| Weathercock stability | Cnβ | 0.06378 | /rad |
-| Dihedral effect | Clβ | -0.03891 | /rad |
-| Aileron power | Clδa | 0.2682 | /rad |
-| Elevator power | Cmδe | -1.186 | /rad |
-| Rudder power | Cnδr | -0.06253 | /rad |
-| Neutral point | X_np | 0.3408 | m aft of nose |
+| Zero-alpha lift | CL0 | 0.2833 |  |
+| Lift-curve slope | CLα | 5.697 | /rad |
+| Zero-lift drag | CD0 | 0.03151 |  |
+| Cruise lift-to-drag | L/D | 13.69 |  |
+| Pitch stability | Cmα | -1.042 | /rad |
+| Weathercock stability | Cnβ | 0.07985 | /rad |
+| Dihedral effect | Clβ | -0.04753 | /rad |
+| Aileron power | Clδa | 0.2704 | /rad |
+| Elevator power | Cmδe | -1.173 | /rad |
+| Rudder power | Cnδr | -0.06441 | /rad |
+| Neutral point | X_np | 0.3764 | m aft of nose |
 
 ### Linearised cruise polar
 
 | alpha (deg) | CL | CD | L/D |
 |---|---|---|---|
-| -4.0 | -0.123 | 0.0264 | -4.7 |
-| 0.0 | 0.281 | 0.0288 | 9.7 |
-| 4.0 | 0.684 | 0.0434 | 15.7 |
-| 8.0 | 1.088 | 0.0703 | 15.5 |
-| 12.0 | 1.492 | 0.1095 | 13.6 |
+| -4.0 | -0.114 | 0.032 | -3.6 |
+| 0.0 | 0.283 | 0.0345 | 8.2 |
+| 4.0 | 0.681 | 0.0489 | 13.9 |
+| 8.0 | 1.079 | 0.0752 | 14.3 |
+| 12.0 | 1.477 | 0.1134 | 13.0 |
+
+## Stability and control (flight model)
+
+AVL 3.52 (Drela and Youngren, MIT) ran once after the CAD stage, on the balanced layout with the as-built mass, CG (height -1 mm above the pod axis) and inertias, trailing-leg forces on, in 7.0 s. Mesh: 12 x 48 vortices (chordwise x spanwise a wing half), from the AVL study's convergence runs on g1 and g1_epp_hand (2026-12-28): from 12 x 48 to 16 x 72 CL_alpha moved +0.2-0.3 %, the neutral point +0.7-0.8 mm (0.004-0.006 of the MAC), Cm_q, Cl_p and the spiral root under 0.7 %; g1's Cn_beta (+3.8 %) and cruise trim (-1.59 to -1.68 deg) converged slowest. 12 x 48 took 2.2-2.5 s a case, 16 x 72 10-12 s. Pod: the pod is left out of AVL: on g1 and g1_epp_hand the AVL study found the static margin set by the pod's term, where AVL's slender body (which ignores the wing's induced flow) and the app's handbook term (Nelson) differ by 4-57 %, so AVL is no better authority on it; the neutral point, lift slope and control powers stay VSPAERO's with the handbook pod term, and the trims add the handbook pod's pitch.
+
+| Derivative | Value (per rad, body axes) | Source |
+|---|---|---|
+| CLα | 5.697 | vspaero |
+| Cmα | -0.6376 | vspaero |
+| CLq | 7.776 | avl |
+| Cmq | -13.84 | avl |
+| CYβ | -0.2733 | avl |
+| Clβ | -0.05269 | vspaero |
+| Cnβ | 0.07654 | vspaero |
+| Clp | -0.5749 | avl |
+| Clr | 0.1278 | avl |
+| Cnp | -0.09166 | avl |
+| Cnr | -0.0647 | avl |
+| CYp | -0.05087 | avl |
+| CYr | 0.2196 | avl |
+| Clδa | 0.2704 | vspaero |
+| Cnδa | 0.002957 | avl |
+| Cmδe | -1.173 | vspaero |
+| Cnδr | -0.06441 | vspaero |
+| CYδr | 0.1876 | avl |
+| Clδr | 0.009061 | avl |
+
+Cl_da is VSPAERO's, not AVL's, so that every control power (aileron, elevator, rudder) comes from one source. AVL's is 17 % higher on g1 and g1_epp_hand (the AVL study, 2026-12-28); both are inviscid lattices and the gap is unexplained, so which is closer to the real aileron is not known. The roll gain sensitivity flies the roll gains on AVL's figure too and counts it (`roll_sensitivity`). With AVL's figure the roll feed-forward would be 15 % lower.
+
+Cn_da (adverse yaw) is AVL's yawing moment per aileron in stability axes, turned to body axes at the cruise trim alpha together with the model's own Cl_da (VSPAERO's), so the two aileron moments are one pair. AVL's lattice is inviscid: it has no profile-drag part of the adverse yaw, so the real value is more negative than this.
+
+Every pitch-moment coefficient (Cm0, Cm_alpha, Cm_q, Cm_de) and the pitch rate q c / 2V are referenced to the wing's mean aerodynamic chord: AVL's Cref is the MAC (CL_q, Cm_q), VSPAERO's moments and the static margin are on the MAC (Cm_alpha, Cm_de), so the model's chord is the MAC too (the JSBSim plant's cbar, the gains, the natural motions). With taper 0.5 the MAC is 1.037 x the mean chord S / b, which they used before (fix round 1).
+
+### Trim travel
+
+Pitch trim, + trailing edge down, of the elevator (+-20 deg): cruise 18.0 m/s +0.7 deg (4%); 1.1 V_S 14.3 m/s -2.0 deg (10%); CL_max 13.0 m/s -3.8 deg (19%). From AVL's lifting surfaces with the app's handbook pod moment; AVL's surfaces alone need +0.0, -3.4, -5.7 deg (the pod is the uncertain term). A computed note, not a gate: AVL cannot see the propeller's slipstream, a flare or a gust.
+
+### Natural motions
+
+Natural motions in level powered flight (the AVL study's linear model on the flight model's derivatives, AVL's rate terms at each speed; the thrust falls with speed at the cruise propeller's own slope at the trim throttle, which damps the phugoid; MIL-F-8785C Class I levels): At cruise (18.0 m/s, Category B): short period 7.05 rad/s, damping 0.60 (Level 1); phugoid 0.63 rad/s, damping 0.09 (Level 1); Dutch roll 6.46 rad/s, damping 0.19 (Level 1); roll time constant 0.024 s (Level 1); spiral doubles in 6.63 s (Level 3). At 1.1 V_S (14.3 m/s, Category C): short period 5.62 rad/s, damping 0.60 (Level 1); phugoid 0.79 rad/s, damping 0.04 (Level 1); Dutch roll 5.33 rad/s, damping 0.26 (Level 1); roll time constant 0.031 s (Level 1); spiral doubles in 3.35 s (worse than Level 3). MIL-F-8785C is written for piloted aircraft; ArduPilot holds the wings level and the pitch in its stabilised modes, so these levels describe the bare airframe, not a requirement. Near stall the bare airframe drops a wing quickly: with ArduPilot's stabilisation on this is easily held, but in MANUAL, after a stabilisation failure and in the first moments of a hand launch the bank doubles in 3.4 s. Launch and fly slowly only with stabilisation on, and recover a wing drop with the ailerons at once.
+
+Levels: MIL-F-8785C, Flying Qualities of Piloted Airplanes (5 Nov 1980), Class I: 3.2.1.2 phugoid (Level 1 damping at least 0.04, Level 2 at least 0, Level 3 time to double at least 55 s); Table IV short-period damping (Categories A and C 0.35-1.30 / 0.25-2.00 / 0.15; B 0.30-2.00 / 0.20-2.00 / 0.15; frequency limits, figures 1-3, not checked); Table VI Dutch roll (A: damping 0.19, damping x frequency 0.35, frequency 1.0 rad/s; B: 0.08, 0.15, 0.4; C: 0.08, 0.15, 1.0; Level 2: 0.02, 0.05, 0.4; Level 3: 0, -, 0.4); Table VII roll time constant (A and C 1.0 / 1.4 s; B 1.4 / 3.0 s; Level 3 10 s); Table VIII spiral, least time to double (A and C 12 / 8 / 4 s, B 20 / 8 / 4 s). Read from the specification's text and Table VIII's image by the AVL study (2026-12-28) and again for this task.
 
 ## CAD, mass properties and packaging
 
 | Quantity | Value |
 |---|---|
-| Static margin | 11.3% |
-| CG | 0.324 m aft of nose |
+| Static margin | 11.2% |
+| CG | 0.358 m aft of nose |
 | Interferences | 0 |
-| As-built mass | 3.20 kg |
-| Laser kit | 0.79 kg, 0 sheets, not ready to build |
+| As-built mass | 4.02 kg |
+| Laser kit | 1.16 kg, 0 sheets |
 | Kit load cases | not checked: cruise-speed torsion and landing loads (gear attachment, battery retention) |
-| Kit not ready to build | Do not build this kit: it was saved before the check of the side plates' tabs, which carry the wing. Re-run the design to check them |
-| Ixx / Iyy / Izz | 0.0577 / 0.135 / 0.181 kg·m² |
-| Ixz | 0.00205 kg·m² |
+| Ixx / Iyy / Izz | 0.0776 / 0.186 / 0.251 kg·m² |
+| Ixz | 0.00327 kg·m² |
 
 Files: `oml.step`, `assembly.step`, `oml.vsp3`
+
+## Gust loads and flutter
+
+| Check | Result | Limit | Status |
+|---|---|---|---|
+| Wing gust load factor at V_C (U 15.2 m/s, AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL5.3) | n 2.40 at 18.0 m/s EAS (K_g 0.72; capped: the CS-VLA 341 n 6.15 would need CL 3.87 against the wing's CL_max 1.21; cap 1.25 (V/V_S)² by the wing's lift, CS-22 Amdt 3 22.341(b), with NACA Report 997's 25 % dynamic overshoot of maximum lift); down gust capped to n -1.59: the CS-VLA 341 n -4.15 would need CL -2.61 against the wing's CL_min -0.80; cap 1.25 CL_min q/(W/S) by the wing's negative lift, CS-22 Amdt 3 22.331(d)(1) | n_limit 4 (default; no fabrication settings recorded) | within n_limit |
+| Wing gust load factor at V_Cmax (U 7.6 m/s, AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL5.3) | n 3.80 at 22.7 m/s EAS (K_g 0.72; capped: the CS-VLA 341 n 4.24 would need CL 1.68 against the wing's CL_max 1.21; cap 1.25 (V/V_S)² by the wing's lift, CS-22 Amdt 3 22.341(b), with NACA Report 997's 25 % dynamic overshoot of maximum lift); down gust n -2.24, CS-VLA 341; within the cap 1.25 CL_min q/(W/S) by the wing's negative lift, CS-22 Amdt 3 22.331(d)(1) (CL_min -0.80) | n_limit 4 (default; no fabrication settings recorded) | within n_limit |
+| Wing design load case | manoeuvre n_limit 4 governs the wing | n_limit 4 |  |
+| htail gust panel load vs R35 (governing) | gust 9.3 N (no balancing load) | R35 3.9 N | gust governs |
+| vtail gust panel load vs R35 (governing) | gust 15.0 N (no balancing load) | R35 7.5 N | gust governs |
+| wing: Flutter speed (NACA TN 4197, estimate) | 25.5 m/s TAS, margin 0.81 (advisory: panel AR 5.8 outside TN 4197's 0.5–3) | ≥ 1.22 V_D = 31.5 m/s TAS at 500 m | advisory |
+| htail: Flutter speed (NACA TN 4197, estimate) | 50.8 m/s TAS, margin 1.61 | ≥ 1.22 V_D = 31.5 m/s TAS at 500 m | pass |
+| vtail: Flutter speed (NACA TN 4197, estimate) | 57.9 m/s TAS, margin 1.84 | ≥ 1.22 V_D = 31.5 m/s TAS at 500 m | pass |
+| Note | No trim balancing tail load is available when the kit is planned: each tail takes the gust increment alone (CS-VLA 425/443) or its R35 load, whichever is larger. |  |  |
+| Note | Tail flutter stiffness is an estimate: GJ is the tail's carbon spar alone at the panel's mid-span; the ribs, film covering and any foam are credited with no torsional stiffness (conservative). |  |  |
+
+### Gust and flutter estimates
+
+- Flutter speeds are NACA TN 4197 (Martin, 1958) Eq. 18 estimates, a 'crude' bending-torsion criterion. Its Fig. 4 is calibrated on missile-fin panels of aspect ratio 0.5–3 and t/c 1–10 %; UAV wing panels usually lie above that range (the underlying Theodorsen-Garrick formula is for high-AR wings, but the empirical calibration is not). A surface outside the range is an advisory estimate and never fails the flutter gate.
+- The flutter requirement is AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL.8's margin of 1.22 V_D, compared as true airspeed at the checked altitude.
+- The vertical tail's gust alleviation K_gt (CS-VLA 443) falls back to its upper bound 0.88 when no yaw radius of gyration can be estimated (conservative).
+- The horizontal tail's gust increment uses a downwash factor of 1 (1 - dε/dα): no downwash model exists (conservative).
+- Gust velocities are AEP-83 Ed. A v1, Ratification Draft 1 (2014) UL5.3 values, ±15.2 m/s at V_C and ±7.6 m/s at V_Cmax (later editions are not public).
+
+## As built: sized vs built
+
+- structure: kit
+- sized pod: 102 × 112 × 693 mm (W × H × L)
+- built pod: 110 × 112 × 759 mm (W × H × L) (sizing closure); 110 × 112 × 759 mm (W × H × L) (CAD)
+- passes: pack 1, built 8, CAD re-run 1
+- pack Samsung INR21700-50E 6S3P, cell Samsung INR21700-50E; installed reserve 31%
+- agreement: structure: kit; sized 4.031 kg vs built 4.019 kg in total, 3.804 vs 3.822 kg without the landing gear (each side's own gear model: sizing 0.227 kg, CAD 0.197 kg): +0.5 % (tolerance ±3 %)
+- cycle and re-run notes: none
+- margins: +20.919 kg to the Group 2 line (24.95 kg, the kit cap); +25.969 kg to the 30 kg line (kits above the Group 2 line not enabled)
+- Load cases not checked: cruise-speed torsion and landing loads (gear attachment, battery retention)
+- Tail gust: Each tail panel takes the larger of its R35 load and its gust increment at V_C and V_Cmax: CS-VLA 425 on the vertical gust with the wing's K_g and a downwash factor of 1 (conservative), CS-VLA 443 on the lateral gust with K_gt = 0.88 mu_gt/(5.3 + mu_gt), mu_gt = 2M/(rho c_t a_vt S_vt)(K/l_t)^2, a V-tail panel on the panel-normal components of both (|cos G| and |sin G|), whichever is larger. The yaw radius of gyration K is an estimate from the masses sizing booked, placed on the layout (wing and tails as uniform strips across their spans, booms as uniform rods, the propulsion at the propeller and everything else along the fuselage), because the CAD inertia exists only after the kit is planned; with no booked mass breakdown, and for the EPP tail spars that sizing books before its breakdown exists, K_gt takes its upper bound 0.88 (conservative). CS-VLA 425 adds the increment to the balancing tail load; no trim balancing load is available when the kit is planned, so the balancing load is not included and the gust increment stands alone.
+
+## Pod, wing joint and tail
+
+- flat-sided pod, 110 × 112 × 759 mm (W × H × L) as packed in the CAD
+- sized: 102 × 112 × 693 mm (W × H × L)
+- built by the closure: 110 × 112 × 759 mm (W × H × L)
+- wing joint: a 16 mm carbon socket, its 82 mm carbon overwrap between the side plates, a 3 mm boss and 9 mm of wood over the socket
+- governing check: the side plates' checks pass; worst ratio: not in the run record (the CAD keeps only the side plates' fault)
+- tail arm 649 mm (4.0 chords) on a 25 x 23 mm carbon tube
+
+### Not modelled or not checked
+
+- the drag of the hatch lids is not modelled
+- the L/D gate compares sizing's CD0 on a wetted area about 17 % under OpenVSP's, as before, for round and flat pods alike
+- sizing's parasite drag is taken at loiter speed and without the hot-day offset
+- sizing's pod volume factor is 0.60, against 0.77 to 0.78 as built
+- not checked where the wing joins the pod: a built-up wing's ribs where they bear on the spar; the glue of the sleeves in the side plates; loads along and across the pod (the lift's forward lean, yaw, a side gust, a wingtip or the belly touching) on the tubes, the side plates, the formers and the nylon wing bolts; the former just behind the sleeve, which gets no load here but may crack first; bending of the formers, also of a strip beside an opening; the glue between a former's own sheets; the formers' glue to the pod's shell and to the crutch; the pod's shell round a hatch; fatigue; the aileron case of 14 CFR 23.349(b); a nose-first crash
+- no test has proven the wing joint: do the build sheet's load test before the first flight
 
 ## Trade-offs
 

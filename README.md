@@ -392,8 +392,8 @@ stay fully turbulent in VSPAERO.
 have an **EPP foam** wing and tail on a carbon spar. EPP is expanded polypropylene, a tough, crushable foam.
 
 **Landing gear.** One rule (`src/tools/gear.py`) serves sizing, the kit and the flight model. Runway and VTOL aircraft
-get a tricycle gear tall enough for ground and propeller-tip clearance. A hand-launched aircraft has no gear; if its
-propeller tip would hit the ground in a belly landing, the build sheet calls for a folding propeller.
+get a tricycle gear tall enough for ground and propeller-tip clearance. A hand-launched aircraft has no gear, and
+its parts list takes a folding propeller for the belly landing.
 
 ## Reference designs
 
