@@ -8,6 +8,7 @@ other thin web refuses the kit, naming the part and both features (rb-faults (c)
 
 import itertools
 import math
+import re
 from dataclasses import dataclass
 from typing import Final, Iterator, Optional, Sequence
 
@@ -19,7 +20,14 @@ from src.tools.fabrication.side_plate_tabs import TabCheck, passes
 from src.tools.fabrication.tubes import KitUnavailable
 from src.units import MM_PER_M
 
+TAIL_PART: Final[re.Pattern[str]] = re.compile(r"^(H[RL]|V[RL]?)-")  # a tail panel's rib or plate (`tail_parts`)
 EDGE: Final[str] = "the sheet's edge"
+
+
+class WebRefusal(KitUnavailable):
+    """A web too thin in a cut sheet: no pod cures it (as `wing_parts.WingRibRefusal`)."""
+
+    grows = None
 EPS_M: Final[float] = 1e-6  # a web this close to the minimum keeps it (the kit's own float round-off)
 SAME_HOLE_M: Final[float] = 3e-4  # a cover's hole this close to an opening's middle is it (`tail_measure.OFF_M`)
 
@@ -88,11 +96,19 @@ def uncovered(kit: Kit) -> list[Web]:
     return [web for web in _all(kit.parts) if _cover(web, kit) is None]
 
 
+def _deferred(web: Web, kit: Kit) -> bool:
+    """A thin web in the tail whose own report already says the kit is not to be built (a part missing or loose,
+    `tail_hold.with_tail`): that fault is the one to read first, and its rows, which cover the tail's thin webs, could
+    not be made (rb-faults review I1)."""
+    return kit.tail is not None and bool(kit.tail.faults) and TAIL_PART.match(web.part) is not None
+
+
 def check_webs(kit: Kit) -> None:
-    """Refuses a kit with a thin web nothing covers, naming the part and both features."""
-    found = uncovered(kit)
+    """Refuses a kit with a thin web nothing covers, naming the part and both features; but for one in a tail whose
+    report already has a fault (`_deferred`)."""
+    found = [web for web in uncovered(kit) if not _deferred(web, kit)]
     if found:
         said = "; ".join(f"{web.part}: {web.between[0]} and {web.between[1]} leave {web.web_m * MM_PER_M:.2f} mm of "
                          f"wood, less than the {MIN_WEB_M * MM_PER_M:.0f} mm the kit keeps round every hole and slot"
                          for web in sorted(found, key=lambda web: web.web_m))
-        raise KitUnavailable(said)
+        raise WebRefusal(said)

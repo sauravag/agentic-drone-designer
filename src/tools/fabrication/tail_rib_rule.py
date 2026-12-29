@@ -14,6 +14,13 @@ PAST_M: Final[float] = 0.001  # a rod stands out this far (`tail_joint`)
 EPS_M: Final[float] = 1e-9
 
 
+class TailRibRefusal(KitUnavailable):
+    """A tail panel with too few ribs: the ribs' stations follow the panel, so no pod cures it (as
+    `wing_parts.WingRibRefusal`, rb-faults review I1)."""
+
+    grows = None
+
+
 def tip_allowance_m(rib_m: float) -> float:
     """What a panel may leave unribbed at its tip: twice a rib and PAST_M. The spar runs a rib and PAST_M past its last
     rib, so a tip rib can only follow beyond that; a spar rib closer to the tip than that is the tip rib."""
@@ -38,7 +45,7 @@ def check_ribbed(name: str, stations: Sequence[float], semi_span_m: float, rib_m
     between, tip = unribbed_m(stations, semi_span_m, rib_m, is_centred)
     worst = max(between, default=0.0)
     if worst > RIB_GAP_M + EPS_M:
-        raise KitUnavailable(f"the tail panel {name} has {worst * 1e3:.1f} mm unribbed between two ribs, more than "
+        raise TailRibRefusal(f"the tail panel {name} has {worst * 1e3:.1f} mm unribbed between two ribs, more than "
                              f"the {RIB_GAP_M * 1e3:.0f} mm the film may span")
     if tip > tip_allowance_m(rib_m) + EPS_M:
-        raise KitUnavailable(f"the tail panel {name} has {tip * 1e3:.1f} mm unribbed at its tip: it has no tip rib")
+        raise TailRibRefusal(f"the tail panel {name} has {tip * 1e3:.1f} mm unribbed at its tip: it has no tip rib")
