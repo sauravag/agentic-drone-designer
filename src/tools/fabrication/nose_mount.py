@@ -12,8 +12,8 @@ wheel's leg and the camera, and leads their loads into the pod past the camera, 
   crutch (5, 6). The upright ones are three sheets thick (`NS-R1`, `NS-R1b`, `NS-R1c`): they hold the cheeks square to
   the firewall and the former when the nose is pushed sideways.
 - `MB-F`, `MB-R`, `MB-L`: the box that holds a motor in the nose ahead of the firewall: a front plate, on which `MP-C`
-  is glued, and two sides on edge, tabbed into it and through the firewall. The wire of the nose wheel's leg passes
-  between them.
+  is glued, and two sides on edge, tabbed into it and through the firewall. The motor's screw heads and its
+  wires are between them; the nose wheel's leg stands behind the firewall (Task 13f).
 - `NV-1`: the shelf of the steering servo, tabbed through the firewall.
 - `CM-1`: the camera's plate, flat above it, on four hangers `CM-R1`, `CM-R2`, `CM-L1`, `CM-L2` glued on the cheeks,
   whose tabs go up through it. The camera is screwed on from above through holes in the cover.

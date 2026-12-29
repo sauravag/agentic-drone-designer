@@ -70,3 +70,11 @@ def test_a_motor_too_fat_for_the_cowl_is_refused_with_its_overlap(g1_placed, g1_
     long = motor.size_m[0]
     said = cowl_faults(g1_kit_inputs[0], _with_motor(g1_placed, size_m=(long, 0.060, 0.060)))
     assert len(said) == 1 and "the motor, 60 mm across with 5 mm of air round it, stands 7.5 mm outside" in said[0]  # 35 against 27.5 half-width
+
+
+def test_g1s_sheet_says_how_the_motor_is_reached_now_the_leg_is_behind_the_firewall(g1_kit) -> None:
+    """Since ccec07b3 the leg stands behind the firewall: the motor's screws are reached in its open box, the leg stays."""
+    note = next(n for n in g1_kit.notes if n.startswith("The nose:"))
+    assert "upper block" not in note and "take the leg out" not in note
+    assert ("their heads and washers sit behind MB-F inside the box, which is open above and below: to change the "
+            "motor take the foam cowl off the firewall and reach them between the box's sides; the leg stays in") in note

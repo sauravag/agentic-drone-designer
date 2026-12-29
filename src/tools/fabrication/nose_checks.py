@@ -563,8 +563,10 @@ def _motor_words(loads: NoseLoads) -> str:
             "mm all round the spinner and 5 mm round the motor behind it: the cooling air goes in there, past the "
             "motor and its speed controller, which stands on the firewall left of the box, and out through the two "
             "holes in the firewall, 22 mm across, and round the camera. The motor's wires go out through the open "
-            "bottom of the box. Screw the motor on before the leg goes in: its screws sit right ahead of the leg's "
-            "upper block. To change the motor take the leg out first")
+            "bottom of the box. Screw the motor on before the cowl goes on: the screws go from behind MB-F into the "
+            "motor's back, and their heads and washers sit behind MB-F inside the box, which is open above and below: "
+            "to change the motor take the foam cowl off the firewall and reach them between the box's sides; the leg "
+            "stays in")
 
 
 def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
