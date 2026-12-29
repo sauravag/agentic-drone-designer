@@ -344,7 +344,8 @@ def test_closed_aero_cad_reruns_once_and_never_twice(closed_g1: ClosedDesign, mo
     seen = _scripted_cad(monkeypatch, [moved, moved])
     calls: list[tuple[Mapping[str, float], tuple[float, float]]] = []
 
-    def resize(ledger: Mapping[str, float], pod: tuple[float, float]) -> ClosedDesign:
+    def resize(ledger: Mapping[str, float], pod: tuple[float, float],
+               wing_station: Optional[float] = None) -> ClosedDesign:  # Task 13q: the CAD's station rides along
         calls.append((ledger, pod))
         return _resized(closed_g1)
 
