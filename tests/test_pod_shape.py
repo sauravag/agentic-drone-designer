@@ -7,7 +7,6 @@ import math
 import numpy as np
 import pytest
 
-from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad.layout import (FUSELAGE_CONSTANT_SECTION, FUSELAGE_PROFILE, fuselage_radius_at,
                                        layout_from_sizing)
 from src.tools.aero_cad.stability import ReferenceGeometry, fuselage_cm_alpha_per_rad, fuselage_cn_beta_per_rad

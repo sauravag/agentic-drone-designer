@@ -63,21 +63,29 @@ def _blunt(pod: PodShape) -> PodShape:
     return dataclasses.replace(pod, nose_length_m=NOSE_LENGTH_M, length_m=pod.length_m + 0.038)
 
 
-@pytest.fixture(scope="module")
-def found() -> dict[str, Found]:
-    """Each reference searched once, its whole kits counted. The gate's cache of refusals outlives a test file, so it
-    starts empty: a search an earlier file ran on this worker would otherwise be counted as no build at all."""
-    kit_gate._refusal.cache_clear()
-    results = {}
-    for case in CASES:
+class _Searched(dict):
+    """Each reference searched when a test first asks for it (Task 17b: one reference that cannot be searched no longer
+    takes the other references' tests down with it)."""
+
+    def __missing__(self, case: str) -> Found:
+        kit_gate._refusal.cache_clear()  # its cache of refusals outlives a test: an earlier search's would count as none
         sizing, bom = contents_design(case)
         with mock.patch.object(kit_gate, "build_kit", wraps=kit_gate.build_kit) as build:
             pod = kit_pod.kit_pod(sizing, bom, S)
             builds = build.call_count
         kit = kit_gate.default_station_kit(sizing, bom, pod.pod, S)
-        results[case] = Found(sizing, bom, _blunt(sized_pod(sizing)) if case in RUNWAY else sized_pod(sizing), pod,
-                              builds, kit)
-    return results
+        self[case] = Found(sizing, bom, _blunt(sized_pod(sizing)) if case in RUNWAY else sized_pod(sizing), pod,
+                           builds, kit)
+        return self[case]
+
+    def items(self) -> Any:
+        return [(case, self[case]) for case in CASES]
+
+
+@pytest.fixture(scope="module")
+def found() -> dict[str, Found]:
+    """Each reference searched once, its whole kits counted."""
+    return _Searched()
 
 
 def _refused(grows: Optional[str], text: str = "a check") -> Any:
