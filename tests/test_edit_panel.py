@@ -21,7 +21,8 @@ def run_view(tmp_path: Path) -> AgentRunView:
 
 def test_edit_values_cover_every_requirement_field(run_view: AgentRunView) -> None:
     values = edit_values(run_view)
-    assert set(EDITABLE_FIELDS) - set(values) == {"group_constraint"}  # G1 runs with an auto size class
+    # G1 runs with an auto size class and the auto battery chemistry (AUTO_WHEN_NONE; the chemistry came in 672cb45d)
+    assert set(EDITABLE_FIELDS) - set(values) == {"group_constraint", "battery_chemistry"}
     assert values["endurance_hours"] == 2.0
 
 
