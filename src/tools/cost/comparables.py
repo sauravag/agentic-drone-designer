@@ -29,7 +29,9 @@ ESC_NO_ROW_REASON: Final[str] = "no sourced {low:g}–{high:g} A aircraft ESC ru
 ESC_CURRENT_BAND: Final[tuple[float, float]] = (1.0, 1.5)  # continuous A from the part's rating up to +50 %
 ESC_VOLTAGE_HEADROOM: Final[float] = 2.0  # max voltage from the part's up to 2x (one cell-count class above)
 CELL_CAPACITY_BAND: Final[float] = 0.15  # Ah ±15 % within one chemistry and format
-PACK_SERIES_BAND: Final[int] = 4  # a pack-assembly kit rated S..S+4 cells in series fits an S-cell pack
+# A board rated S..S+4 cells is comparable for PRICE only (a board of like size and current); the board bought is for
+# the pack's exact cell count.
+PACK_SERIES_BAND: Final[int] = 4
 GENERATOR_POWER_BAND: Final[float] = 0.30  # continuous power ±30 %, same fuel
 PAYLOAD_MASS_BAND: Final[float] = 0.40  # catalogue mass ±40 %, same sensor type (a size class)
 DATALINK_RANGE_BAND: Final[float] = 0.50  # rated range ±50 % (a range class)
@@ -163,7 +165,8 @@ def cell_matches(part: Cell, prices: PriceList) -> Matches:
 
 
 def pack_assembly_matches(chemistry: str, series: int, current_a: Optional[float], prices: PriceList) -> Matches:
-    """Same chemistry, rated max_series in [S, S + PACK_SERIES_BAND], and a rated continuous current at least the
+    """Price comparables (not the board bought, which is for the pack's exact cell count): same chemistry, rated
+    max_series in [S, S + PACK_SERIES_BAND], and a rated continuous current at least the
     pack's peak continuous discharge `current_a` (a smaller BMS would under-price the pack); None (not known) matches
     nothing. The current is a floor only, so it adds no distance."""
     if current_a is None:
