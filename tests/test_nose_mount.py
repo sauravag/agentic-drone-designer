@@ -35,6 +35,7 @@ from src.tools.fabrication.motor_mount import mount_fault  # noqa: E402
 from src.tools.fabrication.side_plate_tabs import TabCheck  # noqa: E402
 from src.tools.fabrication.tubes import KitUnavailable, StationRefusal  # noqa: E402
 from src.tools.gear import GearInputs, PropellerDisc, landing_gear, nose_leg_x_m  # noqa: E402
+from src.tools.flight_control.propulsion_plant import charged_cell_voltage_v, pack_series  # noqa: E402
 from src.tools.propulsion.propulsor import propulsor_from_parts, shaft_for_thrust  # noqa: E402
 from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape  # noqa: E402
 from tests.cad_helpers import _synthetic_aero, _synthetic_oml  # noqa: E402
@@ -363,7 +364,13 @@ def test_the_thrust_and_the_torque_are_not_under_the_propellers_own() -> None:
     # the bound is above the set's own pull; no ceiling on how far above (fault (l), not a fault: the bound is the
     # ideal propeller at the cube-law power, above even the unlimited full-pack pull, test_nose_motor_bound)
     assert 8.0 < thrust < motor.thrust_n
-    assert torque < motor.torque_nm  # likewise loose: 0.745 against the table's 0.301 N.m on g1 (2026-12-29)
+    # the torque bound is above what the set turns with no current limit on a full pack, over the take-off run and the
+    # climb (as test_nose_motor_bound does for the thrust): a bound under the real pull would fail here
+    free = dataclasses.replace(real, max_current_a=1e6)
+    full_v = charged_cell_voltage_v(p.bom.battery) * pack_series(p.bom.battery)
+    most = max(shaft_for_thrust(free.table, free.thrust_n(1.0, v, 1.225, 1.789e-5, 340.3, bus_voltage_v=full_v), v,
+                                1.225, 1.789e-5, 340.3)[1] for v in (0.0, 4.0, 8.0, 12.0, 16.0))
+    assert torque < most < motor.torque_nm
     inertia = p.bom.cruise_propeller.mass_kg * 0.2032**2 / 12.0
     assert motor.gyro_nm > 2.5 * inertia * rpm * 2.0 * math.pi / 60.0
 
