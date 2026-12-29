@@ -170,14 +170,12 @@ def test_out_of_envelope_values_ask_for_revision(db: Path) -> None:
 
 # -------------------------------------------------------------------- critic ---
 def test_gates_on_a_balanced_design_pass() -> None:
-    # the matched V-tail pusher (Task 13g: the hand-launched g1_epp_hand, for the retired wheeled G1 V-tail):
-    # balanced, kit built (the matched G2 fixture has no kit and is over Group 2)
-    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
+    # g1 as the app designs it (Task 17a: the hand-launched designs get no kit since Task 16, so g1, the one design
+    # with a kit, is the balanced design with every gate run): balanced, kit built, closure converged
+    req, sizing, bom, aero, cad = load_design("g1")
     gates = critic.evaluate_gates(req, sizing, bom, aero, cad)
-    # Task 16: the as-built agreement gate is the fifth gate (the saved record predates the closure: model estimate);
-    # Task 6g adds the wing-capacity gate (not gated: the kit is built and the record has no overwrap growth); gust-flutter
-    # Task 11 the flutter gate: gated and passed, since this record (2026-12-26) carries `structure_checks` (the
-    # g1_vtail record predated them, so it was not gated)
+    # the as-built agreement gate is the fifth; the wing-capacity gate is not gated (no overwrap growth), so it passes;
+    # the flutter gate (gust-flutter Task 11) is gated and passes
     assert [g.name for g in gates] == ["static_margin", "lift_to_drag", "collisions_and_group", "reserve",
                                        "as_built_agreement", "wing_capacity", "flutter"]
     assert critic.gate_status(gates[-1]) == "pass"
