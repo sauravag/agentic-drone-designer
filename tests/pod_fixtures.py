@@ -54,6 +54,10 @@ class FlatCase:
 # with it (a V-tail pusher has no wheels, and the flat pod is the wheeled one).
 BAY_M: Final[Box] = (0.172, 0.051, 0.040)
 FLAT_CASES: Final[dict[str, FlatCase]] = {
+    # g1's battery_m is a SYNTHETIC pack box for the flat test kits' packing (a stand-in, not g1's pack: the closed g1
+    # flies a 131 mm 6S3P, and its real kit is the closed design's own, built by its pod search and ready; tests that
+    # need it use `g1_kit` / closed_designs). It is not read from the closed record so that the fixture kits keep a
+    # fixed packing and their pins do not move with every re-closure (Task 17a: read, it narrowed the pod to 101 mm).
     "g1": FlatCase(PodShape.flat(0.1140, 0.1032, 0.687), (0.22, 0.40, 0.50), 0.36, (0.1738, 0.0763, 0.0802), False),
     "g1_epp_hand": FlatCase(PodShape.flat(0.1101, 0.1023, 0.643), (0.17, 0.30, 0.40), 0.40, (0.1496, 0.0751, 0.0791),
                             True),
