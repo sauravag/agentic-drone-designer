@@ -41,6 +41,7 @@ STIFFNESS_INTEGRATION_STEPS: Final[int] = 400  # midpoint rule, joint to tip
 HALF: Final[float] = 0.5
 # Memoised 1 g moment strips: the EPP spar selection checks several root tubes on the same wing
 MOMENT_STRIP_CACHE_SIZE: Final[int] = 1024
+STRIP_CHORD_CACHE_SIZE: Final[int] = 8  # one wing's strip chords, read by every root its spar selection tries
 BREDT_FACTOR: Final[float] = 4.0  # GJ = 4 A_m^2 G t / p
 HINGE_COS_OFFSET: Final[float] = 1.0  # theta_h = acos(2E - 1)
 HINGE_COS_FACTOR: Final[float] = 2.0
@@ -295,6 +296,26 @@ def _gj_strips(spar: SparPlan, section_of: SectionOf,
     return gj
 
 
+@lru_cache(maxsize=STRIP_CHORD_CACHE_SIZE)
+def _memoised_strip_chords(chord_at: Callable[[float], float], root_m: float, semi_span_m: float) -> np.ndarray:
+    y, _ = _strips(root_m, semi_span_m)
+    chords = np.array([chord_at(v) for v in y])
+    chords.flags.writeable = False
+    return chords
+
+
+def _strip_chords(chord_at: Callable[[float], float], root_m: float, semi_span_m: float) -> np.ndarray:
+    """The chord at each strip (read-only), worked out once per wing: every root an EPP spar selection tries reads
+    the same strips (rebaseline fixes 2, item (e)). The same values as the list it replaces; a chord function that
+    cannot be hashed is read each time."""
+    try:
+        hash(chord_at)
+    except TypeError:
+        y, _ = _strips(root_m, semi_span_m)
+        return np.array([chord_at(v) for v in y])
+    return _memoised_strip_chords(chord_at, root_m, semi_span_m)
+
+
 def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Optional[float], mtow_kg: float,
                    semi_span_m: float, chord_at: Callable[[float], float], aspect_ratio: float, v_cruise_ms: float,
                    settings: FabricationSettings, *, section_of: Optional[SectionOf] = None) -> WingStiffness:
@@ -305,7 +326,7 @@ def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Opti
     tubes = [segment.tube for segment in spar.segments]
     ei = settings.carbon_modulus_pa * np.array([tube.second_moment_m4 for tube in tubes])[member]
     gj = _gj_strips(spar, section_of_y(airfoil, section_of), dbox_thickness_m, chord_at, y, member, settings)
-    chord = np.array([chord_at(v) for v in y])
+    chord = _strip_chords(chord_at, spar.joint_y_m, semi_span_m)
     lift_slope = helmbold_lift_slope(aspect_ratio)
     cl_delta, cm_delta = flap_derivatives(AILERON_CHORD_FRACTION, lift_slope)
     aileron = (AILERON_ETA[0] * semi_span_m, AILERON_ETA[1] * semi_span_m)

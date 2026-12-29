@@ -332,11 +332,10 @@ def _wing_flutter(plan: SparPlan, wing: WingSparInputs, settings: FabricationSet
     return estimate_flutter(WING_SURFACE, gj, panel, wing.v_cruise_ms, wing.altitude_m)
 
 
-def _stiffness(plan: SparPlan, wing: WingSparInputs, settings: FabricationSettings,
-               chord_at: Optional[DepthAt] = None) -> WingStiffness:
-    """R43/R44 of the plan's tubes; `chord_at` is the wing's chord (a memo of `wing.chord_at`: the same values)."""
-    report = wing_stiffness(plan, None, None, wing.mtow_kg, wing.semi_span_m, chord_at or wing.chord_at,
-                            wing.aspect_ratio, wing.v_cruise_ms, settings)
+def _stiffness(plan: SparPlan, wing: WingSparInputs, settings: FabricationSettings) -> WingStiffness:
+    """R43/R44 of the plan's tubes (`wing_stiffness` reads the wing's strip chords once for every root it tries)."""
+    report = wing_stiffness(plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
+                            wing.v_cruise_ms, settings)
     return replace(report, flutter=_wing_flutter(plan, wing, settings))
 
 
@@ -379,25 +378,24 @@ class _TooFlexible(KitUnavailable):
 class _WingBasis:
     """What every root candidate of one wing queries, each memoised by station (exact: a pure function of the
     station on fixed inputs). The root candidates walk the same stations (the span stations, the step bisections,
-    the joint) and the stiffness check reads the chord at the same strips for every root, so one wing's selection
-    computes each once (EPP sizing speed, rebaseline fixes 2 item (e))."""
+    the joint), so one wing's selection computes each once (EPP sizing speed, rebaseline fixes 2 item (e)); the
+    stiffness check's strip chords are memoised per wing by `wing_stiffness` itself."""
 
     torsion: SparTorsion
     depth: DepthAt
     cases: CasesAt
-    chord: DepthAt
 
 
 @lru_cache(maxsize=WING_BASIS_CACHE_SIZE)
 def _wing_basis(wing: WingSparInputs, settings: FabricationSettings) -> _WingBasis:
-    """The wing's torsion, foam depth, load cases and chord, memoised by station (`_WingBasis`); shared by the gated
+    """The wing's torsion, foam depth and load cases, memoised by station (`_WingBasis`); shared by the gated
     selection and the one without the flutter requirement on the same wing."""
     torsion = _wing_torsion(wing, settings)
 
     def cases(y_m: float) -> tuple[LoadCase, ...]:
         return load_cases(wing.mtow_kg, wing.semi_span_m, y_m, None, torsion, settings, gusts=torsion.gusts)
     return _WingBasis(torsion, lru_cache(maxsize=None)(wing_foam_depth_at(wing, settings)),
-                      lru_cache(maxsize=None)(cases), lru_cache(maxsize=None)(wing.chord_at))
+                      lru_cache(maxsize=None)(cases))
 
 
 @dataclass(frozen=True)
@@ -451,7 +449,7 @@ def _build_spar(search: _WingSearch, root: TubeStock, *, layout: Layout,
     wing, settings = search.wing, search.settings
     segments = _members(search, root, layout)
     plan = _checked_plan(segments, wing)
-    report = _stiffness(plan, wing, settings, search.basis.chord)
+    report = _stiffness(plan, wing, settings)
     if reports is not None:
         reports.append(report)
     if not report.passes:

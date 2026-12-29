@@ -2,8 +2,8 @@
 
 Sizing selects the EPP wing spar (`spar_tube.epp_wing_spar`) for every distinct MTOW it evaluates (about 2 200 per
 sizing of the Raptor EPP pusher), and each selection builds every root candidate (about four). The candidates walk the
-same span stations, and the stiffness check reads the chord at the same strips, so the station queries are memoised
-per wing: exact (the same function of the station on fixed inputs), so the selection is unchanged.
+same span stations and the stiffness check reads the chord at the same strips, so both are memoised per wing:
+exact (the same function of the station on fixed inputs), so the selection is unchanged.
 """
 
 from collections import Counter
@@ -43,20 +43,22 @@ def test_each_station_load_is_worked_out_once_per_wing(monkeypatch: pytest.Monke
     assert stations and max(stations.values()) == 1, stations.most_common(3)
 
 
-def test_every_root_s_stiffness_check_reads_one_memoised_chord(monkeypatch: pytest.MonkeyPatch) -> None:
-    handed: list[object] = []
-    real = spar_tube.wing_stiffness
-
-    def captured(*args, **kwargs):
-        handed.append(args[5])  # (plan, airfoil, d-box, mtow, semi-span, chord_at, ...)
-        return real(*args, **kwargs)
-    monkeypatch.setattr(spar_tube, "wing_stiffness", captured)
-    _select(WING)
-    assert len(handed) > 1 and all(chord is handed[0] for chord in handed)  # one chord memo for every root
-    assert handed[0].cache_info().hits > 0  # the roots after the first read the strips from it
-
-
 def test_the_selection_is_repeatable_and_its_mass_is_its_plan() -> None:
     spar = _select(WING)
     assert repr(_select(WING)) == repr(spar)
     assert spar.mass_kg(DEFAULT_FABRICATION) == spar_tube.wing_spar_mass_kg(spar.plan, DEFAULT_FABRICATION)
+
+
+def test_the_stiffness_check_reads_a_wing_s_strip_chords_once() -> None:
+    from src.schemas.fabrication import DEFAULT_FABRICATION as settings
+    from src.tools.fabrication import wing_stiffness as stiffness
+    plan = _select(WING).plan
+    reads: list[float] = []
+
+    def chord_at(y_m: float) -> float:  # a function of its own, so no other test's memo holds it
+        reads.append(y_m)
+        return WING.chord_at(y_m)
+    first, again = (stiffness.wing_stiffness(plan, None, None, WING.mtow_kg, WING.semi_span_m, chord_at,
+                                             WING.aspect_ratio, WING.v_cruise_ms, settings) for _ in range(2))
+    assert len(reads) == stiffness.STIFFNESS_INTEGRATION_STEPS  # the second root reads the first one's chords
+    assert repr(again) == repr(first)
