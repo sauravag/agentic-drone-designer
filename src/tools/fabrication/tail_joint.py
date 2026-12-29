@@ -251,12 +251,33 @@ def _plate(seat: PanelSeat, airfoil: AirfoilShape, settings: FabricationSettings
     return KitPart(label, "plate", drill(faces[0], (bore, pin), label), place)
 
 
-def _rods(seat: PanelSeat, boom_m: float, settings: FabricationSettings) -> list[TubePart]:
-    """The spar, the rod in its bore and the pin, each from behind the boom's far wall."""
+def far_end_m(boom_m: float, opposite_root_m: Optional[float]) -> float:
+    """How far behind the boom's axis a rod through the boom ends: PAST_M out of its far wall, `boom_m` from the axis,
+    but no further than the inner face of a root rib that stands there (`opposite_root_m`: the other half of a flat
+    horizontal tail), which has no hole for it. There the rod's middle ends on the rib's face, still right through the
+    wall (`tail_measure.goes_through`); a rod that slants leaves the wedge of its square-cut end in the rib, r sin
+    (angle) deep at most (on g1 0.125 mm, less than the fit clearance; `tail_clash`)."""
+    out = boom_m + PAST_M
+    return out if opposite_root_m is None else min(out, opposite_root_m)
+
+
+def _opposite_root_m(seat: PanelSeat, found: Sequence[PanelSeat]) -> Optional[float]:
+    """The inner face of the root rib across the boom from `seat`'s panel, on its line: the other half's of a flat
+    horizontal tail (its root rib lies outboard of its first station). None for a fin or a V-tail panel, whose other
+    panel does not stand across the boom on its line."""
+    plan = seat.surface.planform
+    if not plan.is_symmetric or not math.isclose(plan.dihedral_deg, 0.0, abs_tol=1e-9):
+        return None
+    return next((other.ribs.stations[0] for other in found
+                 if other.surface is seat.surface and other.side == -seat.side), None)
+
+
+def _rods(seat: PanelSeat, far_m: float, settings: FabricationSettings) -> list[TubePart]:
+    """The spar, the rod in its bore and the pin, each from `far_m` behind the boom's axis (`far_end_m`)."""
     start = seat.ribs.stations[0]
     outer = start + settings.sheet_for("rib").thickness_m + settings.sheet_for("plate").thickness_m
     end = seat.ribs.stations[-1] + settings.sheet_for("rib").thickness_m + PAST_M
-    back = -boom_m - PAST_M
+    back = -far_m
     pin = TubeStock(od_m=PIN_OD_M, id_m=0.0)
     found = [_rod(f"{SPAR_PREFIX}{seat.name}", seat.spar, seat.on_spar(back), seat.on_spar(end)),
              _rod(pin_label(seat.name), pin, seat.point(back if pin_label(seat.name).endswith(seat.name) else
@@ -296,7 +317,8 @@ def joined_rods(layout: AircraftLayout, found: Sequence[PanelSeat],
     boom = layout.tail_boom
     assert boom is not None
     reach = 0.5 * tail_boom_tube(boom, settings).od_m
-    rods = {rod.label: rod for seat in reversed(found) for rod in reversed(_rods(seat, reach, settings))}
+    rods = {rod.label: rod for seat in reversed(found)
+            for rod in reversed(_rods(seat, far_end_m(reach, _opposite_root_m(seat, found)), settings))}
     return tuple(reversed(rods.values()))  # a shared pin once
 
 
