@@ -1,0 +1,98 @@
+"""Whether every cut sheet of a kit keeps MIN_WEB_M of wood round its openings (SI, each part's own x, y): from every
+hole or slot to the sheet's edge and to every other one. Thinner wood breaks out when it is cut or handled.
+
+A thinner web is let be only where a strength row of the kit's own checks has it as its subject and passes: the row is
+named where it is made, with the web it was computed on (`kit.WebCover`), and that web may be no wider than the one cut,
+so a row on a nominal web covers nothing. There is no floor below MIN_WEB_M of its own: that row is the floor. Every
+other thin web refuses the kit, naming the part and both features (rb-faults (c), ruling of 2026-12-29)."""
+
+import itertools
+import math
+from dataclasses import dataclass
+from typing import Final, Iterator, Optional, Sequence
+
+import build123d as bd
+
+from src.tools.clearances import MIN_WEB_M
+from src.tools.fabrication.kit import Kit, KitPart, WebCover
+from src.tools.fabrication.side_plate_tabs import TabCheck, passes
+from src.tools.fabrication.tubes import KitUnavailable
+from src.units import MM_PER_M
+
+EDGE: Final[str] = "the sheet's edge"
+EPS_M: Final[float] = 1e-6  # a web this close to the minimum keeps it (the kit's own float round-off)
+SAME_HOLE_M: Final[float] = 3e-4  # a cover's hole this close to an opening's middle is it (`tail_measure.OFF_M`)
+
+
+@dataclass(frozen=True)
+class Web:
+    """A web under MIN_WEB_M in `part`: between two openings, or one opening and the edge (`between`), and the middles
+    of the openings it lies beside (`holes`)."""
+
+    part: str
+    between: tuple[str, str]
+    web_m: float
+    holes: tuple[tuple[float, float], ...]
+
+
+def _middle(wire: bd.Wire) -> tuple[float, float]:
+    centre = wire.bounding_box().center()
+    return centre.X, centre.Y
+
+
+def _name(middle: tuple[float, float]) -> str:
+    return f"the opening at ({middle[0] * MM_PER_M:.1f}, {middle[1] * MM_PER_M:.1f}) mm"
+
+
+def thin_webs(part: KitPart) -> list[Web]:
+    """Every web of `part` under MIN_WEB_M."""
+    outer, inner = part.outline.outer_wire(), sorted(part.outline.inner_wires(), key=_middle)
+    found = [Web(part.label, (_name(_middle(w)), EDGE), w.distance_to(outer), (_middle(w),)) for w in inner]
+    found += [Web(part.label, (_name(_middle(a)), _name(_middle(b))), a.distance_to(b), (_middle(a), _middle(b)))
+              for a, b in itertools.combinations(inner, 2)]
+    return [web for web in found if web.web_m < MIN_WEB_M - EPS_M]
+
+
+def _rows(kit: Kit) -> Iterator[TabCheck]:
+    """The kit's own check table: every report's rows."""
+    for report in (kit.tail, kit.nose, kit.controls, kit.mounts, kit.main_legs, kit.boom):
+        yield from getattr(report, "checks", ())
+
+
+def _cover(web: Web, kit: Kit) -> Optional[WebCover]:
+    """The cover of a web from an opening to the edge: the same part and opening, a web no wider than the one cut, and
+    its row in the kit's checks, passing."""
+    if web.between[1] != EDGE:
+        return None
+    rows = list(_rows(kit))
+    for cover in kit.web_covers:
+        is_here = cover.part == web.part and math.dist(cover.hole_m, web.holes[0]) <= SAME_HOLE_M
+        has_row = any(row.name == cover.check and math.isclose(row.ratio, cover.ratio) and passes((row,))
+                      for row in rows)
+        if is_here and cover.web_m <= web.web_m + EPS_M and has_row:
+            return cover
+    return None
+
+
+def _all(parts: Sequence[KitPart]) -> list[Web]:
+    return [web for part in parts for web in thin_webs(part)]
+
+
+def covered(kit: Kit) -> list[tuple[Web, WebCover]]:
+    """The thin webs a passing row covers, with their covers."""
+    return [(web, cover) for web in _all(kit.parts) if (cover := _cover(web, kit)) is not None]
+
+
+def uncovered(kit: Kit) -> list[Web]:
+    """The thin webs nothing covers."""
+    return [web for web in _all(kit.parts) if _cover(web, kit) is None]
+
+
+def check_webs(kit: Kit) -> None:
+    """Refuses a kit with a thin web nothing covers, naming the part and both features."""
+    found = uncovered(kit)
+    if found:
+        said = "; ".join(f"{web.part}: {web.between[0]} and {web.between[1]} leave {web.web_m * MM_PER_M:.2f} mm of "
+                         f"wood, less than the {MIN_WEB_M * MM_PER_M:.0f} mm the kit keeps round every hole and slot"
+                         for web in sorted(found, key=lambda web: web.web_m))
+        raise KitUnavailable(said)

@@ -72,6 +72,7 @@ from src.tools.aero_cad.layout import (
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import belly_backing, epp_kit, tail_clash, tail_joint
+from src.tools.fabrication.kit_webs import check_webs
 from src.tools.fabrication.boom_end import with_boom
 from src.tools.fabrication.boom_mounts import boom_places
 from src.tools.fabrication.belly_window import (
@@ -704,6 +705,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     kit = with_main_legs(with_servos(kit, sizing, layout, settings), sizing, layout, components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
+    check_webs(kit)  # every cut sheet's openings, with the rows that cover a thin web (`kit_webs`)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)
 
 

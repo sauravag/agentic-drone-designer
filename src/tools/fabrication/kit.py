@@ -189,6 +189,19 @@ class BoughtPart:
 
 
 @dataclass(frozen=True)
+class WebCover:
+    """A web under the kit's minimum (`kit_webs`) that a strength row covers: the wood between the opening in `part`
+    whose middle is at `hole_m` (the part's own x, y) and the part's edge, which the row named `check` computed on
+    `web_m` of wood and found at `ratio` of its limit (stated where the row is made)."""
+
+    part: str
+    hole_m: tuple[float, float]
+    web_m: float
+    check: str
+    ratio: float
+
+
+@dataclass(frozen=True)
 class Kit:
     parts: tuple[KitPart, ...]
     tubes: tuple[TubePart, ...]
@@ -219,6 +232,7 @@ class Kit:
     controls: Optional["MountReport"] = None  # what moves a flat pod's control surfaces (`control_servos`)
     mounts: Optional["MountReport"] = None  # what holds a flat pod's contents (`slider_mounts`)
     main_legs: Optional["MountReport"] = None  # a flat runway pod's main legs (`main_legs`)
+    web_covers: tuple[WebCover, ...] = ()  # thin webs a strength row covers (`kit_webs`; `tail_hold`)
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:
         """The overwrap as one tube per socket (wrapped OD over the socket OD), each lapping its socket from the

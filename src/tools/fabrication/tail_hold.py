@@ -24,15 +24,15 @@ from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.boom_end import HOLE_FACTOR
 from src.tools.fabrication.boom_loads import boom_cases
-from src.tools.fabrication.kit import Kit
+from src.tools.fabrication.kit import Kit, WebCover
 from src.tools.fabrication.kit_mass import kit_mass_entries
 from src.tools.fabrication.side_plate_tabs import BENDING_FACTOR, TabCheck
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_loads import control_twist_nm, glue_ratio
-from src.tools.fabrication.tail_measure import (PanelHold, crossing_m, out_m, panel_ribs, spar_end_out_m,
-                                                tail_holds)
-from src.tools.fabrication.tail_words import lead_fault, tail_note
+from src.tools.fabrication.tail_measure import (PanelHold, crossing_m, has_lead_hole, out_m, panel_ribs,
+                                                spar_end_out_m, tail_holds)
+from src.tools.fabrication.tail_words import lead_fault, lead_words, tail_note, thin_pin_notes
 from src.tools.fabrication.tubes import elliptic_root_moment_nm, tube_ratio
 from src.tools.fabrication.tail_parts import panel_planform
 from src.tools.fabrication.wood_basis import BALSA_CRUSH_PA
@@ -107,7 +107,7 @@ def _pin_rows(at: PanelHold, twist_nm: float, settings: FabricationSettings) -> 
     return [(f"the pin {at.pin.label} bent", bend * 0.5 * od / at.pin.tube.second_moment_m4 / settings.sigma_allow_pa,
              load),
             (f"plywood round {at.pin.label}", load / (od * at.sheet_m) / settings.ply_bearing_allow_pa, load),
-            (f"plywood beside {at.pin.label} sheared out",
+            (shear_row_name(at.pin.label),  # on the web as cut; it covers the pin's thin webs (`pin_covers`)
              load / (2.0 * max(at.web_m, 1e-9) * at.sheet_m) / settings.ply_shear_allow_pa, load)]
 
 
@@ -167,13 +167,28 @@ def with_tail(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
         return kit
     holds, loose = tail_holds(kit, layout, settings)
     loose = (*loose, *(f"the spar {at.spar.label} is hollow where the boom's walls press it" for at in holds
-                       if not at.has_rod))
+                       if not at.has_rod), *(lead_words(at) for at in holds if not has_lead_hole(kit, at, settings)))
     closed = lead_fault(holds, layout, settings) if holds else None
     loose = loose if closed is None else (*loose, closed)
     if loose or not holds:
         return dataclasses.replace(kit, tail=MountReport((), (fault((), loose or ("the kit has no tail",)) or "",)))
-    found = [check for at in holds for check in panel_checks(kit, at, sizing, layout, settings)]
+    rows = [panel_checks(kit, at, sizing, layout, settings) for at in holds]
+    found = [check for checks in rows for check in checks]
     found += [boom_check(holds, kit, sizing, layout, components, settings)]
     said = fault(found)
-    note = tail_note(holds, found, sizing, layout, settings, kit)
-    return dataclasses.replace(kit, tail=MountReport(tuple(found), (said,) if said else ()), notes=(note, *kit.notes))
+    covers = tuple(cover for at, checks in zip(holds, rows) for cover in pin_covers(at, checks))
+    notes = (tail_note(holds, found, sizing, layout, settings, kit), *thin_pin_notes(holds, covers))
+    return dataclasses.replace(kit, tail=MountReport(tuple(found), (said,) if said else ()),
+                               notes=(*notes, *kit.notes), web_covers=(*kit.web_covers, *covers))
+
+
+def pin_covers(at: PanelHold, checks: Sequence[TabCheck]) -> list[WebCover]:
+    """The webs round the pin's holes that the panel's shear-out row has as its subject (`kit_webs`): the row is
+    computed on the least web of the root rib and its plate as cut (`PanelHold.web_m`), so it covers both holes."""
+    name = shear_row_name(at.pin.label)
+    row = next(check for check in checks if check.name == name)
+    return [WebCover(part, middle, at.web_m, row.name, row.ratio) for part, middle, _ in at.pin_holes]
+
+
+def shear_row_name(pin: str) -> str:
+    return f"plywood beside {pin} sheared out"

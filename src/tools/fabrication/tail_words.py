@@ -10,13 +10,15 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, WIRE_HOLE_M
-from src.tools.fabrication.kit import Kit, TubePart
+from src.tools.fabrication.kit import Kit, TubePart, WebCover
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_measure import (ROOT_PLATE, ROOT_RIB, PanelHold, crossing_m, out_m, panel_ribs,
                                                 spar_end_out_m)
 from src.tools.fabrication.tail_parts import panel_planform
 from src.tools.fabrication.tail_rib_rule import PAST_M
+from src.tools.fabrication.surface_holes import LEAD_HOLE_M
+from src.tools.clearances import MIN_WEB_M
 from src.units import G0, MM_PER_M
 
 ANGLE_DEG: Final[float] = 0.5
@@ -28,6 +30,7 @@ LEAD_BASIS: Final[str] = (
     "more than a boom's diameter: what one hole does to the stress in a tube has died away by then (Saint-Venant)")
 POD_CLEAR_M: Final[float] = 0.005
 FLUSH_M: Final[float] = 1e-6  # a rod's end this close to where it ends is there
+WEB_EPS_M: Final[float] = 1e-6  # a web this close to the minimum keeps it (`kit_webs.EPS_M`)
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "the tail's hinges, horns and pushrods, and the glue of its servos",
     "the film and its hold on the ribs",
@@ -223,6 +226,28 @@ def _bare_ribs_words(holds: Sequence[PanelHold], kit: Optional[Kit]) -> str:
     return (f" {_and(bare)} lie outboard of the spars' ends and carry no spar: glue each to the edge strips square "
             "to them at its place on the plan, the last at the tip, before the film goes on; they hold the section's "
             "shape to the tip.")
+
+
+def lead_words(at: PanelHold) -> str:
+    """Why a panel's servo has no way out for its lead (`tail_measure.has_lead_hole`)."""
+    return (f"{at.name}{ROOT_RIB} has no hole for the lead of the servo in {at.name}: ahead of the root plate the rib "
+            f"is too thin for a {LEAD_HOLE_M * MM_PER_M:.0f} mm hole with its web, and the root rib closes the panel "
+            "at the boom, so the lead has no other way out")
+
+
+def thin_pin_notes(holds: Sequence[PanelHold], covers: Sequence[WebCover]) -> tuple[str, ...]:
+    """One line for each pin whose holes leave less wood than the kit keeps round its holes, which its shear-out row
+    covers (`tail_hold.pin_covers`): where, how thin as cut, and how far the row is from its limit."""
+    found = []
+    for pin in dict.fromkeys(at.pin.label for at in holds):
+        thin = [f"{part} {web * MM_PER_M:.2f} mm" for at in holds if at.pin.label == pin
+                for part, _, web in at.pin_holes if web < MIN_WEB_M - WEB_EPS_M]
+        ratios = [c.ratio for c in covers if c.check.endswith(f" {pin} sheared out")]
+        if thin and ratios:
+            found += [f"Thin wood beside the hole for the pin {pin}, under the {MIN_WEB_M * MM_PER_M:.0f} mm the kit "
+                      f"keeps round its holes: {_and(thin)}. The pin's pull-out through it is checked, at "
+                      f"{max(ratios):.2f} of its limit. Handle these parts with care until they are glued."]
+    return tuple(found)
 
 
 def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: SizingOutput, layout: AircraftLayout,

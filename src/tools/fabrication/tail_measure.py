@@ -15,6 +15,7 @@ from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.fabrication.kit import Kit, KitPart, TubePart
 from src.tools.fabrication.rib_outline import oblique_diameter_m
+from src.tools.fabrication.surface_holes import LEAD_HOLE_M
 from src.tools.fabrication.tail_parts import tail_panels
 from src.units import MM_PER_M
 
@@ -45,6 +46,8 @@ class PanelHold:
     face_m: float  # the root rib's inner face, from the boom's axis
     spar_to_pin_m: float  # at the boom's axis
     web_m: float  # the least wood round the pin's hole
+    # each root part's pin hole as cut: (part, its middle in the part's own x, y, the wood from it to the part's edge)
+    pin_holes: tuple[tuple[str, tuple[float, float], float], ...] = ()
 
     @property
     def lean(self) -> float:
@@ -139,7 +142,7 @@ def _on_both(parts: dict[str, KitPart], tubes: dict[str, TubePart], rods: tuple[
              settings: FabricationSettings) -> tuple[Optional[PanelHold], list[str]]:
     """The root rib and its plate on the spar and the pin."""
     boom, spar, pin = rods
-    loose, depth, webs, faces = [], 0.0, [], []
+    loose, depth, webs, faces, pins = [], 0.0, [], [], []
     for label in (f"{name}{ROOT_RIB}", f"{name}{ROOT_PLATE}"):
         part = parts.get(label)
         if part is None:
@@ -149,6 +152,7 @@ def _on_both(parts: dict[str, KitPart], tubes: dict[str, TubePart], rods: tuple[
         found = [_hole(part, rod, sheet) for rod in (spar, pin)]
         loose += [f"{label} has no hole that fits {rod.label}" for rod, hole in zip((spar, pin), found) if hole is None]
         depth, webs = depth + sheet, [*webs, *(_web_m(part, hole) for hole in found[1:] if hole is not None)]
+        pins += [(label, (hole[0].X, hole[0].Y), _web_m(part, hole)) for hole in found[1:] if hole is not None]
         middle = (part.location * bd.Location((0.0, 0.0, 0.5 * sheet))).position
         out = ((middle.Y - boom.start_m[1]) * spar.axis[1] + (middle.Z - boom.start_m[2]) * spar.axis[2])
         faces += [out / math.hypot(spar.axis[1], spar.axis[2]) - 0.5 * sheet]
@@ -160,7 +164,23 @@ def _on_both(parts: dict[str, KitPart], tubes: dict[str, TubePart], rods: tuple[
     fills = plug is not None and goes_through(plug, boom) and abs(plug.tube.od_m - spar.tube.id_m) <= TOUCH_M
     apart = [tube.start_m[0] + crossing_m(tube, boom)[0] * tube.axis[0] for tube in (spar, pin)]
     return PanelHold(name, surface, boom, spar, pin, spar.tube.id_m <= 0.0 or fills, plug if fills else None, depth,
-                     faces[0], apart[1] - apart[0], min(webs)), []
+                     faces[0], apart[1] - apart[0], min(webs), tuple(pins)), []
+
+
+def has_lead_hole(kit: Kit, at: PanelHold, settings: FabricationSettings) -> bool:
+    """Whether the panel's root rib has the hole for its servo's lead (`tail_joint._lead_hole`): an opening of
+    LEAD_HOLE_M that no rod goes through."""
+    rib = next((p for p in kit.parts if p.label == f"{at.name}{ROOT_RIB}"), None)
+    if rib is None:
+        return False
+    sheet = settings.sheet_for(rib.family).thickness_m
+    rods = [hole[0] for hole in (_hole(rib, rod, sheet) for rod in (at.spar, at.pin)) if hole is not None]
+    for wire in rib.outline.inner_wires():
+        box = wire.bounding_box()
+        is_rod = any(math.hypot(box.center().X - m.X, box.center().Y - m.Y) <= OFF_M for m in rods)
+        if not is_rod and abs(max(box.size.X, box.size.Y) - LEAD_HOLE_M) <= TOUCH_M:
+            return True
+    return False
 
 
 def tail_holds(kit: Kit, layout: AircraftLayout,
