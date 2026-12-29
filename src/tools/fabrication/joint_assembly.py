@@ -263,6 +263,9 @@ def order_note(moves: Sequence[Move]) -> str:
 
 
 # --------------------------------------------------------------------------------------------- the check ---
+PLACE: Final[Vec3] = (0.0, 0.0, 0.0)
+
+
 def blocked(moves: Sequence[Move], scene: Scene, tubes: Sequence[TubePart],
             components: Sequence[PlacedComponent]) -> tuple[str, ...]:
     """A sentence for each part that cannot get to its place in this order, or whose place is taken; none when all
@@ -277,7 +280,7 @@ def blocked(moves: Sequence[Move], scene: Scene, tubes: Sequence[TubePart],
         other_side = {label for side, labels in mitred.items() for label in labels
                       if set(move.labels) & set(mitred[-side])}
         others = [label for label in there if label not in move.labels and label not in other_side]
-        for by in way_in(move.away_m):
+        for by in (PLACE, *way_in(move.away_m)):  # its own place first: a part 1 mm in another is in no step's way
             hits = ((label, scene.in_the_way(label, by, others)) for label in move.labels)
             found = next(((label, other) for label, other in hits if other is not None), None)
             if found is not None:
