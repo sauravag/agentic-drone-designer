@@ -135,10 +135,14 @@ def _nose(parts: Sequence[KitPart]) -> list[Move]:
     if box:
         moves += [Move(f"glue {_and(box[1:])} into {box[0]} on the bench, square, and from ahead push them through the "
                        "firewall and glue them", box, (-2.0 * CLEAR_M, 0.0, 0.0))]
-        moves += [Move(f"screw the motor on {box[0]} now, before the nose wheel's leg goes on the firewall", ())]
     plate = of(CAMERA_PLATE)
-    return [*moves, *([Move(f"glue {CAMERA_PLATE} from above onto the hangers' tabs", plate, (0.0, 0.0, 2.0 * CLEAR_M))]
-                      if plate else [])]
+    if plate:
+        moves += [Move(f"glue {CAMERA_PLATE} from above onto the hangers' tabs", plate, (0.0, 0.0, 2.0 * CLEAR_M))]
+    if box:  # last of the nose, where it is done: before the cowl, as the build sheet's nose words say
+        # (`nose_checks._motor_words`); its screws are turned through the box's open top and bottom
+        moves += [Move(f"screw the motor on {box[0]} from behind with its hexagon head screws, before the cowl goes "
+                       "on", ())]
+    return moves
 
 
 def _bulkheads_text(parts: Sequence[KitPart], settings: FabricationSettings) -> str:
@@ -204,14 +208,20 @@ def _at_the_cover(parts: Sequence[KitPart]) -> list[Move]:
     """The cover's doublers go on from outside, over the ends of the sleeve."""
     found = {side: tuple(p.label for p in parts if p.label.startswith(prefix)) for side, prefix in
              COVER_PREFIXES.items()}
-    return [Move(f"glue {_and(labels)} against the formers from outside, {_sleeve_sheet(labels)} over the end of the "
-                 "sleeve; the sheets go into the notches in the crutch's edge", labels, (0.0, side * 2.0 * CLEAR_M, 0.0))
+    return [Move(f"glue {_and(labels)} against the formers from outside, {_sleeve_sheet(labels, COVER_PREFIXES[side])} "
+                 "over the end of the sleeve; the sheets go into the notches in the crutch's edge", labels,
+                 (0.0, side * 2.0 * CLEAR_M, 0.0))
             for side, labels in found.items() if len(labels) > 1]
 
 
-def _sleeve_sheet(labels: Sequence[str]) -> str:
-    """The doubler with the sleeve's hole (`cover_doublers`' second), whether or not a cheek took the first's place."""
-    return next(label for label in labels if label.endswith("2"))
+def _sleeve_sheet(labels: Sequence[str], prefix: str) -> str:
+    """The doubler with the sleeve's hole (`cover_doublers`' second), whether or not a cheek took the first's place. One
+    the kit does not have is said so here, and the cover's own check names what its absence costs (rb-faults (g): this
+    stopped the whole wing box report on a StopIteration)."""
+    found = next((label for label in labels if label.endswith("2")), None)
+    if found is not None:
+        return found
+    return f"the doubler with the sleeve's hole ({prefix}2, which the kit does not have)"
 
 
 def _belly_backing(parts: Sequence[KitPart]) -> list[Move]:
@@ -263,6 +273,9 @@ def order_note(moves: Sequence[Move]) -> str:
 
 
 # --------------------------------------------------------------------------------------------- the check ---
+PLACE: Final[Vec3] = (0.0, 0.0, 0.0)
+
+
 def blocked(moves: Sequence[Move], scene: Scene, tubes: Sequence[TubePart],
             components: Sequence[PlacedComponent]) -> tuple[str, ...]:
     """A sentence for each part that cannot get to its place in this order, or whose place is taken; none when all
@@ -277,7 +290,7 @@ def blocked(moves: Sequence[Move], scene: Scene, tubes: Sequence[TubePart],
         other_side = {label for side, labels in mitred.items() for label in labels
                       if set(move.labels) & set(mitred[-side])}
         others = [label for label in there if label not in move.labels and label not in other_side]
-        for by in way_in(move.away_m):
+        for by in (PLACE, *way_in(move.away_m)):  # its own place first: a part 1 mm in another is in no step's way
             hits = ((label, scene.in_the_way(label, by, others)) for label in move.labels)
             found = next(((label, other) for label, other in hits if other is not None), None)
             if found is not None:

@@ -83,14 +83,20 @@ def _check_above_crutch(layout: AircraftLayout, joint: WingJoint, settings: Fabr
 
 
 def _next_joint(joint: WingJoint, found: WingJoint) -> WingJoint:
-    """The larger of each size, with the boss of the round that was just `found` (module docstring)."""
+    """The larger of each size, with the boss of the round that was just `found` (module docstring). The wrap is so an
+    upper bound over every round's spar, the strength-only one included, which the spar choice may pass over: the kit's
+    choice depends on the pod's width, and a wrap taken from the last round alone sends the pod search between two
+    answers (rb-faults (f): on g1 the bound is the 14 mm sleeve's 82.0 mm, five layers; on its 110 mm pod the kit cuts
+    64.8 mm on a 16 mm sleeve with four)."""
     larger = WingJoint(*map(max, dataclasses.astuple(joint), dataclasses.astuple(found)))
     return dataclasses.replace(larger, boss_m=found.boss_m)
 
 
 def settled_joint(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> WingJoint:
     """The joint of the kit's own spar on `layout`'s pod and station, with the wing at the height that joint gives. The
-    wrap's fit between the plates is left to the caller: it sets the pod's width (`wing_seat.least_pod_width_m`).
+    wrap's fit between the plates is left to the caller: it sets the pod's width (`wing_seat.least_pod_width_m`). Its
+    wrap length is the largest over its rounds' spars (`_next_joint`), not over every spar the kit may choose on the
+    pod it gives; a narrower pod may also build with the kit's own fit-checked spar choice.
     `KitUnavailable` in words when no spar builds there, or when the tubes stand so low that the side plates reach the
     crutch."""
     joint = _joint_of(_strength_spar(sizing, layout, settings), MIN_WEB_M, settings)

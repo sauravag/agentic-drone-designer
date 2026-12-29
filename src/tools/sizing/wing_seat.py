@@ -100,7 +100,10 @@ def wing_z_root_m(pod: PodShape, socket_od_m: float, camber_z_m: float, dihedral
 
 def least_pod_width_m(joint: WingJoint) -> float:
     """The narrowest flat pod whose side plates, or their bosses, leave room for the joint's wrap between them,
-    with WRAP_SPARE_M to spare."""
+    with WRAP_SPARE_M to spare. The joint's wrap is the largest over the spars its settling rounds tried
+    (`fabrication.wing_joint._next_joint`), not over every spar the kit may choose on the pod it gives: on g1 the bound
+    is 82.0 mm, from the strength-only 14 mm sleeve, where the kit cuts 64.8 mm on its 16 mm one; a narrower pod may
+    also build. Where this sets a pod's width, the report says by how much (`report_pod`)."""
     return joint.wrap_length_m + WRAP_SPARE_M + 2.0 * (PLATE_M + joint.boss_m + COVER_M + MIN_WEB_M)
 
 

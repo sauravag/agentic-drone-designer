@@ -10,13 +10,16 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, WIRE_HOLE_M
-from src.tools.fabrication.kit import Kit, TubePart
+from src.tools.fabrication.kit import Kit, TubePart, WebCover
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.tail_boom import tail_panel_load_n
-from src.tools.fabrication.tail_measure import (ROOT_PLATE, ROOT_RIB, PanelHold, crossing_m, out_m, panel_ribs,
-                                                spar_end_out_m)
+from src.tools.fabrication.tail_clash import end_proud_m
+from src.tools.fabrication.tail_measure import (ROOT_PLATE, ROOT_RIB, PanelHold, crossing_m, is_notched, out_m,
+                                                panel_ribs, spar_end_out_m)
 from src.tools.fabrication.tail_parts import panel_planform
 from src.tools.fabrication.tail_rib_rule import PAST_M
+from src.tools.fabrication.surface_holes import LEAD_HOLE_M
+from src.tools.clearances import MIN_WEB_M
 from src.units import G0, MM_PER_M
 
 ANGLE_DEG: Final[float] = 0.5
@@ -28,11 +31,14 @@ LEAD_BASIS: Final[str] = (
     "more than a boom's diameter: what one hole does to the stress in a tube has died away by then (Saint-Venant)")
 POD_CLEAR_M: Final[float] = 0.005
 FLUSH_M: Final[float] = 1e-6  # a rod's end this close to where it ends is there
+WEB_EPS_M: Final[float] = 1e-6  # a web this close to the minimum keeps it (`kit_webs.EPS_M`)
 NOT_CHECKED: Final[tuple[str, ...]] = (
     "the tail's hinges, horns and pushrods, and the glue of its servos",
     "the film and its hold on the ribs",
     "a tail that is dropped or knocked",
-    "a boom whose fibres run round it badly or hardly at all")
+    "a boom whose fibres run round it badly or hardly at all",
+    "a tailplane root rib where the notch for the lead opens its lower edge: the wood ahead of the notch holds on by "
+    "what stands above it, which no check counts, so handle that rib with care until it is glued")
 
 
 def _round_mm(rod: TubePart, boom: TubePart, way: float) -> tuple[float, float]:
@@ -114,6 +120,18 @@ def lead_fault(holds: Sequence[PanelHold], layout: AircraftLayout, settings: Fab
             "closes the boom's rear end")
 
 
+def _to_servos(holds: Sequence[PanelHold]) -> str:
+    """The way of each lead into its panel: up into the notch in a flat tailplane's root rib, whose inner face lies
+    against the boom (`tail_lead_notch`), or through the hole in a fin's, which stands clear of it."""
+    flat = [at.name for at in holds if at.surface.planform.is_symmetric
+            and math.isclose(at.surface.planform.dihedral_deg, 0.0, abs_tol=1e-9)]
+    rest = [at.name for at in holds if at.name not in flat]
+    said = ([f" The leads of {_and(flat)} run along the boom's lower flank, under the root rib's lower edge and up "
+             "into the notch in it, to their servos."] if flat else [])
+    said += [f" The lead of {name} goes through the 4 mm hole in its root rib to its servo." for name in rest]
+    return "".join(said)
+
+
 def _lead_words(holds: Sequence[PanelHold], layout: AircraftLayout, settings: FabricationSettings) -> str:
     near, far = lead_holes_mm(holds, layout)
     closed = lead_fault(holds, layout, settings)
@@ -125,16 +143,15 @@ def _lead_words(holds: Sequence[PanelHold], layout: AircraftLayout, settings: Fa
                 f"hole of {WIRE_HOLE_M * MM_PER_M:.0f} mm at most on each side, its middle {first:.0f} to {last:.0f} "
                 "mm from the boom's rear end, clear of the motor's clamp and at least "
                 f"{LEAD_CLEAR_M * MM_PER_M:.0f} mm of whole wall behind the tail's own holes. Each lead runs forward "
-                "along the boom's underside, taped down, and through the 4 mm hole in the root rib to its servo.")
+                f"along the boom's underside, taped down.{_to_servos(holds)}")
     if far < near:
         return (" The leads of the tail's servos leave the boom at its rear end and run forward along its underside to the "
                 "root ribs: between the pod and the tail there is no room for a hole that is "
-                f"{LEAD_CLEAR_M * MM_PER_M:.0f} mm clear of the tail's own. Each goes through the 4 mm hole in the "
-                "root rib to its servo.")
+                f"{LEAD_CLEAR_M * MM_PER_M:.0f} mm clear of the tail's own.{_to_servos(holds)}")
     return (f" The leads of the tail's servos leave the boom ahead of the tail: one hole of "
             f"{WIRE_HOLE_M * MM_PER_M:.0f} mm at most on each side, its middle {near:.0f} to {far:.0f} mm from the "
             f"boom's rear end, so that at least {LEAD_CLEAR_M * MM_PER_M:.0f} mm of whole wall stay between it and "
-            "the tail's own holes. Each lead goes from there through the 4 mm hole in the root rib to its servo.")
+            f"the tail's own holes.{_to_servos(holds)}")
 
 
 def _test_words(holds: Sequence[PanelHold], sizing: SizingOutput, layout: AircraftLayout,
@@ -191,18 +208,30 @@ def _is_short(at: PanelHold) -> bool:
     return _stands_out_m(at) < PAST_M - FLUSH_M
 
 
-def _push_words(holds: Sequence[PanelHold]) -> str:
+def _proud_m(at: PanelHold, holds: Sequence[PanelHold], kit: Kit) -> float:
+    """How far the spar's slanting far end stands proud on one side: R sin(angle) to the face of the other half's root
+    rib as it is built, turned with its panel (`tail_clash.end_proud_m`), the one source of that figure."""
+    other = next((f"{o.name}{ROOT_RIB}" for o in holds if o.surface is at.surface and o.name != at.name), None)
+    rib = next((p for p in kit.parts if p.label == other), None)
+    if rib is None:
+        raise ValueError(f"{at.spar.label} ends on the other half's root rib {other}, which is not in the kit")
+    return end_proud_m(at.spar, rib)
+
+
+def _push_words(holds: Sequence[PanelHold], kit: Kit) -> str:
     """How far each rod goes through the boom: a tailplane's spars to the other half's root rib, the rest PAST_M out.
-    The tailplane spar's square-cut end slants to the far wall and stands proud of it on one side by r sin(angle), which
-    the builder files flush: the other half's root rib sits there (`tail_clash` lets that wedge be, as it is filed)."""
+    The tailplane spar's square-cut end slants to the far wall and stands proud of it on one side by R sin(angle)
+    (`_proud_m`), which the builder files flush: the other half's root rib sits there (`tail_clash` lets that wedge
+    be, as it is filed). An end that stands out less than the sheet's 0.1 mm is flush with the wall."""
     short = [at for at in holds if _is_short(at)]
     if not short:
         return (" Then push spar and pin through the boom until they stand out a millimetre on the far side, with slow "
                 "epoxy in both walls, in the ribs and in the gap between rib and boom, and leave a fillet round each.")
     spars = _and([at.spar.label for at in short])
     others = [at.spar.label for at in holds if not _is_short(at)] + list(dict.fromkeys(at.pin.label for at in holds))
-    proud = max(0.5 * at.spar.tube.od_m * abs(at.lean) / math.hypot(1.0, at.lean) for at in short) * MM_PER_M
-    stubs = [f"{at.spar.label} {_stands_out_m(at) * MM_PER_M:.1f} mm" for at in short if _stands_out_m(at) > FLUSH_M]
+    proud = max(_proud_m(at, holds, kit) for at in short) * MM_PER_M
+    stubs = [f"{at.spar.label} {_stands_out_m(at) * MM_PER_M:.1f} mm" for at in short
+             if round(_stands_out_m(at) * MM_PER_M, 1) > 0.0]
     reach = ("until each end is flush with its far wall" if not stubs else
              f"until each end stands out of its far wall as far as the other half's root rib ({_and(stubs)})")
     return (f" Then push the spars {spars} through the boom {reach}, where the other half's root rib will sit against "
@@ -225,8 +254,35 @@ def _bare_ribs_words(holds: Sequence[PanelHold], kit: Optional[Kit]) -> str:
             "shape to the tip.")
 
 
+def lead_words(at: PanelHold) -> str:
+    """Why a panel's servo has no way out for its lead (`tail_measure.has_lead_hole`): a flat tailplane's root rib has
+    no notch for it (`tail_lead_notch`), any other's no hole."""
+    if is_notched(at.surface):
+        return (f"{at.name}{ROOT_RIB} has no notch for the lead of the servo in {at.name}: the lead rises from under "
+                "the rib's lower edge into it, and the root rib closes the panel at the boom, so the lead has no other "
+                "way out")
+    return (f"{at.name}{ROOT_RIB} has no hole for the lead of the servo in {at.name}: ahead of the root plate the rib "
+            f"is too thin for a {LEAD_HOLE_M * MM_PER_M:.0f} mm hole with its web, and the root rib closes the panel "
+            "at the boom, so the lead has no other way out")
+
+
+def thin_pin_notes(holds: Sequence[PanelHold], covers: Sequence[WebCover]) -> tuple[str, ...]:
+    """One line for each pin whose holes leave less wood than the kit keeps round its holes, which its shear-out row
+    covers (`tail_hold.pin_covers`): where, how thin as cut, and how far the row is from its limit."""
+    found = []
+    for pin in dict.fromkeys(at.pin.label for at in holds):
+        thin = [f"{part} {web * MM_PER_M:.2f} mm" for at in holds if at.pin.label == pin
+                for part, _, web in at.pin_holes if web < MIN_WEB_M - WEB_EPS_M]
+        ratios = [c.ratio for c in covers if c.check.endswith(f" {pin} sheared out")]
+        if thin and ratios:
+            found += [f"Thin wood beside the hole for the pin {pin}, under the {MIN_WEB_M * MM_PER_M:.0f} mm the kit "
+                      f"keeps round its holes: {_and(thin)}. The pin's pull-out through it is checked, at "
+                      f"{max(ratios):.2f} of its limit. Handle these parts with care until they are glued."]
+    return tuple(found)
+
+
 def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: SizingOutput, layout: AircraftLayout,
-              settings: FabricationSettings, kit: Optional[Kit] = None) -> str:
+              settings: FabricationSettings, kit: Kit) -> str:
     worst = max(found, key=lambda check: check.ratio)
     plugs = [f"{at.plug.label} into {at.spar.label}" for at in holds if at.plug is not None]
     plugged = f" Glue the short rods in first, flush at the inner end: {', '.join(plugs)}." if plugs else ""
@@ -241,7 +297,7 @@ def tail_note(holds: Sequence[PanelHold], found: Sequence[TabCheck], sizing: Siz
             f"clockwise as seen from behind. {hole_table(holds)}.{plugged} Glue each plate "
             f"({', '.join(f'{at.name}{ROOT_PLATE}' for at in holds)}) on the outer face of its root rib "
             f"({', '.join(f'{at.name}{ROOT_RIB}' for at in holds)}) with the rods through both."
-            f"{_push_words(holds)}{shared}{_bare_ribs_words(holds, kit)} Pull the wires "
+            f"{_push_words(holds, kit)}{shared}{_bare_ribs_words(holds, kit)} Pull the wires "
             f"past the spars afterwards: each quarter of the bore lets {quarter_mm(holds):.1f} mm "
             f"through.{_angle_words(holds, sizing, layout)}{_lead_words(holds, layout, settings)}"
             f"{_test_words(holds, sizing, layout, settings)}{REPAIR} Checked "

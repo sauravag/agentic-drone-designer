@@ -124,6 +124,11 @@ class OverwrapPodGrowth(_Frozen):
     pod_m: Positive
     mass_kg: float = Field(ge=0.0)
     cd0_delta: float = Field(ge=0.0)
+    # The wing joint's wrap length the pod was widened for, an upper bound over the spars its rounds tried
+    # (`wing_joint.settled_joint`), and the wrap the kit cuts on its own spar on that pod; left out when not known, so
+    # records without them are unchanged (rb-faults (f): reported, not optimised).
+    wrap_bound_m: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    wrap_cut_m: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
 
     @property
     def growth_m(self) -> float:

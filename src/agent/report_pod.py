@@ -5,7 +5,7 @@ check that governs it; the tail arm; what is not modelled or checked; and, on a 
 
 from typing import TYPE_CHECKING, Final, Optional
 
-from src.schemas.state import CADArtifacts, SizingOutput
+from src.schemas.state import CADArtifacts, OverwrapPodGrowth, SizingOutput
 from src.tools.as_built.pod_growth import overwrap_growth_text
 from src.tools.fabrication.side_plate_tabs import NOT_CHECKED
 from src.tools.sizing.pod_record import built_pod, cad_pod, pod_size_text, sized_pod
@@ -29,6 +29,7 @@ NOT_MODELLED: Final[tuple[str, ...]] = (
     f"not checked where the wing joins the pod: {'; '.join(NOT_CHECKED)}",
     "no test has proven the wing joint: do the build sheet's load test before the first flight",
 )
+WRAP_EPS_M: Final[float] = 1e-4  # a bound this close to the wrap cut is that wrap
 NOT_RECORDED_WORST: Final[str] = "worst ratio: not in the run record (the CAD keeps only the side plates' fault)"
 
 
@@ -47,9 +48,22 @@ def _pod_lines(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> list[str]:
         lines.append(f"built by the closure: {pod_size_text(closed)}")
     if sizing.overwrap_pod_growth is not None:
         lines.append(f"widened for the wing joint: {overwrap_growth_text(sizing.overwrap_pod_growth, sizing.cd0)}")
+        bound = wrap_bound_line(sizing.overwrap_pod_growth)
+        lines += [] if bound is None else [bound]
     if cad is not None and cad.pod_length_note:
         lines.append(f"length: {cad.pod_length_note}")
     return lines
+
+
+def wrap_bound_line(growth: OverwrapPodGrowth) -> Optional[str]:
+    """Where the wing joint's wrap widened the pod: that its length is a conservative bound, and how far it exceeds the
+    wrap the kit cuts (rb-faults (f): told, not optimised). None without both figures, or when they agree."""
+    bound, cut = growth.wrap_bound_m, growth.wrap_cut_m
+    if bound is None or cut is None or bound - cut < WRAP_EPS_M:
+        return None
+    return (f"the wrap length that widened it, {bound * MM_PER_M:.1f} mm, is an upper bound over the spars the wing "
+            f"joint was settled with; the kit cuts {cut * MM_PER_M:.1f} mm of wrap on its own spar, "
+            f"{(bound - cut) * MM_PER_M:.1f} mm less, so this pod may be up to that much wider than its wrap needs")
 
 
 def _joint_lines(sizing: SizingOutput, cad: Optional[CADArtifacts]) -> list[str]:

@@ -72,6 +72,9 @@ from src.tools.aero_cad.layout import (
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import belly_backing, epp_kit, tail_clash, tail_joint
+from src.tools.fabrication.kernel_errors import KERNEL_ERRORS, KernelRefusal
+from src.tools.fabrication.kit_webs import check_webs
+from src.tools.fabrication.shelf_neck import with_shelf_neck
 from src.tools.fabrication.boom_end import with_boom
 from src.tools.fabrication.boom_mounts import boom_places
 from src.tools.fabrication.belly_window import (
@@ -624,7 +627,18 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
               fit_overwrap: bool = True) -> Kit:
     """The whole kit for a Group 1-2 design; raises `KitUnavailable` when any part cannot be made from stock.
     `fit_overwrap` False leaves the overwrap's fit between the wing-box plates unchecked: only the pod search's
-    overwrap-free counterfactual asks for that (`kit_pod.overwrap_free_pod`), never a kit that is exported."""
+    overwrap-free counterfactual asks for that (`kit_pod.overwrap_free_pod`), never a kit that is exported. A shape the
+    geometry kernel cannot build anywhere in the kit is a refusal of this kit (`kernel_errors`), not a failed design
+    run; the wing box's own check names the part (`joint_scene`). Programming errors go up."""
+    try:
+        return _build_kit(sizing, layout, airfoil, components, settings, fit_overwrap=fit_overwrap)
+    except KERNEL_ERRORS as exc:
+        raise KernelRefusal(f"the kit's geometry could not be built: {exc}") from exc
+
+
+def _build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
+               components: Sequence[PlacedComponent], settings: FabricationSettings, *,
+               fit_overwrap: bool = True) -> Kit:
     if layout.pod.is_round:  # Task 16: no kit on a round pod, before any of its geometry
         raise round_pod_refusal(sizing, payload_inside(components))
     if not kit_eligible(sizing):
@@ -700,10 +714,12 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
               spar_insert_notes=bonding, windows=windows, hatches=top,
               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
+    kit = with_shelf_neck(kit, settings)  # the steering servo shelf's tabs where they join it
     kit = with_tail(with_boom(kit, sizing, layout, components, settings), sizing, layout, components, settings)
     kit = with_main_legs(with_servos(kit, sizing, layout, settings), sizing, layout, components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
         kit = with_landing(kit, sizing, layout, components, backed, settings)
+    check_webs(kit)  # every cut sheet's openings, with the rows that cover a thin web (`kit_webs`)
     return with_box_report(kit, layout, flat_box, kit_components, loads, settings)
 
 

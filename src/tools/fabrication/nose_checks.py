@@ -21,11 +21,15 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.camera_fit import low_camera_fault
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME
 from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_AFT_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, SEAT_M,
                                           SERVO_TORQUE_NM, UPPER_SEAT_M, WORDS, NoseLeg, leg_clashes)
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import MIN_WEB_M
 from src.tools.fabrication import nose_leg_parts, nose_leg_strength as strength
+from src.tools.fabrication.boom_parts import MOTOR_BOLT_CIRCLES_M
+from src.tools.fabrication.cowl_fit import cowl_fit
+from src.tools.fabrication.motor_screws import Pocket, ScrewAccess, screw_access
 from src.tools.fabrication import nose_mount as nose
 from src.tools.fabrication import nose_plate
 from src.tools.fabrication import side_plate_tabs as tabs
@@ -87,7 +91,10 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the screws of the camera, whose pattern its maker gives",
     "vibration, and a propeller out of balance",
     "running in nose first at flying speed, which breaks this nose",
-    "the foam cowl and its hold on the firewall")
+    "the foam cowl and its hold on the firewall",
+    "whether the cowl's foam lip, 3 mm round its air at its front and round the motor's bore (a stand-in), holds its "
+    "shape: look at it",
+    "the steering servo's shelf NV-1, which carries only the servo, but for where its tabs join it")  # `shelf_neck`
 
 
 @dataclass(frozen=True)
@@ -232,12 +239,14 @@ def _cheek_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) ->
         flat = BENDING_FACTOR * push.across_n / CHEEKS * 0.5 * (x1 - x0) / (high * t**2)  # held upright at both ends
         bent = max(bent, on_edge + flat + push.along_n / CHEEKS / (high * t))
         sheared = max(sheared, PEAK_SHEAR * (push.up_n / CHEEKS + couple_n) / (high * t))
-    free, second = at.crutch_m - x0, nose.CHEEK_HEIGHT_M * t**3 / 12.0
-    limit_n = math.pi**2 * BIRCH_PLY_STIFFNESS_PA * second / free**2
     load = max(push.up_n, push.along_n, push.across_n)
-    return [("the cheeks NC-R and NC-L bent", bent / PLY_TENSILE_ALLOW_PA, push.case, load),
-            ("the cheeks sheared", sheared / settings.ply_shear_allow_pa, push.case, load),
-            ("the cheeks buckled beside the camera", push.along_n / CHEEKS / limit_n, push.case, push.along_n)]
+    rows = [("the cheeks NC-R and NC-L bent", bent / PLY_TENSILE_ALLOW_PA, push.case, load),
+            ("the cheeks sheared", sheared / settings.ply_shear_allow_pa, push.case, load)]
+    free = at.crutch_m - x0  # beside a camera in the chin; none without one: the crutch starts at the firewall
+    if free <= LOOK_M:
+        return rows
+    limit_n = math.pi**2 * BIRCH_PLY_STIFFNESS_PA * nose.CHEEK_HEIGHT_M * t**3 / 12.0 / free**2
+    return [*rows, ("the cheeks buckled beside the camera", push.along_n / CHEEKS / limit_n, push.case, push.along_n)]
 
 
 def _open_shell_m3(cover_m: float, tall_m: float, wide_m: float) -> float:
@@ -469,6 +478,11 @@ def _camera_rows(at: NoseGeometry, camera: PlacedComponent, loads: NoseLoads,
     boxes = [h.outline.bounding_box() for h in hangers]
     along_m = max(b.center().X for b in boxes) - min(b.center().X for b in boxes)
     wide, tall = boxes[0].size.X, boxes[0].max.Y - t
+    needed_m = 2.0 * (wide + nose.HANGER_FROM_ENDS_M)  # two hangers a side, each HANGER_FROM_ENDS_M in from an end
+    if camera.size_m[0] < needed_m - LOOK_M:  # shorter: the hangers of a side are cut one into the other
+        return [(f"the camera's hangers, which run into each other: the camera is {camera.size_m[0] * MM_PER_M:.0f} "
+                 f"mm long and its mount needs {needed_m * MM_PER_M:.0f} mm", math.inf, FLIGHT,
+                 camera.mass_kg * settings.n_limit * G0)]
     under_m = 0.5 * camera.size_m[2] + t  # from the middle of the plate to the camera's own, and a little more
     free_m, plate = at.apart_m - 2.0 * t, camera.size_m[0]
     n = camera.mass_kg * settings.n_limit * G0
@@ -549,14 +563,21 @@ def _camera_words(camera: Optional[PlacedComponent], free_m: float) -> str:
 def _motor_words(loads: NoseLoads) -> str:
     if loads.motor is None:
         return ""
-    return (" The motor: glue MP-C on the front of the box MB-F, drill through its slots and screw the motor on with "
-            "four M3 screws and 9 mm washers behind MB-F. Fit a hollow plastic spinner 40 mm across and at least 40 mm "
+    return (" The motor: glue MP-C on the front of the box MB-F, drill through its slots and screw the motor on from "
+            "behind MB-F with four M3 x 10 hexagon head screws (ISO 4017) and 9 mm washers (ISO 7093-1): they go 3.2 "
+            "mm into the motor; check with the motor's own screws that its holes take that much and no more (not "
+            "checked). Fit a hollow plastic spinner 40 mm across and at least 40 mm "
             "long: it goes on with the cowl's outline, and it is what is crushed first. Open the cowl's front to 5 "
             "mm all round the spinner and 5 mm round the motor behind it: the cooling air goes in there, past the "
             "motor and its speed controller, which stands on the firewall left of the box, and out through the two "
             "holes in the firewall, 22 mm across, and round the camera. The motor's wires go out through the open "
-            "bottom of the box. Screw the motor on before the leg goes in: its screws sit right ahead of the leg's "
-            "upper block. To change the motor take the leg out first")
+            "bottom of the box. Screw the motor on before the cowl goes on, and hold the cowl on the firewall's edge "
+            "with tape (the sheet's choice: its hold is not checked), so that it comes off. To change the motor: take "
+            "the propeller and the spinner off, then the cowl; the screws' heads stand behind MB-F inside the box, "
+            "which is open above and below; turn them with a 5.5 mm open-ended spanner, from above for the upper pair "
+            "and from below for the lower pair (lift the nose or turn the aircraft over), turning the spanner over at "
+            "each bite, if the motor's screws allow it (see the note on its mounting pattern); the nose wheel and its "
+            "leg stand behind the firewall, out of its way")
 
 
 def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
@@ -642,6 +663,23 @@ def _loads_with_its_own_mass(sizing: SizingOutput, layout: AircraftLayout, compo
     return loads
 
 
+def _screw_access(kit: Kit, components: Sequence[PlacedComponent], settings: FabricationSettings) -> ScrewAccess:
+    """Whether the motor's screws are put in and turned behind MB-F (`motor_screws`); nothing without a nose motor's
+    box. The motor's record carries no bolt pattern: its swing is said, not checked."""
+    if not any(c.name == CRUISE_MOTOR_NAME for c in components):
+        return ScrewAccess((), None)
+    wanted = (nose.BOX_LABELS[0], nose.FIREWALL_LABELS[0])
+    held = {p.label: p for p in kit.parts if p.label in wanted}
+    missing = [label for label in wanted if label not in held]
+    if missing:  # nothing computed is skipped in silence
+        said = " and no ".join(missing)
+        return ScrewAccess((), f"The motor's screws were not checked: the kit has no {said} to find the pocket their "
+                               "heads stand in")
+    back = part_solid(held[nose.BOX_LABELS[0]], settings).bounding_box().max.X
+    front = part_solid(held[nose.FIREWALL_LABELS[0]], settings).bounding_box().min.X
+    return screw_access(Pocket(back, front, nose.BOX_INNER_Y_M, nose.BOX_HALF_HEIGHT_M), MOTOR_BOLT_CIRCLES_M, None)
+
+
 def ring_parts(leg: NoseLeg, spring: strength.LegSpring) -> tuple[KitPart, KitPart]:
     """The spring's two centring rings, cut from the kit's plywood: on the upper seat's underside and on the lower
     seat, with the leg out (`nose_leg_parts.leg_solids`)."""
@@ -668,15 +706,18 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     plate = () if loads.leg is None or loads.spring is None else nose_plate.plate_parts(
         loads.leg, loads.spring, _half_inside_m(at), settings)
     kit = dataclasses.replace(kit, parts=(*kit.parts, *plate))
-    found = checks(at, loads, camera, _plate_width_m(kit), settings)
+    access = _screw_access(kit, components, settings)
+    found = (*checks(at, loads, camera, _plate_width_m(kit), settings), *access.checks)
     faults = _fault([c for c in found if not tabs.passes((c,))])
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
     clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))
     faults += [f"Do not build or fly this kit: {'; '.join(clashes)}"] if clashes else []
+    cowl = cowl_fit(layout, components, kit.parts, settings)
+    faults += [f"Do not build or fly this kit: {'; '.join(cowl.faults)}"] if cowl.faults else []
     low = None if camera is None or loads.leg is None else low_camera_fault(camera, -loads.leg.ground_z_m)
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
     said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m)
     rings = () if loads.leg is None or loads.spring is None else ring_parts(loads.leg, loads.spring)
     return dataclasses.replace(kit, parts=(*kit.parts, *rings), nose=MountReport(found, tuple(faults)), extras=bought,
-                               notes=(said, *kit.notes))
+                               notes=(said, *(n for n in (cowl.note, access.note) if n), *kit.notes))

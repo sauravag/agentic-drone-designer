@@ -66,6 +66,19 @@ TAIL_CONE_SLOT_NOTE: Final[str] = ("Slot the tail-cone covering for the V-tail p
 
 
 @dataclass(frozen=True)
+class Notch:
+    """A notch cut into a part from one of its edges, recorded where it is cut (`tail_lead_notch.cut_notch`), so that
+    no rule has to recognise it by the shape of its outline: what it is for (`"lead"`: a servo's lead), the middle of
+    its round top (the part's own x, y), its width, and the edge it opens on (+1 toward the part's own +y, -1 toward
+    -y)."""
+
+    purpose: str
+    top_m: tuple[float, float]
+    width_m: float
+    opens: float
+
+
+@dataclass(frozen=True)
 class KitPart:
     label: str
     family: PartFamily
@@ -73,6 +86,7 @@ class KitPart:
     location: bd.Location
     quantity: int = 1
     openings: tuple[Box2, ...] = ()  # component openings (local XY boxes) a bed split may cut straight through
+    notches: tuple[Notch, ...] = ()  # notches cut from its edges, as recorded where they are cut (`Notch`)
 
     @property
     def area_m2(self) -> float:
@@ -189,6 +203,19 @@ class BoughtPart:
 
 
 @dataclass(frozen=True)
+class WebCover:
+    """A web under the kit's minimum (`kit_webs`) that a strength row covers: the wood between the opening in `part`
+    whose middle is at `hole_m` (the part's own x, y) and the part's edge, which the row named `check` computed on
+    `web_m` of wood and found at `ratio` of its limit (stated where the row is made)."""
+
+    part: str
+    hole_m: tuple[float, float]
+    web_m: float
+    check: str
+    ratio: float
+
+
+@dataclass(frozen=True)
 class Kit:
     parts: tuple[KitPart, ...]
     tubes: tuple[TubePart, ...]
@@ -219,6 +246,7 @@ class Kit:
     controls: Optional["MountReport"] = None  # what moves a flat pod's control surfaces (`control_servos`)
     mounts: Optional["MountReport"] = None  # what holds a flat pod's contents (`slider_mounts`)
     main_legs: Optional["MountReport"] = None  # a flat runway pod's main legs (`main_legs`)
+    web_covers: tuple[WebCover, ...] = ()  # thin webs a strength row covers (`kit_webs`; `tail_hold`)
 
     def overwrap_halves(self) -> tuple[TubePart, ...]:
         """The overwrap as one tube per socket (wrapped OD over the socket OD), each lapping its socket from the

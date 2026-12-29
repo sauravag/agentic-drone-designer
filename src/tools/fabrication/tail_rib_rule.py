@@ -9,9 +9,19 @@ from typing import Final, Sequence
 
 from src.tools.fabrication.tubes import KitUnavailable
 
-RIB_GAP_M: Final[float] = 0.100  # the tail's rib pitch: the most between two ribs
+RIB_GAP_M: Final[float] = 0.100  # the tail's rib pitch: the most between two ribs (RIB_GAP_BASIS)
+RIB_GAP_BASIS: Final[str] = (
+    "chosen, 2026-12-24 (`tail_joint.SIZES_BASIS`): the tail's ribs no further apart than 100 mm; not a measured "
+    "property of the film or of the edge strips, whose bending between ribs `tail_hold` checks")
 PAST_M: Final[float] = 0.001  # a rod stands out this far (`tail_joint`)
 EPS_M: Final[float] = 1e-9
+
+
+class TailRibRefusal(KitUnavailable):
+    """A tail panel with too few ribs: the ribs' stations follow the panel, so no pod cures it (as
+    `wing_parts.WingRibRefusal`, rb-faults review I1)."""
+
+    grows = None
 
 
 def tip_allowance_m(rib_m: float) -> float:
@@ -38,7 +48,7 @@ def check_ribbed(name: str, stations: Sequence[float], semi_span_m: float, rib_m
     between, tip = unribbed_m(stations, semi_span_m, rib_m, is_centred)
     worst = max(between, default=0.0)
     if worst > RIB_GAP_M + EPS_M:
-        raise KitUnavailable(f"the tail panel {name} has {worst * 1e3:.1f} mm unribbed between two ribs, more than "
-                             f"the {RIB_GAP_M * 1e3:.0f} mm the film may span")
+        raise TailRibRefusal(f"the tail panel {name} has {worst * 1e3:.1f} mm unribbed between two ribs, more than "
+                             f"the tail's chosen rib pitch of {RIB_GAP_M * 1e3:.0f} mm")
     if tip > tip_allowance_m(rib_m) + EPS_M:
-        raise KitUnavailable(f"the tail panel {name} has {tip * 1e3:.1f} mm unribbed at its tip: it has no tip rib")
+        raise TailRibRefusal(f"the tail panel {name} has {tip * 1e3:.1f} mm unribbed at its tip: it has no tip rib")
