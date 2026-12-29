@@ -35,13 +35,15 @@ from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.aero_cad.tail_trim import tail_trim
 from src.tools.fabrication.kit import KitPart, LinearStock, TubePart, Vec3
-from src.tools.fabrication.rib_outline import Hole, camber_point, common, drill, keeps_web, notched_profile, rect_face
+from src.tools.fabrication.rib_outline import (Hole, camber_point, common, contains, drill, keeps_web,
+                                                notched_profile, rect_face)
 from src.tools.fabrication.servo_fit import least_pin_m
 from src.tools.fabrication.surface_holes import LEAD_HOLE_M, oblique_hole
 from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, ROOT_RIB, SPAR_PREFIX
+from src.tools.fabrication.tail_lead_notch import check_room, cut_notch, room_m, wood_above_m
 from src.tools.fabrication.tail_loads import OFF_LINE_M
 from src.tools.fabrication.tail_rib_rule import PAST_M, RIB_GAP_M, check_ribbed, tip_allowance_m
-from src.tools.fabrication.tubes import KitUnavailable, tail_boom_tube
+from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, tail_boom_tube
 from src.tools.fabrication.tail_parts import (RibSeat, TailSpars, mirrored_tail_part, panel_planform,
                                               panel_point, panel_rib_location, panel_start_m, surface_ribs,
                                               tail_panels, tail_spar_depth_end_m, tail_spar_hole)
@@ -243,18 +245,25 @@ def _end_across(own_m: float, other_m: float, other_lean: float, other_od_m: flo
 
 def _lead_hole(airfoil: AirfoilShape, chord_m: float, spar_m: float, od_m: float,
                settings: FabricationSettings, end_across: Optional[Hole] = None) -> tuple[Hole, ...]:
-    """For the lead of the servo outside the root rib: right ahead of the root plate, whose spar stands `spar_m` behind
-    the leading edge, where the rib is deep enough for it. The lead comes through the rib's inner face, on which the
-    other half's spar ends (`end_across`, from this spar): where that end would stand over the hole, the hole moves
-    ahead of it, just clear (the lead's three wires need the whole hole: `tail_clash.covered_leads`)."""
+    """The round top of the notch for the lead of the servo outside the root rib (`tail_lead_notch`; `joined_ribs`
+    cuts the rest of it, down to the rib's lower edge): right ahead of the root plate, whose spar stands `spar_m`
+    behind the leading edge, where the rib keeps MIN_WEB_M above it (a fin, `end_across` None, keeps a hole with
+    MIN_WEB_M all round: its root rib stands clear of the boom). The lead rises into the notch past the rib's
+    inner face, on which the other half's spar ends (`end_across`, from this spar): where that end would stand over
+    any of the notch, from its top down to the edge, the notch moves ahead of it, just clear (the lead's three wires
+    need all of it: `tail_clash.covered_leads`)."""
     plate_m = spar_m - 0.5 * od_m - settings.fit_clearance_m - PLATE_END_M
     x = plate_m - PAST_M - 0.5 * LEAD_HOLE_M
     if end_across is not None:
         end_x, reach = spar_m + end_across.x_m, 0.5 * (end_across.diameter_m + LEAD_HOLE_M)
-        if math.hypot(x - end_x, end_across.y_m) < reach:  # so the end's y is less than `reach` too
-            x = min(x, end_x - math.sqrt(reach**2 - end_across.y_m**2))
+        if abs(x - end_x) < reach:  # the end beside the slot at any height: the notch runs down past it
+            x = min(x, end_x - reach)
     hole = Hole(x, 0.0, LEAD_HOLE_M)
-    return (hole,) if keeps_web(notched_profile(airfoil, chord_m, settings), hole, []) else ()
+    profile = notched_profile(airfoil, chord_m, settings)
+    if end_across is None:  # a fin's: a hole, its rib clear of the boom
+        return (hole,) if keeps_web(profile, hole, []) else ()
+    is_room = contains(profile, hole) and wood_above_m(profile, hole, 1.0) >= MIN_WEB_M - FIT_EPS_M
+    return (hole,) if is_room else ()
 
 
 def _pin_hole(spar_x_m: float, pin_x_m: float, front_m: float, turn_rad: float,
@@ -392,8 +401,34 @@ def joined_ribs(layout: AircraftLayout, airfoil: AirfoilShape, found: Sequence[P
         for seat in mine:
             plate = _plate(dataclasses.replace(seat, name=first), airfoil, settings)
             plate = plate if seat.side > 0.0 else mirrored_tail_part(plate, surface, settings)
-            parts += [_turned(p, seat) for p in (*(r for r in cut if r.label.startswith(f"{seat.name}-")), plate)]
+            own = [_notched(r, seat) for r in cut if r.label.startswith(f"{seat.name}-")]
+            parts += [_turned(p, seat) for p in (*own, plate)]
+            _check_lead_room(layout, seat, parts, settings)
     return tuple(parts)
+
+
+def _lead_top(seat: PanelSeat) -> Optional[Hole]:
+    """The round top of the panel's notch for its servo's lead (`_lead_hole`); None without one."""
+    return next((h for h in seat.ribs.root_holes[1:] if abs(h.diameter_m - LEAD_HOLE_M) <= FIT_EPS_M), None)
+
+
+def _notched(rib: KitPart, seat: PanelSeat) -> KitPart:
+    """The panel's root rib with the notch for its servo's lead cut up from its lower edge; any other rib as it is."""
+    top = _lead_top(seat)
+    is_root = rib.label == f"{seat.name}{ROOT_RIB}"
+    return cut_notch(rib, top) if is_root and top is not None and _is_flat_pair(seat.surface) else rib
+
+
+def _check_lead_room(layout: AircraftLayout, seat: PanelSeat, parts: Sequence[KitPart],
+                     settings: FabricationSettings) -> None:
+    """Refuses a panel whose lead has too little room under its root rib to rise into the notch (`check_room`)."""
+    top, boom = _lead_top(seat), layout.tail_boom
+    rib = next((p for p in parts if p.label == f"{seat.name}{ROOT_RIB}"), None)
+    if top is None or boom is None or rib is None or not _is_flat_pair(seat.surface):
+        return
+    room = room_m(rib, top, (boom.y_m, boom.z_m), tail_boom_tube(boom, settings).od_m, seat.ribs.stations[0],
+                  settings.sheet_for(rib.family).thickness_m)
+    check_room(seat.name, room)
 
 
 def joined_rods(layout: AircraftLayout, found: Sequence[PanelSeat],

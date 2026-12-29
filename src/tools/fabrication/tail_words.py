@@ -33,7 +33,9 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the tail's hinges, horns and pushrods, and the glue of its servos",
     "the film and its hold on the ribs",
     "a tail that is dropped or knocked",
-    "a boom whose fibres run round it badly or hardly at all")
+    "a boom whose fibres run round it badly or hardly at all",
+    "a tailplane root rib where the notch for the lead opens its lower edge: the wood ahead of the notch holds on by "
+    "what stands above it, which no check counts, so handle that rib with care until it is glued")
 
 
 def _round_mm(rod: TubePart, boom: TubePart, way: float) -> tuple[float, float]:
@@ -115,6 +117,18 @@ def lead_fault(holds: Sequence[PanelHold], layout: AircraftLayout, settings: Fab
             "closes the boom's rear end")
 
 
+def _to_servos(holds: Sequence[PanelHold]) -> str:
+    """The way of each lead into its panel: up into the notch in a flat tailplane's root rib, whose inner face lies
+    against the boom (`tail_lead_notch`), or through the hole in a fin's, which stands clear of it."""
+    flat = [at.name for at in holds if at.surface.planform.is_symmetric
+            and math.isclose(at.surface.planform.dihedral_deg, 0.0, abs_tol=1e-9)]
+    rest = [at.name for at in holds if at.name not in flat]
+    said = ([f" The leads of {_and(flat)} run along the boom's lower flank, under the root rib's lower edge and up "
+             "into the notch in it, to their servos."] if flat else [])
+    said += [f" The lead of {name} goes through the 4 mm hole in its root rib to its servo." for name in rest]
+    return "".join(said)
+
+
 def _lead_words(holds: Sequence[PanelHold], layout: AircraftLayout, settings: FabricationSettings) -> str:
     near, far = lead_holes_mm(holds, layout)
     closed = lead_fault(holds, layout, settings)
@@ -126,16 +140,15 @@ def _lead_words(holds: Sequence[PanelHold], layout: AircraftLayout, settings: Fa
                 f"hole of {WIRE_HOLE_M * MM_PER_M:.0f} mm at most on each side, its middle {first:.0f} to {last:.0f} "
                 "mm from the boom's rear end, clear of the motor's clamp and at least "
                 f"{LEAD_CLEAR_M * MM_PER_M:.0f} mm of whole wall behind the tail's own holes. Each lead runs forward "
-                "along the boom's underside, taped down, and through the 4 mm hole in the root rib to its servo.")
+                f"along the boom's underside, taped down.{_to_servos(holds)}")
     if far < near:
         return (" The leads of the tail's servos leave the boom at its rear end and run forward along its underside to the "
                 "root ribs: between the pod and the tail there is no room for a hole that is "
-                f"{LEAD_CLEAR_M * MM_PER_M:.0f} mm clear of the tail's own. Each goes through the 4 mm hole in the "
-                "root rib to its servo.")
+                f"{LEAD_CLEAR_M * MM_PER_M:.0f} mm clear of the tail's own.{_to_servos(holds)}")
     return (f" The leads of the tail's servos leave the boom ahead of the tail: one hole of "
             f"{WIRE_HOLE_M * MM_PER_M:.0f} mm at most on each side, its middle {near:.0f} to {far:.0f} mm from the "
             f"boom's rear end, so that at least {LEAD_CLEAR_M * MM_PER_M:.0f} mm of whole wall stay between it and "
-            "the tail's own holes. Each lead goes from there through the 4 mm hole in the root rib to its servo.")
+            f"the tail's own holes.{_to_servos(holds)}")
 
 
 def _test_words(holds: Sequence[PanelHold], sizing: SizingOutput, layout: AircraftLayout,
