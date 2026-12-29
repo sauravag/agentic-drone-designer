@@ -232,12 +232,14 @@ def _cheek_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) ->
         flat = BENDING_FACTOR * push.across_n / CHEEKS * 0.5 * (x1 - x0) / (high * t**2)  # held upright at both ends
         bent = max(bent, on_edge + flat + push.along_n / CHEEKS / (high * t))
         sheared = max(sheared, PEAK_SHEAR * (push.up_n / CHEEKS + couple_n) / (high * t))
-    free, second = at.crutch_m - x0, nose.CHEEK_HEIGHT_M * t**3 / 12.0
-    limit_n = math.pi**2 * BIRCH_PLY_STIFFNESS_PA * second / free**2
     load = max(push.up_n, push.along_n, push.across_n)
-    return [("the cheeks NC-R and NC-L bent", bent / PLY_TENSILE_ALLOW_PA, push.case, load),
-            ("the cheeks sheared", sheared / settings.ply_shear_allow_pa, push.case, load),
-            ("the cheeks buckled beside the camera", push.along_n / CHEEKS / limit_n, push.case, push.along_n)]
+    rows = [("the cheeks NC-R and NC-L bent", bent / PLY_TENSILE_ALLOW_PA, push.case, load),
+            ("the cheeks sheared", sheared / settings.ply_shear_allow_pa, push.case, load)]
+    free = at.crutch_m - x0  # beside a camera in the chin; none without one: the crutch starts at the firewall
+    if free <= LOOK_M:
+        return rows
+    limit_n = math.pi**2 * BIRCH_PLY_STIFFNESS_PA * nose.CHEEK_HEIGHT_M * t**3 / 12.0 / free**2
+    return [*rows, ("the cheeks buckled beside the camera", push.along_n / CHEEKS / limit_n, push.case, push.along_n)]
 
 
 def _open_shell_m3(cover_m: float, tall_m: float, wide_m: float) -> float:
@@ -469,6 +471,11 @@ def _camera_rows(at: NoseGeometry, camera: PlacedComponent, loads: NoseLoads,
     boxes = [h.outline.bounding_box() for h in hangers]
     along_m = max(b.center().X for b in boxes) - min(b.center().X for b in boxes)
     wide, tall = boxes[0].size.X, boxes[0].max.Y - t
+    if along_m < wide - LOOK_M:  # a camera shorter than its mount: the hangers of a side are cut one into the other
+        needed_mm = (2.0 * wide + 2.0 * nose.HANGER_FROM_ENDS_M) * MM_PER_M
+        return [(f"the camera's hangers, which run into each other: the camera is {camera.size_m[0] * MM_PER_M:.0f} "
+                 f"mm long and its mount needs {needed_mm:.0f} mm", math.inf, FLIGHT,
+                 camera.mass_kg * settings.n_limit * G0)]
     under_m = 0.5 * camera.size_m[2] + t  # from the middle of the plate to the camera's own, and a little more
     free_m, plate = at.apart_m - 2.0 * t, camera.size_m[0]
     n = camera.mass_kg * settings.n_limit * G0
