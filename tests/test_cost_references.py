@@ -154,7 +154,8 @@ def test_g1_2s_cruise_esc_stays_no_estimate(g1_2s, prices):
 def test_g1_2s_cruise_esc_says_why_it_has_no_estimate(g1_2s, prices, tmp_path):
     est = _estimate_2s(g1_2s, prices)
     line = next(ln for ln in est.lines if ln.bom_field == "cruise_esc")
-    reason = "no sourced 60–90 A aircraft ESC runs on a 2S pack"
+    # Task 17b re-pin (pack choice; battery model): the G1 Custom mission flies a 6S pack now (it flew 2S)
+    reason = "no sourced 30–45 A aircraft ESC runs on a 6S pack"
     assert line.no_estimate_reason == reason
     row = next(r for r in cost_presenters.cost_detail_rows(est) if r["Line"].startswith("Cruise ESC"))
     assert reason in row["Flags"]

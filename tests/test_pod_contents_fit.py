@@ -169,14 +169,21 @@ def test_the_options_are_the_boxes_the_packer_builds(designs: dict[str, Design],
         == last.contents.battery_group
 
 
-# (battery group, bay) as the packer placed them at 42f4038, before the arithmetic moved to `avionics_boxes`
+# (battery group, bay) as the packer placed them at 42f4038, before the arithmetic moved to `avionics_boxes`.
+# Task 17b re-pin (battery model): the sourced cell table picks other packs (g1 Molicel M35A 4S5P, g1_epp_hand and g1_hand
+# Samsung 50E 4S2P / 4S4P, g2 Molicel P50B 12S10P, g2_vtail Molicel M35A 12S16P, g3 Tattu G-Tech 50S5P), so the battery
+# groups moved; g1_hand's bay is one lane now (pack choice: the pod picked for its new pack). Old -> new, mm:
+# g1 173.1 x 86.5 x 72.7 -> 143.4 x 71.7 x 62.8; g2 372.9 x 186.4 x 151.4 -> 294.6 x 147.3 x 125.3;
+# g3 555.0 x 277.5 x 185.0 -> 552.3 x 276.1 x 184.1; g2_vtail 389.5 x 194.8 x 156.9 -> 304.8 x 152.4 x 128.7;
+# g1_hand 191.3 x 95.6 x 78.8 -> 149.6 x 74.8 x 64.9 (bay 95 x 106 x 40 -> 172 x 51 x 40);
+# g1_epp_hand 146.0 x 73.0 x 63.7 -> 118.7 x 59.4 x 54.6. The bays of the others are as they were.
 PLACED_M: Final[dict[str, tuple[Box, Box]]] = {
-    "g1": ((0.1731, 0.0865, 0.0727), (0.172, 0.051, 0.04)),
-    "g2": ((0.3729, 0.1864, 0.1514), (0.095, 0.106, 0.04)),
-    "g3": ((0.555, 0.2775, 0.185), (0.254, 0.2775, 0.071)),
-    "g2_vtail": ((0.3895, 0.1948, 0.1569), (0.095, 0.106, 0.04)),
-    "g1_hand": ((0.1913, 0.0956, 0.0788), (0.095, 0.106, 0.04)),
-    "g1_epp_hand": ((0.146, 0.073, 0.0637), (0.172, 0.051, 0.04)),
+    "g1": ((0.1434, 0.0717, 0.0628), (0.172, 0.051, 0.04)),
+    "g2": ((0.2946, 0.1473, 0.1253), (0.095, 0.106, 0.04)),
+    "g3": ((0.5523, 0.2761, 0.1841), (0.254, 0.2775, 0.071)),
+    "g2_vtail": ((0.3048, 0.1524, 0.1287), (0.095, 0.106, 0.04)),
+    "g1_hand": ((0.1496, 0.0748, 0.0649), (0.172, 0.051, 0.04)),
+    "g1_epp_hand": ((0.1187, 0.0594, 0.0546), (0.172, 0.051, 0.04)),
 }
 
 

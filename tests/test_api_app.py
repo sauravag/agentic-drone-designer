@@ -182,6 +182,7 @@ def test_the_api_extra_pins_the_starlette_major_the_host_middleware_relies_on():
     extra = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text())
     starlette = [Requirement(r) for r in extra["project"]["optional-dependencies"]["api"]
                  if Requirement(r).name == "starlette"]
-    major = version("starlette").split(".")[0]
+    major = int(version("starlette").split(".")[0])
     assert len(starlette) == 1 and starlette[0].specifier.contains(version("starlette"))
-    assert f">={major}" in str(starlette[0].specifier) or f">={major}.0" in str(starlette[0].specifier)
+    # the extra holds the installed major and no other (an exact pin from the lock does too: Task 17a)
+    assert not starlette[0].specifier.contains(f"{major - 1}.99") and not starlette[0].specifier.contains(f"{major + 1}.0")

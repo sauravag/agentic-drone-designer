@@ -140,17 +140,9 @@ def test_the_places_hold_on_every_flat_pod() -> None:
         assert at.collar_od_m == pytest.approx(at.bore.diameter_m + 0.012)
 
 
-def test_a_round_pod_has_none_of_it() -> None:
-    sizing, bom = contents_design("g1")
-    pod = PodShape.round_pod(0.16, 0.8)
-    held = sizing.model_copy(update={"pod": None, "fuselage_diameter_m": 0.16, "fuselage_length_m": 0.8})
-    layout = layout_from_sizing(held, 0.40, pod, bom.cruise_propeller.diameter_m)
-    assert layout.pod.is_round and boom_places(layout, S) is None
-
-
 def _frame(layout: AircraftLayout) -> Frame:
     at = _places(layout)
-    return Frame(layout, S, (), (0.06, 0.226), (), wing_box_mount(layout, packed("g1").kit.spar, S), 0.003, 0.003, 0.003,
+    return Frame(layout, S, (), (0.06, 0.226), wing_box_mount(layout, packed("g1").kit.spar, S), 0.003, 0.003, 0.003,
                  at.crutch_end_m)
 
 

@@ -38,7 +38,7 @@ HOT_HIGH_MINUTES: Final[float] = 4.0  # FIXTURE: thinner air shortens hover endu
 # sea-level ISA air (USER DECISION 2026-12-05, review I-1): the same 4S set as at sea level
 HOT_HIGH_TW: Final[float] = 4.089
 HOT_HIGH_TW_TOL: Final[float] = 0.005
-HOT_HIGH_BEST_MINUTES: Final[str] = "best 4.88 min"  # pinned: the 4S set at 3000 m ISA+30
+HOT_HIGH_BEST_MINUTES: Final[str] = "best 4.91 min"  # pinned: the 4S set at 3000 m ISA+30 (4.88 before the 2026-12-29 refit)
 # FIXTURE: a bigger 4S pack than the catalogue's only one
 BIG_4S: Final[FpvPack] = fixture_pack(name="FIXTURE 4S 1800mAh", series=4, capacity_mah=1800.0, continuous_c=120.0,
                                       nominal_voltage_v=14.8, mass_kg=0.2)

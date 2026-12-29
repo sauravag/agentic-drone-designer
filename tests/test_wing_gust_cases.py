@@ -148,24 +148,33 @@ def test_epp_inputs_and_the_kit_see_the_same_gust_basis(g1_epp_hand):
                            load_factor=gust.case.load_factor), rel=REL)
 
 
+# Gusts above the limit load factor: up and down (n 7, down 2 - 7 = -5), and up only (n 4.5); n_limit is 4. Task 17b: since the gust
+# is capped by the wing's CL_max (Task 13k), g1's own V_C gust no longer exceeds n_limit, so the rules that need a
+# governing gust take this stand-in case.
+STRONG_GUST = WingGustCase("V_C", 18.0, 15.2, 7.0, 0.7)
+GOVERNING_GUST = WingGustCase("V_C", 18.0, 15.2, 4.5, 0.7)  # up only: n 4.5 > n_limit, a spar g1's wing still finds
+
+
 def test_gust_governed_spar_is_no_lighter_than_without_gusts(g1, monkeypatch):
     sizing, layout, airfoil = g1
+    monkeypatch.setattr(tubes, "wing_gust_cases", lambda basis: (GOVERNING_GUST,))
     with_gusts = wing_spar_choice(sizing, layout, airfoil, SETTINGS)
     spar_choice.clear_spar_choice_cache()
     monkeypatch.setattr(tubes, "wing_gust_cases", lambda basis: ())
     baseline = wing_spar_choice(sizing, layout, airfoil, SETTINGS)
     assert wing_spar_mass_kg(with_gusts, SETTINGS) >= wing_spar_mass_kg(baseline, SETTINGS)
-    assert with_gusts.centre_moment_nm > baseline.centre_moment_nm  # the socket sees the V_C gust (n > n_limit)
+    assert with_gusts.centre_moment_nm > baseline.centre_moment_nm  # the socket sees the gust (n 4.5 > n_limit)
     assert with_gusts.pin.load_n >= baseline.pin.load_n  # and so does the R31 pin
 
 
-def test_plate_loads_take_the_larger_of_n_limit_and_the_gust(g1):
+def test_plate_loads_take_the_larger_of_n_limit_and_the_gust(g1, monkeypatch):
     sizing = g1[0]
-    cases = wing_gust_cases(wing_gust_basis(sizing))
+    monkeypatch.setattr(tubes, "wing_gust_cases", lambda basis: (STRONG_GUST,))
+    cases = (STRONG_GUST,)
     half_weight = sizing.mtow_kg * G0 * HALF_WING_FRACTION
     up = max(SETTINGS.n_limit, *(c.load_factor for c in cases))
     down = max(SETTINGS.n_limit, *(abs(c.negative_load_factor) for c in cases))
-    assert up > SETTINGS.n_limit and down > SETTINGS.n_limit  # g1's V_C gust governs both
+    assert up > SETTINGS.n_limit and down > SETTINGS.n_limit  # the stand-in gust governs both
     assert wing_design_load_factor(sizing, SETTINGS) == pytest.approx(up, rel=REL)
     hover = 2.0 * sizing.vtol_thrust_per_motor_n
     assert wing_shear_n(sizing, SETTINGS) == pytest.approx(max(up * half_weight, hover), rel=REL)
@@ -201,21 +210,20 @@ def _closed_kit(case: str, db_path: Path, overrides: Optional[dict[str, float]] 
     return closed, layout, wing_spar_choice(closed.sizing, layout, load_airfoil(layout.airfoil), SETTINGS)
 
 
-def test_g1_at_the_default_knobs_is_refused_as_a_wing_capacity_failure(db_path):
-    """The trigger of the root lever (Task 6g): at the default knobs (root x1.00) the kit's wing refusal is a wing
-    capacity refusal. Since Task 13e the flat g1's closure steps the root itself on it (`root_step`) and settles on
-    its kit at x1.03, saying why; the refusal is the first pass's, on sizing's own pod."""
+def test_g1_at_the_default_knobs_builds_its_wing_without_a_root_step(db_path):
+    """Task 17b (rewritten): since the wing's gust is capped by its CL_max (n = 4 governs), g1's wing builds at the
+    default knobs: its closure settles on its kit at root x1.00 and steps no root, and the first pass's spar is
+    chosen on sizing's own pod. (Before the cap the first pass's kit was refused as a wing capacity failure and the
+    closure stepped the root to x1.03; the root step itself: test_root_step.)"""
     from src.tools.fabrication.kit_gate import default_station_layout
     from src.tools.sizing.pod_record import sized_pod
 
     closed = size_as_built(CASES["g1"], None, DEFAULT_ASSUMPTIONS, SETTINGS, db_path)
-    assert closed.built is not None and closed.sizing.root_thickness_scale == 1.03
-    assert any(note.startswith("wing root: thickened from x1.00") for note in closed.notes)
+    assert closed.built is not None and closed.sizing.root_thickness_scale == 1.0
+    assert not any(note.startswith("wing root: thickened from") for note in closed.notes)
     first = size_aircraft(CASES["g1"])
-    with pytest.raises(KitUnavailable) as refused:  # the joint settled on the pod asks for the spar already
-        layout = default_station_layout(first, closed.bom, sized_pod(first), SETTINGS)
-        wing_spar_choice(first, layout, load_airfoil(first.airfoil), SETTINGS)
-    assert refusal_capacity(refused.value) is not None
+    layout = default_station_layout(first, closed.bom, sized_pod(first), SETTINGS)
+    assert wing_spar_choice(first, layout, load_airfoil(first.airfoil), SETTINGS).segments
 
 
 def _mm(tube) -> tuple[int, int]:
@@ -255,14 +263,13 @@ def test_reference_wings_build_under_the_gust_cases(case, overrides, db_path):
             assert tube_ratio(segment_section_at(segment, float(y)), cases, SETTINGS) <= 1.0 + RATIO_EPS, (case, y)
 
 
-def test_g1_epp_hand_at_the_default_knobs_is_a_wing_capacity_sizing_failure(db_path):
-    """The real result under the gust cases: g1_epp_hand does not size, and the failure is the kind the critic's
-    capacity levers act on (`nodes.stage_failure`: a wing_capacity record). The lever walk (task6-logs/
-    lever-walk-g1_epp_hand.log) ends past the 9.07 kg hand-launch limit: a finding for the user, not a softened
-    gate."""
-    with pytest.raises(SizingDivergenceError) as failed:
-        size_as_built(CASES["g1_epp_hand"], None, DEFAULT_ASSUMPTIONS, SETTINGS, db_path)
-    assert "wing_capacity" in nodes.stage_failure("sizing", failed.value)
+def test_g1_epp_hand_at_the_default_knobs_sizes_with_no_kit(db_path):
+    """Task 17b (rewritten): with the gust capped, g1_epp_hand sizes at the default knobs (it was a wing capacity
+    sizing failure); its pod is round, so it is sized once on the model estimate with no kit (Task 16)."""
+    closed = size_as_built(CASES["g1_epp_hand"], None, DEFAULT_ASSUMPTIONS, SETTINGS, db_path)
+    assert closed.built is None and closed.sizing.structure_source == "model estimate"
+    assert closed.notes[0].startswith("structure: model estimate (no kit: No laser-cut kit is made for this aircraft: "
+                                      "its pod is round")
 
 
 # User decision A (2026-12-18): g1_epp_hand's levers stop past its 9.07 kg hand-launch limit, so it is built for the
@@ -272,24 +279,18 @@ def test_g1_epp_hand_at_the_default_knobs_is_a_wing_capacity_sizing_failure(db_p
 G1_EPP_HAND_RATING_MS = G1_EPP_HAND_GUST_RATING_MS
 
 
-def test_g1_epp_hand_builds_its_kit_at_its_gust_rating(db_path):
-    closed, layout, spar = _closed_kit("g1_epp_hand", db_path, {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS})
-    assert closed.built is not None, closed.notes
+def test_g1_epp_hand_is_sized_at_its_gust_rating_with_no_kit(db_path):
+    """Task 16: at its gust rating g1_epp_hand is sized once on the model estimate and gets no kit (its pod is round);
+    the rating and its row stand. (Its rated kit's spar, a plain 18x16 root on a 178 mm kit pod, went with the round
+    kit.)"""
+    closed = size_as_built(CASES["g1_epp_hand"], {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS}, DEFAULT_ASSUMPTIONS,
+                           SETTINGS, db_path)
     sizing = closed.sizing
-    assert sizing.gust_rating_ms == G1_EPP_HAND_RATING_MS
-    assert sizing.mtow_kg <= hard_mass_limit(G1_EPP_HAND).kg  # 3.796 kg against the 9.07 kg hand-launch limit
-    # pinned (fix round 2; task6-logs/fix1-epp-rated.log: MTOW 3.6149 kg, pod 176.0 mm, AR 12.0, root 1.0): the rated
-    # design is the first-pass one, the levers all back where they started. Task 17 (Task 10 tail spars, the rating
-    # 9.4 -> 9.0 m/s and the kit pod density 1.54): 3.796228 kg, pod 177.8 mm (task17-logs/density/epp-closed-probe.log)
-    assert sizing.mtow_kg == pytest.approx(3.796, abs=5e-4)
-    assert layout.fuselage_diameter_m == pytest.approx(0.178, abs=5e-4)
-    assert sizing.root_thickness_scale == 1.0 and sizing.aspect_ratio == 12.0
+    assert closed.built is None and closed.passes == 1 and sizing.gust_rating_ms == G1_EPP_HAND_RATING_MS
+    assert closed.notes[0].startswith("structure: model estimate (no kit: No laser-cut kit is made for this aircraft: "
+                                      "its pod is round")
+    assert sizing.mtow_kg <= hard_mass_limit(G1_EPP_HAND).kg
     assert [c.gust_ms for c in design_gust_cases(sizing)] == pytest.approx([9.0, 4.5])
-    # the rated wing needs no insert or sleeve: a plain 18x16 root on the 178 mm kit pod
-    assert [(_mm(s.tube), bool(s.inserts), s.sleeved) for s in spar.segments] == [
-        ((18, 16), False, False), ((16, 14), False, False), ((14, 12), False, False), ((12, 10), False, False),
-        ((10, 8), False, False)]
-    assert _mm(spar.socket) == (20, 18) and spar_insert_notes(spar, SETTINGS) == ()
     assert ("Gust rating", "rated to 9.0 m/s gust, below STANAG 4703's 15.2 m/s (a gust rating at which the kit "
             "builds; the search does not guarantee it is the highest that builds)") in sizing_summary(sizing)
 

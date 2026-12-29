@@ -23,7 +23,7 @@ from src.tools.fabrication.wing_parts import panel_rib_stations, spar_depth_at, 
 from src.tools.fabrication.wing_stiffness import dbox_material_m2, dbox_web_x_m
 from src.tools.gear import GEAR_FRACTION
 from tests.sizing_helpers import sizing_output_gear
-from tests.kit_helpers import SETTINGS, USABLE_LONG_M, USABLE_SHORT_M, _assert_kit_clear
+from tests.kit_helpers import SETTINGS, USABLE_LONG_M, USABLE_SHORT_M
 from tests.cad_helpers import _build, _placed
 from tests.cad_helpers import _fitted_layout, part_solid, tube_solid
 from tests.cad_helpers import real_components
@@ -65,7 +65,70 @@ def test_every_reference_design_in_group_1_2_gets_a_kit(case, request):
     spar = request.getfixturevalue(f"{case}_kit_inputs")[2]
     assert kit.spar == spar
     assert kit.parts and kit.tubes and kit.linear
-    _assert_kit_clear(kit)
+    _assert_flat_kit_clear(kit)
+
+
+# The flat kit's tail rods through the boom (`tail_joint`): the boom's holes for them are drilled by hand and are not
+# modelled, so each shares 14 to 33 mm^3 with TB-1 by design. Named here, nothing else is exempt.
+THROUGH_BOOM_RODS = frozenset({"TS-HR", "TS-HL", "TP-H", "TS-V", "TP-V", "TJ-V"})
+
+
+def _flat_tail_allowance(label_a: str, label_b: str, kit) -> float:
+    """What two of `kit`'s solids may share (m^3) above the 1e-12 of round-off: a through-boom rod and the boom, all
+    of it; a tail root rib resting on the boom (`_resting_on_the_boom_m3`); a tail rod whose square-cut end rests on a
+    tail rib's or plate's face, the wedge the product's own check allows (`tail_clash`); else nothing."""
+    from src.tools.fabrication import tail_clash  # noqa: PLC0415
+
+    if {label_a, label_b} & THROUGH_BOOM_RODS and "TB-1" in (label_a, label_b):
+        return math.inf
+    tubes, parts = {t.label: t for t in kit.tubes}, {p.label: p for p in kit.parts}
+    if "TB-1" in (label_a, label_b):
+        root = parts.get(label_b if label_a == "TB-1" else label_a)
+        if root is not None and root.label in ROOTS_ON_THE_BOOM:
+            return _resting_on_the_boom_m3(root, tubes["TB-1"])
+    for rod_label, part_label in ((label_a, label_b), (label_b, label_a)):
+        rod, part = tubes.get(rod_label), parts.get(part_label)
+        if rod is not None and part is not None and rod_label.startswith(tail_clash.ROD_PREFIXES):
+            return tail_clash._end_allowance_m3(rod, part, SETTINGS)
+    return 0.0
+
+
+# A tail's root rib stands with its flat face on the boom's crest (coordinator's ruling, 2026-12-29: HL-01 touches TB-1
+# by 0.25 um, 0.0022 mm^3, a resting contact, not a clash). The fin's root part does not rest on it.
+ROOTS_ON_THE_BOOM = frozenset({"HR-01", "HL-01"})
+
+
+def _resting_on_the_boom_m3(root, boom) -> float:
+    """What a flat face pressed `tail_clash.ON_FACE_M` (the product's own "rests on it" tolerance) into the boom's
+    cylinder shares with it: L (2/3) c d, a parabolic segment of depth d and chord c = 2 sqrt(2 R d) along the contact
+    length L (the rib's length along the boom), R the boom's outer radius. Check on g1: d = 0.25 um, R = 12.5 mm,
+    L = 74 mm gives 0.0019 mm^3, the 0.0022 mm^3 measured; at 1 um, about 0.016 mm^3."""
+    from src.tools.fabrication.tail_clash import ON_FACE_M  # noqa: PLC0415
+
+    radius, depth = 0.5 * boom.tube.od_m, ON_FACE_M
+    box = part_solid(root, SETTINGS).bounding_box()
+    chord = 2.0 * math.sqrt(2.0 * radius * depth)
+    return (box.max.X - box.min.X) * (2.0 / 3.0) * chord * depth
+
+
+def _assert_flat_kit_clear(kit) -> None:
+    """`kit_helpers._assert_kit_clear` (no two parts or tubes share more than 1e-12 m^3 but the centreline mitre and a
+    spar root in its socket, `build_kit.clash_exempt`) with the flat kit's two allowances (`_flat_tail_allowance`)."""
+    import itertools  # noqa: PLC0415
+
+    from src.tools.fabrication.build_kit import clash_exempt  # noqa: PLC0415
+    from tests.test_fabrication_fuselage import _common_volume  # noqa: PLC0415
+
+    tubes = {t.label: t for t in kit.tubes}
+    solids = [(p.label, part_solid(p, SETTINGS)) for p in kit.parts] + [(t.label, tube_solid(t)) for t in kit.tubes]
+    for (la, a), (lb, b) in itertools.combinations(solids, 2):
+        if la in tubes and lb in tubes and clash_exempt(tubes[la], tubes[lb], kit.spar):
+            continue
+        ba, bb = a.bounding_box(), b.bounding_box()
+        if any(lo_a >= hi_b or lo_b >= hi_a for lo_a, hi_a, lo_b, hi_b in zip(ba.min, ba.max, bb.min, bb.max)):
+            continue
+        volume = _common_volume(a, b)
+        assert volume < 1e-12 + _flat_tail_allowance(la, lb, kit), f"{la} intersects {lb}: {volume:.3e} m^3"
 
 
 def test_only_the_centreline_mitre_is_exempt():
@@ -186,17 +249,44 @@ def test_booms_and_tail_spars_are_in_the_kit(g1_kit):
 
 @pytest.mark.parametrize("case", KIT_CASES)
 def test_tail_spars_run_out_as_far_as_the_tail_depth_admits(case, request):
-    """Each tail spar reaches the tip, or the station where the tail grows too thin for it (never 'one rib')."""
+    """Each tail spar reaches the tip, or the station where the tail grows too thin for it (never 'one rib').
+    Rewritten after Task 16 (the flat kit, rb-faults 2026-12-29): a horizontal tail spar through the boom is moved off
+    its line so that the two pass each other (`tail_joint`; g1's TS-HR 5.78 mm ahead), so the depth is measured where
+    the spar is: its last rib keeps the web round it there, and the tip, the depth end, or a rib one step
+    (`tail_joint.STEP_M`) further out that could not, stops it; the spar ends a rib and `tail_joint.PAST_M` past that
+    rib (the measure on the unmoved line, before, asked TS-HR for 158 mm where its rib holds only to 139.29 mm). The
+    fin's spar is not moved: its depth on its own line."""
+    from src.tools.aero_cad.structure import SPAR_CHORD_STATION  # noqa: PLC0415
+    from src.tools.fabrication import tail_joint  # noqa: PLC0415
+    from src.tools.fabrication.rib_outline import camber_point, keeps_web, notched_profile  # noqa: PLC0415
+    from src.tools.fabrication.tail_parts import (panel_planform, panel_start_m, tail_spar_depth_end_m,  # noqa: PLC0415
+                                                  tail_spar_hole)
+
     kit = request.getfixturevalue(f"{case}_kit")
     layout = request.getfixturevalue(f"{case}_kit_inputs")[0]
     tail = load_airfoil(TAIL_AIRFOIL_NAME)
     by = {t.label: t for t in kit.tubes}
-    for label, surface, coord, origin in (("TS-HR", layout.htail, 1, 0.0), ("TS-V", layout.vtail, 2, layout.vtail.z_root_m)):
-        spar = by[label]
-        reach = _tube_end(spar)[coord] - origin
-        depth = spar_depth_at(surface, tail, SETTINGS, root_doubler_m=None)
-        assert depth(reach) >= spar.tube.od_m - 1e-6, label
-        assert reach == pytest.approx(surface.semi_span_m, abs=1e-6) or depth(reach + 0.005) < spar.tube.od_m, label
+    surface = next(t for t in layout.tail_surfaces if t.name == "htail")
+    plan, t_rib = panel_planform(surface), SETTINGS.sheet_for("rib").thickness_m
+    for label, side in (("TS-HR", 1.0), ("TS-HL", -1.0)):
+        rod = by[label]
+        last = side * _tube_end(rod)[1] - t_rib - tail_joint.PAST_M  # the panel station of its last rib
+        line = plan.x_le_at(last) + camber_point(tail, plan.chord_at(last), SPAR_CHORD_STATION)[0]
+        shift = rod.start_m[0] + rod.axis[0] * (side * last - rod.start_m[1]) / rod.axis[1] - line
+
+        def holds(station: float) -> bool:
+            hole = tail_spar_hole(plan, tail, rod.tube, 1, station, SETTINGS, shift)  # noqa: B023
+            return keeps_web(notched_profile(tail, plan.chord_at(station), SETTINGS), hole, [])
+        start = panel_start_m(layout, surface, SETTINGS)
+        limit = min(plan.semi_span_m - t_rib - tail_joint.PAST_M,
+                    tail_spar_depth_end_m(plan, start, rod.tube, tail, SETTINGS))
+        assert holds(last), label
+        assert last == pytest.approx(limit, abs=1e-9) or not holds(last + tail_joint.STEP_M), label
+    fin, spar = layout.vtail, by["TS-V"]
+    reach = _tube_end(spar)[2] - fin.z_root_m
+    depth = spar_depth_at(fin, tail, SETTINGS, root_doubler_m=None)
+    assert depth(reach) >= spar.tube.od_m - 1e-6
+    assert reach == pytest.approx(fin.semi_span_m, abs=1e-6) or depth(reach + 0.005) < spar.tube.od_m
 
 
 # ----------------------------------------------------------------------------------------- linear ---

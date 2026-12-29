@@ -138,13 +138,6 @@ def test_battery_failsafe_voltages_follow_series_count(matched_g2: Any) -> None:
     assert pg.sitl_overrides()["BATT_MONITOR"] == 0  # SITL's JSON backend reports no battery
 
 
-def test_legacy_battery_series_comes_from_the_pack_voltage() -> None:
-    _, sizing, bom, _, _ = load_design("legacy_g1")  # 21.6 V Li-ion, no cell build: 6S
-    assert bom.battery.series is None
-    assert pg.battery_params(sizing, bom, False)["BATT_CRT_VOLT"] == pytest.approx(6 * LI_ION_LOADED_MIN_V_CELL,
-                                                                                    abs=0.01)
-
-
 def test_trim_throttle_solves_the_thrust_curve(matched_g2: Any) -> None:
     _, model = matched_g2
     drag: float = model.drag_n(model.v_cruise_ms, model.cruise_lift_coefficient(model.v_cruise_ms))

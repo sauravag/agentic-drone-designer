@@ -4,8 +4,7 @@ import pytest
 
 pytest.importorskip("build123d")
 
-from src.tools.fabrication import control_servos, kit_pod, wing_parts  # noqa: E402
-from src.tools.fabrication.kit_gate import PodRefusal  # noqa: E402
+from src.tools.fabrication import control_servos, wing_parts  # noqa: E402
 from src.tools.fabrication.refusals import KitUnavailable  # noqa: E402
 from src.tools.fabrication.rib_outline import Hole  # noqa: E402
 from src.tools.fabrication.surface_holes import LEAD_HOLE_M  # noqa: E402
@@ -30,18 +29,6 @@ def test_a_rib_with_no_room_even_for_bare_wire_is_a_wing_fault(monkeypatch) -> N
     with pytest.raises(KitUnavailable) as refused:
         wing_parts._lead_hole(None, None, 0.1, [], "WR-04")
     assert refused.value.grows is None and "wing rib" in str(refused.value)
-
-
-def test_the_pod_search_does_not_grow_for_a_fault_no_pod_cures(monkeypatch) -> None:
-    asked = []
-
-    def refusal(sizing, bom, pod, settings, fit_overwrap=True):
-        asked.append(pod)
-        return PodRefusal("no room in rib WR-04 (a wing rib: no pod cures it)", None)
-    monkeypatch.setattr(kit_pod, "pod_refusal", refusal)
-    monkeypatch.setattr(kit_pod, "round_pod_for", lambda sizing, bom, m: m)
-    assert kit_pod._kit_gate_diameter_m(None, None, 0.12, 0.2, None) == 0.12
-    assert len(asked) == 1
 
 
 def test_the_sheet_says_how_to_thread_bare_wires() -> None:

@@ -30,7 +30,10 @@ from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import CASES, saved_kit_design  # noqa: E402
 from tests.sizing_helpers import sizing_output_gear  # noqa: E402
-from tests.cad_helpers import G2_BALANCED_REFUSAL, _cases, _coeffs, _synthetic_analyser  # noqa: E402
+from tests.cad_helpers import _cases, _coeffs, _synthetic_analyser  # noqa: E402
+from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
+from src.tools.fabrication.round_pod_kit import round_pod_text  # noqa: E402
+from src.tools.sizing.pod_pass import ROUND_FOR_BOOMS  # noqa: E402
 
 DEG: float = math.pi / 180.0
 
@@ -265,8 +268,8 @@ def test_balancing_hits_static_margin_without_collisions(case: str, kit_designs:
     named = {"flight_controller", "power_module", "rc_receiver", "telemetry", "gps"}  # Task 4: the tray, itemised
     assert ("avionics_tray" in names) if bom.gps is None else (named <= names and "avionics_tray" not in names)
     assert (result.kit is not None) == (case == "g1"), result.kit_warning  # R23: no shell fallback
-    if case == "g2":  # Task 7: g2's kit refuses at its root doubler (no anti-rotation pin station passes)
-        assert result.kit_warning == G2_BALANCED_REFUSAL
+    if case == "g2":  # Task 16: g2 (lift booms) keeps a round pod, which gets no kit (was the WR-01 pin refusal, Task 7)
+        assert result.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BOOMS)
     assert ("fuel_tank" in names) == (sizing.propulsion_type == "series_hybrid")
 
 
@@ -423,15 +426,16 @@ def test_a_flat_pods_residual_gear_is_spread_over_a_box(round_designs: dict) -> 
     assert item == mass_properties.box_item(item.name, item.mass_kg, item.cg_m, (0.680, 0.116, 0.097))
 
 
-def test_pod_is_widened_to_house_the_cots_parts(round_lever_end_designs: dict) -> None:
-    """A round pod widened past its fineness ratio (a flat one is sized on its contents: `test_pod_contents`)."""
-    # master merge: g1 at its levers' end, where its kit builds under the V_C gust (at the default knobs the Raptor g1's
-    # kit search is refused from its start on, so it widens nothing)
-    sizing, bom = round_lever_end_designs["g1"]  # catalog battery is wider than the fineness-ratio fuselage
+def test_pod_is_widened_to_house_the_cots_parts(round_designs: dict) -> None:
+    """A round pod widened past its fineness ratio (a flat one is sized on its contents: `test_pod_contents`). Task 16:
+    on g2, whose parts need 235.7 mm against its 223.0 mm fineness-ratio pod (round g1 at its levers' end, the case
+    before, now needs less than its pod: 105.9 against 115.3 mm). A round pod gets no kit, so nothing widens it further
+    for one: the R23 widening so the battery passes under the round kit's wing box went with the round kit."""
+    sizing, bom = round_designs["g2"]
     required: float = components.required_fuselage_diameter_m(sizing, bom)
     assert required > sizing.fuselage_diameter_m
-    built_m: float = kit_pod(sizing, bom).pod.width_m  # R23: then widened so the battery passes under the wing box
-    assert built_m > required
+    built_m: float = kit_pod(sizing, bom).pod.width_m
+    assert built_m == pytest.approx(required)
     assert _fitted_layout(sizing, bom).fuselage_diameter_m == pytest.approx(built_m)
 
 

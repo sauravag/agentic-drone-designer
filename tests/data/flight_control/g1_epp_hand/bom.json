@@ -1,17 +1,17 @@
 {
   "cruise_motor": {
     "id": 19,
-    "name": "Outrunner 2212-966KV",
+    "name": "Outrunner 2212-961KV",
     "mass_kg": 0.056,
     "max_power_w": 300.0,
     "continuous_power_w": 200.0,
-    "kv": 966.0,
+    "kv": 961.0,
     "voltage_v": 16.8,
     "diameter_m": 0.028,
     "length_m": 0.026,
-    "rm_ohm": 0.076664,
-    "i0_a": 0.405405,
-    "max_current_a": 29.55
+    "rm_ohm": 0.076624,
+    "i0_a": 0.405511,
+    "max_current_a": 29.557689
   },
   "cruise_propeller": {
     "id": 165,

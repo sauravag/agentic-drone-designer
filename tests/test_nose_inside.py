@@ -5,12 +5,14 @@ import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION as S
 from src.tools import gear as g, gear_drag as gd
+from src.tools.clearances import BLUNT_FIREWALL_SHEETS
 from src.tools.gear import GearInputs, PropellerDisc, landing_gear
 from src.tools.sizing.pod_contents import PodContents, pod_for
 from src.tools.sizing.pod_shape import NOSE_LENGTH_M, PodShape
 
 FLAT = PodShape.flat(0.1122, 0.10323, 0.725, NOSE_LENGTH_M)
-FIREWALL_M = 2.0 * S.sheet_for("bulkhead").thickness_m
+# three sheets since 251c69ce (2026-12-28: "a blunt nose's firewall is three sheets"; Task 17b: was two)
+FIREWALL_M = BLUNT_FIREWALL_SHEETS * S.sheet_for("bulkhead").thickness_m
 
 
 def test_the_leg_stands_behind_the_firewall_and_its_coil_clears_it() -> None:

@@ -30,7 +30,8 @@ from src.tools.fabrication.side_plate_tabs import BENDING_FACTOR, TabCheck
 from src.tools.fabrication.slider_mounts import MountReport
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_loads import control_twist_nm, glue_ratio
-from src.tools.fabrication.tail_measure import PanelHold, crossing_m, tail_holds
+from src.tools.fabrication.tail_measure import (PanelHold, crossing_m, out_m, panel_ribs, spar_end_out_m,
+                                                tail_holds)
 from src.tools.fabrication.tail_words import lead_fault, tail_note
 from src.tools.fabrication.tubes import elliptic_root_moment_nm, tube_ratio
 from src.tools.fabrication.tail_parts import panel_planform
@@ -111,11 +112,11 @@ def _pin_rows(at: PanelHold, twist_nm: float, settings: FabricationSettings) -> 
 
 
 def _edge_row(kit: Kit, at: PanelHold, load_n: float, settings: FabricationSettings) -> _Row:
-    """The panel's front strip between its ribs and past the last (EDGE_BASIS). A rib without the spar is none."""
-    plan, (_, ay, az) = panel_planform(at.surface), at.spar.axis
-    ribs = [p for p in kit.parts if p.label.startswith(f"{at.name}-") and p.label[-2:].isdigit()]
-    out = sorted((p.location.position.Y * ay + p.location.position.Z * az) / math.hypot(ay, az) for p in ribs)
-    held = [s for s in out if s <= at.spar.length_m]
+    """The panel's front strip between its ribs and past the last (EDGE_BASIS). A rib without the spar (outboard of
+    its end, `tail_joint._outboard`) is none: it holds the section's shape, but brings no load to the spar."""
+    plan = panel_planform(at.surface)
+    out = sorted(out_m(tuple(p.location.position), at.spar) for p in panel_ribs(kit, at.name))
+    held = [s for s in out if s <= spar_end_out_m(at.spar)]
     gap, past = max((b - a for a, b in zip(held, held[1:])), default=0.0), plan.semi_span_m - held[-1]
     pull = EDGE_SHARE * EDGE_PEAK * load_n / (plan.semi_span_m - held[0])
     longer = math.hypot(1.0, math.tan(math.radians(plan.sweep_deg)))  # the slanting strip between two ribs
@@ -174,5 +175,5 @@ def with_tail(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     found = [check for at in holds for check in panel_checks(kit, at, sizing, layout, settings)]
     found += [boom_check(holds, kit, sizing, layout, components, settings)]
     said = fault(found)
-    note = tail_note(holds, found, sizing, layout, settings)
+    note = tail_note(holds, found, sizing, layout, settings, kit)
     return dataclasses.replace(kit, tail=MountReport(tuple(found), (said,) if said else ()), notes=(note, *kit.notes))

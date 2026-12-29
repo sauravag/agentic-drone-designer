@@ -12,7 +12,7 @@ pytest.importorskip("build123d")
 from src.agent import report  # noqa: E402
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
-from src.tools.aero_cad.payload_fit import (is_flown, needed_pod_m, no_growth_row_text, no_growth_text,  # noqa: E402
+from src.tools.aero_cad.payload_fit import (is_flown, needed_pod_m, no_growth_text,  # noqa: E402
                                             parts_pod_m, payload_fits_without_growth, payload_pod_growth, sized_pod_m)
 from src.tools.as_built.closure import (BUILT_LOOP_TOL, MAX_BUILT_PASSES, POD_FLIGHT_PASSES,  # noqa: E402
                                         size_as_built)
@@ -23,7 +23,7 @@ from src.tools.sizing.mass_model import pod_shell_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.pod_record import built_pod  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
-from tests.reference_designs import (DESIGN_KNOBS, G1_ELECTRIC_FW, G1_EPP_HAND, G2_ELECTRIC_VTOL,  # noqa: E402
+from tests.reference_designs import (G1_ELECTRIC_FW, G2_ELECTRIC_VTOL,  # noqa: E402
                                      G3_HYBRID_VTOL)
 
 A = DEFAULT_ASSUMPTIONS
@@ -71,36 +71,31 @@ def test_closure_stays_inside_its_pass_budget(g3_closed) -> None:
     assert f"+ {POD_FLIGHT_PASSES} pod-flight passes" in g3_closed.notes[0]  # the stated budget names them (M1)
 
 
-def test_a_kit_design_is_untouched(db: Path) -> None:
-    # master merge: under the V_C wing gust (gust-flutter Task 6) the Raptor g1 builds no kit at the default knobs, so
-    # the kit design here was the Raptor g1_vtail, which settled on its kit there (merge-logs/probe-refs.log). Task 13g:
-    # g1_vtail is retired, and no round reference settles on a plain kit; g1_epp_hand at its gust rating closes on its
-    # kit, cycle-resolved
-    closed = size_as_built(G1_EPP_HAND, DESIGN_KNOBS["g1_epp_hand"], A, S, db)
-    # "kit (cycle-resolved; model breakdown)": g1_epp_hand closes cycle-resolved, so not the plain "kit"
-    assert closed.sizing.structure_source.startswith("kit")  # a kit: the kit closure flies its pod, as before
+def test_a_kit_design_is_untouched(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A kit design's closure flies its kit's pod, never a pod-flight pass. Task 16: the only kit design is g1 on its
+    flat pod (g1_epp_hand, which closed on its kit here, is round and gets none), so the round pods this file puts every
+    design on are taken off for it."""
+    from src.tools.sizing import mission_solver, pod_pass  # noqa: PLC0415
+
+    monkeypatch.setattr(mission_solver, "round_pod_reason", pod_pass.round_pod_reason)
+    size_as_built.cache_clear()
+    closed = size_as_built(G1_ELECTRIC_FW, None, A, S, db)
+    size_as_built.cache_clear()
+    assert closed.built is not None and closed.sizing.structure_source.startswith("kit")
     assert closed.sizing.kit_pod_anchor_m is not None and "pod-flight" not in closed.notes[0]
 
 
-def _g2_parts_pod_text(sizing, bom) -> str:
-    pod = parts_pod_m(sizing, bom)
-    return f"{pod.width_m * 1e3:.0f} × {pod.length_m * 1e3:.0f} mm"
-
-
-def test_an_unflown_g2_never_claims_the_sized_pod(db: Path) -> None:
-    """G2 sized without the closure: its 12S20P pack needs a pod wider than the sized one, so the fit line names the
-    parts' pod by its size and says sizing flies only the smaller sized pod (final review I1)."""
+def test_g2s_payload_grows_the_pod_its_parts_need(db: Path) -> None:
+    """G2 sized without the closure (Task 17b, rewritten: on the cell catalogue's 12S10P pack sizing's pod is the one
+    the pack needs, and the Custom payload needs a larger one; it used to fit the 12S20P pack's pod, wider than the
+    sized one): the payload's growth is stated from the pod the other parts need, and no fit is claimed."""
     sizing = size_aircraft(G2_ELECTRIC_VTOL)
     bom = select_bom(db, component_needs(sizing, G2_ELECTRIC_VTOL))
-    assert parts_pod_m(sizing, bom).width_m > sizing.fuselage_diameter_m + POD_DIAMETER_TOLERANCE_M
-    assert payload_pod_growth(sizing, bom, G2_ELECTRIC_VTOL) is None
-    assert payload_fits_without_growth(sizing, bom, G2_ELECTRIC_VTOL)
-    text = no_growth_text(sizing, bom, G2_ELECTRIC_VTOL)
-    assert text.startswith(f"payload pod: the Custom payload fits inside the {_g2_parts_pod_text(sizing, bom)} pod "
-                           "the other parts need; sizing flies only the sized ")
-    assert "inside the sized pod" not in text
-    assert no_growth_row_text(sizing, bom) == (f"fits the {_g2_parts_pod_text(sizing, bom)} pod the other parts need "
-                                               "(no growth)")
+    assert parts_pod_m(sizing, bom).width_m == pytest.approx(sizing.fuselage_diameter_m, abs=POD_DIAMETER_TOLERANCE_M)
+    growth = payload_pod_growth(sizing, bom, G2_ELECTRIC_VTOL)
+    assert growth is not None and growth.base_m == parts_pod_m(sizing, bom)
+    assert growth.with_payload_m.width_m > parts_pod_m(sizing, bom).width_m + POD_DIAMETER_TOLERANCE_M
+    assert not payload_fits_without_growth(sizing, bom, G2_ELECTRIC_VTOL)
 
 
 def test_external_payload_has_no_fit_statement(db: Path) -> None:
@@ -119,31 +114,32 @@ def g2h_closed(db: Path):
     return size_as_built(G2_HYPERSPECTRAL, None, A, S, db)
 
 
-def test_g2_flies_the_pod_its_parts_need(db: Path) -> None:
-    """G2 (no kit: Group 3): sizing's pod is narrower than the pod its pack needs, so the closure flies that pod."""
+def test_g2_flies_the_pod_its_payload_needs(db: Path) -> None:
+    """G2 (no kit: Group 2 now, a VTOL's round pod): its payload needs a pod larger than its parts', so the closure
+    flies that pod (Task 17b, rewritten: it flew the pod its 12S20P pack needed)."""
     closed = size_as_built(G2_ELECTRIC_VTOL, None, A, S, db)
     sizing, bom = closed.sizing, closed.bom
     assert closed.built is None and sizing.structure_source == "model estimate" and is_flown(sizing)
     assert sizing.kit_pod_anchor_m is None
-    assert sizing.built_pod_diameter_m > sizing.fuselage_diameter_m + POD_DIAMETER_TOLERANCE_M
-    flown, parts = (sizing.built_pod_diameter_m, sizing.built_pod_length_m), parts_pod_m(sizing, bom)
-    assert flown == pytest.approx((parts.width_m, parts.length_m), abs=POD_DIAMETER_TOLERANCE_M)
+    flown, needed = (sizing.built_pod_diameter_m, sizing.built_pod_length_m), needed_pod_m(sizing, bom)
+    assert flown == pytest.approx((needed.width_m, needed.length_m), abs=POD_DIAMETER_TOLERANCE_M)
+    assert needed.width_m > parts_pod_m(sizing, bom).width_m + POD_DIAMETER_TOLERANCE_M
 
 
-def test_g2_hyperspectral_report_line_states_true_sizes(g2h_closed, tmp_path: Path) -> None:
-    """The G2 hyperspectral boundary: the imager fits the pod the 12S20P pack needs, which sizing now flies."""
+def test_g2_hyperspectral_report_line_states_its_growth(g2h_closed, tmp_path: Path) -> None:
+    """The G2 hyperspectral boundary (Task 17b, rewritten): the imager no longer fits the pod the 12S10P pack needs, so
+    the report states its growth, never a fit or the sized pod."""
     sizing, bom = g2h_closed.sizing, g2h_closed.bom
-    assert payload_pod_growth(sizing, bom, G2_HYPERSPECTRAL) is None
+    growth = payload_pod_growth(sizing, bom, G2_HYPERSPECTRAL)
+    assert growth is not None
     inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=G2_HYPERSPECTRAL, sizing=sizing, bom=bom,
                                  aero=None, cad=None, fcs=None, converged=True, iterations=1)
     lines = report.as_built_section(inputs)[1]
-    expected = (f"payload pod: the Custom payload fits inside the {_g2_parts_pod_text(sizing, bom)} pod the other "
-                "parts need; sizing flies that pod")
-    assert expected in lines and "the sized pod" not in lines
-    assert "flown pod: " in lines and "(the pod the other parts need)" in lines
+    assert payload_fit.growth_text(growth, sizing) in lines
+    assert "fits inside the" not in lines and "the sized pod" not in lines
 
 
-def test_g2_hyperspectral_results_row_states_true_sizes(g2h_closed) -> None:
+def test_g2_hyperspectral_results_row_states_its_growth(g2h_closed) -> None:
     from src.api import run_detail
     from src.ui.agent_service import AgentRunView
     from src.ui.results_summary import asked_got_rows
@@ -151,8 +147,8 @@ def test_g2_hyperspectral_results_row_states_true_sizes(g2h_closed) -> None:
     sizing, bom = g2h_closed.sizing, g2h_closed.bom
     view = AgentRunView("converged", run_id="r", requirements=G2_HYPERSPECTRAL, sizing=sizing, bom=bom)
     got = {r["Row"]: r for r in asked_got_rows(view)}["Payload"]["Got"]
-    expected = f"inside the pod, belly window; fits the {_g2_parts_pod_text(sizing, bom)} pod the other parts need"
-    assert expected in got and "sized pod" not in got
+    assert "inside the pod, belly window; pod ×" in got and "D for it" in got  # its growth, not a fit
+    assert "fits the" not in got and "sized pod" not in got
     asked_got = run_detail._summary(view)["asked_got"]  # the API returns the row text verbatim
     row = next(r for r in asked_got["rows"] if r[0] == "Payload")
     assert row[asked_got["columns"].index("Got")] == got
@@ -182,12 +178,17 @@ def test_a_kit_refused_lever_iteration_reports_no_kit_and_its_flown_pod(g1_close
     the state the critic's capacity levers start from: its kit is refused at the wing spar, and with no kit the
     closure flies the pod its other parts need (`_fly_needed_pod`). Its report says no kit, names the flown pod as the
     parts' (the Raptor is external), never a built kit pod, and the structure note keeps the kit's refusal."""
+    # Task 17b: on the round pod this file puts every design on, g1 gets no kit as a round pod (it was refused at its
+    # wing spar under the V_C gust)
     assert g1_closed.built is None and g1_closed.sizing.kit_pod_anchor_m is None
-    assert g1_closed.notes[0].startswith("structure: model estimate (no kit: no stock tube fits the wing")
+    assert g1_closed.notes[0].startswith("structure: model estimate (no kit: No laser-cut kit is made for this "
+                                         "aircraft: its pod is round")
     inputs = report.ReportInputs(run_id="r", out_dir=tmp_path, requirements=G1_ELECTRIC_FW, sizing=g1_closed.sizing,
                                  bom=g1_closed.bom, aero=None, cad=None, fcs=None, converged=False, iterations=1)
     lines = report.as_built_section(inputs)[1]
-    assert "built pod: none (no kit); flown pod: " in lines and "(the pod the other parts need)" in lines
+    # Task 17b: sizing's round pod now houses g1's parts (sized on them), so nothing is flown beyond it (it flew the
+    # pod its other parts needed); the report still says no kit and names no built kit pod
+    assert not is_flown(g1_closed.sizing) and "- built pod: none (no kit)" in lines and "flown pod: " not in lines
     assert "(sizing closure)" not in lines and "payload pod:" not in lines  # an external payload grows no pod
 
 
@@ -279,18 +280,15 @@ def test_nothing_is_flown_when_the_sized_pod_houses_everything(g1_closed, db: Pa
     assert closure._fly_needed_pod(_inputs(db), g1_closed, "no kit") is g1_closed and flown == []
 
 
-@pytest.mark.parametrize("kit_model_pod_m, expected_calls", [(0.2, 0), (None, 1)],
-                         ids=["EPP first pass sized on the kit-structure model: skipped", "plain: closed"])
-def test_epp_kit_model_designs_skip_the_pod_flight(g1_closed, db: Path, monkeypatch, kit_model_pod_m,
-                                                   expected_calls) -> None:
-    """M2 (Task 12b): a no-kit design whose first pass was re-sized on the kit-structure model (EPP) is left alone:
-    its sizing carries the kit model's structure, which the pod-only built mass would replace (follow-up M8)."""
-    state = closure.ClosureState(g1_closed.sizing, g1_closed.bom, None, None, None, "no kit", None, kit_model_pod_m)
+def test_a_no_kit_design_flies_its_pod(g1_closed, db: Path, monkeypatch) -> None:
+    """Task 16: the kit-structure model went with the round kit, so no first pass skips the pod flight any more (its
+    "skipped" case is gone); a no-kit design's closure flies its pod."""
+    state = closure.ClosureState(g1_closed.sizing, g1_closed.bom, None, None, None, "no kit", None)
     monkeypatch.setattr(closure, "_pass", lambda *a, **k: state)
     seen: list = []
     monkeypatch.setattr(closure, "_fly_needed_pod", lambda inputs, closed, refusal: seen.append(1) or closed)
     closure._close(_inputs(db))
-    assert len(seen) == expected_calls
+    assert len(seen) == 1
 
 
 def test_budget_note_states_the_pod_flight_passes() -> None:

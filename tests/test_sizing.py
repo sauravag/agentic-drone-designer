@@ -128,9 +128,12 @@ def test_g2_electric_quadplane_reports_its_group_truthfully(g2: SizingOutput) ->
     # Step 1 re-pick (spec §5.1): sized with the rounded pack (Li-ion 18650 high-drain 12S20P, 10.80 kg) G2 lands at
     # 25.11 kg (wiring estimate on the shared CG station, rulings K-11 and its follow-up), over the 24.95 kg Group 2
     # line, and reports Group 3 (was 24.82 kg, Group 2, on the continuous estimate)
-    assert g2.mtow_kg == pytest.approx(25.107, rel=1e-3)
-    assert GROUP2_MAX_KG <= g2.mtow_kg
-    assert (g2.dod_group, g2.propulsion_type, g2.airframe_topology) == (3, "electric", "quadplane_vtol")
+    # Task 17b re-pin (battery model; pack choice): on the cell catalogue's Molicel INR-21700-P50B 12S10P (9.12 kg) G2
+    # lands at 22.853 kg, under the Group 2 line, and reports Group 2 (was 25.107 kg on Li-ion 18650 high-drain 12S20P,
+    # Group 3)
+    assert g2.mtow_kg == pytest.approx(22.853, rel=1e-3)
+    assert g2.mtow_kg < GROUP2_MAX_KG
+    assert (g2.dod_group, g2.propulsion_type, g2.airframe_topology) == (2, "electric", "quadplane_vtol")
     assert g2.hover_power_w > g2.cruise_power_w  # hover is the peak electrical load
 
 
@@ -333,9 +336,11 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     # points matched at its own MTOW; same packs)
     # Payload placement Phase A Task 5 (4197bd1): the untyped Custom payload is internal and wired from the constant
     # section, not the nose bay: 23.724 -> 23.701 kg and 20.822 -> 20.801 kg (lighter wiring; same packs)
-    assert base.mtow_kg == pytest.approx(23.701, rel=1e-3)
-    assert base.battery_pack_name == "LiPo pouch 5Ah 25C 8S7P"
-    assert fast.mtow_kg == pytest.approx(20.801, rel=1e-3)
+    # Task 17b re-pin (battery model; pack choice): 23.701 -> 20.200 kg on Molicel INR-21700-P50B 8S7P (was LiPo pouch
+    # 5Ah 25C 8S7P) and 20.801 -> 19.764 kg (Molicel INR-18650-P30B 12S7P at 5C)
+    assert base.mtow_kg == pytest.approx(20.200, rel=1e-3)
+    assert base.battery_pack_name == "Molicel INR-21700-P50B 8S7P"
+    assert fast.mtow_kg == pytest.approx(19.764, rel=1e-3)
     assert fast.mtow_kg < base.mtow_kg
 
 
@@ -344,11 +349,14 @@ def test_specific_energy_and_efficiency_change_the_design() -> None:
     better = size_aircraft(req, None, DesignAssumptions(liion_power_cell_max_c_rate=5))  # Task 13j: no specific energy
     # 23.1 before the 2026-11-23 boom re-baseline, 21.9 before the 2026-11-25 matched-propulsion re-baseline, 26.3
     # before the 2026-12-02 electrical re-baseline
-    assert better.mtow_kg == pytest.approx(28.0, rel=0.03)
-    # 200 Wh/kg: 3 h closed only after the 2026-11-23 boom re-baseline (46.7 kg; it spiralled before); 4 h spirals.
-    assert size_aircraft(req).mtow_kg > 2 * better.mtow_kg
+    # Task 17b re-pin (battery model; pack choice): 28.0 -> 52.2 kg on Molicel INR-21700-P50B 14S21P. That cell is not
+    # power-limited at 3 h, so the C-rate no longer moves this design: the default one is the same (was more than twice
+    # as heavy, 46.7 kg). Narrowed: a higher C-rate never makes it heavier.
+    assert better.mtow_kg == pytest.approx(52.2, rel=0.03)
+    assert size_aircraft(req).mtow_kg >= better.mtow_kg
+    # 4 h closes on that cell now (158.5 kg); 5 h spirals (Task 17b, battery model; was 4 h)
     with pytest.raises(SizingDivergenceError):
-        size_aircraft(req.model_copy(update={"endurance_hours": 4.0}))
+        size_aircraft(req.model_copy(update={"endurance_hours": 5.0}))
 
 
 def test_reserve_comes_from_assumptions_unless_overridden() -> None:

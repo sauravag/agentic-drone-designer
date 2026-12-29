@@ -24,7 +24,7 @@
   "aspect_ratio": 12.0,
   "fuselage_length_m": 0.7169271777134137,
   "fuselage_diameter_m": 0.10241816824477339,
-  "cruise_power_w": 84.34207210825909,
+  "cruise_power_w": 84.32189733073353,
   "hover_power_w": 0.0,
   "v_stall_ms": 8.333333330256592,
   "v_stall_takeoff_ms": 8.333333330256592,
@@ -61,32 +61,32 @@
       "is_symmetric": true
     }
   ],
-  "battery_energy_j": 416199.69347805955,
-  "battery_peak_power_w": 187.7805887942387,
+  "battery_energy_j": 416129.5932738978,
+  "battery_peak_power_w": 187.641742824059,
   "battery_draw": {
     "segments": [
       [
-        187.78058879423864,
-        37556.117758847744
+        187.64174282405895,
+        37528.34856481181
       ],
       [
-        84.3420721082591,
-        70285.06009021589
+        84.32189733073352,
+        70268.24777561126
       ],
       [
-        43.00931023421334,
-        154833.51684316812
+        43.01078625085664,
+        154838.83050308385
       ],
       [
-        84.3420721082591,
-        70285.06009021589
+        84.32189733073352,
+        70268.24777561126
       ]
     ],
     "reserve": 0.2,
-    "peak_power_w": 187.7805887942387
+    "peak_power_w": 187.641742824059
   },
   "generator_power_w": 0.0,
-  "cruise_motor_power_w": 172.6805887942387,
+  "cruise_motor_power_w": 172.541742824059,
   "vtol_thrust_per_motor_n": 0.0,
   "rotor_diameter_m": 0.0,
   "energy_reserve_fraction": 0.2,
@@ -94,33 +94,33 @@
     {
       "name": "Climb",
       "duration_s": 200.0,
-      "propulsive_power_w": 172.6805887942387,
-      "total_power_w": 187.78058879423864,
-      "energy_j": 37556.117758847744,
+      "propulsive_power_w": 172.54174282405896,
+      "total_power_w": 187.64174282405895,
+      "energy_j": 37528.34856481181,
       "fuel_burned_kg": 0.0
     },
     {
       "name": "Ingress",
       "duration_s": 833.3333333333334,
-      "propulsive_power_w": 69.24207210825907,
-      "total_power_w": 84.3420721082591,
-      "energy_j": 70285.06009021589,
+      "propulsive_power_w": 69.22189733073354,
+      "total_power_w": 84.32189733073352,
+      "energy_j": 70268.24777561126,
       "fuel_burned_kg": 0.0
     },
     {
       "name": "Loiter",
       "duration_s": 3600.0,
-      "propulsive_power_w": 27.909310234213358,
-      "total_power_w": 43.00931023421334,
-      "energy_j": 154833.51684316812,
+      "propulsive_power_w": 27.910786250856624,
+      "total_power_w": 43.01078625085664,
+      "energy_j": 154838.83050308385,
       "fuel_burned_kg": 0.0
     },
     {
       "name": "Egress",
       "duration_s": 833.3333333333334,
-      "propulsive_power_w": 69.24207210825907,
-      "total_power_w": 84.3420721082591,
-      "energy_j": 70285.06009021589,
+      "propulsive_power_w": 69.22189733073354,
+      "total_power_w": 84.32189733073352,
+      "energy_j": 70268.24777561126,
       "fuel_burned_kg": 0.0
     }
   ],
@@ -236,7 +236,7 @@
   "propulsion_match": {
     "cell_name": "Samsung INR21700-50E",
     "series": 4,
-    "cruise_motor": "Outrunner 2212-966KV",
+    "cruise_motor": "Outrunner 2212-961KV",
     "cruise_propeller": "Carbon cruise prop 8x6.4in folding",
     "cruise_esc": "ESC 20A 4S",
     "lift_motor": null,
@@ -246,39 +246,39 @@
       {
         "flight_point": "Climb",
         "propulsor": "cruise",
-        "rpm": 10379.269305831205,
-        "current_a": 13.89103495185483,
-        "throttle": 0.8133283406523978,
-        "prop_efficiency": 0.4689741641248984,
-        "motor_efficiency": 0.8832705824507144,
-        "tip_mach": 0.3254324539190432,
-        "electrical_power_w": 172.68058879423864,
+        "rpm": 10379.269305831207,
+        "current_a": 13.821339554588507,
+        "throttle": 0.8167723604388505,
+        "prop_efficiency": 0.46897416412489845,
+        "motor_efficiency": 0.8839813586312737,
+        "tip_mach": 0.32543245391904324,
+        "electrical_power_w": 172.54174282405904,
         "sagged": false,
         "duration_s": 200.0
       },
       {
         "flight_point": "Climb",
         "propulsor": "cruise",
-        "rpm": 10379.269305831205,
-        "current_a": 13.89103495185483,
-        "throttle": 0.9841272921894012,
-        "prop_efficiency": 0.4689741641248984,
-        "motor_efficiency": 0.8832705824507144,
-        "tip_mach": 0.3254324539190432,
-        "electrical_power_w": 172.68058879423864,
+        "rpm": 10379.269305831207,
+        "current_a": 13.821339554588507,
+        "throttle": 0.988294556131009,
+        "prop_efficiency": 0.46897416412489845,
+        "motor_efficiency": 0.8839813586312737,
+        "tip_mach": 0.32543245391904324,
+        "electrical_power_w": 172.54174282405904,
         "sagged": true,
         "duration_s": 200.0
       },
       {
         "flight_point": "Ingress",
         "propulsor": "cruise",
-        "rpm": 8519.032267164042,
-        "current_a": 7.0294422931748874,
-        "throttle": 0.6444751478330187,
-        "prop_efficiency": 0.7015858547168995,
-        "motor_efficiency": 0.8880598679799554,
-        "tip_mach": 0.26786579598121324,
-        "electrical_power_w": 69.24207210825912,
+        "rpm": 8519.03226716404,
+        "current_a": 6.995262385860313,
+        "throttle": 0.647435455047191,
+        "prop_efficiency": 0.7015858547169003,
+        "motor_efficiency": 0.8883186937411189,
+        "tip_mach": 0.2678657959812132,
+        "electrical_power_w": 69.22189733073354,
         "sagged": false,
         "duration_s": 833.3333333333334
       },
@@ -286,41 +286,41 @@
         "flight_point": "Loiter",
         "propulsor": "cruise",
         "rpm": 6000.9033389873575,
-        "current_a": 4.0642367622647395,
-        "throttle": 0.4492903515766634,
+        "current_a": 4.045404709665027,
+        "throttle": 0.45140574706474473,
         "prop_efficiency": 0.6128068996762991,
-        "motor_efficiency": 0.8572534407511956,
+        "motor_efficiency": 0.8572081062939475,
         "tip_mach": 0.18868771699573328,
-        "electrical_power_w": 27.909310234213354,
+        "electrical_power_w": 27.910786250856628,
         "sagged": false,
         "duration_s": 3600.0
       },
       {
         "flight_point": "Egress",
         "propulsor": "cruise",
-        "rpm": 8519.032267164042,
-        "current_a": 7.0294422931748874,
-        "throttle": 0.6444751478330187,
-        "prop_efficiency": 0.7015858547168995,
-        "motor_efficiency": 0.8880598679799554,
-        "tip_mach": 0.26786579598121324,
-        "electrical_power_w": 69.24207210825912,
+        "rpm": 8519.03226716404,
+        "current_a": 6.995262385860313,
+        "throttle": 0.647435455047191,
+        "prop_efficiency": 0.7015858547169003,
+        "motor_efficiency": 0.8883186937411189,
+        "tip_mach": 0.2678657959812132,
+        "electrical_power_w": 69.22189733073354,
         "sagged": false,
         "duration_s": 833.3333333333334
       }
     ],
     "efficiencies": {
-      "Climb": 0.3935195289458891,
-      "Ingress": 0.5918977294406692,
-      "Loiter": 0.49906428210040105,
-      "Egress": 0.5918977294406692
+      "Climb": 0.39383619782778895,
+      "Ingress": 0.5920702385088951,
+      "Loiter": 0.49903788989561604,
+      "Egress": 0.5920702385088951
     },
     "propulsion_mass_kg": 0.09,
     "notes": [
       "objective: hardware + rounded pack 0.612 kg for 92.5 Wh of mission energy",
       "pack estimate Samsung INR21700-50E 4S2P: 142 Wh, 0.612 kg, for 115.6 Wh delivered with the reserve",
       "estimates: generic blade shape (real propellers of the same D x P differ by several %), motor Rm / I0 / max current, ESC efficiency and cell data",
-      "the propulsion passes settled: the buses that could give a lighter aircraft were closed to their own take-off mass (4S Outrunner 2212-966KV on Carbon cruise prop 8x6.4in folding (0.090 kg), Samsung INR21700-50E: 2.215 kg; 3S Outrunner 1806-1626KV on Carbon cruise prop 8x5.6in folding (0.060 kg), Molicel INR-18650-P30B: 2.236 kg; 6S QX-MOTOR QAA2814-430KV on Carbon cruise prop 11x8.8in folding (0.147 kg), Samsung INR21700-50E: 2.905 kg); using the lightest, 4S Outrunner 2212-966KV on Carbon cruise prop 8x6.4in folding (0.090 kg) with Samsung INR21700-50E (2.215 kg)"
+      "the propulsion passes settled: the buses that could give a lighter aircraft were closed to their own take-off mass (4S Outrunner 2212-961KV on Carbon cruise prop 8x6.4in folding (0.090 kg), Samsung INR21700-50E: 2.215 kg; 3S Outrunner 1806-1619KV on Carbon cruise prop 8x5.6in folding (0.060 kg), Molicel INR-18650-P30B: 2.236 kg; 6S QX-MOTOR QAA2814-430KV on Carbon cruise prop 11x8.8in folding (0.147 kg), Samsung INR21700-50E: 2.905 kg); using the lightest, 4S Outrunner 2212-961KV on Carbon cruise prop 8x6.4in folding (0.090 kg) with Samsung INR21700-50E (2.215 kg)"
     ],
     "cruise_motor_kg": 0.056,
     "cruise_propeller_kg": 0.015600000000000001,

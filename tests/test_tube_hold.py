@@ -39,10 +39,13 @@ def test_a_hold_holds_while_what_decided_it_stays_within_its_tolerance() -> None
 
 @pytest.fixture(scope="module")
 def vtail() -> tuple[Any, Any, Any]:
-    db = seed_database(Path(mkdtemp(prefix="tube_hold_")) / "catalog.db")
-    sizing = size_aircraft(CASES["g1"], ROOT)
-    bom = select_bom(db, component_needs(sizing, CASES["g1"]))
-    return sizing, bom, pod_before_kit(sizing, bom, S, None).pod
+    # Task 17b: g1 as the closure closed it, on its built pod (tests/data/closed_designs); the model sizing's first pod
+    # (pod_before_kit) is refused now before a tube is chosen (the avionics bay between the nose's side plates)
+    from tests.pod_fixtures import closed_design  # noqa: PLC0415
+    from src.tools.sizing.pod_record import built_pod  # noqa: PLC0415
+
+    sizing, bom = closed_design("g1")
+    return sizing, bom, built_pod(sizing)
 
 
 def _kits(monkeypatch: pytest.MonkeyPatch) -> list[int]:

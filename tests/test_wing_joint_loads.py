@@ -73,14 +73,19 @@ def _axis_x_m(layout: AircraftLayout) -> float:
 
 
 # The saddle's cases for these two designs at 71c724a0, before the move: lift N, roll N m, along N, side N, yaw N m.
+# Task 17b re-pin (gust cap: the wing's gust load is capped by its CL_max, so n = 4 governs the lift and the download;
+# the fin's lateral gust moves with it): g1 lift 191.0245 -> 120.0491 N, download -131.0000 -> -120.0491 N,
+# unsymmetrical lift 167.1464 -> 105.0429 N, lateral gust side 2.136326 -> 2.124916 N, yaw 2.746359 -> 2.731692 N m;
+# g2_vtail lift 1099.1829 -> 845.1507 N, unsymmetrical lift 961.7850 -> 739.5069 N, lateral gust side
+# 35.68636 -> 26.61219 N, yaw 61.18666 -> 45.62839 N m (the along-the-spar loads follow the lifts)
 OLD_CASES: Final[dict[str, dict[str, tuple[float, ...]]]] = {
-    "g1": {"lift": (191.0245, 0.0, 41.9722, 0.0, 0.0), "download": (-131.0000, 0.0, 28.7835, 0.0, 0.0),
-           "unsymmetrical lift": (167.1464, 9.0, 36.7257, 0.0, 1.97749),
-           "lateral gust": (30.01226, 0.0, 0.0, 2.136326, 2.746359),
+    "g1": {"lift": (120.049055, 0.0, 26.377378, 0.0, 0.0), "download": (-120.049055, 0.0, 26.377378, 0.0, 0.0),
+           "unsymmetrical lift": (105.042923, 9.0, 23.080206, 0.0, 1.977495),
+           "lateral gust": (30.012264, 0.0, 0.0, 2.124916, 2.731692),
            "wingtip touching": (30.01226, 8.592343, 5.002044, 0.0, 4.296171)},
-    "g2_vtail": {"lift": (1099.1829, 0.0, 228.1055, 0.0, 0.0), "download": (-845.1507, 0.0, 175.3880, 0.0, 0.0),
-                 "unsymmetrical lift": (961.7850, 9.0, 199.5923, 0.0, 1.867705),
-                 "lateral gust": (211.2877, 0.0, 0.0, 35.68636, 61.18666),  # bolt moved aft (Task 13e, R2): -0.04 %
+    "g2_vtail": {"lift": (845.150713, 0.0, 175.388027, 0.0, 0.0), "download": (-845.1507, 0.0, 175.3880, 0.0, 0.0),
+                 "unsymmetrical lift": (739.506874, 9.0, 153.464523, 0.0, 1.867705),
+                 "lateral gust": (211.287678, 0.0, 0.0, 26.612194, 45.62839),  # bolt moved aft (Task 13e, R2)
                  "wingtip touching": (211.2877, 134.2446, 35.21461, 0.0, 67.12230),
                  "hover, one rotor out": (229.7754, 34.82582, 0.0, 0.0, 0.0),
                  "hover, full roll": (153.1836, 69.65164, 0.0, 0.0, 0.0),

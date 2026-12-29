@@ -28,10 +28,11 @@ SRS_DRAFT = RequirementsDraft(
 # (26.54 kg on the real gensets of Task 13c), so tests that need the agent to converge on a hybrid use this one (Task
 # 13c round 2, L-17). It was 3 h until payload placement's final review I1: its kit is refused (WR-01 pin e/d), and
 # sizing now flies the 326 mm pod its genset needs (its sized pod is 229 mm), so at 3 h it sized 24.91 kg, and 25.56 kg
-# (Group 3) at the 15 % reserve.
-SRS_CLOSING_DRAFT = SRS_DRAFT.model_copy(update={"endurance": Duration(value=2, unit="h")})
+# (Group 3) at the 15 % reserve. Task 17a: on the cell-built packs it is 1 h (measured with the scripted agent: 1 h
+# converges in one critic iteration at 24.877 kg with the 15 % reserve; 1.5 h is Group 3 at 26.263 kg).
+SRS_CLOSING_DRAFT = SRS_DRAFT.model_copy(update={"endurance": Duration(value=1, unit="h")})
 # The same request in words, for a live LLM to parse into SRS_CLOSING_DRAFT (the Docker end-to-end test).
-SRS_CLOSING_PROMPT: str = SRS_PROMPT.replace("6-hour", "2-hour")
+SRS_CLOSING_PROMPT: str = SRS_PROMPT.replace("6-hour", "1-hour")
 
 
 class ScriptedLLM:

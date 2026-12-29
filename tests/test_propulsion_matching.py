@@ -482,10 +482,11 @@ def test_g1_class_hybrid_fallback_matches_a_powertrain() -> None:
     Ruling L-19 moved it back: the bus choice now weighs the genset each bus carries, so the match leaves 6S for a 7S
     bus that carries the sourced LaunchPoint HPS015 28V (3.26 kg). Pod and boom plan, Task 13a: on its flat pod the
     voltage is chosen with its wire, and the match takes 8S, whose window holds the same genset. Task 13e's battery rule
-    leaves hybrids alone (ruling R1, 2026-12-26: a hybrid's bus is set by its generator)."""
+    leaves hybrids alone (ruling R1, 2026-12-26: a hybrid's bus is set by its generator). Task 17a: on the cell-built
+    packs the match takes 7S, whose window holds the same genset."""
     sizing = size_aircraft(G1_ELECTRIC_FW.model_copy(update={"endurance_hours": 4.0, "propulsion_type": "auto"}))
     assert sizing.propulsion_type == "series_hybrid"
-    assert sizing.propulsion_match.series == 8
+    assert sizing.propulsion_match.series == 7
     assert sizing.empty_mass_breakdown["generator"] == 3.26
 
 

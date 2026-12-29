@@ -157,8 +157,9 @@ def test_epp_spar_returns_the_lightest_passing_spar(fresh_spar_cache: None) -> N
     wing = dataclasses.replace(_g1_class_wing(), joint_y_m=BETWEEN_INSERTIONS_JOINT_M)
     spar = epp_wing_spar(wing, WIDE_LIGHT_STOCK)
     # Task 6 (Task 17 re-pin; notes Task 6 table: "EPP lightest spar moves 27 -> 28 mm under the gust"): with the
-    # V_C gust cases loaded the lightest passing spar's root is 28x24, not the custom 27x24
-    assert (spar.plan.segments[0].tube.od_m, spar.plan.segments[0].tube.id_m) == (0.028, 0.024)
+    # V_C gust cases loaded the lightest passing spar's root was 28x24; re-pinned (gust cap, cbee9ada: the up-gust
+    # capped by the wing's lift) 28x24 -> the custom 27x24 again
+    assert (spar.plan.segments[0].tube.od_m, spar.plan.segments[0].tube.id_m) == (0.027, 0.024)
 
 
 def test_epp_spar_reports_the_insertion_when_only_it_fails(fresh_spar_cache: None) -> None:
@@ -280,9 +281,13 @@ def test_a_flat_pods_spar_joint_is_at_its_width_as_sizing_books_it(epp_sizing: A
     assert epp_kit.spar_note(flat, epp_wing_spar(booked, SETTINGS, insertion=True).plan, SETTINGS) == ()
 
 
-def test_kit_epp_spar_is_what_sizing_booked(epp_sizing: Any, epp_layout: Any) -> None:
+def test_kit_epp_spar_is_what_sizing_booked(epp_sizing: Any) -> None:
     """Sizing books the spar at its own pod's joint; the kit cuts the same selection at the built pod's joint (ruling
-    T4-4), and the build-sheet note states the joint and the mass against what sizing booked."""
+    T4-4), and the build-sheet note states the joint and the mass against what sizing booked. (Rewritten: the round
+    kit's pod search that widened this example's pod is gone with the round kit, so the built pod here is sizing's
+    widened 20 %, a kit pod wider than sizing's.)"""
+    epp_layout = layout_from_sizing(epp_sizing, 0.30, PodShape.round_pod(1.2 * epp_sizing.fuselage_diameter_m,
+                                                                      epp_sizing.fuselage_length_m))
     booked_wing = epp_kit.kit_wing_spar_inputs(epp_sizing, SETTINGS)
     booked = epp_wing_spar(booked_wing, SETTINGS)
     foam = epp_surface_mass_kg(epp_sizing.wing_area_m2, epp_sizing.mean_chord_m,

@@ -82,26 +82,34 @@ def kit(kit_designs, g1_kit_inputs):
 
 
 # Task 7: saved g2's kit refuses at WR-01 and no reference kit needs pin or socket bosses any more; the export checks
-# that ran on g2's bossed D-box kit run on saved g1_hand's D-box kit plus the bosses its own parts code cuts when they
-# are called for (bossed pin, socket shear over the plain plate's bearing limit).
-ALL_BOSS_LABELS = ("WM-RPD", "WM-LPD", "WR-PD", "WL-PD", "WM-RD", "WM-LD")
+# that ran on g2's bossed D-box kit run on a D-box kit (the stand-in on g1's flat kit since Task 16; was saved
+# g1_hand's round kit) plus the bosses its own parts code cuts when they are called for (bossed pin, socket shear over
+# the plain plate's bearing limit). Task 16: on the flat kit the socket's boss is the fore tab's second sheet, WM-RT /
+# WM-LT, which g1's kit carries itself (the round kit's WM-RD / WM-LD are not cut on a flat pod)
+ALL_BOSS_LABELS = ("WM-RPD", "WM-LPD", "WR-PD", "WL-PD", "WM-RT", "WM-LT")
 SOCKET_BOSS_SHEAR_FACTOR = 1.5  # x the plain plate's socket bearing capacity: the plates need socket bosses
+# Task 16: at g1's own pin station (40 % chord, ahead of its M2.5 bolt at 47.5 %) a root boss crowds the nut plate and
+# is refused (test_fabrication_structure::test_g1_pin_is_a_plain_rod_and_bossed_pins_cut_their_bosses); 35 % is the
+# station nearest it where both bosses cut (probed on this kit, 2026-12-29: 20-30 % leave the plate no web, 50-70 %
+# refuse the root doubler's edge distance)
+BOSSED_PIN_CHORD_FRACTION = 0.35
 
 
 @pytest.fixture(scope="module")
 def bossed_kit(dbox_stand_in_designs, dbox_stand_in_kit_inputs):
-    # D-box stand-in (Task 17, coordinator ruling): under the V_C gust saved g1_hand's own wing needs no D-box (28x24
-    # root), so this D-box kit is saved g1_hand built with cad_helpers.DBOX_STAND_IN_SETTINGS
+    # D-box stand-in (Task 17, coordinator ruling): no reference wing needs a D-box under the V_C gust, so this D-box
+    # kit is built with cad_helpers.DBOX_STAND_IN_SETTINGS; Task 16: on g1's flat kit (was saved g1_hand's round kit)
     layout, airfoil, spar, settings = dbox_stand_in_kit_inputs
     design = dbox_stand_in_designs
-    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
+    kit = build_kit(design["g1"][0], layout, airfoil, _placed(design, "g1", layout), settings)
     assert kit.spar.dbox
-    bossed = dataclasses.replace(spar, pin=dataclasses.replace(spar.pin, plate_boss=True, root_boss=True))
+    bossed = dataclasses.replace(spar, pin=dataclasses.replace(spar.pin, plate_boss=True, root_boss=True,
+                                                               chord_fraction=BOSSED_PIN_CHORD_FRACTION))
     plain_bearing_n = settings.ply_bearing_allow_pa / settings.safety_factor * spar.socket.od_m * \
         settings.sheet_for("plate").thickness_m
     loads = PlateLoads(SOCKET_BOSS_SHEAR_FACTOR * plain_bearing_n, 0.0)
     cut = (*fuselage_parts(layout, bossed, (), settings, loads=loads), *wing_ribs(layout, airfoil, bossed, settings))
-    own = {p.label for p in kit.parts}  # g1_hand's own loads may already call for socket bosses
+    own = {p.label for p in kit.parts}  # the kit's own loads may already call for socket bosses
     bosses = tuple(p for p in cut if p.label in ALL_BOSS_LABELS and p.label not in own)
     parts = (*kit.parts, *bosses)
     assert set(ALL_BOSS_LABELS) <= {p.label for p in parts}
@@ -340,7 +348,8 @@ def test_build_sheet_summary_carries_the_packing_kit_mass_and_sheet_counts(kit, 
     assert total == pytest.approx(kit_mass_kg(kit, S), abs=5e-5)
     mass_table = summary.split("| Item | Mass (g) |")[1].split("\n\n")[0]
     grams = [float(g) for g in re.findall(r"^\| [^|]+ \| ([0-9.]+) \|$", mass_table, re.M)]
-    assert len(grams) == 6
+    # Task 16 (flat kit): 8 rows, the flat kit's battery strap and nose (cowl, leg's spring and steering) added to the 6
+    assert len(grams) == 8
     assert sum(grams) / 1000 == pytest.approx(kit_mass_kg(kit, S), abs=1e-4)  # breakdown adds up, tubes included
     for stock, placements in nest(kit.parts, S).items():
         assert f"| {stock} | {len({p.sheet for p in placements})} |" in summary
@@ -359,8 +368,8 @@ def test_build_sheet_tubes_give_od_id_and_length_in_mm(kit, kit_files):
     tubes = _section(kit_files.build_sheet.read_text(), "Tubes")
     spar = next(t for t in kit.tubes if t.label == "SP-R1")
     # 14 x 12 root step since the 2026-11-23 boom re-baseline (G1 MTOW 4.07 -> 4.16 kg); 12 x 10 before, and again
-    # since Task 11c (saved g1 on the NextVision Raptor: 3.06 kg)
-    assert f"| SP-R1 | spar | 12.0 × 10.0 | {spar.length_m * 1000:.1f} |" in tubes
+    # since Task 11c (saved g1 on the NextVision Raptor: 3.06 kg); Task 16: 14 x 12 on the flat g1 as closed (3.979 kg)
+    assert f"| SP-R1 | spar | 14.0 × 12.0 | {spar.length_m * 1000:.1f} |" in tubes
 
 
 def test_build_sheet_linear_stock_totals_each_kind(kit, kit_files):
@@ -383,10 +392,12 @@ def test_centreline_joint_gives_the_overwrap_and_the_lay_up_order(kit, kit_files
     assert f"{wrap.layers} layers" in joint and "0.25 mm" in joint and "200 g/m² carbon" in joint
     assert f"{wrap.lap_m * 1000:.1f} mm per side" in joint and f"{wrap.od_m * 1000:.1f} mm" in joint
     assert f"{wrap.mass_kg * 1000:.1f} g" in joint
-    steps = [joint.index(s) for s in ("Insert the sockets", "Glue the mitre", "Wrap between the plates")]
+    # Task 16 (flat kit): the mitre is glued and wrapped on the bench and the wing box built round it (the round kit
+    # inserted the sockets first and wrapped between the plates); the socket's bosses are the fore tabs' second sheets
+    steps = [joint.index(s) for s in ("Glue the mitre", "Wrap it", "Build the wing box round it")]
     assert steps == sorted(steps)
     assert "Do not glue the spar roots: the wings must stay detachable." in joint
-    assert "| WM-RD |" in joint and "| WM-LD |" in joint  # g1's socket bosses
+    assert "| WM-RT |" in joint and "| WM-LT |" in joint  # g1's socket bosses
 
 
 def test_build_sheet_cloth_comes_from_the_settings(kit, tmp_path):
@@ -431,12 +442,13 @@ def test_build_sheet_lists_the_pin_bosses_and_the_pin_size(bossed_kit, bossed_ki
     assert "2 × 3 mm anti-rotation pins" in _section(text, "Hardware")  # Task 7: K-42's 3 mm rod (g2's took 5 mm)
 
 
-def test_g1_hardware_lists_the_fixed_items_and_the_fallback_bolt_and_pin(kit_files):
+def test_g1_hardware_lists_the_fixed_items_and_its_bolt_and_pin(kit_files):
     hardware = _section(kit_files.build_sheet.read_text(), "Hardware")
     # Task 7: K-42 starts the pin ladder at the 3 mm stock rod (g1's pin was 4 mm); K-45 sizes the bolt (M3, was M5).
-    # Task 11c: saved g1 on the Raptor has a root too shallow for M3 / 3 mm at e/d 2.5, so it takes the fallbacks
+    # Task 11c: saved g1 on the Raptor had a root too shallow for M3 / 3 mm at e/d 2.5, so it took the fallbacks. Task 16:
+    # the flat g1 as closed takes the 3 mm stock rod at 40 % (was the 2 mm fallback rod) and the M2.5 bolt at 47.5 %
     for item in ("2 nylon wing bolts M2.5 ×", "2 M2.5 nuts, one captive in each nut plate",
-                 "2 × 2 mm anti-rotation pins", "2 wing connectors"):
+                 "2 × 3 mm anti-rotation pins", "2 wing connectors"):
         assert item in hardware
     # K-47: the bolt's shear is checked and said so; its bending across the cover gap is not, and the sheet says so
     assert "Wing bolt strength: the M2.5 nylon bolt's shear at the plate/doubler interface, " in hardware
@@ -461,7 +473,7 @@ def test_parts_csv_includes_the_doublers(bossed_kit, bossed_kit_files):
     with bossed_kit_files.parts_csv.open(newline="") as fh:
         rows = list(csv.DictReader(fh))
     labels = {r["label"] for r in rows}
-    assert {"WM-RPD", "WM-LPD", "WR-PD", "WL-PD", "WM-RD", "WM-LD"} <= labels
+    assert set(ALL_BOSS_LABELS) <= labels  # Task 16: the flat kit's socket bosses are WM-RT / WM-LT (were WM-RD / WM-LD)
     assert sum(float(r["mass_g"]) for r in rows) / 1000 == pytest.approx(
         sum(part_item(p, S).mass_kg for p in bossed_kit.parts), abs=MASS_TOL_KG)
 

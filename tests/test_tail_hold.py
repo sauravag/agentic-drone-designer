@@ -24,7 +24,7 @@ from src.tools.fabrication.tail_measure import PanelHold, tail_holds  # noqa: E4
 from src.tools.fabrication.tubes import plate_loads  # noqa: E402
 from src.tools.flight_control import flight_model  # noqa: E402
 from src.tools.sizing.aero_model import airfoil_cm0, airfoil_zero_lift_deg  # noqa: E402
-from tests.pod_fixtures import FLAT_CASES, FlatKit, S, closed_design, flat_kit  # noqa: E402
+from tests.pod_fixtures import FLAT_CASES, FlatKit, S, flat_kit  # noqa: E402
 from tests.test_nose_mount import packed  # noqa: E402
 
 # Task 13g: g1 alone. A V-tail pusher has no wheels, so no flat pod: g1_vtail's V-tail on a flat pod is retired.
@@ -77,7 +77,10 @@ def test_a_spar_that_only_butts_on_the_boom_is_refused(case: str, name: str) -> 
     """As every panel's did: its end 2 mm outside the boom, on a plate threaded on it or on nothing."""
     built, label = flat_kit(case), f"TS-{name}"
     spar = _tube_of(built.kit, label)
-    out = (R + 0.002 + 0.0135) * math.hypot(1.0, _hold(case, name).lean)
+    # the spar's start: flush with the inner face of the other half's root rib since the tail fix (b61cd1da), 12.5 mm
+    # on g1 (it stood 1 mm past the boom's far wall, 13.5 mm)
+    far = abs(spar.start_m[1]) if name.startswith("H") else 0.0135  # the fin's rod: past the far wall, as before
+    out = (R + 0.002 + far) * math.hypot(1.0, _hold(case, name).lean)
     start = tuple(p + out * a for p, a in zip(spar.start_m, spar.axis))
     kit = tail_hold.with_tail(_changed(built.kit, label, start_m=start), built.sizing, built.layout, built.components, S)
     assert kit.tail.fault is not None and f"the spar {label} ends 1.9 mm outside" in kit.tail.fault.replace("2.0", "1.9")
@@ -126,7 +129,9 @@ def test_spar_and_pin_go_through_both_walls_and_the_root_rib(case: str, name: st
     for rod in (at.spar, at.pin):
         far = [math.hypot(*(rod.start_m[k] + s * rod.length_m * rod.axis[k] for k in (1, 2))) for s in (0.0, 1.0)]
         middle = tail_measure.crossing_m(rod, at.boom)
-        reach = R + (0.0064 if rod.label == "TP-H" else 0.001)  # one pin for both halves goes through both root plates
+        # one pin for both halves goes through both root plates; a tailplane spar starts flush with the boom's far wall,
+        # on the other half's root rib (tail fix b61cd1da / 2b546259; it stood 1 mm past it), the others 1 mm past it
+        reach = R + (0.0064 if rod.label == "TP-H" else 0.0 if rod.label in ("TS-HR", "TS-HL") else 0.001)
         assert middle[1] < 1e-6 and far[0] == pytest.approx(reach, abs=1e-4) and far[1] > R + 0.004
     assert at.has_rod and at.sheet_m == pytest.approx(0.0045) and at.web_m >= 0.0015
     assert (at.plug is None) == (at.spar.tube.id_m == 0.0)
@@ -159,11 +164,16 @@ def test_ribs_stand_close_and_the_last_still_holds_the_spar(case: str, name: str
     built, at = flat_kit(case), _hold(case, name)
     ribs = [p for p in built.kit.parts if p.label.startswith(f"{name}-") and p.label[-2:].isdigit()]
     assert [p.label for p in ribs] == [f"{name}-{k + 1:02d}" for k in range(len(ribs))] and len(ribs) >= 3
-    for rib in ribs:
-        assert tail_measure._hole(rib, at.spar, 0.0015) is not None, rib.label
+    # Task 17b (rewritten: the tail's ribs run to a tip rib, 2b546259): the spar's hole is in every rib up to the spar's
+    # last one; the ribs beyond it carry no spar and end in the tip rib (it was: every rib has the spar's hole)
+    holed = [tail_measure._hole(rib, at.spar, 0.0015) is not None for rib in ribs]
+    last = holed.index(False) if False in holed else len(holed)
+    assert last >= 1 and all(holed[:last]) and not any(holed[last:]), holed
     ends = [math.hypot(p.location.position.Y, p.location.position.Z) for p in ribs]
     assert max(b - a for a, b in zip(ends, ends[1:])) <= 0.1025
-    assert at.spar.length_m - R - 0.001 >= ends[-1] - 0.002
+    assert ends[-1] == max(ends)  # the tip rib is the outermost
+    reach = at.spar.length_m - math.hypot(at.spar.start_m[1], at.spar.start_m[2])
+    assert reach >= ends[last - 1] - 0.002
 
 
 def test_the_parts_are_booked_to_the_tail() -> None:
@@ -355,12 +365,6 @@ def test_a_smaller_tail_on_a_longer_arm_gets_its_own_joint() -> None:
     holds, loose = tail_holds(kit, layout, S)
     assert loose == () and len(holds) == len(PANELS["g1"])
     assert max(c.ratio for at in holds for c in tail_hold.panel_checks(kit, at, longer, layout, S)) <= 1.0
-
-
-def test_a_round_pod_keeps_its_tail() -> None:
-    sizing, _ = closed_design("g1_epp_hand")  # Task 13g: the round V-tail, for the retired g1_vtail
-    layout = layout_from_sizing(sizing, 0.43)
-    assert layout.pod.is_round and tail_joint.seats(sizing, layout, None, {}, S) == ()  # type: ignore[arg-type]
 
 
 # --------------------------------------------------------------------------------------------------- the build sheet ---

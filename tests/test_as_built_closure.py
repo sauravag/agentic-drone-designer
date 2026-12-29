@@ -113,9 +113,14 @@ def test_g1_books_the_ledger_it_was_sized_on(g1_closed: ClosedDesign) -> None:
 
 
 def test_closed_design_is_a_fixed_point(g1_closed: ClosedDesign) -> None:
-    """Sized again on its own ledger, the closed design moves less than BUILT_LOOP_TOL."""
+    """Sized again as the closure sizes each pass (on `closure._sizing_input` of its ledger, which leaves the gear and
+    wiring to sizing for whichever bus it tries, K7), with what it decided by rule and any pack it pinned, the closed
+    design moves less than BUILT_LOOP_TOL. Task 17a: sized on the REPORTED ledger instead, the 6S design's gear and
+    wiring stay frozen, a 4S bus no longer pays its own, and the bus closure finds 3.8237 kg on 4S: not what the closure
+    sized on. g1's closure pins no pack at present (pack_pin None, no rule overrides)."""
     assert g1_closed.built is not None
-    again = size_aircraft(G1_ELECTRIC_FW, DEFAULT_ROOT, A, g1_closed.built)
+    again = size_aircraft(G1_ELECTRIC_FW, {**DEFAULT_ROOT, **g1_closed.rule_overrides}, A,
+                          closure._sizing_input(g1_closed.built), pack_pin=g1_closed.pack_pin)
     assert again.mtow_kg == pytest.approx(g1_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
 
 
@@ -146,19 +151,14 @@ def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
     assert not any("cycle resolved" in note for note in g1_closed.notes)
 
 
-def test_epp_hand_resolves_to_its_kit_at_its_gust_rating(epp_closed: ClosedDesign) -> None:
-    """Later-queue Tasks 12-13 (rulings L-13, L-14): on the NightHawk2-UZ, sized first on the kit-structure model,
-    g1_epp_hand settled on its own kit in 11 passes at 3.86136 kg (pod 166.7 mm). Gust-flutter Task 17: under the full
-    V_C wing gust (Task 6) it does not size; at its 9.1 m/s gust rating (decision A; Task 10's stiffer V-tail spars) it
-    resolved a kit/no-kit cycle to its kit: 5 passes, 3.6938 kg on a 176.0 mm pod (task17-logs/b-epp-closure-probe.log).
-    With the kit pod density re-derived to its fixed point (1.54 kg/m2) the rating is 9.0 m/s: 3 passes, 3.79623 kg
-    on a 177.8 mm pod, as built 3.909 kg (+3.0 %; pass 2 at 3.998 kg is refused on the centreline overwrap;
-    task17-logs/density/epp-closed-probe.log)."""
-    assert epp_closed.built is not None and epp_closed.sizing.structure_source == CYCLE_RESOLVED_KIT_SOURCE
-    assert epp_closed.passes == 3 <= MAX_BUILT_PASSES
-    assert epp_closed.sizing.gust_rating_ms == G1_EPP_HAND_GUST_RATING_MS
-    assert epp_closed.sizing.mtow_kg == pytest.approx(3.79623, abs=5e-6)
-    assert epp_closed.built.pod.width_m == pytest.approx(0.1778, abs=5e-5)
+def test_epp_hand_at_its_gust_rating_is_sized_once_with_no_kit(epp_closed: ClosedDesign) -> None:
+    """Task 16 (the round kit retired): g1_epp_hand lands on its belly, so its pod is round and no kit is made: its
+    closure sizes it once on the model estimate and says why (it resolved a kit/no-kit cycle to its kit in 3 passes,
+    3.79623 kg on a 177.8 mm pod)."""
+    assert epp_closed.built is None and epp_closed.sizing.structure_source == "model estimate"
+    assert epp_closed.passes == 1 and epp_closed.sizing.gust_rating_ms == G1_EPP_HAND_GUST_RATING_MS
+    assert epp_closed.notes[0].startswith("structure: model estimate (no kit: No laser-cut kit is made for this "
+                                          "aircraft: its pod is round")
 
 
 def as_built_kg_of(closed: ClosedDesign) -> float:
@@ -181,9 +181,9 @@ def test_kit_refusal_is_no_kit_not_an_exception(db: Path) -> None:
     # (2.43 kg) its kit is refused by its wing spar (no stock tube fits the outboard wing), not the wing bolt
     closed = size_as_built(G1_KIT_REFUSED, None, A, S, db)
     assert closed.built is None and closed.sizing.structure_source == "model estimate" and closed.passes == 1
-    # Gust-flutter Task 17: under the V_C wing gust (Task 6) its kit is refused at the wing spar before the bolt (the
-    # station moves with the design; master merge: on the Raptor it is refused at the wing spar too)
-    assert closed.notes[0].startswith("structure: model estimate (no kit: no stock tube fits the wing at y = ")
+    # Gust-flutter Task 17: under the V_C wing gust (Task 6) its kit was refused at the wing spar before the bolt. Task
+    # 17b re-pin (gust cap: the wing's gust load capped, n = 4 governs): its spar now fits and the wing bolt refuses it
+    assert closed.notes[0].startswith("structure: model estimate (no kit: WR-01: no wing bolt ")
 
 
 # ------------------------------------------------------------------------------- K-56: the EPP spar check ---
@@ -439,25 +439,9 @@ def test_a_kit_only_cycle_stops_early_and_resolves(monkeypatch: pytest.MonkeyPat
 
 
 # ------------------------------------------------------------- later-queue Task 12: the kit-structure model ---
-def _first_pass(db: Path, req: OperationalRequirements, knobs: Optional[dict[str, float]] = None) -> ClosureState:
-    return closure._pass(closure._Inputs(req, knobs or {}, A, S, db), None, None)
-
-
-def _counting_sizer(monkeypatch: pytest.MonkeyPatch, group: Optional[int] = None) -> list[bool]:
-    """Wrap the closure's `size_aircraft`, recording whether each call was on the kit-structure model; with `group`,
-    a kit-model sizing is reported in that DoD group."""
-    calls: list[bool] = []
-    real = closure.size_aircraft
-
-    def sizer(*args: object, **kwargs: object) -> SizingOutput:
-        on_kit = len(args) > 4 and args[4] is not None
-        calls.append(on_kit)
-        sizing = real(*args, **kwargs)  # type: ignore[arg-type]
-        return sizing.model_copy(update={"dod_group": group}) if on_kit and group is not None else sizing
-
-    monkeypatch.setattr(closure, "size_aircraft", sizer)
-    return calls
-
+# Task 16 (2026-12-29): the kit-structure model (an EPP kit's first-pass re-size) went with the round kit (6e72d81e): EPP
+# designs are hand-launched, so round, and get no kit. Its tests (the first pass re-sized on it, built-up and Group 3
+# designs skipping it, a re-size past Group 2 dropped, its divergence raised) went with it.
 
 # Gust-flutter Task 17: under the full V_C wing gust (Task 6) g1_epp_hand does not size; it is built at its gust
 # rating (decision A), as the critic builds it (notes, Task 10: 9.1 m/s; Task 17: 9.0 m/s)
@@ -467,44 +451,3 @@ EPP_RATED: dict[str, float] = rated(G1_EPP_HAND_GUST_RATING_MS)
 @pytest.fixture(scope="module")
 def epp_closed(db: Path) -> ClosedDesign:
     return size_as_built(G1_EPP_HAND, EPP_RATED, A, S, db)
-
-
-def test_first_pass_resizes_kit_designs_on_the_kit_structure_model(db: Path, epp_closed: ClosedDesign) -> None:
-    first = _first_pass(db, G1_EPP_HAND, EPP_RATED)
-    assert first.kit_model_pod_m is not None and first.sized_on is None
-    assert first.sizing.empty_mass_breakdown["glue_hardware"] > 0.0
-    assert first.kit_model_pod_m > size_aircraft(G1_EPP_HAND, EPP_RATED).fuselage_diameter_m
-    assert first.anchor_m == closure._anchor_m(*_model(db, G1_EPP_HAND, EPP_RATED))  # the plain state's anchor
-    assert epp_closed.notes[0].startswith("structure: kit built at the default wing station")
-    assert epp_closed.notes[0].endswith(closure.kit_model_note(first.kit_model_pod_m))
-
-
-def test_built_up_kits_skip_the_kit_structure_resize(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
-    """Ruling L-13: the kit-structure model covers EPP designs only; a built-up kit is sized once, as before."""
-    calls = _counting_sizer(monkeypatch)
-    first = _first_pass(db, G1_ELECTRIC_FW)
-    assert calls == [False] and first.kit_model_pod_m is None
-    assert "glue_hardware" not in first.sizing.empty_mass_breakdown
-
-
-def test_group3_designs_skip_the_kit_structure_resize(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
-    calls = _counting_sizer(monkeypatch)
-    first = _first_pass(db, G3_HYBRID_VTOL)
-    assert calls == [False] and first.kit_model_pod_m is None
-    assert first.sizing.mtow_kg == size_aircraft(G3_HYBRID_VTOL).mtow_kg
-
-
-def test_kit_model_resize_past_group2_keeps_the_plain_state(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:
-    """Review Focus 2: a kit-model sizing past the kit's groups is dropped; the plain state stands."""
-    calls = _counting_sizer(monkeypatch, group=3)
-    first = _first_pass(db, G1_EPP_HAND, EPP_RATED)
-    assert calls == [False, True] and first.kit_model_pod_m is None
-    assert first.sizing.mtow_kg == size_aircraft(G1_EPP_HAND, EPP_RATED).mtow_kg
-    assert "glue_hardware" not in first.sizing.empty_mass_breakdown
-
-
-def test_a_kit_model_divergence_raises(db: Path) -> None:
-    """Ruling L-13: a kit-structure sizing that does not close raises; the plain state never hides it (the Raptor
-    mission, which does not close on the kit's real masses: later-queue findings A)."""
-    with pytest.raises(SizingDivergenceError):
-        _first_pass(db, RAPTOR_EPP_HAND)

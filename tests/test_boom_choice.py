@@ -30,7 +30,6 @@ from src.tools.fabrication.slider_mounts import MountReport  # noqa: E402
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_loads, tail_boom_push_n, tail_boom_ratio  # noqa: E402
 from src.tools.fabrication.tubes import KitUnavailable, StationRefusal, boom_tube, tail_boom_tube  # noqa: E402
 from src.tools.sizing import mass_model  # noqa: E402
-from src.tools.sizing.kit_structure import KitStructure, kit_structure_items  # noqa: E402
 from src.tools.sizing.layouts import (TAIL_ARM_CHORDS, TAIL_ARM_CHORDS_BASIS, TAIL_BOOM_DIAMETER_FRACTION,  # noqa: E402
                                       layout_spec, tail_arm_by_chord_m)
 from tests.pod_fixtures import S, FlatKit, closed_design, flat_kit  # noqa: E402
@@ -103,7 +102,8 @@ def test_the_chosen_tube_is_the_one_built() -> None:
     assert kit.boom is not None and kit.boom.stiffness is not None
 
 
-def test_sizing_and_its_kit_model_book_the_chosen_tube() -> None:
+def test_sizing_books_the_chosen_tube() -> None:
+    """Task 16: the kit-structure model went with the round kit, so only sizing's own boom books the tube."""
     sizing, layout = _carrying("g1", THICK)
     geometry = mass_model.Geometry(
         wing_area_m2=sizing.wing_area_m2, aspect_ratio=sizing.aspect_ratio, wingspan_m=sizing.wingspan_m,
@@ -114,8 +114,6 @@ def test_sizing_and_its_kit_model_book_the_chosen_tube() -> None:
     assert (boom.diameter_m, boom.bore_m) == (0.020, 0.016)
     by_hand = boom.length_m * math.pi / 4.0 * (0.020**2 - 0.016**2) * 1600.0
     assert mass_model.boom_mass_kg(boom) == pytest.approx(by_hand)
-    items = kit_structure_items(geometry, (boom,), 0.5, 0.1, 0.1, 0.01, KitStructure(S, 0.1))
-    assert items["tail_boom"] == pytest.approx(by_hand)
 
 
 def test_a_tube_that_left_the_stock_is_refused_not_swapped() -> None:
@@ -124,24 +122,14 @@ def test_a_tube_that_left_the_stock_is_refused_not_swapped() -> None:
         tail_boom_tube(layout.tail_boom, S)
 
 
-def test_a_record_without_a_tube_keeps_todays_boom() -> None:
-    """Old runs; and Group 3, whose boom of a quarter of the pod is thicker than any stock tube."""
-    for case in ("g1",):
-        sizing, _ = closed_design(case)
-        layout = layout_from_sizing(sizing)
-        text = sizing.model_dump_json()
-        assert not any(name in text for name in ("tail_boom_od_m", "tail_boom_id_m", "tail_arm_chords", "tail_arm_note"))
-        assert layout.tail_boom.bore_m is None
-        assert layout.tail_boom.diameter_m == TAIL_BOOM_DIAMETER_FRACTION * layout.pod.equivalent_diameter_m
-        assert tail_boom_tube(layout.tail_boom, S) == boom_tube(layout.tail_boom.diameter_m, S)
-
-
 @pytest.mark.parametrize("lone", [{"tail_boom_od_m": 0.02}, {"tail_boom_id_m": 0.018},
                                   {"tail_boom_od_m": 0.018, "tail_boom_id_m": 0.02}])
 def test_half_a_tube_in_a_record_is_refused(lone: dict[str, float]) -> None:
+    # Task 17b: closed g1's record names its tube since its regeneration, so the half is added to it without one
     sizing, _ = closed_design("g1")
+    bare = sizing.model_dump(exclude={*type(sizing).model_computed_fields, "tail_boom_od_m", "tail_boom_id_m"})
     with pytest.raises(ValueError, match="tail boom"):
-        SizingOutput.model_validate({**sizing.model_dump(exclude=set(type(sizing).model_computed_fields)), **lone})
+        SizingOutput.model_validate({**bare, **lone})
 
 
 # ----------------------------------------------------------------------------------------------- the choice ---
@@ -279,7 +267,10 @@ def test_a_tube_too_fat_for_the_tail_cone_is_skipped() -> None:
 def test_a_tube_too_weak_by_the_plain_rule_is_not_built() -> None:
     """The tail's bending and twist along the free boom (R26) are worked out before a kit is."""
     built, seen = flat_kit("g1"), []
-    heavy = built.sizing.model_copy(update={"v_stall_ms": 9.0 * built.sizing.v_stall_ms})
+    # Task 17b: the tail's gust load (at the cruise speed) governs g1's boom now, so the stall speed alone moves no
+    # tube; both speeds x6 leave four of the nine tubes too weak (probed; was the stall speed x9)
+    heavy = built.sizing.model_copy(update={"v_stall_ms": 6.0 * built.sizing.v_stall_ms,
+                                            "v_cruise_ms": 6.0 * built.sizing.v_cruise_ms})
     weak = [t for t in boom_tubes(S) if tail_boom_ratio(t, heavy, built.layout, S) > 1.0]
 
     def build(layout: AircraftLayout) -> Kit:

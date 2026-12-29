@@ -3,12 +3,17 @@ plywood doublers beside the two formers that hold the side plates, and the check
 
 import dataclasses
 import math
-from typing import Final
+from functools import lru_cache
+from typing import Any, Final
+from unittest import mock
 
 import build123d as bd
 import pytest
 
+from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.as_built.ledger import sizing_key
+from src.tools.fabrication import epp_kit, flat_wing_box, wing_joint_loads
+from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.flat_box_checks import flat_checks
 from src.tools.fabrication.flat_wing_box import choose_box, with_box_report
 from src.tools.fabrication.kit import Kit, KitPart, part_solid
@@ -16,11 +21,17 @@ from src.tools.fabrication.kit_mass import kit_mass_entries
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.tubes import plate_loads
 from src.tools.fabrication.wing_joint_loads import joint_cases
-from tests.pod_fixtures import FLAT_CASES, FlatKit, S, common_m3, flat_kit, solids
+from tests.pod_fixtures import (FLAT_CASES, FlatKit, S, closed_design, common_m3, flat_design, flat_kit, flat_layout,
+                                solids)
 
+# Task 17b: no reference's cover needs the longer sheet any more (the gust cap lowered g1_hand's joint loads; its worst
+# spot is at 0.83 with the strip alone). The longer sheet's rule is tested on g1_hand with its joint loads made
+# HEAVIER times as large, where the strip alone gives 1.17 (`_built`).
+HEAVIER: Final[float] = 1.4
+HEAVY: Final[str] = "g1_hand, its joint loads x1.4"
 CASES: Final[list[str]] = list(FLAT_CASES)
 LABELS: Final[set[str]] = {f"CD-{side}{n}" for side in "RL" for n in (1, 2, 3)}
-LONGER: Final[set[str]] = {"CD-R4", "CD-L4"}  # on g1_hand only
+LONGER: Final[set[str]] = {"CD-R4", "CD-L4"}  # where the cover needs it: on HEAVY only
 SPLIT: Final[str] = "its load split evenly fore and aft"  # said on the check itself: it is an assumption
 FORE: Final[str] = f"cover beside the fore former, {SPLIT}"
 SPOT: Final[str] = f"cover beside the fore former at its worst spot, {SPLIT}"
@@ -28,12 +39,47 @@ PIN: Final[str] = f"cover beside the pin former, {SPLIT}"
 STEP_M: Final[float] = 1e-4
 
 
+def _heavier_cases(*args: Any, **kwargs: Any) -> tuple[Any, ...]:
+    """The wing joint's load cases, every load HEAVIER times as large."""
+    return tuple(dataclasses.replace(case, lift_n=HEAVIER * case.lift_n, torque_nm=HEAVIER * case.torque_nm,
+                                     roll_nm=HEAVIER * case.roll_nm, fore_aft_n=HEAVIER * case.fore_aft_n,
+                                     side_n=HEAVIER * case.side_n, yaw_nm=HEAVIER * case.yaw_nm)
+                 for case in wing_joint_loads.joint_cases(*args, **kwargs))
+
+
+@lru_cache(maxsize=None)
+def _heavy_kit() -> FlatKit:
+    """g1_hand's flat kit as `pod_fixtures.flat_kit` builds it, its wing box chosen for HEAVIER loads."""
+    flat = FLAT_CASES["g1_hand"]
+    closed, bom = closed_design("g1_hand")
+    sizing = flat_design(closed, bom, flat.pod, flat.balanced)
+    layout = flat_layout(sizing, bom, flat.balanced)
+    with mock.patch.object(flat_wing_box, "joint_cases", _heavier_cases), \
+            mock.patch.object(epp_kit, "epp_foam", lambda *_: ((), ())):
+        kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), (), S)
+    return FlatKit(sizing, layout, (), kit)
+
+
+def _built(case: str) -> FlatKit:
+    return _heavy_kit() if case == HEAVY else flat_kit(case)
+
+
+def _pod_case(case: str) -> str:
+    return "g1_hand" if case == HEAVY else case
+
+
 def _parts(built: FlatKit) -> dict[str, KitPart]:
     return {part.label: part for part in built.kit.parts}
 
 
+def _foremost_sheet(built: FlatKit) -> KitPart:
+    """The fore former's front sheet (its extra sheets are glued on its front face: `flat_wing_box._sheets_note`)."""
+    parts, label = _parts(built), built.kit.tabs.fore_former
+    return next(parts[name] for name in (f"{label}3", f"{label}2", label) if name in parts)
+
+
 def _checks(built: FlatKit) -> dict[str, TabCheck]:
-    cases = joint_cases(built.sizing, built.layout, built.kit.spar, S)
+    cases = (_heavier_cases if built is _heavy_kit() else joint_cases)(built.sizing, built.layout, built.kit.spar, S)
     return {check.name: check for check in flat_checks(built.kit.tabs, cases, S)}
 
 
@@ -49,13 +95,13 @@ def _wood_on_m(outline: bd.Face, start: tuple[float, float], end: tuple[float, f
     return [edge.length for piece in pieces for edge in piece.edges()]
 
 
-@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("case", [*CASES, HEAVY])
 def test_every_side_has_its_three_doublers_against_the_formers(case: str) -> None:
     """Each lies on the cover's inner face with all of itself and stands against its former; the sheet reaches from the
     fore former to the next one, and past the crutch in one piece."""
-    built, half = flat_kit(case), FLAT_CASES[case].pod.width_m / 2 - 0.0015
+    built, half = _built(case), FLAT_CASES[_pod_case(case)].pod.width_m / 2 - 0.0015
     shapes = solids(built, ("CD-", "F-", "C-1"))
-    longer = case == "g1_hand"
+    longer = case == HEAVY
     assert {label for label in shapes if label.startswith("CD-")} == LABELS | (LONGER if longer else set())
     formers = [shape for label, shape in shapes.items() if label.startswith("F-")]
     for label in LABELS:
@@ -86,10 +132,13 @@ def test_the_cover_and_the_glue_carry_the_lift(case: str) -> None:
 
 
 # The fore and the pin tab's loads and the flat height of the side, off the drawn parts; the sheet's length from former
-# to former and its hole for the sleeve.
+# to former and its hole for the sleeve. Task 17b re-pins: g1 (closed design regenerated, 2026-12-29: 16 mm socket)
+# fore 154.2 -> 124.4, pin 35.7 -> 41.1, long 32.6 -> 34.6, hole 14.7 -> 16.8; g1_hand (gust cap: lower joint loads, a
+# 22 mm socket, two sheets in the fore former and no longer sheet) fore 393.4 -> 262.6, pin 69.5 -> 44.6, sheets 3 -> 2,
+# long 43.2 -> 41.3, hole 24.7 -> 22.8.
 HAND: Final[dict[str, dict[str, float]]] = {
-    "g1": {"fore": 154.2, "pin": 35.7, "height": 100.2, "flat": 38.7, "sheets": 1, "long": 32.6, "hole": 14.7},
-    "g1_hand": {"fore": 393.4, "pin": 69.5, "height": 112.7, "flat": 43.4, "sheets": 3, "long": 43.2, "hole": 24.7}}
+    "g1": {"fore": 124.4, "pin": 41.1, "height": 100.2, "flat": 38.7, "sheets": 1, "long": 34.6, "hole": 16.8},
+    "g1_hand": {"fore": 262.6, "pin": 44.6, "height": 112.7, "flat": 43.4, "sheets": 2, "long": 41.3, "hole": 22.8}}
 
 
 @pytest.mark.parametrize("case", list(HAND))
@@ -98,7 +147,7 @@ def test_the_ratios_by_hand(case: str) -> None:
     up = h["flat"] - 1.5
     assert ratios[FORE] == pytest.approx(
         1.17 * h["fore"] / 2 / (h["height"] * 1.5) * 1.5 / 2.1, rel=0.01)
-    is_longer = case == "g1_hand"
+    is_longer = bool(LONGER & set(_parts(flat_kit(case))))
     ahead = 30 * 2 * h["flat"] if is_longer else 6 * up  # on the cover: the longer sheet, or the strip
     lap = 3 * h["sheets"] * up + ahead + h["long"] * 2 * h["flat"] - math.pi / 4 * h["hole"] ** 2
     spot = (1.16 if is_longer else 1.5) * h["fore"] / 2 / (h["height"] * 1.5) * 1.5 / 2.1
@@ -112,17 +161,17 @@ def test_the_ratios_by_hand(case: str) -> None:
 
 
 def test_the_longer_sheet_takes_the_worst_spot_under_the_limit() -> None:
-    """On g1_hand: 30 mm ahead of the fore former, as high as the flat side, past the crutch, the strip on it. Without
+    """On HEAVY: 30 mm ahead of the fore former, as high as the flat side, past the crutch, the strip on it. Without
     it the check fails, and it comes only where it is needed and fits."""
-    built = flat_kit("g1_hand")
+    built = _heavy_kit()
     parts, checks = _parts(built), _checks(built)
-    fore = part_solid(parts["F-03U3"], S).bounding_box()
+    fore = part_solid(_foremost_sheet(built), S).bounding_box()
     sheet, strip = (part_solid(parts[label], S).bounding_box() for label in ("CD-R4", "CD-R1"))
     assert (sheet.min.X, sheet.max.X) == pytest.approx((fore.min.X - 0.030, fore.min.X), abs=1e-9)
     assert sheet.min.Z == pytest.approx(-sheet.max.Z) and strip.max.Y == pytest.approx(sheet.min.Y, abs=1e-9)
     assert checks[SPOT].ratio < 1.0
     assert 1.5 / 1.16 * checks[SPOT].ratio > 1.0  # with the strip alone
-    for case in ("g1", "g1_epp_hand"):
+    for case in CASES:
         assert not LONGER & set(_parts(flat_kit(case)))
         assert _checks(flat_kit(case))[SPOT].ratio < 1.0
     for name in ("ST-1", "ST-4", "ST-5", "ST-8"):
@@ -132,10 +181,11 @@ def test_the_longer_sheet_takes_the_worst_spot_under_the_limit() -> None:
 
 @pytest.mark.parametrize("gone", ["CD-R1", "CD-L2", "CD-R3", "CD-L4"])
 def test_a_missing_doubler_is_noticed(gone: str) -> None:
-    """The checks measure the kit's own parts."""
-    built = flat_kit("g1_hand")
+    """The checks measure the kit's own parts (on HEAVY, which has the longer sheet)."""
+    built = _heavy_kit()
     loads = plate_loads(built.sizing, S)
-    chosen = choose_box(built.sizing, built.layout, built.kit.spar, (), S, loads)
+    with mock.patch.object(flat_wing_box, "joint_cases", _heavier_cases):
+        chosen = choose_box(built.sizing, built.layout, built.kit.spar, (), S, loads)
     parts = tuple(p for p in built.kit.parts if p.label != gone)
     assert len(parts) == len(built.kit.parts) - 1
     bare: Kit = dataclasses.replace(built.kit, parts=parts, notes=(), side_plates=None, tabs=None)
@@ -167,11 +217,11 @@ def test_the_crutch_keeps_its_rails_beside_the_notches(case: str) -> None:
     assert seen == 1
 
 
-@pytest.mark.parametrize("case", CASES)
+@pytest.mark.parametrize("case", [*CASES, HEAVY])
 def test_the_lower_side_stringers_stop_at_the_sheet(case: str) -> None:
-    built = flat_kit(case)
+    built = _built(case)
     sheet = part_solid(_parts(built)["CD-R2"], S).bounding_box()
-    front = part_solid(_parts(built)["CD-R4"], S).bounding_box().min.X if case == "g1_hand" else sheet.min.X
+    front = part_solid(_parts(built)["CD-R4"], S).bounding_box().min.X if case == HEAVY else sheet.min.X
     for name in ("ST-5", "ST-8"):
         strips = [s for s in built.kit.linear if s.label.startswith(name)]
         ahead = max(s.end_m[0] for s in strips if s.start_m[0] < front)
@@ -193,7 +243,7 @@ def test_the_build_sheet_says_how_the_cover_goes_on() -> None:
     for words in ("CD-R1 to CD-R3 and CD-L1 to CD-L3", "Lay the cover's grain along the pod", "at least 160 kg/m3",
                   "glue CD-R1, CD-R2 and CD-R3 against the formers from outside"):
         assert words in said, words
-    said = " ".join(flat_kit("g1_hand").kit.notes)
+    said = " ".join(_heavy_kit().kit.notes)
     assert "CD-R1 to CD-R4 and CD-L1 to CD-L4" in said and "glue CD-R1 on CD-R4 and CD-L1 on CD-L4" in said
 
 
@@ -273,7 +323,6 @@ def test_where_a_cheek_stands_in_the_cover_takes_the_bare_spread() -> None:
     the bare factor, COVER_SPREAD_BARE, for both rows."""
     from src.tools.fabrication import cover_joint
     from src.tools.fabrication.rib_outline import rect_face
-    from src.tools.fabrication.side_plate_tabs import TabCheck
     from src.tools.sizing.pod_shape import PodShape
     pod = PodShape.flat(0.104, 0.112, 0.741, 0.060)
     former = [rect_face(-0.0505, 0.0, 0.0505, 0.0545)]
@@ -294,7 +343,6 @@ def test_a_cheek_standing_in_carries_the_nose_and_the_fore_former_on_one_glue_li
     """The cheek's glue to the cover takes the nose's load (`nose_checks`) and the fore former's (`cover_joint`): both
     in flight at the limit load factor, so they are added in one row."""
     from src.tools.fabrication.flat_wing_box import CHEEK_COVER_ROW, cheek_cover_row
-    from src.tools.fabrication.side_plate_tabs import TabCheck
     nose = [TabCheck("glue of the cheeks to the pod's cover", 0.194, "the limit load factor", 50.0)]
     box = [TabCheck("fore former's glue to the cover", 0.169, "pull-up", 300.0)]
     row = cheek_cover_row(True, nose, box)

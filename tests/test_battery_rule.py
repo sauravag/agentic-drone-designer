@@ -162,13 +162,14 @@ def test_a_hybrid_is_offered_every_count() -> None:
     assert offered_for(params, None, 9.0, is_hybrid=False) == (6, 12)
 
 
-def test_the_flat_four_hour_hybrid_g1_is_offered_every_count(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_four_hour_hybrid_g1_is_offered_every_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Task 17a: its genset now puts it on a round pod (it was flat); the rule under test does not depend on the pod
     hybrid = CASES["g1"].model_copy(update={"endurance_hours": 4.0, "propulsion_type": "series_hybrid"})
     seen: list[MatchContext] = []
     real = mission_solver._match_context
     monkeypatch.setattr(mission_solver, "_match_context", lambda ev: seen.append(real(ev)) or seen[-1])
     sizing = mission_solver.size_aircraft(hybrid)
-    assert not sizing.pod is None and seen and all(context.offered_series is None for context in seen)
+    assert sizing.propulsion_type == "series_hybrid" and seen and all(c.offered_series is None for c in seen)
 
 
 def test_a_class_change_drops_the_pin(monkeypatch: pytest.MonkeyPatch, db: Path) -> None:

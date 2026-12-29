@@ -138,20 +138,20 @@
     152532.345
    ],
    [
-    1494.71737,
-    298943.473
+    1492.01946,
+    298403.891
    ],
    [
-    493.313447,
-    224233.385
+    492.993084,
+    224087.765
    ],
    [
-    437.255097,
-    4722355.05
+    436.981852,
+    4719404.0
    ],
    [
-    493.313447,
-    224233.385
+    492.993084,
+    224087.765
    ],
    [
     2542.20574,
@@ -159,7 +159,7 @@
    ]
   ]
  },
- "battery_energy_j": 7218537.47,
+ "battery_energy_j": 7213810.14,
  "battery_mass_kg": 9.117,
  "battery_pack_name": "Molicel INR-21700-P50B 12S10P",
  "battery_parallel": 10,
@@ -172,8 +172,8 @@
  "cl_cruise": 0.612633993,
  "cl_loiter": 0.776637741,
  "cl_max": 1.10365892,
- "cruise_motor_power_w": 1455.61737,
- "cruise_power_w": 493.313447,
+ "cruise_motor_power_w": 1452.91946,
+ "cruise_power_w": 492.993084,
  "dod_group": 2,
  "empty_mass_breakdown": {
   "avionics": 0.3085,
@@ -223,35 +223,35 @@
   },
   {
    "duration_s": 200.0,
-   "energy_j": 298943.473,
+   "energy_j": 298403.891,
    "fuel_burned_kg": 0.0,
    "name": "Climb",
-   "propulsive_power_w": 1455.61737,
-   "total_power_w": 1494.71737
+   "propulsive_power_w": 1452.91946,
+   "total_power_w": 1492.01946
   },
   {
    "duration_s": 454.545455,
-   "energy_j": 224233.385,
+   "energy_j": 224087.765,
    "fuel_burned_kg": 0.0,
    "name": "Ingress",
-   "propulsive_power_w": 454.213447,
-   "total_power_w": 493.313447
+   "propulsive_power_w": 453.893084,
+   "total_power_w": 492.993084
   },
   {
    "duration_s": 10800.0,
-   "energy_j": 4722355.05,
+   "energy_j": 4719404.0,
    "fuel_burned_kg": 0.0,
    "name": "Loiter",
-   "propulsive_power_w": 398.155097,
-   "total_power_w": 437.255097
+   "propulsive_power_w": 397.881852,
+   "total_power_w": 436.981852
   },
   {
    "duration_s": 454.545455,
-   "energy_j": 224233.385,
+   "energy_j": 224087.765,
    "fuel_burned_kg": 0.0,
    "name": "Egress",
-   "propulsive_power_w": 454.213447,
-   "total_power_w": 493.313447
+   "propulsive_power_w": 453.893084,
+   "total_power_w": 492.993084
   },
   {
    "duration_s": 60.0,
@@ -267,18 +267,18 @@
   "cell_name": "Molicel INR-21700-P50B",
   "cruise_esc": "ESC 60A 12S",
   "cruise_esc_kg": 0.0856,
-  "cruise_motor": "Outrunner 5025-203KV",
+  "cruise_motor": "Outrunner 5025-202KV",
   "cruise_motor_kg": 0.55,
   "cruise_propeller": "Carbon cruise prop 18x12.6in",
   "cruise_propeller_diameter_m": 0.4572,
   "cruise_propeller_kg": 0.09,
   "efficiencies": {
-   "Climb": 0.56373068,
-   "Egress": 0.670862543,
+   "Climb": 0.564777466,
+   "Egress": 0.671336046,
    "Hover": 0.682151185,
    "Hover_Peak": 0.687577455,
-   "Ingress": 0.670862543,
-   "Loiter": 0.65775177
+   "Ingress": 0.671336046,
+   "Loiter": 0.65820348
   },
   "lift_esc": "ESC 30A 12S",
   "lift_esc_kg": 0.0478,
@@ -288,74 +288,74 @@
   "lift_rotor_diameter_m": 0.7112,
   "lift_rotor_kg": 0.15,
   "notes": [
-   "objective: hardware + rounded pack 9.117 kg for 1604.1 Wh of mission energy",
-   "pack estimate Molicel INR-21700-P50B 12S10P: 2160 Wh, 9.117 kg, for 2005.1 Wh delivered with the reserve",
+   "objective: hardware + rounded pack 9.117 kg for 1603.1 Wh of mission energy",
+   "pack estimate Molicel INR-21700-P50B 12S10P: 2160 Wh, 9.117 kg, for 2003.8 Wh delivered with the reserve",
    "estimates: generic blade shape (real propellers of the same D x P differ by several %), motor Rm / I0 / max current, ESC efficiency and cell data"
   ],
   "operating_points": [
    {
-    "current_a": 41.8110805,
+    "current_a": 41.6133518,
     "duration_s": 200.0,
-    "electrical_power_w": 1455.61737,
+    "electrical_power_w": 1452.91946,
     "flight_point": "Climb",
-    "motor_efficiency": 0.835813369,
+    "motor_efficiency": 0.837365382,
     "prop_efficiency": 0.709967965,
     "propulsor": "cruise",
     "rpm": 5765.10909,
     "sagged": false,
-    "throttle": 0.765589019,
+    "throttle": 0.767801047,
     "tip_mach": 0.406709324
    },
    {
-    "current_a": 41.8110805,
+    "current_a": 41.6133518,
     "duration_s": 200.0,
-    "electrical_power_w": 1455.61737,
+    "electrical_power_w": 1452.91946,
     "flight_point": "Climb",
-    "motor_efficiency": 0.835813369,
+    "motor_efficiency": 0.837365382,
     "prop_efficiency": 0.709967965,
     "propulsor": "cruise",
     "rpm": 5765.10909,
     "sagged": true,
-    "throttle": 0.918706823,
+    "throttle": 0.921361256,
     "tip_mach": 0.406709324
    },
    {
-    "current_a": 17.8008671,
+    "current_a": 17.7214153,
     "duration_s": 454.545455,
-    "electrical_power_w": 454.213447,
+    "electrical_power_w": 453.893084,
     "flight_point": "Ingress",
-    "motor_efficiency": 0.860492893,
+    "motor_efficiency": 0.861100239,
     "prop_efficiency": 0.820658838,
     "propulsor": "cruise",
     "rpm": 4516.88405,
     "sagged": false,
-    "throttle": 0.561123798,
+    "throttle": 0.563241985,
     "tip_mach": 0.319557091
    },
    {
-    "current_a": 16.7540129,
+    "current_a": 16.679718,
     "duration_s": 10800.0,
-    "electrical_power_w": 398.155097,
+    "electrical_power_w": 397.881852,
     "flight_point": "Loiter",
-    "motor_efficiency": 0.856095782,
+    "motor_efficiency": 0.856683705,
     "prop_efficiency": 0.808753295,
     "propulsor": "cruise",
     "rpm": 4202.84258,
     "sagged": false,
-    "throttle": 0.522604679,
+    "throttle": 0.524572218,
     "tip_mach": 0.297339523
    },
    {
-    "current_a": 17.8008671,
+    "current_a": 17.7214153,
     "duration_s": 454.545455,
-    "electrical_power_w": 454.213447,
+    "electrical_power_w": 453.893084,
     "flight_point": "Egress",
-    "motor_efficiency": 0.860492893,
+    "motor_efficiency": 0.861100239,
     "prop_efficiency": 0.820658838,
     "propulsor": "cruise",
     "rpm": 4516.88405,
     "sagged": false,
-    "throttle": 0.561123798,
+    "throttle": 0.563241985,
     "tip_mach": 0.319557091
    },
    {

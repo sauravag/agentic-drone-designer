@@ -65,6 +65,22 @@ def crossing_m(tube: TubePart, boom: TubePart) -> tuple[float, float]:
     return along, math.hypot(y + along * ay, z + along * az)
 
 
+def out_m(point: Sequence[float], spar: TubePart) -> float:
+    """How far out along the spar's panel `point` lies: its y and z along the spar's own (the way a panel runs)."""
+    _, ay, az = spar.axis
+    return (point[1] * ay + point[2] * az) / math.hypot(ay, az)
+
+
+def spar_end_out_m(spar: TubePart) -> float:
+    """How far out the spar ends (`out_m`)."""
+    return out_m(tuple(p + spar.length_m * a for p, a in zip(spar.start_m, spar.axis)), spar)
+
+
+def panel_ribs(kit: Kit, name: str) -> list[KitPart]:
+    """The panel's whole ribs (`<name>-NN`, not their pieces behind the hinge nor its root plate)."""
+    return [p for p in kit.parts if p.label.startswith(f"{name}-") and p.label[-2:].isdigit()]
+
+
 def goes_through(tube: TubePart, boom: TubePart) -> bool:
     along, miss = crossing_m(tube, boom)
     reach = 0.5 * boom.tube.od_m / math.hypot(tube.axis[1], tube.axis[2])
