@@ -6,7 +6,7 @@ inverse `drive_point` (`Propulsor.point_for_thrust`) re-solves the rpm from that
 throttle the forward point sits exactly on the bus voltage (or, current-limited, on the motor's maximum current), so
 the inverse's own solve noise put it a hair past that limit and refused it: a thrust the drive reported had no
 operating point. Every thrust the forward returns must have an operating point, at the forward's throttle (within
-POINT_LIMIT_RTOL) unless the motor's current limit holds it, where it draws that current.
+AGREEMENT_RTOL) unless the motor's current limit holds it, where it draws that current.
 """
 
 from typing import Final
@@ -18,7 +18,7 @@ from src.tools.fpv.calibration import calibrated_drive, stored_calibration
 from src.tools.fpv.drive import SEA_LEVEL_SITE, OutsideTableError, drive_point, drive_thrust_n
 
 THROTTLES: Final[tuple[float, ...]] = tuple(round(0.05 * k, 2) for k in range(1, 21))  # 0.05 ... 1.00
-AGREEMENT_RTOL: Final[float] = 1e-6  # `propulsor.POINT_LIMIT_RTOL`: ten times the inverse's thrust residual
+AGREEMENT_RTOL: Final[float] = 1e-6  # ten times the inverse's thrust residual (`propulsor.ROOT_THRUST_RTOL`)
 REFUSED: Final[tuple[str, ...]] = ("below table floor", "above table ceiling", "air off table")
 
 
