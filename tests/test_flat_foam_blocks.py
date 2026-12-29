@@ -45,14 +45,20 @@ RANDOM_CASES: Final[int] = 300
 CLASH_M3: Final[float] = 1e-10
 CASE: Final[str] = "g1_epp_hand"
 # (wing station, tail arm in wing chords; None: the design's own 2.07): front, middle, and further back with its battery
-# and avionics in, with a shorter arm for the ground. 0.41, where it should balance, went in Task 13e fix round 2: the
-# wing bolt's hatch clearance (`bolt_hatch`) puts the wing box off the full section there, and hand launch on a flat
-# balsa pod is no product path (the belly and foam-block mechanics are product on the foam-pod branch).
-PLACES: Final[tuple[tuple[float, Optional[float]], ...]] = ((0.17, None), (0.30, None), (0.38, 1.9))
+# and avionics in, with a shorter arm for the ground. Rewritten (battery model): the front station 0.17 -> 0.19, the
+# first in steps of 0.01 where the wing box stands on the full section of the pod the search finds for the record on
+# the sourced battery model (6aedc512; at 0.17 and 0.18 its box would start on the nose taper).
+# 0.41, where it should balance, went in Task 13e fix round 2: the wing bolt's hatch clearance (`bolt_hatch`) puts
+# the wing box off the full section there, and hand launch on a flat balsa pod is no product path (the belly and
+# foam-block mechanics are product on the foam-pod branch).
+PLACES: Final[tuple[tuple[float, Optional[float]], ...]] = ((0.19, None), (0.30, None), (0.38, 1.9))
 LOADED: Final[float] = 0.38
 LOADED_ARM: Final[float] = 1.9
 PLAN_POD: Final[PodShape] = PodShape.flat(0.1107, 0.1021, 0.643)
 ALLOW_PA: Final[float] = 3e5
+# The runners' length on the pinned record (`flat_landing.runner_length_m`): re-pinned (battery model) 60 -> 45 mm, the
+# record on the sourced battery model is 3.067 kg, not 3.796 kg (6aedc512), so a shorter runner stops its landing
+RUNNER_M: Final[float] = 0.045
 
 
 # --------------------------------------------------------------------------------------------- the impact rules ---
@@ -132,24 +138,17 @@ def test_a_round_pods_nose_block_is_unchanged() -> None:
 
 
 def test_the_profiles_breaks_have_one_owner(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Move the breaks in `PodShape`, and the round pad's line, the belly's skin and the pod's solids turn there."""
+    """Move the breaks in `PodShape`, and the belly's skin and the pod's solids turn there. (Task 16: the round belly
+    pad's line, which turned there too, went with the round kit.)"""
     pod = PLAN_POD
     assert pod.breaks == tuple((f * 0.643, s) for f, s in ((0.15, 0.90), (0.25, 1.00), (0.80, 1.00), (0.95, 0.50)))
     assert pod.stations(0.1, 0.45) == (0.1, 0.25 * 0.643, 0.45)
     moved = ((0.10, 0.90), (0.20, 1.00), (0.40, 1.00), (0.60, 0.50))
     monkeypatch.setattr(PodShape, "breaks", property(lambda _: moved))
     assert [x for x, _ in foam_impact.pod_bottom(pod)] == [0.10, 0.20, 0.40, 0.60]
-    built = _layout_of(PodShape.round_pod(0.178, 0.643))
-    assert [x for x, _ in foam_checks.pad_line(built, (0.05, 0.50), 0.02)] == [0.05, 0.10, 0.20, 0.40, 0.50]
     for shape in (pod, PodShape.round_pod(0.1, 0.643)):
         turns = {round(v.X, 6) for v in pod_solid(shape).vertices()}
         assert {0.10, 0.20, 0.40, 0.60} <= turns
-
-
-def _layout_of(pod: PodShape) -> AircraftLayout:
-    design, bom = contents_design(CASE)
-    layout = flat_layout(flat_design(design, bom, PLAN_POD, 0.30), bom, 0.30)
-    return dataclasses.replace(layout, pod=pod)
 
 
 # --------------------------------------------------------------------------------------------------- the real kit ---
@@ -198,7 +197,9 @@ def _box(shape: bd.Shape) -> bd.BoundBox:
 def test_the_search_finds_the_same_pod_and_hands_the_reasons_on() -> None:
     """Neither the runners nor their backing changes the pod. What no pod cures comes with it, as for a motor."""
     pod, refusal = _found().pod, _found().refusal
-    assert [round(v * 1e3, 1) for v in (pod.width_m, pod.height_m, pod.length_m)] == [110.7, 102.1, 642.9]
+    # re-pinned (battery model): 110.7 -> 110.1 mm wide, the record on the sourced battery model (3.796 -> 3.067 kg,
+    # 6aedc512; tests/data/flat_kit_inputs) carries a smaller pack
+    assert [round(v * 1e3, 1) for v in (pod.width_m, pod.height_m, pod.length_m)] == [110.1, 102.1, 642.9]
     assert refusal is not None and "nothing has checked that its tail boom" in refusal
     assert "what is behind the foam" not in refusal  # the backing passes
 
@@ -219,7 +220,8 @@ def test_the_flat_epp_kit_builds_its_blocks(station: float, arm: Optional[float]
 
 @pytest.mark.parametrize(("station", "arm"), PLACES)
 def test_the_runners_stand_at_the_lowest_place_and_the_strip_ahead_of_them(station: float, arm: Optional[float]) -> None:
-    """Two blocks of 60 x 15 x 40 mm at the back end of the full section, on the outermost flat; from the camera to them
+    """Two blocks of 45 x 15 x 40 mm (RUNNER_M) at the back end of the full section, on the outermost flat; from the
+    camera to them
     a strip half the pod wide and 10 mm thick, which the runners' stroke of 20 mm never brings to the ground."""
     built = _foam_kit(station, arm)
     pod, (_, strip, right, left) = built.layout.pod, _blocks(built.kit)
@@ -227,11 +229,13 @@ def test_the_runners_stand_at_the_lowest_place_and_the_strip_ahead_of_them(stati
     flat = 0.5 * pod.width_m - pod.corner_radius_m
     for side, block in ((1, right), (-1, left)):
         box = _box(block.solid)
-        assert (box.min.X, box.max.X) == (pytest.approx(0.8 * pod.length_m - 0.060), pytest.approx(0.8 * pod.length_m))
+        assert (box.min.X, box.max.X) == (pytest.approx(0.8 * pod.length_m - RUNNER_M),
+                                          pytest.approx(0.8 * pod.length_m))
         assert sorted((side * box.min.Y, side * box.max.Y)) == pytest.approx([flat - 0.015, flat])
         assert (box.min.Z, box.max.Z) == (pytest.approx(-half - 0.040), pytest.approx(-half))
     box = _box(strip.solid)
-    assert (box.min.X, box.max.X) == (pytest.approx(camera.x_max, abs=1e-6), pytest.approx(0.8 * pod.length_m - 0.060))
+    assert (box.min.X, box.max.X) == (pytest.approx(camera.x_max, abs=1e-6),
+                                      pytest.approx(0.8 * pod.length_m - RUNNER_M))
     assert box.size.Y == pytest.approx(0.5 * pod.width_m, abs=1e-6)
     assert box.min.Z == pytest.approx(-half - 0.010, abs=1e-6)
     assert common_m3(strip.solid.moved(bd.Location((0.0, 0.0, 1e-4))), pod_solid(pod)) == pytest.approx(
@@ -253,19 +257,22 @@ def test_the_nose_block_ends_where_the_camera_starts(station: float, arm: Option
 
 
 def test_sizing_and_the_kit_book_the_same_blocks_on_a_flat_pod() -> None:
-    """40 mm of pad and 50 mm of nose block, booked and built. The sheet gives the grams apart, the plywood behind the
+    """40 mm of pad and 40 mm of nose block, booked and built (re-pinned, battery model: the nose was 50 mm on the
+    3.796 kg record; the pinned 3.067 kg one needs 40 mm). The sheet gives the grams apart, the plywood behind the
     foam included, which sizing does not book."""
     for place in PLACES:
         built = _foam_kit(*place)
         nose, strip, right, left = _blocks(built.kit)
         booked = epp_kit.booked_block_sizes(built.sizing)
-        assert (booked.pad_thickness_m, booked.nose_length_m) == pytest.approx((0.040, 0.050))
-        assert (_box(right.solid).size.Z, _box(nose.solid).size.X) == pytest.approx((0.040, 0.050), abs=1e-6)
+        assert (booked.pad_thickness_m, booked.nose_length_m) == pytest.approx((0.040, 0.040))
+        assert (_box(right.solid).size.Z, _box(nose.solid).size.X) == pytest.approx((0.040, 0.040), abs=1e-6)
         assert not any(note.startswith("EPP foam blocks sized with") for note in built.kit.notes)
         foam = sum(p.mass_kg for p in (nose, strip, right, left))
         wood = sum(part_item(p, S).mass_kg for p in built.kit.parts if p.label.startswith(("BK-", "BP-", "BC-")))
         sized = epp_kit.booked_blocks_kg(built.sizing)
-        assert abs(foam - sized) < 0.004 and 0.050 < wood < 0.085
+        # re-pinned (battery model): the boards behind the 45 mm runners weigh 49.9 g at the front station (the range
+        # was 50-85 g behind the 60 mm runners of the 3.796 kg record)
+        assert abs(foam - sized) < 0.004 and 0.049 < wood < 0.085
         note = next(n for n in built.kit.notes if n.startswith("Weight for the belly landing"))
         assert f"foam blocks {foam * 1e3:.0f} g, for which sizing booked {sized * 1e3:.0f} g" in note
         assert f"{wood * 1e3:.0f} g, which sizing does not book: {(foam + wood - sized) * 1e3:+.0f} g in all" in note
@@ -289,7 +296,7 @@ def test_the_blocks_mass_on_a_flat_pod_is_their_own_shapes() -> None:
     sizing = _foam_kit(0.30).sizing
     foam, pod, end = epp_kit.kit_epp_foam(sizing), _found().pod, 0.45
     sizes = epp_block_sizes(sizing.mtow_kg, pod, end, foam)
-    pad = 0.5 * pod.length_m * 0.5 * pod.width_m * 0.010 + 2 * 0.015 * 0.060 * sizes.pad_thickness_m
+    pad = 0.5 * pod.length_m * 0.5 * pod.width_m * 0.010 + 2 * 0.015 * RUNNER_M * sizes.pad_thickness_m
     nose = nose_frontal_area_m2(pod, 0.015, True) * sizes.nose_length_m
     assert epp_block_mass_kg(sizing.mtow_kg, pod, end, foam) == pytest.approx((pad + nose) * 60.0, rel=1e-12)
 
@@ -373,11 +380,11 @@ def test_a_flat_kit_no_pad_can_save_is_refused_in_words() -> None:
 
 def test_everything_behind_the_pod_counts_not_only_the_boom() -> None:
     """The motor's plates are wider than the boom and hang 4 mm lower at its end. At station 0.38 with an arm
-    of 2.4 chords the boom itself just clears a 40 mm pad, but the plate lands first, so the kit is refused (with the
-    design's own 2.07 it clears by 4 mm since the upright V-tail lets the boom end sooner). By hand: the plate's
-    lowest corner against the runners' back end, crushed by 20 mm, both turned 5 degrees nose-up."""
+    of 2.8 chords the plate lands first, so the kit is refused (rewritten, battery model: it was 2.4 chords on the
+    3.796 kg record's 60 mm runners; on the pinned record's 45 mm runners 2.4 and 2.6 chords build, 2.8 strikes). By
+    hand: the plate's lowest corner against the runners' back end, crushed by 20 mm, both turned 5 degrees nose-up."""
     with pytest.raises(foam_checks.BellyTailStrike, match="MP-B strikes before the belly pad") as no:
-        _foam_kit(0.38, 2.4)
+        _foam_kit(0.38, 2.8)
     assert no.value.grows is None
     for place in PLACES:
         built = _foam_kit(*place)
@@ -388,12 +395,6 @@ def test_everything_behind_the_pod_counts_not_only_the_boom() -> None:
         assert gap > 0.0
         note = next(n for n in built.kit.notes if n.startswith("EPP belly pad"))
         assert f"the MP-B clears by {gap * 1e3:.1f} mm" in note
-
-
-def test_a_round_kits_landing_is_left_as_it_was() -> None:
-    layout = _layout_of(PodShape.round_pod(0.178, 0.858))
-    kit = _foam_kit(0.30).kit
-    assert foam_checks.hanging_behind(layout, kit.parts, kit.tubes, (), S) == ()
 
 
 def test_the_search_does_not_grow_the_pod_for_a_long_tail() -> None:

@@ -41,25 +41,30 @@ FLOAT_NOISE_REL: Final[float] = 1e-9
 # Raptor EPP pusher does not size; it is sized at its 10.1 m/s gust rating (decision A), and the values below are that
 # design's (task17-logs/b-epp-performance-probe.log): the rated V_C gust loads the spar (root torque at the gust q) and
 # Task 7's gust-sized tail spars grow the tail (K-35 values before: MTOW 3.5632 kg, root torque 1.389 N·m).
-BASELINE_MTOW_KG: Final[float] = 3.611461174291412  # rated 10.1 m/s
+# Re-pinned 2026-12-29 (Task 17b), each move found by sizing this design at the commits between (Mac venv):
+# environment (this venv sizes 3.5335 kg already at the commit that pinned 3.6115 kg, 2ce5258f), battery model
+# (-> 3.4855 kg, the sourced cells and packs, 7eed09bb..ce70c11a), gust cap (cbee9ada: the spar's gust loads),
+# balance estimate (-> 3.4713 kg, 8363855b: the CG
+# placed ahead of AeroSandbox's neutral point). Was 3.6115 kg, root 18x16 to 728.7 mm, torque 2.625 N·m.
+BASELINE_MTOW_KG: Final[float] = 3.4712704352027783  # rated 10.1 m/s
 BASELINE_BREAKDOWN_KG: Final[dict[str, float]] = {  # rated 10.1 m/s
-    "wing": 0.7247212489405457, "tail": 0.3551018745119292, "foam_blocks": 0.08599043728971459,
-    "fuselage": 0.24140858458221554, "tail_boom": 0.05672149804566519,
+    "wing": 0.6695364860085373, "tail": 0.31887161569469674, "foam_blocks": 0.08411448398760331,
+    "fuselage": 0.23505462311871436, "tail_boom": 0.05396908009193825,
 }
 # (OD, ID, y_start, y_end) of each wing spar member, the socket (OD, ID), and the spar's root torque, mass,
 # tip deflection and reversal speed (rated 10.1 m/s)
 BASELINE_SEGMENTS: Final[tuple[tuple[float, float, float, float], ...]] = (
-    (0.018, 0.016, 0.05219868981935193, 0.728690652336907),
-    (0.016, 0.014, 0.728690652336907, 0.9251523105605568),
-    (0.014, 0.012, 0.9251523105605568, 1.1216139687842064),
-    (0.012, 0.010, 1.1216139687842064, 1.3180756270078562),
-    (0.010, 0.008, 1.3180756270078562, 1.4547074801942952),
+    (0.018, 0.016, 0.0515143355045066, 0.6379525867790568),
+    (0.016, 0.014, 0.6379525867790568, 0.8344142450027066),
+    (0.014, 0.012, 0.8344142450027066, 1.030875903226356),
+    (0.012, 0.010, 1.030875903226356, 1.2273375614500057),
+    (0.010, 0.008, 1.2273375614500057, 1.40933844741537),
 )
 BASELINE_SOCKET: Final[tuple[float, float]] = (0.020, 0.018)
-BASELINE_ROOT_TORQUE_NM: Final[float] = 2.6251020604300637  # rated 10.1 m/s: the gust's q and lift
-BASELINE_SPAR_MASS_KG: Final[float] = 0.2433171808603702  # rated 10.1 m/s
-BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03437178240415053  # rated 10.1 m/s
-BASELINE_REVERSAL_MS: Final[float] = 29.928393084961908  # rated 10.1 m/s
+BASELINE_ROOT_TORQUE_NM: Final[float] = 2.384258223863778  # rated 10.1 m/s: the gust's q and lift
+BASELINE_SPAR_MASS_KG: Final[float] = 0.23178398153480195  # rated 10.1 m/s
+BASELINE_TIP_DEFLECTION_M: Final[float] = 0.03058353267976986  # rated 10.1 m/s
+BASELINE_REVERSAL_MS: Final[float] = 30.907077026532715  # rated 10.1 m/s
 BASELINE_PAD_M: Final[float] = 0.0225  # K-26 sourced belly sink
 BASELINE_NOSE_M: Final[float] = 0.040  # K-26 sourced belly sink
 # Timing guard: EPP sizing within this multiple of the built-up equivalent, plus a constant for machine jitter

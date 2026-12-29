@@ -21,13 +21,18 @@ from src.tools.fabrication.kit import Kit, KitPart, part_solid  # noqa: E402
 from src.tools.fabrication.wing_joint_loads import joint_cases, wing_shares  # noqa: E402
 from src.tools.structures.foam_impact import flat_peak_ms2  # noqa: E402
 from tests.pod_fixtures import S, FlatKit, common_m3, contents_design, solids  # noqa: E402
-from tests.test_flat_foam_blocks import LOADED, LOADED_ARM, PLACES, _foam_kit, _found  # noqa: E402
+from tests.test_flat_foam_blocks import LOADED, LOADED_ARM, PLACES, RUNNER_M, _foam_kit, _found  # noqa: E402
 
 SEED: Final[int] = 101
 CLASH_M3: Final[float] = 1e-10
 G: Final[float] = 9.80665
-PEAK_G: Final[float] = 475e3 * 0.030 * 0.060 / 3.796228 / G  # the foam's upper stress on both runners
+# The foam's upper stress on both runners, over the aircraft's weight. Re-pinned (battery model): the pinned record is
+# the one on the sourced battery model (6aedc512), 3.0670 kg on 45 mm runners; it was 3.796 kg on 60 mm (22.97 g)
+MTOW_KG: Final[float] = 3.0670229560207067  # tests/data/flat_kit_inputs/g1_epp_hand_sizing.json
+PEAK_G: Final[float] = 475e3 * 0.030 * RUNNER_M / MTOW_KG / G
 BACKING: Final[tuple[str, ...]] = ("BK-", "BP-", "BC-")
+# The runners on the found pod, 0.8 of its 642.9 mm length back (re-pinned, battery model: 454.3-514.3 mm before)
+RUNNERS_M: Final[tuple[float, float]] = (0.8 * 0.6429 - RUNNER_M, 0.8 * 0.6429)
 
 
 def _own(kit: Kit, *prefixes: str) -> list[KitPart]:
@@ -71,16 +76,16 @@ def test_the_panel_is_over_all_of_the_runners(station: float, arm: Optional[floa
     formers = [p.location.position.X for p in built.kit.parts
                if p.label == "BM-2" or p.label.startswith("F-") and p.label.endswith("L")]  # the boom's mount is the last
     covered = sum(_box(p).size.X for p in panels if p.label.endswith("a"))
-    walls = sum(0.003 for x in formers if x1 - 0.060 < x < x1)
+    walls = sum(0.003 for x in formers if x1 - RUNNER_M < x < x1)
     assert max(formers) == pytest.approx(x1 - 0.003)
-    assert covered == pytest.approx(0.060 - walls, abs=1e-6)
+    assert covered == pytest.approx(RUNNER_M - walls, abs=1e-6)
     for panel in panels:
         assert _box(panel).max.Y == pytest.approx(-_box(panel).min.Y) and _box(panel).max.Y > 0.0425 + 0.0015
     for name, side in (("R", 1.0), ("L", -1.0)):
         board = _box(next(p for p in built.kit.parts if p.label == f"BK-{name}"))
         assert max(side * board.min.Y, side * board.max.Y) == pytest.approx(inside, abs=1e-6)
         assert (board.max.Z, board.min.Z) == (pytest.approx(-0.0015), pytest.approx(max(_box(p).max.Z for p in panels)))
-        assert board.max.X == pytest.approx(x1) and board.min.X < x1 - 0.060 - 0.030
+        assert board.max.X == pytest.approx(x1) and board.min.X < x1 - RUNNER_M - 0.030
 
 
 def test_the_formers_give_way_to_the_boards_and_keep_their_tabs() -> None:
@@ -88,7 +93,8 @@ def test_the_formers_give_way_to_the_boards_and_keep_their_tabs() -> None:
     board = _box(next(p for p in built.kit.parts if p.label == "BK-R"))
     passed = [p for p in built.kit.parts if p.label.startswith("F-") and "L" in p.label
               and board.min.X <= p.location.position.X < board.max.X]
-    assert len(passed) >= 2
+    # rewritten (battery model): the 45 mm runners' boards pass one former (F-05L); the 60 mm ones passed two
+    assert len(passed) >= 1
     for former in passed:
         assert len(former.outline.faces()) == 1
         for side in (1.0, -1.0):
@@ -104,7 +110,8 @@ def test_the_stringers_end_at_the_backing() -> None:
     own = [part_solid(p, S) for p in _own(built.kit)]
     strips = solids(built, ("ST-",))
     assert strips and all(common_m3(strip, solid) <= CLASH_M3 for strip in strips.values() for solid in own)
-    assert any(b.bounding_box().max.X < 0.4544 and b.bounding_box().max.Z < -0.04 for b in strips.values())
+    # re-pinned (battery model): the runners start at x = 469.3 mm, was 454.3 mm (RUNNER_M)
+    assert any(b.bounding_box().max.X < 0.4694 and b.bounding_box().max.Z < -0.04 for b in strips.values())
 
 
 # ----------------------------------------------------------------------------------------------------- the checks ---
@@ -145,7 +152,7 @@ def _rigid(built: FlatKit) -> tuple[list[tuple[float, float]], float, float]:
 
 def _runners(built: FlatKit) -> tuple[float, float]:
     end = 0.8 * built.layout.pod.length_m
-    return end - 0.060, end
+    return end - RUNNER_M, end
 
 
 @pytest.mark.parametrize(("station", "arm"), PLACES)
@@ -163,13 +170,15 @@ def test_the_loads_are_in_balance(station: float, arm: Optional[float]) -> None:
 
 
 def test_the_pods_section_and_its_glue_by_hand() -> None:
-    """The pod closed, without boards: a tube of 1.5 mm balsa round 110.7 x 102.1 mm. And the boards' glue: half the push
-    on a patch as long as the board and as high as the side is flat under the crutch, off its middle."""
+    """The pod closed, without boards: a tube of 1.5 mm balsa round 110.1 x 102.1 mm (re-pinned, battery model: 110.7 mm
+    wide before), its corners an eighth of its height. And the boards' glue: half the push on a patch as long as the
+    board and as high as the side is flat under the crutch, off its middle."""
     built = _foam_kit(0.30)
     kit = built.kit
-    far = belly_backing.Backing((), (0.9, 0.95), (0.4543, 0.5143), (), (0.0, 0.0), (-0.043, -0.0015), (0.0, 0.0), 0.0)
+    far = belly_backing.Backing((), (0.9, 0.95), RUNNERS_M, (), (0.0, 0.0), (-0.043, -0.0015), (0.0, 0.0), 0.0)
     section = landing_checks._section(built.layout, (), far, 0.30, S)
-    w, h, r, t = 110.709, 102.111, 12.764, 1.5
+    w, h, t = 1e3 * _found().pod.width_m, 1e3 * _found().pod.height_m, 1.5
+    r = 0.125 * h
     mid, half = r - t / 2, h / 2 - r
     corner = math.pi / 2 * mid * t
     by_hand = (2 * t * (2 * half)**3 / 12 + 2 * (w - 2 * r) * t * (h / 2 - t / 2)**2
@@ -178,7 +187,7 @@ def test_the_pods_section_and_its_glue_by_hand() -> None:
     assert section.furthest_m * 1e3 == pytest.approx(h / 2, rel=0.01)
     board = _box(next(p for p in kit.parts if p.label == "BK-R"))
     long, high, n = board.size.X, half / 1e3 - 0.0015, PEAK_G * built.sizing.mtow_kg * G / 2
-    arm = (0.4843 - 0.5 * (board.min.X + board.max.X))
+    arm = (0.5 * sum(RUNNERS_M) - 0.5 * (board.min.X + board.max.X))
     twist = n * arm * math.hypot(long, high) / 2 / (long * high * (long**2 + high**2) / 12)
     assert _ratio(kit, "boards' glue") == pytest.approx(1.5 * (n / (long * high) + twist) / 0.378e6, rel=2e-3)
 
@@ -222,7 +231,7 @@ def test_a_kit_without_room_for_the_backing_is_not_ready() -> None:
     with mock.patch.object(belly_backing, "LEAST_AHEAD_M", 0.2):
         kit = _kit_with(built.components, built)
     assert kit.side_plates is not None and not kit.side_plates.is_ready
-    assert "nothing can stand behind the foam of its belly: the boards behind it can only start at x = 299 mm" in str(
+    assert "nothing can stand behind the foam of its belly: the boards behind it can only start at x = 289 mm" in str(
         kit.side_plates.fault)
     assert _own(kit) == []
 
@@ -250,7 +259,8 @@ def test_the_gate_asks_for_no_other_pod() -> None:
 
 # --------------------------------------------------------------------------------------------- the wing and the words ---
 def test_the_wings_joint_gets_half_the_peak() -> None:
-    """A flat pod's joint at half the runners' peak, and gravity; within its limits."""
+    """A flat pod's joint at half the runners' peak, and gravity; within its limits. Re-pinned (battery model): its
+    worst check is at 0.612 of its limit on the pinned record's smaller pod (it was below 0.6 on the 3.796 kg one)."""
     built = _foam_kit(0.30)
     sizing, layout, kit = built.sizing, built.layout, built.kit
     cases = joint_cases(sizing, layout, kit.spar, S)
@@ -259,7 +269,8 @@ def test_the_wings_joint_gets_half_the_peak() -> None:
     wings = wing_shares(sizing, layout)[0] * sizing.mtow_kg
     assert -case.lift_n == pytest.approx(wings * (0.5 * PEAK_G + 1.0) * G)
     assert kit.tabs is not None
-    assert max(check.ratio for check in flat_checks(kit.tabs, (case,), S)) < 0.6
+    worst = max(check.ratio for check in flat_checks(kit.tabs, (case,), S))
+    assert worst == pytest.approx(0.6124, abs=5e-4) and worst < 1.0
 
 
 def test_the_sheet_says_how_to_build_and_how_to_land() -> None:
@@ -268,7 +279,7 @@ def test_the_sheet_says_how_to_build_and_how_to_land() -> None:
     assert "The grain of the outer plies of every BP sheet must run ACROSS the pod" in build
     assert "Every check of the way from the foam to the pod passes, the tightest at 0." in build
     land = next(n for n in notes if n.startswith("Belly landing"))
-    for words in ("come down level to 5° nose-up", "x = 454 to 514 mm", "about 23 g at any of these attitudes",
+    for words in ("come down level to 5° nose-up", "x = 469 to 514 mm", "about 21 g at any of these attitudes",
                   "a sideways skid", "the camera's mount", "half the peak", "trays have a note of their own"):
         assert words in land
     assert "tray and strap" not in land  # `slider_mounts` checks them
