@@ -38,7 +38,7 @@ from src.tools.fabrication.kit import KitPart, LinearStock, TubePart, Vec3
 from src.tools.fabrication.rib_outline import Hole, camber_point, common, drill, keeps_web, notched_profile, rect_face
 from src.tools.fabrication.servo_fit import least_pin_m
 from src.tools.fabrication.surface_holes import LEAD_HOLE_M, oblique_hole
-from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, SPAR_PREFIX
+from src.tools.fabrication.tail_measure import PIN_PREFIX, PLUG_PREFIX, ROOT_PLATE, ROOT_RIB, SPAR_PREFIX
 from src.tools.fabrication.tail_loads import OFF_LINE_M
 from src.tools.fabrication.tail_rib_rule import PAST_M, RIB_GAP_M, check_ribbed, tip_allowance_m
 from src.tools.fabrication.tubes import KitUnavailable, tail_boom_tube
@@ -46,6 +46,7 @@ from src.tools.fabrication.tail_parts import (RibSeat, TailSpars, mirrored_tail_
                                               panel_point, panel_rib_location, panel_start_m, surface_ribs,
                                               tail_panels, tail_spar_depth_end_m, tail_spar_hole)
 from src.tools.fabrication.wing_parts import FLAT_ROTATION_DEG
+from src.units import MM_PER_M
 
 APART_M: Final[float] = 0.001  # between two rods that cross in the boom, at their closest
 WALL_M: Final[float] = 0.004  # of the boom's wall between two holes that lie in one line along it
@@ -197,9 +198,11 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
         stations, carried = _stations(surface, airfoil, tube, start, x - line_x, settings)
         plan = panel_planform(surface)
         check_ribbed(name, stations, plan.semi_span_m, 2.0 * half, is_centred=plan.is_symmetric)
+        pin = _pin_hole(x + lean * (start + half), pin_x, surface.planform.x_le_at(start), turn, settings)
+        _check_pin_room(name, pin, notched_profile(airfoil, surface.planform.chord_at(start), settings), turn)
         found += [PanelSeat(name, side, surface, tube, x, lean, pin_x, turn, RibSeat(
             stations, x - line_x,
-            (_pin_hole(x + lean * (start + half), pin_x, surface.planform.x_le_at(start), turn, settings),
+            (pin,
              *_lead_hole(airfoil, surface.planform.chord_at(start), x + lean * start - surface.planform.x_le_at(start),
                          tube.od_m, settings)), carried))]
     return tuple(found)
@@ -234,6 +237,28 @@ def _pin_hole(spar_x_m: float, pin_x_m: float, front_m: float, turn_rad: float,
     apart = pin_x_m - spar_x_m
     return Hole(spar_x_m - front_m + apart * math.cos(turn_rad), -apart * math.sin(turn_rad),
                 PIN_OD_M + settings.fit_clearance_m)
+
+
+def _check_pin_room(name: str, pin: Hole, profile: bd.Face, turn_rad: float) -> None:
+    """Refuses a root rib whose pin hole would break out of its section, saying which and by how much. The tail's
+    angle is in that hole (`_pin_hole`): it lies off the chord line by the pin's distance behind the spar times the
+    angle's sine, and far enough off it leaves the rib (on g1's contents design with its wing x 1.2, 3.44 mm below
+    it where the rib is thinner). A true limit of the tail, which no place of the pin in the kit cures: the servo
+    sets how near the spar the pin may stand (`seats`)."""
+    middle = bd.Vertex(pin.x_m, pin.y_m, 0.0)
+    to_edge = middle.distance_to(profile.outer_wire())
+    to_edge = to_edge if profile.is_inside(bd.Vector(pin.x_m, pin.y_m, 0.0)) else -to_edge
+    past = 0.5 * pin.diameter_m - to_edge
+    if past <= 0.0:
+        return
+    way = ("below", "lower") if pin.y_m < 0.0 else ("above", "upper")
+    raise KitUnavailable(
+        f"the tail's pin {pin_label(name)} does not fit in the root rib {name}{ROOT_RIB}: to set the tail's leading "
+        f"edge {math.degrees(turn_rad):.1f} degrees down on the boom, its hole's middle lies "
+        f"{abs(pin.y_m) * MM_PER_M:.2f} mm {way[0]} the rib's chord line, {pin.x_m * MM_PER_M:.1f} mm behind its "
+        f"leading edge, and the {pin.diameter_m * MM_PER_M:.1f} mm hole would break out of the rib's {way[1]} edge by "
+        f"{past * MM_PER_M:.2f} mm. A deeper tail section at the pin, a pin nearer the spar (a shorter servo in the "
+        "tail, which sets how near it may stand) or a balance that asks less angle of the tail would cure it.")
 
 
 def _turned(part: KitPart, seat: PanelSeat) -> KitPart:
