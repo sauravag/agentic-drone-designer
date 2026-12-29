@@ -5,12 +5,14 @@
 
 import dataclasses
 import math
-from typing import Final, Iterable, Optional, Sequence
+from typing import Any, Callable, Final, Iterable, Optional, Sequence
 
 import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
+from src.tools.fabrication.kernel_errors import KERNEL_ERRORS
 from src.tools.fabrication.kit import (OVERWRAP_LABEL, KitPart, LinearStock, TubePart, Vec3, part_solid, tube_solid)
+from src.tools.fabrication.tubes import KitUnavailable
 
 CLASH_M3: Final[float] = 1e-10  # 0.1 mm3: less is rounding
 # Looks along a move are this far apart: less than the thinnest sheet of the kit (1.5 mm), so none is stepped over.
@@ -82,15 +84,24 @@ def way_in(away_m: Vec3) -> list[Vec3]:
     return [scaled(away_m, k / count) for k in range(1, count + 1)]
 
 
+def _built(label: str, make: Callable[..., bd.Shape], *args: Any) -> bd.Shape:
+    """`make(*args)`; a solid the geometry kernel cannot build is a kit that cannot be checked, named by its part
+    (`kernel_errors`); any other error goes up."""
+    try:
+        return make(*args)
+    except KERNEL_ERRORS as exc:
+        raise KitUnavailable(f"part {label}: its shape could not be built ({exc})") from exc
+
+
 class Scene:
     """The kit's solids by label, with their boxes."""
 
     def __init__(self, parts: Sequence[KitPart], tubes: Sequence[TubePart], wraps: Sequence[TubePart],
                  strips: Sequence[LinearStock], settings: FabricationSettings) -> None:
-        solids: dict[str, list[bd.Shape]] = {p.label: [part_solid(p, settings)] for p in parts}
-        solids.update({t.label: [tube_solid(t)] for t in tubes})
-        solids[OVERWRAP_LABEL] = [trimmed_wrap(t) for t in wraps]
-        solids.update({s.label: [strip_solid(s)] for s in strips if s.kind == "stringer"})
+        solids: dict[str, list[bd.Shape]] = {p.label: [_built(p.label, part_solid, p, settings)] for p in parts}
+        solids.update({t.label: [_built(t.label, tube_solid, t)] for t in tubes})
+        solids[OVERWRAP_LABEL] = [_built(OVERWRAP_LABEL, trimmed_wrap, t) for t in wraps]
+        solids.update({s.label: [_built(s.label, strip_solid, s)] for s in strips if s.kind == "stringer"})
         self.solids: dict[str, list[Solid]] = {
             label: [(s, s.bounding_box()) for s in found] for label, found in solids.items()}
 
