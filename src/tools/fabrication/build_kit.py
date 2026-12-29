@@ -73,6 +73,7 @@ from src.tools.aero_cad.layout import (
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import belly_backing, epp_kit, tail_clash, tail_joint
 from src.tools.fabrication.kit_webs import check_webs
+from src.tools.fabrication.shelf_neck import with_shelf_neck
 from src.tools.fabrication.boom_end import with_boom
 from src.tools.fabrication.boom_mounts import boom_places
 from src.tools.fabrication.belly_window import (
@@ -701,6 +702,7 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
               spar_insert_notes=bonding, windows=windows, hatches=top,
               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
+    kit = with_shelf_neck(kit, settings)  # the steering servo shelf's tabs where they join it
     kit = with_tail(with_boom(kit, sizing, layout, components, settings), sizing, layout, components, settings)
     kit = with_main_legs(with_servos(kit, sizing, layout, settings), sizing, layout, components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box
