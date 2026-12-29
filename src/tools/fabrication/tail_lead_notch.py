@@ -9,15 +9,16 @@ The lead is three 26 AWG wires side by side, a flat cable LEAD_WIRES x LEAD_WIRE
 it passes the notch's width, and under the rib it needs that thickness between the boom and the rib's outer face
 (`room_m`, `check_room`)."""
 
+import dataclasses
 import math
 from typing import Final, Optional
 
 import build123d as bd
 
-from src.tools.fabrication.kit import KitPart
+from src.tools.fabrication.kit import KitPart, Notch
 from src.tools.fabrication.rib_outline import Hole, rect_face
 from src.tools.fabrication.surface_holes import LEAD_HOLE_M
-from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable
+from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable
 from src.units import MM_PER_M
 
 LEAD_WIRE_OD_M: Final[float] = 0.0013  # one wire of the lead, over its insulation (LEAD_WIRE_BASIS)
@@ -28,7 +29,7 @@ LEAD_WIRE_BASIS: Final[str] = (
     "26 AWG hook-up wire (2816933002) is 0.81 mm")
 SIDE_M: Final[float] = 1e-6  # beside the notch's wall, to read the rib's edge there
 SAMPLES: Final[int] = 11  # across the notch's top, to read the wood above it
-RADIUS_EPS_M: Final[float] = 1e-6  # an arc of the outline this close to the notch's radius is its top
+LEAD: Final[str] = "lead"  # a notch's purpose (`kit.Notch`): a servo's lead
 
 
 def up_sign(part: KitPart) -> float:
@@ -81,42 +82,36 @@ def _beyond_m(face: bd.Face, up: float) -> float:
 
 
 def cut_notch(part: KitPart, top: Hole) -> KitPart:
-    """`part` (a root rib drilled with `top`, the old lead hole) with the notch cut from its lower edge up to `top`,
-    refused in words where the notch would leave less than MIN_WEB_M of wood above it or beside another hole."""
+    """`part` (a root rib drilled with `top`, the old lead hole) with the notch cut from its lower edge up to `top`, and
+    recorded on it (`kit.Notch`). The wood the notch leaves round it is the kit's one web rule's (`kit_webs`); only a
+    notch that would cut the rib in two is refused here."""
     up, face = up_sign(part), part.outline
-    above = wood_above_m(face, top, up)
-    notch = notch_face(top, up, _beyond_m(face, up))
-    pieces = face.cut(notch).faces()
-    rest = [] if len(pieces) != 1 else pieces[0].inner_wires()
-    near = min((notch.distance_to(wire) for wire in rest), default=math.inf)
-    beside = [bd.Vector(top.x_m + side * (0.5 * top.diameter_m + MIN_WEB_M - FIT_EPS_M), top.y_m, 0.0)
-              for side in (-1.0, 1.0)]  # wood ahead of it and behind it, as wide as the kit keeps
-    near = near if len(pieces) == 1 and all(pieces[0].is_inside(at) for at in beside) else 0.0
-    if len(pieces) != 1 or above < MIN_WEB_M - FIT_EPS_M or near < MIN_WEB_M - FIT_EPS_M:
-        raise KitUnavailable(
-            f"the root rib {part.label} has no room for the notch for its servo's lead, "
-            f"{top.diameter_m * MM_PER_M:.0f} mm wide, {top.x_m * MM_PER_M:.1f} mm behind its leading edge: it would "
-            f"leave {min(above, near) * MM_PER_M:.2f} mm of wood above it or beside a hole, less than the "
-            f"{MIN_WEB_M * MM_PER_M:.0f} mm the kit keeps")
-    return KitPart(part.label, part.family, pieces[0], part.location, part.quantity, part.openings)
+    pieces = face.cut(notch_face(top, up, _beyond_m(face, up))).faces()
+    if len(pieces) != 1:
+        raise KitUnavailable(f"the root rib {part.label} has no room for the notch for its servo's lead, "
+                             f"{top.diameter_m * MM_PER_M:.0f} mm wide, {top.x_m * MM_PER_M:.1f} mm behind its leading "
+                             "edge: it would cut the rib in two")
+    notch = Notch(LEAD, (top.x_m, top.y_m), top.diameter_m, -up)
+    return dataclasses.replace(part, outline=pieces[0], notches=(*part.notches, notch))
 
 
 def lead_notch(part: KitPart) -> Optional[Hole]:
-    """The round top of the part's notch for a servo's lead, read from its outline (`cut_notch`); None without one."""
-    for edge in part.outline.outer_wire().edges():
-        if edge.geom_type == bd.GeomType.CIRCLE and abs(edge.radius - 0.5 * LEAD_HOLE_M) <= RADIUS_EPS_M:
-            centre = edge.arc_center
-            return Hole(centre.X, centre.Y, LEAD_HOLE_M)
-    return None
+    """The round top of the part's notch for a servo's lead, as recorded where it was cut (`cut_notch`); None without
+    one."""
+    notch = next((n for n in part.notches if n.purpose == LEAD), None)
+    return None if notch is None else Hole(notch.top_m[0], notch.top_m[1], notch.width_m)
 
 
 def lead_notch_face(part: KitPart) -> Optional[bd.Face]:
-    """The opening of the part's notch for a servo's lead, past its lower edge; None without one."""
-    top = lead_notch(part)
-    if top is None:
-        return None
-    up = up_sign(part)
-    return notch_face(top, up, _beyond_m(part.outline, up))
+    """The opening of the part's notch for a servo's lead, past the edge it opens on; None without one."""
+    notch = next((n for n in part.notches if n.purpose == LEAD), None)
+    return None if notch is None else opening_face(part.outline, notch)
+
+
+def opening_face(face: bd.Face, notch: Notch) -> bd.Face:
+    """The opening `notch` cuts in `face`: its round top and a slot of its width out past the edge it opens on."""
+    up = -notch.opens
+    return notch_face(Hole(notch.top_m[0], notch.top_m[1], notch.width_m), up, _beyond_m(face, up))
 
 
 def room_m(part: KitPart, top: Hole, boom_axis_m: tuple[float, float], boom_od_m: float, face_m: float,

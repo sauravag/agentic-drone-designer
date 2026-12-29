@@ -39,17 +39,26 @@ def _seats(layout) -> dict[str, tail_joint.PanelSeat]:
 
 
 # ---------------------------------------------------------------------------------- (a) the far end ---
-def test_a_horizontal_tail_spar_ends_on_the_other_halfs_root_rib(g1_kit_inputs):
+def _gap_m(rod: TubePart, part: KitPart) -> float:
+    """From the middle of the rod's far end to the nearer face of the part as built, along the part's normal."""
+    height = (bd.Vector(*rod.start_m) - part.location.position).dot(_normal(part))
+    return min(abs(height), abs(height - S.sheet_for(part.family).thickness_m))
+
+
+def test_a_horizontal_tail_spar_ends_on_the_other_halfs_root_rib(g1_kit, g1_kit_inputs):
     """By hand, g1: the boom is 25 mm across, so its wall is 12.5 mm from its axis; the tail's root ribs start where
     the boom does (`panel_start_m`: 12.5 mm) and stand outboard of that. A spar through the boom may stand out
     PAST_M = 1 mm past the far wall, to 13.5 mm, but the other half's root rib is there from 12.5 mm on and has no
-    hole for it: it ends at 12.5 mm. The fin has nothing under the boom: its spar still stands out to 13.5 mm."""
+    hole for it: it ends on that rib's face as built, which is turned with its panel (the tail lane's b91b9c5c), so
+    within a micrometre of 12.5 mm. The fin has nothing under the boom: its spar still stands out to 13.5 mm."""
     layout = g1_kit_inputs[0]
     rods = {r.label: r for r in tail_joint.joined_rods(layout, tuple(_seats(layout).values()), S)}
     boom = layout.tail_boom
     assert boom is not None
-    assert rods["TS-HL"].start_m[1] == pytest.approx(0.0125, abs=1e-9)
-    assert rods["TS-HR"].start_m[1] == pytest.approx(-0.0125, abs=1e-9)
+    parts, tubes = {p.label: p for p in g1_kit.parts}, _tubes(g1_kit)
+    for spar, rib, side in (("TS-HL", "HR-01", 1.0), ("TS-HR", "HL-01", -1.0)):
+        assert _gap_m(tubes[spar], parts[rib]) == pytest.approx(0.0, abs=1e-9), spar
+        assert tubes[spar].start_m[1] == pytest.approx(side * 0.0125, abs=1e-6), spar
     assert rods["TS-V"].start_m[2] == pytest.approx(boom.z_m - 0.0135, abs=1e-9)
 
 
@@ -176,7 +185,9 @@ def test_g1_hands_tube_spars_and_their_rods_end_on_the_other_root_rib():
     wall = 0.5 * tail_boom_tube(boom, S).od_m
     assert root == pytest.approx(0.0147, abs=1e-4) and wall == pytest.approx(0.014, abs=1e-9)
     assert wall < root < wall + tail_joint.PAST_M
-    tubes = _tubes(built.kit)
-    for label, side in (("TS-HL", 1.0), ("TJ-HL", 1.0), ("TS-HR", -1.0), ("TJ-HR", -1.0)):
-        assert tubes[label].start_m[1] == pytest.approx(side * root, abs=1e-9), label
+    tubes, parts = _tubes(built.kit), {p.label: p for p in built.kit.parts}
+    for label, rib, side in (("TS-HL", "HR-01", 1.0), ("TJ-HL", "HR-01", 1.0), ("TS-HR", "HL-01", -1.0),
+                             ("TJ-HR", "HL-01", -1.0)):
+        assert _gap_m(tubes[label], parts[rib]) == pytest.approx(0.0, abs=1e-9), label
+        assert tubes[label].start_m[1] == pytest.approx(side * root, abs=1e-6), label
     assert tail_clash.tail_clashes(built.layout, built.kit.parts, built.kit.tubes, S) == []

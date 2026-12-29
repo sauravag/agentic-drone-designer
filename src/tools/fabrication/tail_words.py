@@ -14,8 +14,8 @@ from src.tools.fabrication.kit import Kit, TubePart, WebCover
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.tools.fabrication.tail_boom import tail_panel_load_n
 from src.tools.fabrication.tail_clash import end_proud_m
-from src.tools.fabrication.tail_measure import (ROOT_PLATE, ROOT_RIB, PanelHold, crossing_m, out_m, panel_ribs,
-                                                spar_end_out_m)
+from src.tools.fabrication.tail_measure import (ROOT_PLATE, ROOT_RIB, PanelHold, crossing_m, is_notched, out_m,
+                                                panel_ribs, spar_end_out_m)
 from src.tools.fabrication.tail_parts import panel_planform
 from src.tools.fabrication.tail_rib_rule import PAST_M
 from src.tools.fabrication.surface_holes import LEAD_HOLE_M
@@ -255,7 +255,12 @@ def _bare_ribs_words(holds: Sequence[PanelHold], kit: Optional[Kit]) -> str:
 
 
 def lead_words(at: PanelHold) -> str:
-    """Why a panel's servo has no way out for its lead (`tail_measure.has_lead_hole`)."""
+    """Why a panel's servo has no way out for its lead (`tail_measure.has_lead_hole`): a flat tailplane's root rib has
+    no notch for it (`tail_lead_notch`), any other's no hole."""
+    if is_notched(at.surface):
+        return (f"{at.name}{ROOT_RIB} has no notch for the lead of the servo in {at.name}: the lead rises from under "
+                "the rib's lower edge into it, and the root rib closes the panel at the boom, so the lead has no other "
+                "way out")
     return (f"{at.name}{ROOT_RIB} has no hole for the lead of the servo in {at.name}: ahead of the root plate the rib "
             f"is too thin for a {LEAD_HOLE_M * MM_PER_M:.0f} mm hole with its web, and the root rib closes the panel "
             "at the boom, so the lead has no other way out")

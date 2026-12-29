@@ -167,12 +167,21 @@ def _on_both(parts: dict[str, KitPart], tubes: dict[str, TubePart], rods: tuple[
                      faces[0], apart[1] - apart[0], min(webs), tuple(pins)), []
 
 
+def is_notched(surface: PlacedTailSurface) -> bool:
+    """A flat tailplane's root ribs have a notch for the lead (as `tail_joint._is_flat_pair`, which cuts it); a fin's
+    and a V-tail's have a hole."""
+    plan = surface.planform
+    return plan.is_symmetric and math.isclose(plan.dihedral_deg, 0.0, abs_tol=1e-9)
+
+
 def has_lead_hole(kit: Kit, at: PanelHold, settings: FabricationSettings) -> bool:
-    """Whether the panel's root rib has the hole for its servo's lead (`tail_joint._lead_hole`): an opening of
-    LEAD_HOLE_M that no rod goes through."""
+    """Whether the panel's root rib has its servo lead's way out: on a flat tailplane the notch recorded where it was
+    cut (`kit.Notch`); elsewhere a hole of LEAD_HOLE_M that no rod goes through (`tail_joint._lead_hole`)."""
     rib = next((p for p in kit.parts if p.label == f"{at.name}{ROOT_RIB}"), None)
     if rib is None:
         return False
+    if is_notched(at.surface):
+        return any(notch.purpose == "lead" for notch in rib.notches)
     sheet = settings.sheet_for(rib.family).thickness_m
     rods = [hole[0] for hole in (_hole(rib, rod, sheet) for rod in (at.spar, at.pin)) if hole is not None]
     for wire in rib.outline.inner_wires():

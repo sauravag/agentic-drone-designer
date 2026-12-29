@@ -88,14 +88,14 @@ def test_the_pin_row_uses_the_web_as_cut(g1_kit, g1_kit_inputs):
 
 
 # ------------------------------------------------------------------------------------------- the lead ---
-def test_a_root_rib_without_its_lead_hole_is_a_fault():
-    """HR-01 without its 4 mm hole: the servo in HR has no way out for its lead (the root rib closes the panel at the
-    boom), so the kit says which rib and why, and is not to be built."""
+def test_a_root_rib_without_its_lead_notch_is_a_fault():
+    """HR-01 without its notch for the servo's lead (ca4898d7: a flat tailplane's lead rises into a notch from the
+    rib's lower edge): the servo in HR has no way out for its lead (the root rib closes the panel at the boom), so the
+    kit says which rib and why, and is not to be built."""
     built = flat_kit("g1")
     rib = next(p for p in built.kit.parts if p.label == "HR-01")
-    kept = [w for w in rib.outline.inner_wires() if abs(w.bounding_box().size.X - 0.004) > 1e-5]
-    assert len(kept) == len(rib.outline.inner_wires()) - 1
-    bare = dataclasses.replace(rib, outline=bd.Face(rib.outline.outer_wire(), kept))
+    assert [n.purpose for n in rib.notches] == ["lead"]
+    bare = dataclasses.replace(rib, notches=())
     kit = dataclasses.replace(built.kit, parts=tuple(bare if p.label == "HR-01" else p for p in built.kit.parts))
     found = tail_hold.with_tail(kit, built.sizing, built.layout, built.components, S).tail
-    assert found.fault is not None and "HR-01 has no hole for the lead of the servo in HR" in found.fault
+    assert found.fault is not None and "HR-01 has no notch for the lead of the servo in HR" in found.fault

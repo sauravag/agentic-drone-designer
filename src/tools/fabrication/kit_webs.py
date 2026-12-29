@@ -25,20 +25,23 @@ import build123d as bd
 
 from src.tools.clearances import MIN_WEB_M
 from src.tools.fabrication.kit import Kit, KitPart, WebCover
+from src.tools.fabrication.rib_outline import Hole
 from src.tools.fabrication.side_plate_tabs import TabCheck, passes
+from src.tools.fabrication.tail_lead_notch import opening_face, wood_above_m
 from src.tools.fabrication.tubes import KitUnavailable
 from src.units import MM_PER_M
 
 TAIL_PART: Final[re.Pattern[str]] = re.compile(r"^(H[RL]|V[RL]?)-")  # a tail panel's rib or plate (`tail_parts`)
 EDGE: Final[str] = "the sheet's edge"
+EPS_M: Final[float] = 1e-6  # a web this close to the minimum keeps it (the kit's own float round-off)
+SAME_HOLE_M: Final[float] = 3e-4  # a cover's hole this close to an opening's middle is it (`tail_measure.OFF_M`)
+REACH_M: Final[float] = 1.0  # longer than any part
 
 
 class WebRefusal(KitUnavailable):
     """A web too thin in a cut sheet: no pod cures it (as `wing_parts.WingRibRefusal`)."""
 
     grows = None
-EPS_M: Final[float] = 1e-6  # a web this close to the minimum keeps it (the kit's own float round-off)
-SAME_HOLE_M: Final[float] = 3e-4  # a cover's hole this close to an opening's middle is it (`tail_measure.OFF_M`)
 
 
 @dataclass(frozen=True)
@@ -62,12 +65,40 @@ def _name(middle: tuple[float, float]) -> str:
 
 
 def thin_webs(part: KitPart) -> list[Web]:
-    """Every web of `part` under MIN_WEB_M."""
+    """Every web of `part` under MIN_WEB_M: round its holes, and round each notch it records (`_notch_webs`)."""
     outer, inner = part.outline.outer_wire(), sorted(part.outline.inner_wires(), key=_middle)
     found = [Web(part.label, (_name(_middle(w)), EDGE), w.distance_to(outer), (_middle(w),)) for w in inner]
     found += [Web(part.label, (_name(_middle(a)), _name(_middle(b))), a.distance_to(b), (_middle(a), _middle(b)))
               for a, b in itertools.combinations(inner, 2)]
+    found += _notch_webs(part, inner)
     return [web for web in found if web.web_m < MIN_WEB_M - EPS_M]
+
+
+def _beside_m(face: bd.Face, wall_x_m: float, y_m: float, side: float) -> float:
+    """The wood beside a notch's wall at the height `y_m`: from the wall at `wall_x_m` outward (`side`) to the first
+    edge of the part, the outline's or a hole's."""
+    found = bd.Edge.make_line((wall_x_m, y_m, 0.0), (wall_x_m + side * REACH_M, y_m, 0.0)).intersect(face)
+    edges = [] if found is None else (found.edges() if hasattr(found, "edges") else [found])
+    reach = [max(abs(e.start_point().X - wall_x_m), abs(e.end_point().X - wall_x_m)) for e in edges
+             if min(abs(e.start_point().X - wall_x_m), abs(e.end_point().X - wall_x_m)) <= EPS_M]
+    return min(reach, default=0.0)
+
+
+def _notch_webs(part: KitPart, inner: Sequence[bd.Wire]) -> list[Web]:
+    """The wood round each notch the part records (`kit.Notch`): to every hole, above its round top to the edge, and
+    beside each of its walls at its top's height. None on the edge it opens on, which it opens."""
+    found: list[Web] = []
+    for notch in part.notches:
+        x, y, r, up = notch.top_m[0], notch.top_m[1], 0.5 * notch.width_m, -notch.opens
+        name = f"the notch for the {notch.purpose} at ({x * MM_PER_M:.1f}, {y * MM_PER_M:.1f}) mm"
+        opening = opening_face(part.outline, notch)
+        found += [Web(part.label, (name, _name(_middle(w))), opening.distance_to(w), (notch.top_m, _middle(w)))
+                  for w in inner]
+        found += [Web(part.label, (name, f"{EDGE} above it"),
+                      wood_above_m(part.outline, Hole(x, y, notch.width_m), up), (notch.top_m,))]
+        found += [Web(part.label, (name, f"{EDGE} {word} it"), _beside_m(part.outline, x + side * r, y, side),
+                      (notch.top_m,)) for side, word in ((-1.0, "ahead of"), (1.0, "behind"))]
+    return found
 
 
 def _rows(kit: Kit) -> Iterator[TabCheck]:
