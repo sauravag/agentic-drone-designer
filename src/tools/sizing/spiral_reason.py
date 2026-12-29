@@ -38,18 +38,21 @@ def _pack_bound(draw: PackDraw, cells: tuple[Cell, ...], assumptions: DesignAssu
             f"at {used_c:.2g} C ({held})")
 
 
-def spiral_reason(mtow_kg: float, mtow_out_kg: float, parts_kg: tuple[float, float, float],
+def spiral_reason(mtow_kg: float, mtow_out_kg: float, parts_kg: tuple[float, float, float, float],
                   draw: Optional[PackDraw], cell_name: Optional[str], chemistry: str,
                   assumptions: DesignAssumptions) -> str:
-    """The text after "MTOW exceeded N kg" (empty when the mass is not finite). `parts_kg`: (battery, empty,
-    payload) at `mtow_kg`; `draw`: an electric pack's draw (None for a hybrid, whose buffer pack is not the cause)."""
+    """The text after "MTOW exceeded N kg" (empty when the mass is not finite): what the refused evaluation itself
+    showed. `parts_kg`: (battery, fuel, empty, payload) at `mtow_kg`, which add up to `mtow_out_kg` (fuel named only
+    when there is some); `draw`: an electric pack's draw (None for a hybrid, whose buffer pack is not the cause)."""
     if not mtow_out_kg < float("inf"):
         return ""
-    battery_kg, empty_kg, payload_kg = parts_kg
+    battery_kg, fuel_kg, empty_kg, payload_kg = parts_kg
+    fuel: str = f"{fuel_kg:.0f} kg of fuel, " if fuel_kg > 0.0 else ""
     text: str = (f". At an assumed {mtow_kg:.0f} kg the mission needs {mtow_out_kg:.0f} kg ({battery_kg:.0f} kg of "
-                 f"battery, {empty_kg:.0f} kg empty, {payload_kg:g} kg payload)")
-    if mtow_out_kg > mtow_kg:
-        text += ": the mass it adds grows faster than the mass assumed, so no take-off mass carries this mission"
+                 f"battery, {fuel}{empty_kg:.0f} kg empty, {payload_kg:g} kg payload)")
+    if mtow_out_kg > mtow_kg:  # one evaluation: an observation, not a measured slope
+        text += (": still more than it was assumed to weigh where the mass iteration stopped, so it found no "
+                 "take-off mass that carries this mission")
     if draw is not None:
         text += f"; {_pack_bound(draw, _pack_cells(cell_name, chemistry, assumptions), assumptions)}"
     return text

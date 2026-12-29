@@ -373,7 +373,8 @@ def _checked_eval(mtow: float, design: _Design) -> _Evaluation:
     """Evaluate at `mtow`, raising the mass-spiral error when the result is non-finite or runaway."""
     ev = _evaluate(mtow, design)
     if not math.isfinite(ev.mtow_out) or ev.mtow_out > DIVERGENCE_MTOW_KG:
-        parts = (ev.storage.battery_mass_kg, sum(ev.empty_breakdown.values()), design.req.payload_mass_kg)
+        parts = (ev.storage.battery_mass_kg, ev.storage.fuel_mass_kg, sum(ev.empty_breakdown.values()),
+                 design.req.payload_mass_kg)
         reason = spiral_reason(mtow, ev.mtow_out, parts, ev.storage.draw if design.propulsion == "electric" else None,
                                design.match and design.match.cell_name, design.req.pack_chemistry, design.assumptions)
         raise MassSpiralError(f"{design.propulsion} {design.airframe} mass spiral: MTOW exceeded "

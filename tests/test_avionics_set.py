@@ -406,7 +406,7 @@ def test_the_li_ion_option_does_not_close_and_says_why() -> None:
     # ceiling does not bind). The module notes this test once covered are pinned by the module-choice tests.
     from src.tools.sizing.errors import MassSpiralError
     from tests.reference_designs import REQ_FAILED
-    with pytest.raises(MassSpiralError, match="no take-off mass carries this mission") as refused:
+    with pytest.raises(MassSpiralError, match="found no take-off mass that carries this mission") as refused:
         size_aircraft(REQ_FAILED, None, DesignAssumptions(liion_power_cell_max_c_rate=5.0,
                                                           allow_tentative_or_unconfirmed_cells=1.0))
     assert "sized by the energy it delivers" in str(refused.value)
