@@ -300,6 +300,49 @@ def test_a_cycle_of_kits_none_ready_says_so(g1_model: tuple[SizingOutput, Select
     assert "its kit builds" not in note and "its kit is cut but not ready (fault 8) at the sized 8.000 kg" in note
 
 
+def _packed(state: ClosureState, pack: str) -> ClosureState:
+    return dataclasses.replace(state, sizing=state.sizing.model_copy(update={"battery_pack_name": pack}))
+
+
+def test_a_cycle_resolved_to_a_pass_that_is_no_fixed_point_says_the_closure_did_not_converge(
+        g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
+    """Review 13q item (5): g1_hand cycles 4.06-4.99 kg on two packs, kit or no kit, and is resolved to one pass; the
+    record says plainly that the closure did not converge and which pass the figures are."""
+    # Arrange
+    sizing, bom = g1_model
+    kit = _packed(_building_state(sizing, bom, 4.0, built_wing_kg=1.0), "4S4P")
+    none = _packed(_state(sizing, bom, 5.0, kit.next_built, builds=False), "4S5P")
+    # Act
+    resolved = resolve_cycle([kit, none])
+    # Assert
+    note = next(n for n in resolved.notes if n.startswith(closure.NOT_CONVERGED_PREFIX))
+    assert note == ("The closure did not converge: it cycles between 4.000 and 5.000 kg (packs 4S4P or 4S5P; kit or "
+                    "no kit). The figures shown are one pass of that cycle, 4.000 kg.")
+    assert note in resolved.warning_notes
+
+
+def test_a_cycle_whose_resolved_pass_is_not_ready_names_the_reason_after_the_caveat(
+        g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, bom = g1_model
+    states = [dataclasses.replace(_building_state(sizing, bom, mtow, built_wing_kg=1.0), refusal=f"fault {mtow:g}")
+              for mtow in (4.0, 8.0)]
+    note = next(n for n in resolve_cycle(states).notes if n.startswith(closure.NOT_CONVERGED_PREFIX))
+    assert note.endswith("The figures shown are one pass of that cycle, 8.000 kg. No kit is ready to build: fault 8.")
+
+
+def test_a_cycle_resolved_to_no_kit_says_no_kit_is_ready(fake_states_all_over: list[ClosureState]) -> None:
+    note = next(n for n in resolve_cycle(fake_states_all_over).notes if n.startswith(closure.NOT_CONVERGED_PREFIX))
+    assert "No kit is ready to build: no pass's kit builds at its own sized MTOW within the cap." in note
+
+
+def test_a_resolved_pass_that_repeats_itself_is_a_fixed_point_and_keeps_the_resolution_wording(
+        g1_model: tuple[SizingOutput, SelectedBOM]) -> None:
+    sizing, bom = g1_model
+    resolved = resolve_cycle([_building_state(sizing, bom, 4.0, built_wing_kg=1.0)])
+    assert not any(n.startswith(closure.NOT_CONVERGED_PREFIX) for n in resolved.notes)
+    assert any("resolved to the kit: its kit builds at the sized 4.000 kg" in n for n in resolved.notes)
+
+
 def test_kit_cycle_with_no_buildable_state_resolves_to_no_kit(fake_states_all_over: list[ClosureState]) -> None:
     resolved = resolve_cycle(fake_states_all_over)
     assert resolved.built is None and resolved.sizing.structure_source == "model estimate"

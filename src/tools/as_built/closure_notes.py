@@ -1,7 +1,7 @@
 """The closure's budget and the notes it writes beside the design (moved out of `closure`, review 13p-b M5): the pass
 caps they count, the margins to the mass lines, the kit-structure model's and the pod's notes."""
 
-from typing import Final
+from typing import Final, Optional, Sequence
 
 from src.tools.aero_cad.payload_fit import exceeds, pod_size_text
 from src.tools.sizing.pack_loop import SIZING_BUDGET
@@ -74,3 +74,21 @@ def larger_pod_notes(flown: PodShape, needed: PodShape) -> tuple[str, ...]:
             f"where the settled design needs {pod_size_text(needed, ' x ')} (the pack is "
             "chosen on the pod's drag, and on the smaller pod it took a pack that needs the larger one: a cycle, "
             "settled on the larger pod)",)
+
+
+# Review 13q item (5): a cycle resolved to a pass that does not repeat itself is not a converged design. The record and
+# the report say so in these words, and which pass their figures are.
+NOT_CONVERGED_PREFIX: Final[str] = "The closure did not converge"
+NO_READY_KIT_TEXT: Final[str] = "No kit is ready to build"
+
+
+def not_converged_note(masses_kg: Sequence[float], packs: Sequence[Optional[str]], kit_or_none: bool,
+                       shown_kg: float, not_ready: Optional[str]) -> str:
+    """The plain statement of a closure that ended on a cycle: its mass span, what alternates (the packs; kit or no
+    kit), the pass shown, and, when that pass has no ready kit, why (`not_ready`)."""
+    named = list(dict.fromkeys(p for p in packs if p))
+    parts = ([f"packs {' or '.join(named)}"] if len(named) > 1 else []) + (["kit or no kit"] if kit_or_none else [])
+    what = f" ({'; '.join(parts)})" if parts else ""
+    ready = f" {NO_READY_KIT_TEXT}: {not_ready}." if not_ready else ""
+    return (f"{NOT_CONVERGED_PREFIX}: it cycles between {min(masses_kg):.3f} and {max(masses_kg):.3f} kg{what}. "
+            f"The figures shown are one pass of that cycle, {shown_kg:.3f} kg.{ready}")

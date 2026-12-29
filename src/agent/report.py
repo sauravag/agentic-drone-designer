@@ -27,6 +27,7 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, R
 from src.schemas.structure import StructureChecks
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
+from src.tools.as_built.closure_notes import NOT_CONVERGED_PREFIX
 from src.tools.database.battery_notes import battery_notes
 from src.tools.aero_cad.payload_fit import (PAYLOAD_POD_PREFIX, flown_pod_name, growth_text, no_growth_text,
                                             payload_fits_without_growth, payload_pod_growth)
@@ -370,6 +371,12 @@ def _warnings(inputs: ReportInputs) -> Sequence[str]:
     return [w for w in inputs.warnings if not w.startswith(PAYLOAD_POD_PREFIX)]
 
 
+def not_converged_lines(inputs: ReportInputs) -> list[str]:
+    """The closure's statement that it did not converge (review 13q item 5), as a paragraph to open the sections whose
+    figures are one pass of the cycle; empty for a closure that settled."""
+    return [f"{inline(note)}\n" for note in inputs.closure_notes if note.startswith(NOT_CONVERGED_PREFIX)]
+
+
 def as_built_section(inputs: ReportInputs) -> list[str]:
     """Sized vs built (kit-fix spec 5.2): structure, pods, passes, pack and reserve, the agreement gate, the cycle and
     re-run notes, the margins to the lines and the scope notes. Empty for a design sized before the closure."""
@@ -386,7 +393,8 @@ def as_built_section(inputs: ReportInputs) -> list[str]:
         _pack_line(sizing, inputs.bom), agreement, *_pod_growth_lines(inputs),
         f"cycle and re-run notes: {'; '.join(inputs.closure_notes) or 'none'}",
         margin_note(sizing.mtow_kg), *_scope_notes(sizing)]
-    return [f"## {SECTION_AS_BUILT}\n", "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
+    return [f"## {SECTION_AS_BUILT}\n", *not_converged_lines(inputs),
+            "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
 
 
 def _structure_rows(inputs: ReportInputs, checks: StructureChecks) -> list[dict[str, str]]:
@@ -532,9 +540,9 @@ def _sections(inputs: ReportInputs) -> list[str]:
     s += ["## Design compliance (critic gates)\n", table(presenters.gate_rows(inputs.final_gates))]
     s += ["### Critic iterations\n", table(presenters.critic_rows(inputs.critic_log))]
     if inputs.sizing:
-        s += [f"## {SECTION_SIZING}\n", pairs(_sizing_rows(inputs, inputs.sizing))]
+        s += [f"## {SECTION_SIZING}\n", *not_converged_lines(inputs), pairs(_sizing_rows(inputs, inputs.sizing))]
         s += aero_check_section(inputs.sizing)
-        s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
+        s += [f"## {SECTION_ENERGY}\n", *not_converged_lines(inputs), table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
         s += battery_section(inputs.sizing)
         s += epp_section(inputs.sizing, _run_fabrication(inputs).settings)

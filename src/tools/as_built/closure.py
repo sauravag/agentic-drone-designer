@@ -56,8 +56,9 @@ from src.tools.as_built.closed_design import (CAD_POD_RERUN_TOL_M, CAD_RERUN_TOL
                                              _cad_result, _cap_result, cad_moved, cap_reason, needs_rerun,
                                              rerun_skipped)
 from src.tools.as_built.closure_notes import (KIT_EXTENSION_LINE_KG, KIT_MODEL_RESIZES, LENGTH_REASONS,  # noqa: F401
-                                             MAX_BUILT_PASSES, MAX_CAD_RERUNS, POD_FLIGHT_PASSES, budget_note,
-                                             kit_model_note, larger_pod_notes, margin_note)
+                                             MAX_BUILT_PASSES, MAX_CAD_RERUNS, NOT_CONVERGED_PREFIX,  # noqa: F401
+                                             POD_FLIGHT_PASSES, budget_note, kit_model_note, larger_pod_notes,
+                                             margin_note, not_converged_note)
 from src.tools.as_built.ledger import kit_ledger
 from src.tools.as_built.pack_pin import (_pack_pin, _pinned_note, lighter_raise, raised_pin,  # noqa: F401
                                         repinned, with_raise)
@@ -349,13 +350,29 @@ def resolve_cycle(states: Sequence[ClosureState], passes: Optional[int] = None) 
         kit = "its kit builds" if state.refusal is None else f"its kit is cut but not ready ({state.refusal})"
         note = (f"{kind} cycle resolved to the kit: {kit} at the sized {state.sizing.mtow_kg:.3f} kg, "
                 f"as built {as_built_kg(state):.3f} kg ({_gap(state):+.1%}) ({describe_states(states)})")
-        return _result(state, state.next_built, count, (note,), CYCLE_RESOLVED_KIT_SOURCE)
+        caveat = _not_converged(states, state, state.refusal)
+        return _result(state, state.next_built, count, (*caveat, note), CYCLE_RESOLVED_KIT_SOURCE)
     model = next((s for s in states if s.sized_on is None), None)
     if model is None:
         raise SizingDivergenceError(f"{kind} cycle with no state sized without a kit: {describe_states(states)}")
     note = (f"{kind} cycle resolved to no kit: no state's kit builds at its own sized MTOW within the cap "
             f"({describe_states(states)})")
-    return _result(model, None, count, (note,))
+    return _result(model, None, count, (*_not_converged(states, model, NO_KIT_IN_CYCLE), note))
+
+
+NO_KIT_IN_CYCLE: Final[str] = "no pass's kit builds at its own sized MTOW within the cap"
+
+
+def _not_converged(states: Sequence[ClosureState], chosen: ClosureState, not_ready: Optional[str]) -> tuple[str, ...]:
+    """Review 13q item (5): the statement that the closure did not converge, unless the chosen pass is a fixed point
+    (the pass after it in the cycle repeats it, verdict too), which keeps the resolution note alone."""
+    after = states[(list(states).index(chosen) + 1) % len(states)]
+    if _repeats(chosen, after) and after.refusal == chosen.refusal:
+        return ()
+    masses = [s.sizing.mtow_kg for s in states]
+    packs = [s.sizing.battery_pack_name for s in states]
+    return (not_converged_note(masses, packs, _cycle_kind(states) == "kit/no-kit", chosen.sizing.mtow_kg,
+                               not_ready),)
 
 
 def _repeats(earlier: ClosureState, current: ClosureState) -> bool:

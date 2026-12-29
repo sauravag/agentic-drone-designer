@@ -402,3 +402,25 @@ def test_a_blocking_agreement_is_shown_once_on_the_agent_path() -> None:
     assert sum(detail in w for w in warnings) == 1
     assert any(detail in w for w in pipeline.design_warnings(sizing, None, built, req=G1_ELECTRIC_FW,
                                                              bom=matched_g1()[1]))
+
+
+NOT_CONVERGED = ("The closure did not converge: it cycles between 4.064 and 4.994 kg (packs 4S4P or 4S5P; kit or no "
+                 "kit). The figures shown are one pass of that cycle, 4.080 kg.")
+
+
+def test_a_closure_that_did_not_converge_is_stated_on_the_sizing_energy_and_as_built_sections(tmp_path: Path) -> None:
+    """Review 13q item (5): the mission and endurance figures carry the caveat, and the as-built section opens with
+    it."""
+    # Arrange
+    sizing = sized_on(4.080, CYCLE_RESOLVED_KIT_SOURCE)
+    # Act
+    text = render_report(_inputs(tmp_path, sizing, cad(4.065), notes=(NOT_CONVERGED,)))
+    # Assert
+    for heading in (report.SECTION_SIZING, report.SECTION_ENERGY, report.SECTION_AS_BUILT):
+        body = text.split(f"## {heading}\n", 1)[1]
+        assert body.lstrip().startswith(report.inline(NOT_CONVERGED)), heading
+
+
+def test_a_settled_closure_carries_no_convergence_caveat(tmp_path: Path) -> None:
+    text = render_report(_inputs(tmp_path, kit_sizing(4.080), cad(4.065)))
+    assert "did not converge" not in text
