@@ -38,7 +38,9 @@ def isolated_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
 def test_two_blade_cache_path_is_unchanged() -> None:
     # the library versions joined the key (review 13p-b, I1): the rest of the name is unchanged
-    expected: str = (f"prop_v{PROP_MODEL_VERSION}_{PROP_AIRFOIL}_g{GRID_SPEC}_l{prop_tables.LIBRARY_SPEC}_"
+    # rebaseline fixes 2 (s): the fixed-wing grid's own spec keys its files (the thin-air density refinement)
+    expected: str = (f"prop_v{PROP_MODEL_VERSION}_{PROP_AIRFOIL}_g{prop_tables.FIXED_WING_GRID.spec}_"
+                     f"l{prop_tables.LIBRARY_SPEC}_"
                      "D0.254_P0.1778.json")
     assert _cache_path(0.254, 0.1778).name == expected
     assert _cache_path(0.254, 0.1778, TWO_BLADES).name == expected
@@ -173,7 +175,7 @@ def _table_hash(table: PropellerTable) -> str:
 
 def _pins() -> dict[str, str]:
     pinned: dict[str, Any] = json.loads(PINNED_HASHES.read_text(encoding="utf-8"))
-    assert pinned["grid"] == LEGACY_GRID_SPEC
+    assert pinned["grid"] == prop_tables.FIXED_WING_GRID.spec  # regenerated for the thin-air refinement (fixes 2, s)
     assert pinned["significant_digits"] == PIN_SIGNIFICANT_DIGITS
     return pinned["tables"]
 
@@ -182,12 +184,14 @@ def _size_key(diameter_m: float, pitch_m: float) -> str:
     return f"D{float(diameter_m)!r}_P{float(pitch_m)!r}"
 
 
-def test_fixed_wing_cache_keys_are_unchanged() -> None:
-    assert GRID_SPEC == LEGACY_GRID_SPEC
+def test_fixed_wing_cache_keys_are_the_fixed_wing_grid_s() -> None:
+    # GRID_SPEC (and so the FPV key) is unchanged; rebaseline fixes 2 (s) keys the fixed-wing files by the fixed-wing
+    # grid's own spec, GRID_SPEC with its thin-air density refinement
+    assert GRID_SPEC == LEGACY_GRID_SPEC != prop_tables.FIXED_WING_GRID.spec
     for diameter_m, pitch_m in _fixed_wing_sizes():
-        legacy: str = (f"prop_v1_naca4409_g{LEGACY_GRID_SPEC}_l{prop_tables.LIBRARY_SPEC}_"
-                       f"{_size_key(diameter_m, pitch_m)}.json")  # the library versions joined the key (I1)
-        assert _cache_path(diameter_m, pitch_m).name == legacy
+        name: str = (f"prop_v1_naca4409_g{prop_tables.FIXED_WING_GRID.spec}_l{prop_tables.LIBRARY_SPEC}_"
+                     f"{_size_key(diameter_m, pitch_m)}.json")  # the library versions joined the key (I1)
+        assert _cache_path(diameter_m, pitch_m).name == name
 
 
 def test_every_fixed_wing_prop_has_a_pinned_hash() -> None:

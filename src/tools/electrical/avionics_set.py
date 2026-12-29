@@ -21,11 +21,12 @@ database), so every sizing pass can choose them.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Iterable, Optional, TypeVar
 
 from src.schemas.assumptions import DesignAssumptions
-from src.schemas.avionics_set import (HV_BUS_NOTE, LOW_BUS_NOTE, OVER_CURRENT_NOTE, AvionicsSet,
+from src.schemas.avionics_set import (BELOW_MODULE_MINIMUM_NOTE, HV_BUS_NOTE, LOW_BUS_NOTE, OVER_CURRENT_NOTE,
+                                      AvionicsSet,
                                       PowerModuleGap)
 from src.schemas.payload_catalog import booked_mass_power
 from src.schemas.avionics_catalog import FC_POWER_INTERFACES
@@ -33,6 +34,7 @@ from src.schemas.components import AirspeedSensor, Cell, GpsUnit, PowerInterface
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import OperationalRequirements
 from src.tools.database.matcher import flight_controller_stack
+from src.tools.database.cell_voltages import LI_ION_LOADED_MIN_V_CELL
 from src.tools.database.packs import charged_voltage_v, loaded_min_voltage_v
 from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical.links import select_receiver, select_telemetry
@@ -44,7 +46,7 @@ from src.tools.sizing.mission_profile import generator_power_w
 from src.tools.sizing.propulsion_loop import HOVER_PEAK_POINT
 
 PASS0_BUS_VOLTAGE_V: Final[float] = 6 * 4.2  # pass-0 estimate: a fully charged 6S Li-ion pack
-PASS0_LOADED_BUS_V: Final[float] = 6 * 3.3  # pass-0 estimate: that pack at its end-of-reserve loaded voltage
+PASS0_LOADED_BUS_V: Final[float] = 6 * LI_ION_LOADED_MIN_V_CELL  # pass-0: that pack at its end-of-reserve floor
 PASS0_PEAK_CURRENT_A: Final[float] = PASS0_RUN_CURRENT_A  # pass-0 estimate, as the wiring's
 RANGE_INFERRED_NOTE: Final[str] = "range inferred: {name} - {note}"
 PEAK_OVER_RATING_NOTE: Final[str] = (
@@ -116,7 +118,23 @@ def choose_power_module(modules: Iterable[PowerModule], bus_voltage_v: float, pe
     the charged bus voltage and peak current. Below every module's minimum: the lightest readable one with the
     builder-sensing note (gap "low_bus"); above every module's voltage the highest-rated one with ruling R2's note
     ("hv_bus"); a current above every rating the highest-current module with ruling T3-8's note ("over_current").
-    PowerModuleError for a catalogue with no readable module."""
+    PowerModuleError for a catalogue with no readable module. When the loaded bound turned away the module the
+    choice would otherwise take, a note names it with both voltages (`BELOW_MODULE_MINIMUM_NOTE`)."""
+    rows: list[PowerModule] = list(modules)
+    choice: PowerModuleChoice = _choose(rows, bus_voltage_v, peak_current_a, interfaces, loaded_bus_voltage_v)
+    if loaded_bus_voltage_v is None or choice.gap == "low_bus":  # LOW_BUS_NOTE names the bus already
+        return choice
+    unbounded: PowerModule = _choose(rows, bus_voltage_v, peak_current_a, interfaces, None).module
+    if unbounded == choice.module or unbounded.min_voltage_v is None:
+        return choice
+    note: str = BELOW_MODULE_MINIMUM_NOTE.format(module=unbounded.name, minimum=unbounded.min_voltage_v,
+                                                 loaded=loaded_bus_voltage_v)
+    return replace(choice, notes=(*choice.notes, note))
+
+
+def _choose(modules: list[PowerModule], bus_voltage_v: float, peak_current_a: float,
+            interfaces: Iterable[PowerInterface], loaded_bus_voltage_v: Optional[float]) -> PowerModuleChoice:
+    """`choose_power_module` without the note on a module the loaded bound turned away."""
     readable: list[PowerModule] = _readable(modules, interfaces)
     candidates: list[PowerModule] = [m for m in readable if loaded_bus_voltage_v is None or m.min_voltage_v is None
                                      or loaded_bus_voltage_v >= m.min_voltage_v]

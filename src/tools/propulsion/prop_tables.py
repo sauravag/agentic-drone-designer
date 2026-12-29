@@ -138,15 +138,29 @@ LIBRARY_VERSIONS: Final[tuple[tuple[str, str], ...]] = tuple((name, metadata.ver
 LIBRARY_SPEC: str = hashlib.sha1(repr(LIBRARY_VERSIONS).encode()).hexdigest()[:SPEC_HASH_LENGTH]
 
 
+# Thin-air density refinement (rebaseline fixes 2, item (s)): in thin, hot air the propeller's Reynolds numbers sit
+# near the BEMT floor, where CT and CP bend too fast for linear interpolation in log rho_eq across a 17 % cell (the
+# 10 x 4.5 in table missed BEMT by 2.3 % at 10 km ISA+40). Every density cell whose lower node is below
+# RHO_REFINE_BELOW is split into RHO_REFINE_SPLITS geometric parts; every original node stays where it is, and the J
+# axis is still set on the original nodes, so a cell wholly above it (every reference design: rho_eq >= 0.85) holds
+# the same values. Fixed-wing tables only (the FPV axis starts at 0.581, its own site limit).
+RHO_REFINE_BELOW: Final[float] = 0.6
+RHO_REFINE_SPLITS: Final[int] = 2
+FIXED_WING_SPEC: Final[str] = hashlib.sha1(repr((GRID_SPEC, RHO_REFINE_BELOW, RHO_REFINE_SPLITS)).encode()
+                                           ).hexdigest()[:SPEC_HASH_LENGTH]
+
+
 @dataclass(frozen=True)
 class TableGrid:
-    """The bottom of a table family's density axis and the hash that keys its cache files and payloads."""
+    """The bottom of a table family's density axis and the hash that keys its cache files and payloads; and below
+    which density its cells are split (None: never)."""
     name: str
     thin_rho_eq: float
     spec: str
+    refine_below_rho_eq: Optional[float] = None
 
 
-FIXED_WING_GRID: Final[TableGrid] = TableGrid("fixed-wing", TABLE_THIN_RHO_EQ, GRID_SPEC)
+FIXED_WING_GRID: Final[TableGrid] = TableGrid("fixed-wing", TABLE_THIN_RHO_EQ, FIXED_WING_SPEC, RHO_REFINE_BELOW)
 FPV_GRID: Final[TableGrid] = TableGrid("fpv", FPV_THIN_RHO_EQ, FPV_GRID_SPEC)
 
 
@@ -169,7 +183,7 @@ class PropellerTable:
     j_limit: tuple[tuple[float, ...], ...]
     n_blades: int = TWO_BLADES
     ceiling_rule: str | None = None  # CEILING_RULE on a table under the per-table tip-Mach ceiling, else None
-    grid: str = GRID_SPEC  # the TableGrid spec it was built on (FIXED_WING_GRID unless an FPV table)
+    grid: str = FIXED_WING_SPEC  # the TableGrid spec it was built on (FIXED_WING_GRID unless an FPV table)
 
     @cached_property
     def _arrays(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -302,6 +316,21 @@ def _axes(diameter_m: float, pitch_m: float, mach_top: float = TABLE_MAX_TIP_MAC
     nodes: int = max(2, math.ceil(math.log(mach_top / mach_low) / math.log(MACH_NODE_RATIO)) + 1)
     mach: np.ndarray = np.geomspace(mach_low, mach_top, nodes)  # >= 2 nodes, ends exactly at the limit
     return mach, np.geomspace(_grid(grid).thin_rho_eq, TABLE_DENSE_RHO_EQ, N_RHO_NODES)
+
+
+def _refined(densities: np.ndarray, grid: Optional[TableGrid] = None) -> np.ndarray:
+    """`densities` with each cell whose lower node lies below the grid's refinement density split into
+    RHO_REFINE_SPLITS geometric parts; the original nodes are kept as they are."""
+    below: Optional[float] = _grid(grid).refine_below_rho_eq
+    if below is None:
+        return densities
+    nodes: list[float] = []
+    for low, high in zip(densities[:-1], densities[1:]):
+        nodes.append(low)
+        if low < below:
+            nodes.extend(low * (high / low) ** (k / RHO_REFINE_SPLITS) for k in range(1, RHO_REFINE_SPLITS))
+    nodes.append(densities[-1])
+    return np.array(nodes)
 
 
 @dataclass(frozen=True)
@@ -461,10 +490,13 @@ def _zero_thrust_j_at_top(table: PropellerTable) -> float:
 def _build_to(blade: BladeGeometry, mach_top: float, grid: Optional[TableGrid] = None) -> PropellerTable:
     """The table up to tip Mach `mach_top`; PropModelError when BEMT fails before zero thrust in some row."""
     diameter_m, pitch_m = blade.diameter_m, blade.pitch_m
-    mach, densities = _axes(diameter_m, pitch_m, mach_top, grid)
+    mach, base = _axes(diameter_m, pitch_m, mach_top, grid)
+    densities: np.ndarray = _refined(base, grid)  # the J axis is set on the original nodes' probe rows
+    original: list[int] = _original_rows(base, densities, len(mach))  # every original node kept, bit for bit
     cells: _Cells = _cells(diameter_m, mach, densities)
-    probes: np.ndarray = _probe_rows(len(mach), len(densities))
-    j_top: float = J_TOP_MARGIN * _zero_thrust_j(blade, _Cells(cells.rpm[probes], cells.rho[probes]))
+    probe_cells: _Cells = _cells(diameter_m, mach, base)
+    probes: np.ndarray = _probe_rows(len(mach), len(base))
+    j_top: float = J_TOP_MARGIN * _zero_thrust_j(blade, _Cells(probe_cells.rpm[probes], probe_cells.rho[probes]))
     for _ in range(MAX_J_EXTENSIONS):
         j_axis: np.ndarray = np.linspace(0.0, j_top, N_J_NODES)
         ct, cp, ok, mach_top = _solve(blade, cells, j_axis)
@@ -472,8 +504,28 @@ def _build_to(blade: BladeGeometry, mach_top: float, grid: Optional[TableGrid] =
                 for r in range(len(cells.rpm))]
         if all(row[0][-1] <= 0.0 for row in rows):
             return replace(_assemble(blade, j_axis, mach, densities, rows), grid=_grid(grid).spec)
+        _require_original_rows_open(rows, original, diameter_m, pitch_m)
         j_top *= J_EXTEND_FACTOR
     raise PropModelError(f"{diameter_m} x {pitch_m} m propeller: CT still positive at J {j_top:.2f}")
+
+
+def _original_rows(base: np.ndarray, densities: np.ndarray, n_mach: int) -> list[int]:
+    """Row indices (Mach-major) of the original density nodes in the refined grid; ValueError when one is missing
+    (the refinement keeps every original node, bit for bit)."""
+    position: dict[float, int] = {float(x): k for k, x in enumerate(densities)}
+    missing: list[float] = [float(x) for x in base if float(x) not in position]
+    if missing:
+        raise ValueError(f"internal: the refined density axis lost original nodes {missing}")
+    return [m * len(densities) + position[float(x)] for m in range(n_mach) for x in base]
+
+
+def _require_original_rows_open(rows: list[tuple[np.ndarray, np.ndarray, float]], original: list[int],
+                                diameter_m: float, pitch_m: float) -> None:
+    """The J axis is lengthened only when an original row needs it, so a refined table keeps the coarse table's J axis
+    (and so its original nodes' values); ValueError when only an added row would lengthen it."""
+    if all(rows[r][0][-1] <= 0.0 for r in original):
+        raise ValueError(f"internal: {diameter_m} x {pitch_m} m propeller: only the refined density rows need a longer "
+                         "J axis, which would move the original nodes")
 
 
 def _assemble(blade: BladeGeometry, j_axis: np.ndarray, mach: np.ndarray, densities: np.ndarray,

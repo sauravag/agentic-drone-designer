@@ -7,6 +7,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from src.schemas.assumptions import Chemistry
+from src.schemas.pack_draw import PackDraw
 
 PropulsorRole = Literal["cruise", "lift"]
 
@@ -34,6 +35,11 @@ class OperatingPoint(BaseModel):
 
 
 SetKey = tuple[int, str, str, Optional[str], Optional[str]]
+
+
+def _as_saved(match: "PropulsionMatch") -> dict[str, object]:
+    """A match's fields as a saved record holds them (without the working `matched_draw`)."""
+    return {name: value for name, value in match.__dict__.items() if name != "matched_draw"}
 
 
 class PropulsionMatch(BaseModel):
@@ -67,6 +73,19 @@ class PropulsionMatch(BaseModel):
     cruise_propeller_diameter_m: Optional[float] = Field(None, gt=0)
     lift_rotor_diameter_m: Optional[float] = Field(None, gt=0)
     cell_chemistry: Optional[Chemistry] = None
+    # The draw the set was matched on (`MatchContext.draw`): a matched pass prices its hotel load at it
+    # (`sizing.hotel_price`). It travels with the record by value, so a copy of the set keeps it; it is a working
+    # figure of the sizing, not part of the design: left out of what is saved and of equality (`__eq__`), as
+    # `MatchContext.draw` is. A record loaded from JSON has none (a matched electric pass then refuses to price).
+    matched_draw: Optional[PackDraw] = Field(None, exclude=True)
+
+    def __eq__(self, other: object) -> bool:
+        """Equal as saved records: every field but the working `matched_draw`."""
+        if not isinstance(other, PropulsionMatch):
+            return NotImplemented
+        return _as_saved(self) == _as_saved(other)
+
+    __hash__ = None  # type: ignore[assignment]  # not hashable (its efficiencies are a mapping view); eq is by value
 
     @field_validator("efficiencies", mode="after")
     @classmethod

@@ -37,7 +37,7 @@ def _module(name_start: str) -> PowerModule:
 def test_every_module_states_its_interface() -> None:
     interfaces = {m.name: m.interface for m in catalog_rows("power_modules")}
     assert interfaces == {"ARK PAB power module": "i2c", "Holybro PM06 V2-14S power module": "analog",
-                          "CSKY GaN DroneCAN PMU (4S-14S)": "dronecan"}
+                          "CSKY GaN DroneCAN PMU (10S-14S)": "dronecan"}
 
 
 def test_flight_controller_ports_come_from_the_vendor_docs() -> None:

@@ -387,7 +387,7 @@ def test_stale_or_invalid_cache_is_rebuilt_with_warning_and_healed(
     assert any("rebuilding" in r.getMessage() for r in caplog.records)
     assert len(counted_build) == 2
     healed = json.loads(path.read_text())
-    assert healed["version"] == PROP_MODEL_VERSION and healed["grid"] == prop_tables.GRID_SPEC
+    assert healed["version"] == PROP_MODEL_VERSION and healed["grid"] == prop_tables.FIXED_WING_GRID.spec
     assert math.isfinite(table.ct[0][0][0])
 
 
@@ -395,8 +395,9 @@ def test_grid_constants_change_the_cache_key(isolated_cache: Path, counted_build
                                              monkeypatch: pytest.MonkeyPatch) -> None:
     propeller_table(*SMALL_PROP)
     (path,) = _cache_files(isolated_cache)
-    assert prop_tables.GRID_SPEC in path.name
-    # the fixed-wing grid (FIXED_WING_GRID, keyed by GRID_SPEC) is read at call time: a new spec is a new key
+    assert prop_tables.FIXED_WING_GRID.spec in path.name
+    # the fixed-wing grid (FIXED_WING_GRID, keyed by FIXED_WING_SPEC since the thin-air refinement) is read at call
+    # time: a new spec is a new key
     monkeypatch.setattr(prop_tables, "FIXED_WING_GRID",
                         dataclasses.replace(prop_tables.FIXED_WING_GRID, spec="abcdef0123"))
     propeller_table.cache_clear()

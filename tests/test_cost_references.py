@@ -138,10 +138,12 @@ def _estimate_2s(g1_2s: dict, prices) -> CostEstimate:
     return estimate_cost(G1_CUSTOM_PAYLOAD, *g1_2s["g1"], None, prices)
 
 
-def test_g1_2s_motor_bms_and_pack_connector_lines_are_priced(g1_2s, prices):
+def test_g1_custom_motor_bms_and_pack_connector_lines_are_priced(g1_2s, prices):
     est = _estimate_2s(g1_2s, prices)
+    # Rebaseline fixes 2 (r): the mission flies a 6S3P pack at 30 A since the battery model's rebuild: its board is the
+    # 6S 70 A Batteryspace PCM (bf39f1bd) and its pack connector an XT60, within its rating
     for pick in (lambda ln: ln.bom_field == "cruise_motor", lambda ln: ln.label == PACK_BOARD_LABEL,
-                 lambda ln: ln.item == "connector:AS150"):  # its motor's 47 A is past the XT90's 45 A (Task 13f)
+                 lambda ln: ln.item == "connector:XT60"):
         line = next(ln for ln in est.lines if pick(ln))
         assert line.is_priced and line.cost_sources
 

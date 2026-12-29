@@ -213,28 +213,33 @@ def test_spar_tube_tail_panel_load_is_the_larger_of_r35_and_the_gust():
     assert spar_tube.tail_panel_load_n(0.05, 9.0, 12.0, SETTINGS, gust_load_n=r35 - 1.0) == r35
 
 
-def _record_tail_loads(monkeypatch) -> list[float]:
-    """Spy on the shared EPP tail spar selection (sizing imports it lazily from spar_tube, the kit by name)."""
-    seen: list[float] = []
-    real = spar_tube.epp_tail_spar
+def _record_tail_panels(monkeypatch) -> list[tuple[float, float]]:
+    """(wing area, panel load) of every EPP tail panel built, by sizing (`epp_mass`) or by the kit (`epp_kit`)."""
+    from src.tools.sizing import epp_mass  # noqa: PLC0415
+    seen: list[tuple[float, float]] = []
+    real = epp_mass.tail_panel_inputs
 
-    def spy(panel, settings):
-        seen.append(panel.load_n)
-        return real(panel, settings)
+    def spy(surface, foam, wing, settings, *args, **kwargs):
+        panel = real(surface, foam, wing, settings, *args, **kwargs)
+        seen.append((wing.wing_area_m2, panel.load_n))
+        return panel
 
-    monkeypatch.setattr(spar_tube, "epp_tail_spar", spy)
-    monkeypatch.setattr(epp_kit, "epp_tail_spar", spy)
+    monkeypatch.setattr(epp_mass, "tail_panel_inputs", spy)
+    monkeypatch.setattr(epp_kit, "tail_panel_inputs", spy)
     return seen
 
 
 def test_epp_tail_spar_sizing_and_kit_use_the_same_gust_load(monkeypatch):
-    seen = _record_tail_loads(monkeypatch)
+    seen = _record_tail_panels(monkeypatch)
     sizing = size_aircraft(CASES["g1_epp_hand"], {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS})
     assert sizing.gust_rating_ms == G1_EPP_HAND_RATING_MS
-    booked = seen[-len(sizing.tail_surfaces):]  # the last sizing pass: one selection per surface
+    # Rebaseline fixes 2 (p): sizing's last tail selections are not its settled design's (the bus closure and the
+    # one-string-fewer step size other candidates afterwards); the booked loads are those on the settled wing
+    booked = [load for area, load in seen if area == sizing.wing_area_m2][-len(sizing.tail_surfaces):]
     seen.clear()
     epp_kit.epp_tail_spars(sizing, SETTINGS)
-    assert seen == pytest.approx(booked, rel=1e-6)
+    seen = [load for _, load in seen]
+    assert len(booked) == len(sizing.tail_surfaces) and seen == pytest.approx(booked, rel=1e-6)
     foam = epp_kit.kit_epp_foam(sizing)
     for surface, load in zip(sizing.tail_surfaces, seen):
         count = 2 if surface.is_symmetric else 1

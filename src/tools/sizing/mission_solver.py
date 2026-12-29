@@ -48,8 +48,7 @@ from src.tools.propulsion.match_types import MatchContext
 from src.tools.sizing.battery_rule import offered_for
 from src.tools.sizing.built_mass import BuiltMass
 from src.tools.sizing.epp_mass import EppFoam, SparTubeError, airfoil_thickness_ratio
-from src.tools.sizing.errors import MassSpiralError
-from src.tools.sizing.errors import SizingDivergenceError  # re-exported: callers import it from here
+from src.tools.sizing.errors import MassSpiralError, SizingDivergenceError  # the latter re-exported too
 from src.tools.sizing.layouts import (TAIL_AIRFOIL_NAME, TRACTOR_PROPELLER, WING_TAPER_RATIO, BoomSet, layout_spec,
                                      tail_boom_root_m)
 from src.tools.sizing.aero_cross_check import CrossCheckInputs, FlightPoint, aero_cross_check
@@ -90,7 +89,6 @@ from src.tools.sizing.mission_profile import (
     disk_loading_n_m2,
     electric_storage,
     forward_power_w,
-    hotel_energy_kg_per_w,
     hotel_power_w,
     hybrid_storage,
     loiter_speed,
@@ -100,6 +98,8 @@ from src.tools.sizing.mission_profile import (
 )
 from src.tools.sizing.fixed_point import NoBracketError, Point, Probe, Walls, bracket, root_or_jump
 from src.tools.sizing.bus_closure import matcher_buses
+from src.tools.sizing.hotel_price import hotel_price_kg_per_w
+from src.tools.sizing.spiral_reason import spiral_reason
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
 from src.tools.sizing.topology import VTOL_ROTOR_COUNT  # re-exported: cad_packer and wiring_runs import it here
@@ -373,9 +373,12 @@ def _checked_eval(mtow: float, design: _Design) -> _Evaluation:
     """Evaluate at `mtow`, raising the mass-spiral error when the result is non-finite or runaway."""
     ev = _evaluate(mtow, design)
     if not math.isfinite(ev.mtow_out) or ev.mtow_out > DIVERGENCE_MTOW_KG:
-        raise MassSpiralError(
-            f"{design.propulsion} {design.airframe} mass spiral: MTOW exceeded {DIVERGENCE_MTOW_KG:.0f} kg"
-        )
+        parts = (ev.storage.battery_mass_kg, ev.storage.fuel_mass_kg, sum(ev.empty_breakdown.values()),
+                 design.req.payload_mass_kg)
+        reason = spiral_reason(mtow, ev.mtow_out, parts, ev.storage.draw if design.propulsion == "electric" else None,
+                               design.match and design.match.cell_name, design.req.pack_chemistry, design.assumptions)
+        raise MassSpiralError(f"{design.propulsion} {design.airframe} mass spiral: MTOW exceeded "
+                              f"{DIVERGENCE_MTOW_KG:.0f} kg{reason}")
     return ev
 
 
@@ -489,9 +492,9 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     rotors: int = VTOL_ROTOR_COUNT if airframe == "quadplane_vtol" else 0
     hardware: Optional[MatchedHardware] = matched_hardware(match, rotors) if match is not None else None
     chemistry: Chemistry = hardware.cell_chemistry if hardware is not None else req.pack_chemistry
-    price: float = hotel_energy_kg_per_w(req, airframe, propulsion, reserve_fraction(params, propulsion, assumptions),
-                                         assumptions, chemistry, _generator_operating_point_w(req, propulsion, match))
-    # ^ the link's draw priced as sizing books it
+    price: float = hotel_price_kg_per_w(req, airframe, propulsion, reserve_fraction(params, propulsion, assumptions),
+                                        assumptions, chemistry, _generator_operating_point_w(req, propulsion, match),
+                                        match)  # the link's draw at the unrounded pack's growth
     avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid", price)
     design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
                      hardware, pack, built, pack_pin=pack_pin)

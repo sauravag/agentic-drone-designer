@@ -66,7 +66,10 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 #     sources, cell class and ratings; the estimate rows (4680, large Li-ion pouches, generic LiPo) are gone.
 # 25: the derived motor ratings regenerated on the propeller tables of the pinned environment (Task 17a); the AX-90
 #     is rated like the other frames.
-CATALOG_VERSION: Final[int] = 25
+# 26: power_modules.min_voltage_v from the makers' figures (rebaseline fixes 2, item (n): PM06 5.9 V, CSKY 29.5 V) and
+#     the CSKY row renamed to its maker's range, "CSKY GaN DroneCAN PMU (10S-14S)"; each branch bumped 24 -> 25 on its
+#     own, so the merged catalogue is 26.
+CATALOG_VERSION: Final[int] = 26
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
