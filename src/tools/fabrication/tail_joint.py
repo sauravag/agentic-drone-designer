@@ -191,9 +191,12 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
                  last=[pin - need - SERVO_ROOM_M for pin, need in zip(pins, needs)])
     trim = tail_trim(sizing, layout)
     half, found = 0.5 * settings.sheet_for("rib").thickness_m, []
-    for (surface, side, name), (line_x, lean), x, pin_x, start in zip(panels, lines, at, pins, starts):
+    for k, ((surface, side, name), (line_x, lean), x, pin_x, start) in enumerate(zip(panels, lines, at, pins, starts)):
         turn = 0.0 if trim is None or not surface.planform.is_symmetric else math.radians(
             trim.panel_deg(surface.planform.dihedral_deg))
+        across = next((j for j, (s, o, _) in enumerate(panels) if s is surface and o == -side), None)
+        other = None if across is None or not _is_flat_pair(surface) else _end_across(
+            x + lean * start, at[across] - lines[across][1] * start, lines[across][1], spars[surface.name].od_m, turn)
         tube = spars[surface.name]
         stations, carried = _stations(surface, airfoil, tube, start, x - line_x, settings)
         plan = panel_planform(surface)
@@ -204,7 +207,7 @@ def seats(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, s
             stations, x - line_x,
             (pin,
              *_lead_hole(airfoil, surface.planform.chord_at(start), x + lean * start - surface.planform.x_le_at(start),
-                         tube.od_m, settings)), carried))]
+                         tube.od_m, settings, other)), carried))]
     return tuple(found)
 
 
@@ -221,12 +224,36 @@ def _pins(wanted: Sequence[float], names: Sequence[str], boom_m: float) -> list[
     return [placed[pin_label(name)] for name in names]
 
 
+def _is_flat_pair(surface: PlacedTailSurface) -> bool:
+    """A flat horizontal tail: its halves stand across the boom from each other, on one line."""
+    plan = surface.planform
+    return plan.is_symmetric and math.isclose(plan.dihedral_deg, 0.0, abs_tol=1e-9)
+
+
+def _end_across(own_m: float, other_m: float, other_lean: float, other_od_m: float, turn_rad: float) -> Hole:
+    """Where the other half's spar ends on this half's root rib (`_opposite_face_m`), in the rib's own plane from this
+    spar (x along the chord, y off it), as a circle round its outline there: the spars cross the rib's face at `own_m`
+    and `other_m` along the boom, and the rib is turned `turn_rad` about this spar (`_turn`). The other spar's outline
+    on the face is an ellipse R across and R / cos(angle) along its slant; the angle to the turned rib's normal is no
+    more than its lean's and the turn's together, so a circle of R / (cos(lean) cos(turn)) holds it."""
+    apart = other_m - own_m
+    reach = 0.5 * other_od_m * math.hypot(1.0, other_lean) / math.cos(turn_rad)
+    return Hole(apart * math.cos(turn_rad), -apart * math.sin(turn_rad), 2.0 * reach)
+
+
 def _lead_hole(airfoil: AirfoilShape, chord_m: float, spar_m: float, od_m: float,
-               settings: FabricationSettings) -> tuple[Hole, ...]:
+               settings: FabricationSettings, end_across: Optional[Hole] = None) -> tuple[Hole, ...]:
     """For the lead of the servo outside the root rib: right ahead of the root plate, whose spar stands `spar_m` behind
-    the leading edge, where the rib is deep enough for it."""
+    the leading edge, where the rib is deep enough for it. The lead comes through the rib's inner face, on which the
+    other half's spar ends (`end_across`, from this spar): where that end would stand over the hole, the hole moves
+    ahead of it, just clear (the lead's three wires need the whole hole: `tail_clash.covered_leads`)."""
     plate_m = spar_m - 0.5 * od_m - settings.fit_clearance_m - PLATE_END_M
-    hole = Hole(plate_m - PAST_M - 0.5 * LEAD_HOLE_M, 0.0, LEAD_HOLE_M)
+    x = plate_m - PAST_M - 0.5 * LEAD_HOLE_M
+    if end_across is not None:
+        end_x, reach = spar_m + end_across.x_m, 0.5 * (end_across.diameter_m + LEAD_HOLE_M)
+        if math.hypot(x - end_x, end_across.y_m) < reach:  # so the end's y is less than `reach` too
+            x = min(x, end_x - math.sqrt(reach**2 - end_across.y_m**2))
+    hole = Hole(x, 0.0, LEAD_HOLE_M)
     return (hole,) if keeps_web(notched_profile(airfoil, chord_m, settings), hole, []) else ()
 
 
@@ -312,8 +339,7 @@ def _opposite_face_m(seat: PanelSeat, found: Sequence[PanelSeat]) -> Optional[fl
     where it meets the face, the face stands off that plane by up to a micrometre or so (1.13 on g1's contents design
     with its wing x 1.10, 0.44 on g1's own TS-HL), too far for the end to rest on it (`tail_clash.ON_FACE_M`). None
     for a fin or a V-tail panel, whose other panel does not stand across the boom on its line."""
-    plan = seat.surface.planform
-    if not plan.is_symmetric or not math.isclose(plan.dihedral_deg, 0.0, abs_tol=1e-9):
+    if not _is_flat_pair(seat.surface):
         return None
     other = next((o for o in found if o.surface is seat.surface and o.side == -seat.side), None)
     if other is None:
