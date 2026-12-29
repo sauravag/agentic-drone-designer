@@ -33,7 +33,7 @@ def test_the_sentence_s_figures_are_the_evaluation_s(monkeypatch: pytest.MonkeyP
     seen: list = []
     real = ms._evaluate
 
-    def spy(mtow, design):
+    def spy(mtow: float, design: object) -> object:
         ev = real(mtow, design)
         seen.append((mtow, ev))
         return ev

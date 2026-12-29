@@ -19,7 +19,7 @@ from src.tools.database.cell_voltages import LI_ION_LOADED_MIN_V_CELL, LOADED_MI
 from src.tools.database.packs import loaded_min_voltage_v
 from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical import avionics_set
-from src.tools.electrical.avionics_set import OVER_CURRENT_NOTE, choose_power_module
+from src.tools.electrical.avionics_set import OVER_CURRENT_NOTE, PowerModuleChoice, choose_power_module
 
 CUBE: Final[tuple[str, ...]] = ("analog", "dronecan")
 LIGHT_A: Final[float] = 40.0
@@ -33,7 +33,7 @@ def _module(name_start: str) -> PowerModule:
 LOWEST_FLOOR: Final[float] = min(LOADED_MIN_V_CELL.values())  # semi-solid 2.95 V since the battery model's rebuild
 
 
-def _choose(series: int, current_a: float, chemistry: str = "li_ion"):
+def _choose(series: int, current_a: float, chemistry: str = "li_ion") -> PowerModuleChoice:
     return choose_power_module(catalog_rows("power_modules"), series * 4.2, current_a, CUBE,
                                loaded_min_voltage_v(chemistry, series))
 

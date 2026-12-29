@@ -12,6 +12,7 @@ same table values as before.
 import dataclasses
 from typing import Final
 
+import numpy as np
 import pytest
 
 from src.tools.propulsion import prop_tables as pt
@@ -51,7 +52,6 @@ def test_bemt_points_are_independent_of_their_batch_for_every_catalogue_propelle
     (the batch around it does not change it) and the J axis is set on the original nodes (`_build_to`, which refuses
     to lengthen it for an added row alone). The first is checked here on every catalogue propeller: each original
     node's CT and CP solved in the refined batch equal those solved in the coarse batch, bit for bit."""
-    import numpy as np
     from src.tools.database.seed_data import catalog_rows
     from src.tools.propulsion.bemt import generic_blade
     sizes = sorted({(p.diameter_m, p.pitch_m) for p in catalog_rows("propellers")})
@@ -65,3 +65,26 @@ def test_bemt_points_are_independent_of_their_batch_for_every_catalogue_propelle
         rows = pt._original_rows(base, refined, len(mach))
         for field in (0, 1):  # CT, CP
             assert np.array_equal(fine[field][rows], coarse[field], equal_nan=True), (diameter_m, pitch_m)
+
+
+def _row(last_ct: float) -> tuple[np.ndarray, np.ndarray, float]:
+    """A synthetic table row (CT, CP, J limit) whose CT ends at `last_ct`."""
+    return np.array([0.1, last_ct]), np.array([0.05, 0.01]), 1.0
+
+
+def test_the_builder_refuses_a_refined_axis_that_lost_an_original_node() -> None:
+    base = np.array([0.33, 0.39, 0.46])
+    assert pt._original_rows(base, np.array([0.33, 0.36, 0.39, 0.42, 0.46]), 2) == [0, 2, 4, 5, 7, 9]
+    with pytest.raises(ValueError, match="lost original nodes"):
+        pt._original_rows(base, np.array([0.33, 0.36, 0.40, 0.46]), 1)
+
+
+def test_the_builder_refuses_to_lengthen_j_for_an_added_row_alone() -> None:
+    rows = [_row(-0.01), _row(0.02), _row(-0.03)]  # original rows 0 and 2 closed; the added row 1 still open
+    with pytest.raises(ValueError, match="only the refined density rows need a longer J axis"):
+        pt._require_original_rows_open(rows, [0, 2], 0.254, 0.1143)
+
+
+def test_the_builder_lengthens_j_when_an_original_row_needs_it() -> None:
+    rows = [_row(0.01), _row(0.02), _row(-0.03)]  # original row 0 still open
+    pt._require_original_rows_open(rows, [0, 2], 0.254, 0.1143)  # no refusal: the coarse table would lengthen too

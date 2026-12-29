@@ -21,7 +21,6 @@ import pytest
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
-from src.tools.fabrication import wing_stiffness
 from src.tools.sizing import epp_mass
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.sizing.pod_record import sized_pod
@@ -120,9 +119,8 @@ def test_g1_epp_hand_block_sizes_are_unchanged(epp_sized: SizingOutput) -> None:
 
 
 def _clear_epp_caches() -> None:
-    spar_tube.clear_wing_spar_caches()  # the selections and every memo they read (fixes 2, review M8)
+    spar_tube.clear_wing_spar_caches()  # the selections and every memo they read (fixes 2, review M8, N7)
     foam_impact.sizing_pad_thickness_m.cache_clear()
-    wing_stiffness.strip_moments_nm.cache_clear()
 
 
 def _timed_sizing(req: OperationalRequirements, knobs: Optional[dict[str, float]] = None) -> float:

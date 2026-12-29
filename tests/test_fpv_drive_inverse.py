@@ -9,20 +9,21 @@ operating point. Every thrust the forward returns must have an operating point, 
 AGREEMENT_RTOL) unless the motor's current limit holds it, where it draws that current.
 """
 
+from collections.abc import Iterator
 from typing import Final
 
 import pytest
 
 from src.tools.database.fpv_seed import registered_fpv_catalog
 from src.tools.fpv.calibration import calibrated_drive, stored_calibration
-from src.tools.fpv.drive import SEA_LEVEL_SITE, OutsideTableError, drive_point, drive_thrust_n
+from src.tools.fpv.drive import SEA_LEVEL_SITE, FpvDrive, OutsideTableError, drive_point, drive_thrust_n
 
 THROTTLES: Final[tuple[float, ...]] = tuple(round(0.05 * k, 2) for k in range(1, 21))  # 0.05 ... 1.00
 AGREEMENT_RTOL: Final[float] = 1e-6  # ten times the inverse's thrust residual (`propulsor.ROOT_THRUST_RTOL`)
 REFUSED: Final[tuple[str, ...]] = ("below table floor", "above table ceiling", "air off table")
 
 
-def _drives():
+def _drives() -> Iterator[tuple[str, FpvDrive]]:
     catalog = registered_fpv_catalog()
     calibration = stored_calibration().final
     volts = sorted({v for pack in catalog.packs

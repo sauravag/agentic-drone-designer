@@ -31,7 +31,7 @@ def test_each_station_load_is_worked_out_once_per_wing(monkeypatch: pytest.Monke
     stations: Counter[float] = Counter()
     real = spar_tube.load_cases
 
-    def counted(*args, **kwargs):
+    def counted(*args: object, **kwargs: object) -> tuple:
         stations[args[2]] += 1  # (mtow, semi-span, y, ...)
         return real(*args, **kwargs)
     monkeypatch.setattr(spar_tube, "load_cases", counted)
@@ -59,3 +59,13 @@ def test_the_stiffness_check_reads_a_wing_s_strip_chords_once() -> None:
                                              WING.aspect_ratio, WING.v_cruise_ms, settings) for _ in range(2))
     assert len(reads) == stiffness.STIFFNESS_INTEGRATION_STEPS  # the second root reads the first one's chords
     assert repr(again) == repr(first)
+
+
+def test_the_cache_helper_empties_every_memo_the_selection_reads() -> None:
+    """Review round 2 N7: `clear_wing_spar_caches` leaves no memo of the selection warm, the strip moments among them."""
+    from src.tools.fabrication import wing_stiffness as stiffness
+    _select(WING)
+    spar_tube.clear_wing_spar_caches()
+    for memo in (spar_tube.epp_wing_spar, spar_tube._wing_basis, spar_tube.wing_flutter_panel,
+                 stiffness.strip_moments_nm, stiffness._memoised_strip_chords):
+        assert memo.cache_info().currsize == 0, memo

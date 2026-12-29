@@ -22,7 +22,7 @@ def test_the_kit_takes_the_tail_load_sizing_booked_on_its_settled_wing(monkeypat
     calls: list[tuple[float, float]] = []
     real = epp_mass.tail_panel_inputs
 
-    def spy(surface, foam, wing, settings, *args, **kwargs):
+    def spy(surface, foam, wing, settings, *args, **kwargs) -> object:  # type: ignore[no-untyped-def]
         panel = real(surface, foam, wing, settings, *args, **kwargs)
         calls.append((wing.wing_area_m2, panel.load_n))
         return panel

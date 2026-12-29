@@ -19,14 +19,14 @@ from tests.reference_designs import G1_CUSTOM_PAYLOAD
 
 
 @pytest.fixture(scope="module")
-def g1_custom():
+def g1_custom() -> tuple[object, object]:
     sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "c.db"), component_needs(sizing, G1_CUSTOM_PAYLOAD))
     return sizing, bom
 
 
-def _board(sizing, bom):
+def _board(sizing: object, bom: object) -> object:
     est = estimate_cost(G1_CUSTOM_PAYLOAD, sizing, bom, None, default_price_list())
     return next(ln for ln in est.lines if ln.label == PACK_BOARD_LABEL)
 
