@@ -30,7 +30,8 @@ def with_its_bound(sizing, bom):
     no_load = motor.kv * (charged_cell_voltage_v(bom.battery) * pack_series(bom.battery) - motor.i0_a * motor.rm_ohm)
     found = torque_bound(propeller_table(prop.diameter_m, prop.pitch_m), no_load,
                          design_speeds(sizing.v_cruise_ms).v_d_ms, AIR[0])
-    match = sizing.propulsion_match.model_copy(update={"cruise_torque_bound_nm": found.torque_nm})
+    match = sizing.propulsion_match.model_copy(update={"cruise_torque_bound_nm": found.torque_nm,
+                                                       "cruise_no_load_rpm": no_load})
     return sizing.model_copy(update={"propulsion_match": match})
 
 

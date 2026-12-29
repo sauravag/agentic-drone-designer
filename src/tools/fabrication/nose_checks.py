@@ -31,7 +31,7 @@ from src.tools.fabrication.boom_parts import MOTOR_BOLT_CIRCLES_M
 from src.tools.fabrication.cowl_fit import cowl_fit
 from src.tools.fabrication.motor_screws import Pocket, ScrewAccess, screw_access
 from src.tools.fabrication import nose_mount as nose
-from src.tools.fabrication import nose_plate
+from src.tools.fabrication import nose_plate, shelf_neck
 from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.kit import BoughtPart, Kit, KitPart, part_solid
 from src.tools.fabrication.kit_mass import kit_mass_entries
@@ -95,7 +95,7 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the foam cowl and its hold on the firewall",
     "whether the cowl's foam lip, 3 mm round its air at its front and round the motor's bore (a stand-in), holds its "
     "shape: look at it",
-    "the steering servo's shelf NV-1, which carries only the servo, but for where its tabs join it")  # `shelf_neck`
+    shelf_neck.NOT_CHECKED_BASIS)  # review-kit-r2 S1: NV-1 carries the rod's force too, not only the servo
 
 
 @dataclass(frozen=True)
@@ -594,7 +594,7 @@ def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
 
 
 def note(found: Sequence[TabCheck], layout: AircraftLayout, loads: NoseLoads, camera: Optional[PlacedComponent],
-         free_m: float) -> str:
+         free_m: float, unchecked: Sequence[str] = ()) -> str:
     worst, long_mm = max(found, key=lambda c: c.ratio), layout.pod.nose_length_m * MM_PER_M
     thrust = "full thrust, " if loads.motor else ""
     result = "every check passes" if tabs.passes(found) else "not every check passes"
@@ -608,11 +608,26 @@ def note(found: Sequence[TabCheck], layout: AircraftLayout, loads: NoseLoads, ca
             "nose slapping down and running in nose first, both at 2.1 m/s: "
             f"{result}, the worst at {worst.ratio:.2f} of its limit ({worst.name}, "
             f"{worst.case}).{_crush_words(found, loads)} "
-            f"Not checked: {'; '.join(_not_checked(loads))}")
+            f"Not checked: {'; '.join(_not_checked(loads, unchecked))}")
 
 
-def _not_checked(loads: NoseLoads) -> tuple[str, ...]:
-    return ((TORQUE_NOT_CHECKED,) if loads.motor is not None and not loads.motor.has_torque else ()) + NOT_CHECKED
+def _not_checked(loads: NoseLoads, unchecked: Sequence[str] = ()) -> tuple[str, ...]:
+    """NOT_CHECKED, and first, where the motor's moments are not known, they and the rows they load (`unchecked`)."""
+    if loads.motor is None or loads.motor.has_torque:
+        return NOT_CHECKED
+    rows = f": {', '.join(unchecked)}" if unchecked else ""
+    return (f"{TORQUE_NOT_CHECKED}{rows}",) + NOT_CHECKED
+
+
+def moment_rows(at: NoseGeometry, loads: NoseLoads, camera: Optional[PlacedComponent], plate_m: Optional[float],
+                settings: FabricationSettings) -> tuple[str, ...]:
+    """The rows the motor's torque or gyroscopic moment loads: those whose figure moves when the moments do."""
+    if loads.motor is None:
+        return ()
+    probe = dataclasses.replace(loads, motor=dataclasses.replace(loads.motor, torque_nm=1.0, gyro_nm=1.0))
+    still = {c.name: c.ratio for c in checks(at, loads, camera, plate_m, settings)}
+    moved = {c.name: c.ratio for c in checks(at, probe, camera, plate_m, settings)}
+    return tuple(name for name, ratio in moved.items() if ratio != still.get(name))
 
 
 def _plate_width_m(kit: Kit) -> Optional[float]:
@@ -713,6 +728,9 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     kit = dataclasses.replace(kit, parts=(*kit.parts, *plate))
     access = _screw_access(kit, components, settings)
     found = (*checks(at, loads, camera, _plate_width_m(kit), settings), *access.checks)
+    unknown = () if loads.motor is None or loads.motor.has_torque else moment_rows(
+        at, loads, camera, _plate_width_m(kit), settings)
+    found = tuple(c for c in found if c.name not in unknown)  # not checked: never passed at no moment (review T5)
     faults = _fault([c for c in found if not tabs.passes((c,))])
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
     clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))
@@ -722,7 +740,7 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     low = None if camera is None or loads.leg is None else low_camera_fault(camera, -loads.leg.ground_z_m)
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
-    said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m)
+    said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m, unknown)
     rings = () if loads.leg is None or loads.spring is None else ring_parts(loads.leg, loads.spring)
     return dataclasses.replace(kit, parts=(*kit.parts, *rings), nose=MountReport(found, tuple(faults)), extras=bought,
                                notes=(said, *(n for n in (cowl.note, access.note) if n), *kit.notes))

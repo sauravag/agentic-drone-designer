@@ -11,11 +11,14 @@ most 29.7 N, near 22 m/s, from rest to the dive speed V_D of 25.2 m/s (tests/tes
 that range). Before that g1 had 21.1 N against 8.1 (2212-1288KV, 8 x 8 in, 3S) and, from 6aedc512, 32.0 against 17.0
 (2212-966KV, 10 x 7 in, 4S).
 
-Its torque is the match's own bound (`PropulsionMatch.cruise_torque_bound_nm`, `propulsion.torque_bound`): the
-propeller's torque at the motor's no-load speed on a full pack, from rest to V_D. The cube law on the hardest point gave
-too little (g1: 0.745 N m against the real set's 0.858 near V_D; the builder's guard d04ec0bb). A record without that
-bound has the torque said as not checked (TORQUE_NOT_CHECKED), never guessed. No part of the nose is sized by the
-motor: they are of set sizes (`nose_mount.SIZES_BASIS`) and checked under it with the safety factor.
+Its torque is the match's own bound (`PropulsionMatch.cruise_torque_bound_nm`, `propulsion.torque_bound`): the most
+driving torque its propeller's table holds up to the motor's no-load speed on a full pack, from rest to V_D. The cube
+law on the hardest point gave too little (g1: 0.745 N m against the real set's 0.858 near V_D; the builder's guard
+d04ec0bb). The gyroscopic moment spins the propeller at that same no-load speed (`cruise_no_load_rpm`), the most it
+turns; the cube law's speed is not a bound either. A record without them has both moments said as not checked
+(TORQUE_NOT_CHECKED), and every row they load left out of the report, never passed at zero (`nose_checks`). No part of
+the nose is sized by the motor: they are of set sizes (`nose_mount.SIZES_BASIS`) and checked under it with the safety
+factor.
 
 **The ground.** The nose wheel's loads of 14 CFR 23.499, and the nose slapping down on it: the part of the aircraft's
 mass that moves with the nose, at the sink rate of 14 CFR 23.473, stopped by the leg's spring in its travel
@@ -66,14 +69,15 @@ PROPELLER_SHARE: Final[float] = 0.5
 PROPELLER_SHARE_BASIS: Final[str] = (
     "stand-in: half the mass of motor and propeller turns as the propeller, a slender rod. g1's has 0.18 of it")
 TORQUE_NOT_CHECKED: Final[str] = (
-    "the motor's torque, which its propulsion match carries no bound on (a record sized before 2026-12-29, or a motor "
-    "without its winding's constants): the checks under full thrust count none of it; size the design again")
+    "the motor's torque and its propeller's gyroscopic moment, which its propulsion match carries no bound on (a "
+    "record sized before 2026-12-29, a motor without its winding's constants, or one that turns past its propeller's "
+    "table), and so what they load")
 
 
 @dataclass(frozen=True)
 class MotorLoads:
     thrust_n: float
-    torque_nm: float  # 0 where the match has no bound on it (`has_torque`)
+    torque_nm: float  # 0, with gyro_nm, where the match has no bound on it (`has_torque`): not checked
     gyro_nm: float
     mass_kg: float
     x_m: float
@@ -124,12 +128,20 @@ def motor_loads(sizing: SizingOutput, layout: AircraftLayout,
     power_w, rpm, throttle = point
     density, _ = air_properties(0.0)
     disc_m2 = 0.25 * math.pi * layout.propeller.diameter_m**2
-    full_w, speed = power_w / throttle**3, rpm / throttle * RPM_TO_RAD_S
+    full_w = power_w / throttle**3
     inertia = PROPELLER_SHARE * motor.mass_kg * layout.propeller.diameter_m**2 / 12.0
     thrust_n = (2.0 * density * disc_m2 * full_w**2) ** (1.0 / 3.0)
-    bound = torque_bound_nm(sizing)
-    return MotorLoads(thrust_n, bound or 0.0, inertia * speed * YAW_RATE_RAD_S, motor.mass_kg, motor.center_m[0],
-                      has_torque=bound is not None)
+    bound, spin = torque_bound_nm(sizing), no_load_rpm(sizing)
+    if bound is None or spin is None:  # neither moment is known: the rows they load are not checked (`nose_checks`)
+        return MotorLoads(thrust_n, 0.0, 0.0, motor.mass_kg, motor.center_m[0], has_torque=False)
+    gyro = inertia * spin * RPM_TO_RAD_S * YAW_RATE_RAD_S  # the propeller at its fastest, the bound's own speed
+    return MotorLoads(thrust_n, bound, gyro, motor.mass_kg, motor.center_m[0])
+
+
+def no_load_rpm(sizing: SizingOutput) -> Optional[float]:
+    """The cruise motor's no-load speed on a full pack, from its match; None without one."""
+    match = sizing.propulsion_match
+    return None if match is None else match.cruise_no_load_rpm
 
 
 def torque_bound_nm(sizing: SizingOutput) -> Optional[float]:

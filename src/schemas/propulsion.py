@@ -68,11 +68,16 @@ class PropulsionMatch(BaseModel):
     lift_rotor_diameter_m: Optional[float] = Field(None, gt=0)
     cell_chemistry: Optional[Chemistry] = None
     cruise_torque_bound_nm: Optional[float] = Field(None, gt=0, description=(
-        "An upper bound on the cruise motor's shaft torque (N m): its propeller's torque at the motor's no-load speed "
-        "kv (V - i0 R) on a fully charged pack, the most over the airspeeds from rest to the design's dive speed V_D, "
+        "An upper bound on the cruise motor's driving torque on its shaft (N m): the greatest torque its "
+        "propeller's table holds at any rpm up to the motor's no-load speed kv (V - i0 R) on a fully charged pack, kv "
+        "as the catalogue gives it (no tolerance applied), at every airspeed from rest to the design's dive speed V_D, "
         "in the densest air of the matched points or ISA sea level (`propulsion.torque_bound`). The loaded motor never "
-        "turns faster, and the propeller's torque rises with its speed. None when not computed: a record from before "
-        "2026-12-29, or a motor without its winding's constants; the kit then says the torque is not checked."))
+        "turns faster. The windmilling or braking torque (past zero thrust) is not bounded. None when not known: a "
+        "record from before 2026-12-29, a motor without its winding's constants, or a no-load speed past the "
+        "propeller's table (said in the notes); the kit then says the torque is not checked."))
+    cruise_no_load_rpm: Optional[float] = Field(None, gt=0, description=(
+        "The cruise motor's no-load speed on a fully charged pack, kv (V - i0 R) (rpm): the most it turns, the speed "
+        "the torque bound runs to, and the propeller's spin in the kit's gyroscopic moment. None when not computed."))
 
     @field_validator("efficiencies", mode="after")
     @classmethod
