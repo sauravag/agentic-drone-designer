@@ -25,7 +25,7 @@ from src.tools.aero_cad import stability
 from src.main import EXIT_CLARIFY, EXIT_CONVERGED, EXIT_ERROR, EXIT_NOT_CONVERGED, main
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
-from src.tools.sizing.mission_solver import SizingDivergenceError, size_aircraft
+from src.tools.sizing.mission_solver import SizingDivergenceError
 from src.tools.sizing.topology import resolved_launch_method, select_airframe
 from tests.agent_fakes import (SRS_CLOSING_DRAFT, SRS_DRAFT, SRS_PROMPT, TAILED_BAND, TAILED_KNOB, ScriptedLLM,
                               agent_context, seeded_catalog)
@@ -586,7 +586,14 @@ def test_run_uses_and_saves_the_designer_assumptions(tmp_path: Path, db: Path) -
     state = run_agent(_ctx(tmp_path, db, None), requirements=G1_ELECTRIC_FW, design_assumptions=a)
     out = Path(state["out_dir"])
     assert DesignAssumptions.model_validate_json((out / "assumptions.json").read_text()) == a
-    assert state["sizing_results"].mtow_kg <= size_aircraft(G1_ELECTRIC_FW).mtow_kg  # a higher ceiling: never heavier
+    # a higher ceiling: never heavier. Task 17a: the run's figure is g1's as-built closure, so it is compared with
+    # the default closure on the same catalogue (it was compared with the plain sizing, which a closure exceeds)
+    from src.pipeline import DEFAULT_FABRICATION  # noqa: PLC0415
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: PLC0415
+    from src.tools.as_built.closure import size_as_built  # noqa: PLC0415
+
+    default = size_as_built(G1_ELECTRIC_FW, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
+    assert state["sizing_results"].mtow_kg <= default.sizing.mtow_kg
     text = (out / "design_report.md").read_text()
     assert "## Design assumptions" in text and "## Battery" in text
     assert json.loads((out / "run_summary.json").read_text())["non_default_assumptions"] == {

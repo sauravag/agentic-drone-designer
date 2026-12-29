@@ -8,7 +8,6 @@ import pytest
 from src.agent.critic import PROPULSION_STAGE, RESERVE_MIN
 from src.agent.evaluator import evaluate
 from src.agent.explorer import (CRUISE_MAX_MS, CRUISE_MIN_MS, MAX_KIT_CLOSURE_TRIES, MODEL_ESTIMATE_BASIS_NOTE,
-                                OUT_OF_RANGE_REASON,
                                 TIME_BUDGET_REASON, explore_closure,
                                 explore_improvement, explorer_mode, unchanged_closes, unchanged_closes_note)
 from src.agent.graph import initial_state
@@ -43,11 +42,10 @@ def test_closure_options_for_the_failed_run(db: Path, closure_options: list) -> 
     options = closure_options
     by_lever = {o.lever: o for o in options}
     assert by_lever["propulsion"].closes
-    # Measured (brief expected endurance to close): the 2 x 100 km transit at 30 m/s alone spirals the electric
-    # quadplane, so even the 0.5 h endurance bound does not close; the option says so instead.
+    # Task 17a (measured): on the cell-built packs the electric quadplane closes at 1.1 h (it spiralled even at 0.5 h
+    # before), so the endurance option closes and ranks first (the smallest change)
     endurance = by_lever["endurance"]
-    assert not endurance.closes and OUT_OF_RANGE_REASON in endurance.result.reason
-    assert endurance.change.requirements.endurance_hours == 0.5
+    assert endurance.closes and endurance.change.requirements.endurance_hours == pytest.approx(1.1)
     battery = by_lever["liion_power_cell_max_c_rate"]
     assert battery.change.assumptions.liion_power_cell_max_c_rate <= 5.0  # the top of the delivered-energy table
     closing = [o for o in options if o.closes]
@@ -227,14 +225,13 @@ def test_improvement_levers_use_the_model_estimate(db: Path) -> None:
 def test_closure_options_are_ranked_on_the_model_estimate(closure_options: list) -> None:
     # Ruling K-67 (Task 17): the closure explorer follows K-58; every option is labelled with the model-estimate basis
     # and only the first-ranked closing option is closed on its kit (was: no basis, nothing kit-closed); if it stops
-    # closing as built the next is tried (`_close_chosen`). Since payload placement's final review I1, REQ_FAILED's
-    # first, liion_specific_energy, does (no kit: sizing flies its parts' pod), so the closing option, propulsion,
-    # comes first and the tried one after it; only the first of the kit-closed options closes.
+    # closing as built the next is tried (`_close_chosen`). Task 17a: the first, endurance (1.1 h), closes as built,
+    # so it is the only one tried (it was propulsion, then liion_specific_energy, before the cell-built packs).
     assert all(o.basis == MODEL_ESTIMATE_BASIS_NOTE for o in closure_options)
     assert closure_options[0].closes and closure_options[0].kit_closed
     tried = [o for o in closure_options if o.kit_closed]
     assert len(tried) <= MAX_KIT_CLOSURE_TRIES and not any(o.closes for o in tried[1:])
-    assert [o.lever for o in tried] == ["propulsion", "liion_specific_energy"]
+    assert [o.lever for o in tried] == ["endurance"]
 
 
 RUN_KNOBS: Final[dict[str, float]] = {"aspect_ratio": 9.0}  # a critic-adjusted knob the run sized with
