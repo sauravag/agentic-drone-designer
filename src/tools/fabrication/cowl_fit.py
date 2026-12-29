@@ -4,15 +4,18 @@
 with the cowl's outline.
 
 Refused (`CowlFit.faults`), each a fit the builder cannot make:
-- behind the opening, the motor's box across the pod, at its own place, with RING_M of air and COWL_LIP_M of foam round
+- behind the opening, the motor across the pod (a round one as a circle, any other as its box), at its own place,
+  with RING_M of air and COWL_LIP_M of foam round
   it, outside the cowl's section at any station;
 - the motor running into its plate MP-C, its box MB-*, the servo's shelf NV-* or the firewall FW-*;
 - the motor's front, where the spinner's back face stands, behind the cowl's front: the spinner turns against the foam;
-- the motor's front ahead of the pod's own front (x = 0): outside the aircraft's nose altogether.
+- the motor's front ahead of the pod's own front (x = 0): outside the aircraft's nose altogether;
+- the motor's back, where MP-C stands, ahead of the opening: its plate and box would stand outside the cowl.
 Said, not refused (`CowlFit.note`): the motor's front further ahead of the opening than MOTOR_AHEAD_M, with the figure.
 Ahead of the opening the cowl is cut away, so no section of foam bounds the motor there: only the pod's front and that
 stated excess apply (the controller's ruling of 2026-12-29). Task 17b, fault (k), and its review (I1, M9)."""
 
+import math
 from dataclasses import dataclass
 from typing import Final, Optional, Sequence
 
@@ -24,6 +27,7 @@ from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit import KitPart, part_solid
 from src.tools.fabrication.nose_extras import RING_M
 from src.tools.fabrication.tubes import FIT_EPS_M
+from src.tools.sizing.pod_shape import PodSection
 from src.units import MM_PER_M
 
 LOOKS: Final[int] = 60  # stations along the motor behind the cowl's opening
@@ -58,6 +62,31 @@ def ahead_note(motor: PlacedComponent, opening_m: float) -> Optional[str]:
             f"that much wider. Nothing to do; to close it, trim the cowl's front back by {out_m * MM_PER_M:.2f} mm")
 
 
+def _holds(section: PodSection, y: float, z: float, half_y: float, half_z: float) -> bool:
+    """A round motor (as wide as high) with its air and lip as a circle; any other as its box (`holds_box`). A circle of
+    radius r lies in a rounded section when its centre is r inside the straight sides and, in a corner whose radius is
+    at least r, within that radius less r of the corner's centre."""
+    if abs(half_y - half_z) > FIT_EPS_M:
+        return section.holds_box(y, z, half_y, half_z, FIT_EPS_M)
+    r, big = half_y, section.corner_radius_m
+    across, up = abs(y) + r - section.half_width_m, abs(z) + r - section.half_height_m
+    if across > FIT_EPS_M or up > FIT_EPS_M:
+        return False
+    if big < r:  # the corner is tighter than the circle: the straight sides bound it
+        return True
+    past_y, past_z = abs(y) - (section.half_width_m - big), abs(z) - (section.half_height_m - big)
+    return past_y <= 0.0 or past_z <= 0.0 or math.hypot(past_y, past_z) + r <= big + FIT_EPS_M
+
+
+def _back_ahead_fault(motor: PlacedComponent, opening_m: float) -> list[str]:
+    """The motor's back stands on MP-C, in the cowl: ahead of the opening the plate and its box would stand outside."""
+    ahead_m = opening_m - motor.x_max
+    if ahead_m <= FIT_EPS_M:
+        return []
+    return [f"the motor's back, where its plate MP-C stands, is {ahead_m * MM_PER_M:.1f} mm ahead of the cowl's "
+            "opening: its plate and its box would stand outside the cowl"]
+
+
 def _outline_fault(motor: PlacedComponent, layout: AircraftLayout, opening_m: float) -> list[str]:
     """The motor's box across the pod, with its air and the foam's lip round it, inside the section at its own place."""
     start, end = max(opening_m, motor.x_min), min(motor.x_max, layout.pod.nose_length_m)
@@ -67,7 +96,7 @@ def _outline_fault(motor: PlacedComponent, layout: AircraftLayout, opening_m: fl
     half_y, half_z = 0.5 * wide + RING_M + COWL_LIP_M, 0.5 * high + RING_M + COWL_LIP_M
     for x in (start + (end - start) * k / LOOKS for k in range(LOOKS + 1)):
         section = layout.pod.section_at(x)
-        if section.holds_box(y, z, half_y, half_z, FIT_EPS_M):
+        if _holds(section, y, z, half_y, half_z):
             continue
         out_m = max(abs(y) + half_y - section.half_width_m, abs(z) + half_z - section.half_height_m)
         how = f"by {out_m * MM_PER_M:.1f} mm" if out_m > 0.0 else "in its rounded corner"
@@ -101,6 +130,7 @@ def cowl_fit(layout: AircraftLayout, components: Sequence[PlacedComponent], part
     if motor is None or not layout.pod.has_blunt_nose or layout.propeller.is_pusher:
         return CowlFit((), None)
     opening = cowl_opening_m(layout.pod)
-    faults = (*_pod_front_fault(motor), *_behind_fault(motor, opening), *_outline_fault(motor, layout, opening),
+    faults = (*_pod_front_fault(motor), *_back_ahead_fault(motor, opening), *_behind_fault(motor, opening),
+              *_outline_fault(motor, layout, opening),
               *_parts_fault(motor, parts, settings))
     return CowlFit(faults, ahead_note(motor, opening))

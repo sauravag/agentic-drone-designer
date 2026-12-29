@@ -16,7 +16,7 @@ from typing import Final, Sequence
 import build123d as bd
 
 from src.schemas.components import SelectedBOM
-from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.payload_mount import is_internal_mount, mount_of
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import CONSTANT_SECTION_FRACTION, AircraftLayout
@@ -96,7 +96,10 @@ COWL_LIP_BASIS: Final[str] = (
 # Half the cowl's opening, on its smaller side: half the 40 mm spinner (`nose_extras.SPINNER_M`), 5 mm of air
 # (`nose_extras.RING_M`) and the foam lip.
 COWL_FRONT_M: Final[float] = 0.020 + 0.005 + COWL_LIP_M
-MOTOR_AHEAD_M: Final[float] = 0.005  # the motor's front, and the spinner's back, ahead of that
+MOTOR_AHEAD_M: Final[float] = 0.005  # the motor's front, and the spinner's back, ahead of the cowl's opening
+MOTOR_AHEAD_BASIS: Final[str] = (
+    "stand-in, no source read: the gap drawn between the spinner's back and the cowl's front, so that the spinner "
+    "goes on with the cowl's outline; it came with the blunt nose (55067193, 2026-12-24) with no reason given")
 OPENING_TOL_M: Final[float] = 1e-7  # where the cowl opens, found by halving
 # What stands on the firewall's front beside the motor's box: the steering servo's shelf reaches MIN_WEB_M ahead of the
 # servo's hole (`nose_mount._servo_shelf`). Since Task 13f (ccec07b3) the nose wheel's leg stands behind the firewall:
@@ -126,10 +129,11 @@ def _half_m(pod: PodShape, x_m: float) -> float:
     return min(section.half_width_m, section.half_height_m)
 
 
-def nose_motor_most_back_m(pod: PodShape, settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
-    """The furthest back a motor in a blunt nose can stand: its box's two front plates, of `settings`' plate, ahead of
-    the room the steering servo's shelf takes on the firewall's front."""
-    return pod.nose_length_m - SHELF_ROOM_M - 2.0 * settings.sheet_for("plate").thickness_m
+def nose_motor_most_back_m(pod: PodShape) -> float:
+    """The furthest back a motor in a blunt nose can stand: its box's two front plates ahead of the room the steering
+    servo's shelf takes on the firewall's front. The parts are placed with the default plate, as the packer places
+    them; a kit cut from another plate refuses the shelf by name (`nose_mount._servo_shelf`)."""
+    return pod.nose_length_m - SHELF_ROOM_M - 2.0 * DEFAULT_FABRICATION.sheet_for("plate").thickness_m
 
 
 def _nose_motor_back_m(bom: SelectedBOM, layout: AircraftLayout) -> float:

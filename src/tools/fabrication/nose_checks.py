@@ -21,7 +21,8 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.camera_fit import low_camera_fault
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.aero_cad.nose_gear import (CRUISE_MOTOR_NAME, ARM_M, BLOCK_AFT_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, SEAT_M,
+from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME
+from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_AFT_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, SEAT_M,
                                           SERVO_TORQUE_NM, UPPER_SEAT_M, WORDS, NoseLeg, leg_clashes)
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import MIN_WEB_M
@@ -575,7 +576,8 @@ def _motor_words(loads: NoseLoads) -> str:
             "the propeller and the spinner off, then the cowl; the screws' heads stand behind MB-F inside the box, "
             "which is open above and below; turn them with a 5.5 mm open-ended spanner, from above for the upper pair "
             "and from below for the lower pair (lift the nose or turn the aircraft over), turning the spanner over at "
-            "each bite; the nose wheel and its leg stand behind the firewall, out of its way")
+            "each bite, if the motor's screws allow it (see the note on its mounting pattern); the nose wheel and its "
+            "leg stand behind the firewall, out of its way")
 
 
 def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
@@ -664,9 +666,15 @@ def _loads_with_its_own_mass(sizing: SizingOutput, layout: AircraftLayout, compo
 def _screw_access(kit: Kit, components: Sequence[PlacedComponent], settings: FabricationSettings) -> ScrewAccess:
     """Whether the motor's screws are put in and turned behind MB-F (`motor_screws`); nothing without a nose motor's
     box. The motor's record carries no bolt pattern: its swing is said, not checked."""
-    held = {p.label: p for p in kit.parts if p.label in (nose.BOX_LABELS[0], nose.FIREWALL_LABELS[0])}
-    if len(held) < 2 or not any(c.name == CRUISE_MOTOR_NAME for c in components):
+    if not any(c.name == CRUISE_MOTOR_NAME for c in components):
         return ScrewAccess((), None)
+    wanted = (nose.BOX_LABELS[0], nose.FIREWALL_LABELS[0])
+    held = {p.label: p for p in kit.parts if p.label in wanted}
+    missing = [label for label in wanted if label not in held]
+    if missing:  # nothing computed is skipped in silence
+        said = " and no ".join(missing)
+        return ScrewAccess((), f"The motor's screws were not checked: the kit has no {said} to find the pocket their "
+                               "heads stand in")
     back = part_solid(held[nose.BOX_LABELS[0]], settings).bounding_box().max.X
     front = part_solid(held[nose.FIREWALL_LABELS[0]], settings).bounding_box().min.X
     return screw_access(Pocket(back, front, nose.BOX_INNER_Y_M, nose.BOX_HALF_HEIGHT_M), MOTOR_BOLT_CIRCLES_M, None)

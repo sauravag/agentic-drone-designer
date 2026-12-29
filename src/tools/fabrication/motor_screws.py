@@ -1,5 +1,5 @@
-"""Whether the builder can put in and turn the four screws that hold the motor in a blunt nose (SI, aircraft frame), with
-the cowl off (review of the nose lane, I2, and the controller's rulings of 2026-12-29).
+"""Whether the builder can put in and turn the four screws that hold the motor in a blunt nose (SI, aircraft frame),
+with the cowl off (review of the nose lane, I2, and the controller's rulings of 2026-12-29).
 
 The screws go from behind MB-F, through it and MP-C, into the motor's back. Their heads stand in the pocket between
 MB-F's back face and the firewall's front, between the box's two sides, which is open above and below. A hex key does
@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Final, Optional, Sequence
 
 from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.fabrication.boom_parts import MOTOR_SLOT_ANGLES_DEG
 from src.tools.fabrication.kit import BoughtPart
 from src.tools.fabrication.nose_leg_strength import STEEL_KG_M3
 from src.tools.fabrication.side_plate_tabs import TabCheck
@@ -34,7 +35,8 @@ SCREW_BASIS: Final[str] = (
 SCREW_LENGTH_M: Final[float] = 0.010
 SCREW_LENGTH_BASIS: Final[str] = (
     "a stock length (ISO 4017 M3 x 10): through MB-F and MP-C (two 3 mm sheets) and the washer it goes 3.2 mm into the "
-    "motor; how deep the motor's threads are is not known (not checked: the builder checks with the motor's own screws)")
+    "motor; how deep the motor's threads are is not known (not checked: the builder checks with the motor's own "
+    "screws)")
 WASHER_M: Final[float] = 0.009
 WASHER_THICK_M: Final[float] = 0.0008
 WASHER_HOLE_M: Final[float] = 0.0032
@@ -42,6 +44,8 @@ SCREWS: Final[int] = 4
 WASHER_BASIS: Final[str] = (
     "ISO 7093-1 M3 washer, d1 3.2, d2 9, h 0.8 mm: Fabory 51531.030.001 (fabory.com, read 2026-12-29)")
 SPANNER_JAW_M: Final[float] = 0.015  # b1, the jaw's width at its 5.5 mm end
+SHANK_M: Final[float] = SPANNER_JAW_M
+SHANK_BASIS: Final[str] = "taken as wide as the jaw: conservative, the shank's width was not read"
 SPANNER_THICK_M: Final[float] = 0.004  # h, the jaw's height
 SPANNER_ANGLE_DEG: Final[float] = 15.0
 SPANNER_BASIS: Final[str] = (
@@ -53,7 +57,6 @@ HEX_KEY_BASIS: Final[str] = (
     "HOLEX L-key 2.5 mm to DIN 911 / ISO 2936, arms 58.5 x 20.5 mm (Hoffmann 626037 2,5, hoffmann-group.com, read "
     "2026-12-29): the key an M3 socket head takes")
 SWING_NEEDED_DEG: Final[float] = 2.0 * SPANNER_ANGLE_DEG  # turned over at each bite
-SCREW_ANGLES_DEG: Final[tuple[float, ...]] = (45.0, 135.0, 225.0, 315.0)  # `boom_parts.MOTOR_SLOT_ANGLES_DEG`
 STEP_DEG: Final[float] = 0.5
 CASE: Final[str] = "the motor screwed on, the cowl off"
 
@@ -82,7 +85,7 @@ class ScrewAccess:
 def heads(circle_m: float) -> list[tuple[float, float]]:
     """(y, z) of the four screws on a bolt circle `circle_m` across."""
     r = 0.5 * circle_m
-    return [(r * math.cos(math.radians(a)), r * math.sin(math.radians(a))) for a in SCREW_ANGLES_DEG]
+    return [(r * math.cos(math.radians(a)), r * math.sin(math.radians(a))) for a in MOTOR_SLOT_ANGLES_DEG]
 
 
 def jaw_overlap_m(pocket: Pocket, circle_m: float) -> float:
@@ -93,17 +96,19 @@ def jaw_overlap_m(pocket: Pocket, circle_m: float) -> float:
 def _clear(pocket: Pocket, head: tuple[float, float], others: Sequence[tuple[float, float]], theta: float) -> bool:
     """The spanner on `head` at `theta` from straight out of the box (up for an upper head, down for a lower one, both
     taken as up): its jaw and its strip clear of the box's sides and of the other heads."""
-    y, z, half = head[0], abs(head[1]), 0.5 * SPANNER_JAW_M
-    out = (math.sin(theta), math.cos(theta))
-    if out[1] <= 0.0 or abs(y) + half > pocket.inner_y_m:
+    y, z, jaw, shank = head[0], abs(head[1]), 0.5 * SPANNER_JAW_M, 0.5 * SHANK_M
+    out, corner = (math.sin(theta), math.cos(theta)), 0.5 * SCREW_CORNERS_M
+    if out[1] <= 0.0 or abs(y) + jaw > pocket.inner_y_m:  # the jaw, round the head
         return False
-    reach = (pocket.half_z_m - z) / out[1]  # along the strip to the box's top edge, past which nothing stands
-    if abs(y + reach * out[0]) + half / out[1] > pocket.inner_y_m:
+    reach = (pocket.half_z_m - z) / out[1]  # along the shank to the box's top edge, past which nothing stands
+    if abs(y + reach * out[0]) + shank / out[1] > pocket.inner_y_m:
         return False
     for oy, oz in others:
         dy, dz = oy - y, (oz if head[1] >= 0.0 else -oz) - z
+        if math.hypot(dy, dz) < jaw + corner:
+            return False
         along = min(max(dy * out[0] + dz * out[1], 0.0), reach)
-        if math.hypot(dy - along * out[0], dz - along * out[1]) < half + 0.5 * SCREW_CORNERS_M:
+        if math.hypot(dy - along * out[0], dz - along * out[1]) < shank + corner:
             return False
     return True
 
@@ -126,10 +131,10 @@ def _swing_words(pocket: Pocket, circle_m: float) -> str:
     if arc >= SWING_NEEDED_DEG:
         return f"on a {mm:.0f} mm circle it swings {arc:.0f} degrees"
     over = jaw_overlap_m(pocket, circle_m) * MM_PER_M
-    why = (f"its jaw meets the box's side by {over:.1f} mm" if over > 0.0 else
-           f"it swings only {arc:.0f} of the {SWING_NEEDED_DEG:.0f} degrees a bite needs, counted as wide as its jaw "
-           "all along")
-    return f"on a {mm:.0f} mm circle it cannot turn them ({why})"
+    if over > 0.0:
+        return f"on a {mm:.0f} mm circle it cannot turn them (its jaw meets the box's side by {over:.1f} mm)"
+    return (f"on a {mm:.0f} mm circle it may not turn them (it swings {arc:.0f} of the {SWING_NEEDED_DEG:.0f} degrees "
+            f"a bite needs with its handle {SHANK_BASIS})")
 
 
 def screw_access(pocket: Pocket, slotted_m: Sequence[float], pattern_m: Optional[Sequence[float]]) -> ScrewAccess:
@@ -148,11 +153,12 @@ def screw_access(pocket: Pocket, slotted_m: Sequence[float], pattern_m: Optional
         return ScrewAccess(tuple(rows), None)
     said = "; ".join(_swing_words(pocket, c) for c in slotted_m)
     stuck = any(swing_deg(pocket, c) < SWING_NEEDED_DEG for c in slotted_m)
-    bench = (" A motor whose screws stand where the spanner cannot turn them can still be screwed on MB-F on the bench, "
-             "from behind, before the box goes into the firewall, but not changed afterwards without cutting the box"
-             if stuck else "")
+    bench = (". A motor whose screws stand where the spanner may not turn them can still be screwed on MB-F on the "
+             "bench, from behind, before the box goes into the firewall, but not changed afterwards without cutting "
+             "the box" if stuck else "")
+    # no full stop at the end: the build sheet puts one after every note (`kit_export`)
     note = ("The motor's mounting pattern is not in its record: measure it before building (not checked). A 5.5 mm "
-            f"open-ended spanner with the cowl off reaches the screws' heads behind MB-F: {said}{'.' if bench else ''}{bench}")
+            f"open-ended spanner with the cowl off reaches the screws' heads behind MB-F: {said}{bench}")
     return ScrewAccess(tuple(rows), note)
 
 
