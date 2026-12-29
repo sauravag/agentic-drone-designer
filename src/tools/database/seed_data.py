@@ -64,7 +64,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 23: the "LiDAR mapping unit" row removed (user decision 2026-12-17; src/schemas/retired_payloads.py).
 # 24: the cells table is sourced (Task 13j, `cells_catalog`): makers' cells and named packs' per-cell shares with their
 #     sources, cell class and ratings; the estimate rows (4680, large Li-ion pouches, generic LiPo) are gone.
-CATALOG_VERSION: Final[int] = 24
+# 25: the derived motor ratings regenerated on the propeller tables of the pinned environment (Task 17a); the AX-90
+#     is rated like the other frames.
+CATALOG_VERSION: Final[int] = 25
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -139,45 +141,45 @@ VTOL_MOTORS: Final[list[tuple]] = [
     ("Lift 24070-20KV",   12.500, 3200, 48000, 400.0, 0.250, 0.095),
 ]
 
-# Frame ratings DERIVED from the propulsor model (fix ruling L1; `python -m src.tools.propulsion.motor_ratings`
-# regenerates them, tests/test_motor_ratings.py checks every row): frame -> (KV, max current A, lift max thrust N).
+# Frame ratings DERIVED from the propulsor model (fix ruling L1; `python scripts/regenerate_motor_ratings.py` rewrites
+# them, in the image; tests/test_motor_ratings.py checks every row): frame -> (KV, max current A, lift max thrust N).
 # Each frame reaches its rating on its catalogue-paired propeller at MAX_MATCH_THROTTLE on its nominal voltage, at
 # sea level, static. Lift thrust is the listed thrust or, where that needs more than max power on the paired rotor,
-# what max power delivers. ESTIMATES. "Axial-flux AX-90" keeps its listed values: no catalogue propeller absorbs
-# 90 kW static below tip Mach 0.80.
+# what max power delivers. ESTIMATES. Regenerated 2026-12-29 on the propeller tables of the pinned environment
+# (1cf9d0c1); a frame no catalogue propeller absorbs keeps its listed values.
 DERIVED_MOTOR_RATINGS: Final[dict[str, tuple[float, float, Optional[float]]]] = {
-    'Lift 2306': (512, 12.2, 8),  # Carbon vtol prop 12x4in 6030 rpm 74 W
-    'Lift 2807': (397, 16.9, 12),  # Carbon vtol prop 15x5in 4669 rpm 104 W
-    'Lift 3110': (301, 18.1, 20),  # Carbon vtol prop 16x5.4in 5221 rpm 203 W
-    'Lift 4010': (299, 22.6, 30),  # Carbon vtol prop 18x6in 5059 rpm 325 W
-    'Lift 4114': (249, 33.8, 45),  # Carbon vtol prop 22x7in 4222 rpm 482 W
-    'Lift 5010': (242, 41.5, 60),  # Carbon vtol prop 24x8in 4013 rpm 673 W
-    'Lift 6215': (111, 46.8, 120),  # Carbon vtol prop 30x10in 3619 rpm 1497 W
-    'Lift 7215': (96, 72.4, 180),  # Carbon vtol prop 36x12in 3075 rpm 2277 W
-    'Lift 8318': (113, 113.4, 240),  # Carbon vtol prop 36x12in 3532 rpm 3490 W
-    'Lift 10025': (69, 153.1, 400),  # Carbon vtol prop 48x16in 2566 rpm 5601 W
-    'Lift 12030': (81, 247.6, 549),  # Carbon vtol prop 48x16in 2986 rpm 8986 W
-    'Lift 13530': (38, 189.1, 779),  # Carbon vtol prop 56x18in 2647 rpm 12978 W
-    'Lift 15040': (36, 274.9, 1074),  # Carbon vtol prop 62x20in 2523 rpm 18987 W
-    'Lift 18050': (16, 200.8, 1501),  # Carbon vtol prop 72x24in 2181 rpm 26982 W
-    'Lift 20060': (9, 137.6, 1814),  # Carbon vtol prop 72x24in 2386 rpm 35982 W
-    'Lift 24070': (10, 187.4, 2154),  # Carbon vtol prop 72x24in 2596 rpm 47993 W
-    'Outrunner 1806': (2168, 29.5, None),  # Carbon cruise prop 8x6in 11186 rpm 150 W
-    'Outrunner 2212': (1288, 39.4, None),  # Carbon cruise prop 10x7in 9968 rpm 300 W
-    'Outrunner 2814': (1009, 53.0, None),  # Carbon cruise prop 11x7in 10643 rpm 550 W
-    'Outrunner 3520': (502, 70.7, None),  # Carbon cruise prop 15x10in 7935 rpm 1100 W
-    'Outrunner 4120': (557, 96.3, None),  # Carbon cruise prop 15x10in 8819 rpm 1500 W
-    'Outrunner 4325': (574, 141.3, None),  # Carbon cruise prop 16x10in 9082 rpm 2200 W
-    'Outrunner 5025': (271, 96.4, None),  # Carbon cruise prop 18x10in 8570 rpm 3000 W
-    'Outrunner 5330': (243, 128.0, None),  # Carbon cruise prop 20x12in 7717 rpm 4000 W
-    'Outrunner 6335': (257, 176.7, None),  # Carbon cruise prop 22x10in 8127 rpm 5500 W
-    'Outrunner 7050': (202, 216.1, None),  # Carbon cruise prop 24x12in 7608 rpm 8000 W
-    'Outrunner 8020': (175, 299.1, None),  # Carbon cruise prop 28x14in 6542 rpm 11000 W
-    'Axial-flux AX-15': (82, 215.5, None),  # Carbon cruise prop 32x16in 5797 rpm 15000 W
-    'Axial-flux AX-25': (34, 182.5, None),  # Carbon cruise prop 40x20in 4729 rpm 25000 W
-    'Axial-flux AX-40': (19, 199.3, None),  # Carbon cruise prop 50x24in 3873 rpm 40000 W
-    'Axial-flux AX-60': (12, 227.6, None),  # Carbon cruise prop 60x30in 3212 rpm 60000 W
-    # 'Axial-flux AX-90': listed values kept (no cruise propeller is rated for and absorbs 90000 W)
+    'Lift 2306': (512, 12.2, 8),  # Carbon vtol prop 12x4in 6023 rpm 74 W
+    'Lift 2807': (397, 16.9, 12),  # Carbon vtol prop 15x5in 4664 rpm 104 W
+    'Lift 3110': (300, 18.1, 20),  # Carbon vtol prop 16x5.4in 5214 rpm 203 W
+    'Lift 4010': (299, 22.6, 30),  # Carbon vtol prop 18x6in 5050 rpm 324 W
+    'Lift 4114': (249, 33.8, 45),  # Carbon vtol prop 22x7in 4214 rpm 481 W
+    'Lift 5010': (242, 41.5, 60),  # Carbon vtol prop 24x8in 4006 rpm 673 W
+    'Lift 6215': (111, 46.9, 120),  # Carbon vtol prop 30x10in 3614 rpm 1498 W
+    'Lift 7215': (96, 72.5, 180),  # Carbon vtol prop 36x12in 3071 rpm 2278 W
+    'Lift 8318': (113, 113.6, 240),  # Carbon vtol prop 36x12in 3528 rpm 3492 W
+    'Lift 10025': (69, 153.3, 400),  # Carbon vtol prop 48x16in 2564 rpm 5602 W
+    'Lift 12030': (81, 248.1, 549),  # Carbon vtol prop 48x16in 2982 rpm 8991 W
+    'Lift 13530': (38, 189.4, 779),  # Carbon vtol prop 56x18in 2643 rpm 12983 W
+    'Lift 15040': (36, 275.7, 1074),  # Carbon vtol prop 62x20in 2518 rpm 19000 W
+    'Lift 18050': (16, 201.5, 1501),  # Carbon vtol prop 72x24in 2176 rpm 27000 W
+    'Lift 20060': (9, 138.3, 1813),  # Carbon vtol prop 72x24in 2375 rpm 35997 W
+    'Lift 24070': (10, 188.6, 2155),  # Carbon vtol prop 72x24in 2579 rpm 47980 W
+    'Outrunner 1806': (2159, 29.5, None),  # Carbon cruise prop 8x6in 11141 rpm 150 W
+    'Outrunner 2212': (1281, 39.4, None),  # Carbon cruise prop 10x7in 9914 rpm 300 W
+    'Outrunner 2814': (1006, 53.0, None),  # Carbon cruise prop 11x7in 10614 rpm 550 W
+    'Outrunner 3520': (498, 70.7, None),  # Carbon cruise prop 15x10in 7870 rpm 1100 W
+    'Outrunner 4120': (549, 96.2, None),  # Carbon cruise prop 15x10in 8696 rpm 1500 W
+    'Outrunner 4325': (570, 141.3, None),  # Carbon cruise prop 16x10in 9016 rpm 2200 W
+    'Outrunner 5025': (269, 96.3, None),  # Carbon cruise prop 18x10in 8519 rpm 3000 W
+    'Outrunner 5330': (241, 127.7, None),  # Carbon cruise prop 20x12in 7677 rpm 4000 W
+    'Outrunner 6335': (252, 176.6, None),  # Carbon cruise prop 22x10in 7974 rpm 5500 W
+    'Outrunner 7050': (199, 216.4, None),  # Carbon cruise prop 24x12in 7483 rpm 8000 W
+    'Outrunner 8020': (172, 299.0, None),  # Carbon cruise prop 28x14in 6433 rpm 11000 W
+    'Axial-flux AX-15': (80, 214.0, None),  # Carbon cruise prop 32x16in 5698 rpm 15000 W
+    'Axial-flux AX-25': (33, 180.4, None),  # Carbon cruise prop 40x20in 4643 rpm 25000 W
+    'Axial-flux AX-40': (18, 193.0, None),  # Carbon cruise prop 50x24in 3791 rpm 40000 W
+    'Axial-flux AX-60': (11, 212.9, None),  # Carbon cruise prop 60x30in 3151 rpm 60000 W
+    'Axial-flux AX-90': (11, 327.0, None),  # Carbon cruise prop 66x32in 3077 rpm 90000 W
 }
 
 
