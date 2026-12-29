@@ -26,3 +26,14 @@ def test_a_saved_record_loads_equal_to_the_live_one(g1_hand: SizingOutput) -> No
 
 def test_the_closure_s_fresh_copy_equals_the_record(g1_hand: SizingOutput) -> None:
     assert closure._fresh(g1_hand) == g1_hand
+
+
+def test_the_cruise_torque_bound_is_saved_and_reloaded(g1_hand: SizingOutput) -> None:
+    """The kit reads the nose's torque bound from the record (`PropulsionMatch.cruise_torque_bound_nm`, kit fix lane
+    d6b40cc2): a saved record keeps it and equals the live one, and it takes part in equality."""
+    match = g1_hand.propulsion_match
+    assert match is not None and match.cruise_torque_bound_nm is not None and match.cruise_torque_bound_nm > 0
+    again = SizingOutput.model_validate_json(g1_hand.model_dump_json())
+    assert again.propulsion_match.cruise_torque_bound_nm == match.cruise_torque_bound_nm and again == g1_hand
+    other = match.model_copy(update={"cruise_torque_bound_nm": 2.0 * match.cruise_torque_bound_nm})
+    assert other != match
