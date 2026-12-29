@@ -581,7 +581,7 @@ def _match_context(ev: _Evaluation) -> MatchContext:
         spec=layout_spec(req.airframe_layout), hotel_w=hotel_power_w(req, design.avionics.energy_power_w),
         assumptions=design.assumptions, generator_w=ev.generator_power_w or None,
         energy_reserve=reserve_fraction(design.params, design.propulsion, design.assumptions),
-        chemistry=req.battery_chemistry, draw=ev.storage.draw,
+        chemistry=req.battery_chemistry, draw=ev.storage.draw, v_cruise_ms=req.cruise_speed_ms,
     )
     pin = design.pack_pin
     if design.pod_pass is not None:

@@ -92,6 +92,9 @@ class MatchContext:
     offered_series: Optional[tuple[int, ...]] = None
     # The cell of a pack the closure pinned (`packs.held_pack`): only its voltage class is matched. None: every class.
     pinned_cell: Optional[str] = None
+    # The design's cruise speed, whence the dive speed the cruise torque bound runs to (`torque_bound`). None: the
+    # bound is not computed.
+    v_cruise_ms: Optional[float] = None
     # The pack draw of the pass the context comes from (`EnergyStorage.draw`): each bus prices its pack on it
     # (`matching._pack_kg_per_j`, a continuous pack: no rounding to whole strings). None: the chemistry's best
     # delivered figure.

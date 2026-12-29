@@ -67,6 +67,12 @@ class PropulsionMatch(BaseModel):
     cruise_propeller_diameter_m: Optional[float] = Field(None, gt=0)
     lift_rotor_diameter_m: Optional[float] = Field(None, gt=0)
     cell_chemistry: Optional[Chemistry] = None
+    cruise_torque_bound_nm: Optional[float] = Field(None, gt=0, description=(
+        "An upper bound on the cruise motor's shaft torque (N m): its propeller's torque at the motor's no-load speed "
+        "kv (V - i0 R) on a fully charged pack, the most over the airspeeds from rest to the design's dive speed V_D, "
+        "in the densest air of the matched points or ISA sea level (`propulsion.torque_bound`). The loaded motor never "
+        "turns faster, and the propeller's torque rises with its speed. None when not computed: a record from before "
+        "2026-12-29, or a motor without its winding's constants; the kit then says the torque is not checked."))
 
     @field_validator("efficiencies", mode="after")
     @classmethod
