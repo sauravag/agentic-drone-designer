@@ -331,7 +331,9 @@ def test_a_station_without_a_place_for_the_gps_says_so() -> None:
 
 def test_inertia_is_positive_and_iyy_grows_with_a_longer_boom() -> None:
     short, (sizing, bom) = packed("g1"), contents_design("g1")
-    long = _packed(_with_arm(sizing, 4.5), bom, _pod("g1"), STATIONS["g1"])
+    # Task 17b re-pin (closed design regenerated, 2026-12-29): g1's own arm is 645 mm, 4.0 of its 161 mm chords, so 4.5
+    # chords made it only 81 mm longer; 5.0 chords is 161 mm longer
+    long = _packed(_with_arm(sizing, 5.0), bom, _pod("g1"), STATIONS["g1"])
     pitch = []
     for p in (short, long):
         ixx, iyy, izz, ixz = mp.body_inertia(p.result.mass)
