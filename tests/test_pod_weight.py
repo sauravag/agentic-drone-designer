@@ -14,6 +14,7 @@ from src.schemas.components import SelectedBOM  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import components  # noqa: E402
 from src.tools.database.matcher import select_bom  # noqa: E402
+from src.tools.database.packs import planning_specific_energy_wh_kg  # noqa: E402
 from src.tools.sizing import mission_solver as solver  # noqa: E402
 from src.tools.sizing.aero_model import air_properties, corner_drag_factor  # noqa: E402
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, pod_shell_areal_kg_m2, pod_shell_kg  # noqa: E402
@@ -65,7 +66,8 @@ def _store_kg(ev: solver._Evaluation, sizing: SizingOutput, extra_cda_m2: float,
             1 + FUEL_SYSTEM_FRACTION) / burn_scale
     chemistry = d.hardware.cell_chemistry
     energy_j = electric_storage(trace, reserve, d.assumptions, chemistry).battery_energy_j
-    return energy_j / 3600.0 / d.assumptions.specific_energy_wh_kg(chemistry)
+    # Task 17b (battery model): the pack's planning specific energy is the packs model's, no longer an assumption's
+    return energy_j / 3600.0 / planning_specific_energy_wh_kg(chemistry, d.assumptions)
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
@@ -97,7 +99,11 @@ def test_a_longer_mission_makes_drag_cost_more(sized: dict[str, Sized]) -> None:
     base = drag_area_kg_per_m2(d.req, d.airframe, d.propulsion, 0.2, d.assumptions, "li_ion", ev.plan, d.efficiencies)
     loiter = next(p for p in ev.plan if p.name == "Loiter")
     watts = 0.5 * loiter.rho * loiter.speed_ms**3 / d.efficiencies.forward_for("Loiter")
-    assert rate - base == pytest.approx(MISC * watts * extra_s / (0.8 * 200.0 * 3600.0), rel=1e-9)
+    # Task 17b re-pin (battery model): the li-ion planning specific energy is the packs model's best delivered large-pack
+    # figure, 222.84 Wh/kg on the offered cells (was the assumption's 200 Wh/kg)
+    wh_kg = planning_specific_energy_wh_kg("li_ion", d.assumptions)
+    assert wh_kg == pytest.approx(222.84, abs=0.01)
+    assert rate - base == pytest.approx(MISC * watts * extra_s / (0.8 * wh_kg * 3600.0), rel=1e-9)
 
 
 def _cda_m2(pod: PodShape, reynolds_per_m: float) -> float:
@@ -141,7 +147,9 @@ def test_a_long_and_a_short_mission_pick_different_pods(sized: dict[str, Sized])
         rate = drag_area_kg_per_m2(req, d.airframe, d.propulsion, 0.2, d.assumptions, "li_ion", plan, d.efficiencies)
         return best_pod(options, default, True, 1.0, 0.0, 1.0e6, 1.54, rate)[1]
     short, long = pick(0.25), pick(12.0)
-    assert long.length_m > short.length_m and long.width_m < short.width_m
+    # Task 17b re-pin (battery model): on g1's Samsung 50E pack the long mission's pod is longer and slimmer in section
+    # (102.1 x 76.3 mm against 101.0 x 94.5 mm), though 1.1 mm wider: it was narrower on the old pack
+    assert long.length_m > short.length_m and long.equivalent_diameter_m < short.equivalent_diameter_m
 
 
 def test_the_shell_rate_is_the_models_own() -> None:
