@@ -25,9 +25,17 @@ LOW_BUS_NOTE: Final[str] = ("no catalogue power module is rated down to the {vol
                             "voltage/current sensing (price not found)")
 HV_BUS_NOTE: Final[str] = ("no COTS power module covers the {voltage:g} V bus; builder supplies HV voltage/current "
                            "sensing (price not found)")
+# A module turned away by its minimum: a maker's volts are the maker's; a cell-count label is the maker's cells, with
+# the tool's reading of them in volts (rebaseline fixes 2, review round 2 N1)
 BELOW_MODULE_MINIMUM_NOTE: Final[str] = (
     "{module} is not used: its maker rates it from {minimum:.1f} V and the pack's end-of-reserve loaded voltage is "
     "{loaded:.1f} V")
+BELOW_MODULE_CELLS_NOTE: Final[str] = (
+    "{module} is not used: its maker rates it for {cells}S and above, read here as {minimum:.1f} V; the pack is "
+    "{series}S at {loaded:.1f} V loaded")
+BELOW_MODULE_CELLS_LOADED_NOTE: Final[str] = (  # the same, where the pack's cell count is not known
+    "{module} is not used: its maker rates it for {cells}S and above, read here as {minimum:.1f} V; the pack's "
+    "end-of-reserve loaded voltage is {loaded:.1f} V")
 OVER_CURRENT_NOTE: Final[str] = ("no catalogue power module carries {current:.0f} A; builder supplies a "
                                  "higher-current sensor (e.g. hall-effect), price not found")
 # The gap each note template reports: read only by `AvionicsSet._legacy_power_module_gap`, for a record saved before

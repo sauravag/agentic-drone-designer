@@ -19,7 +19,7 @@ CLOSED_NOTE: str = "were closed to their own take-off mass"
 
 
 @pytest.fixture(scope="module")
-def light_pusher():
+def light_pusher() -> object:
     return _converged(epp_requirements("single_boom_vtail_pusher", endurance_hours=STALE_ENDURANCE_H))
 
 

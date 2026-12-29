@@ -20,7 +20,7 @@ from tests.reference_designs import CASES
 
 
 @pytest.fixture(scope="module")
-def g1_settled():
+def g1_settled() -> tuple[object, str, float, object]:
     req = CASES["g1"]
     airframe = select_airframe(req)
     params = ms._validate_overrides({})

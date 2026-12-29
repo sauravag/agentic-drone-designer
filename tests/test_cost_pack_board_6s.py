@@ -21,7 +21,7 @@ from tests.reference_designs import G1_CUSTOM_PAYLOAD
 
 
 @pytest.fixture(scope="module")
-def estimate():
+def estimate() -> tuple[object, object]:
     sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
     with tempfile.TemporaryDirectory() as tmp:
         bom = select_bom(seed_database(Path(tmp) / "c.db"), component_needs(sizing, G1_CUSTOM_PAYLOAD))

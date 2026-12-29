@@ -304,8 +304,9 @@ def _memoised_strip_chords(chord_at: Callable[[float], float], root_m: float, se
     return chords
 
 
-def clear_strip_chords() -> None:
-    """Empty the strip chord memo (`_strip_chords`), for a cold timing."""
+def clear_strip_memos() -> None:
+    """Empty the per-wing strip memos (`strip_moments_nm`, `_strip_chords`), for a cold timing."""
+    strip_moments_nm.cache_clear()
     _memoised_strip_chords.cache_clear()
 
 

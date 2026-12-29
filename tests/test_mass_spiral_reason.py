@@ -33,7 +33,7 @@ def test_the_sentence_s_figures_are_the_evaluation_s(monkeypatch: pytest.MonkeyP
     seen: list = []
     real = ms._evaluate
 
-    def spy(mtow, design):
+    def spy(mtow: float, design: object) -> object:
         ev = real(mtow, design)
         seen.append((mtow, ev))
         return ev
@@ -50,3 +50,15 @@ def test_the_sentence_s_figures_are_the_evaluation_s(monkeypatch: pytest.MonkeyP
     fuel = f"{parts[1]:.0f} kg of fuel, " if parts[1] > 0.0 else ""  # a hybrid's fuel is named; none here
     assert f"({parts[0]:.0f} kg of battery, {fuel}{parts[2]:.0f} kg empty, {parts[3]:g} kg payload)" in text
     assert "grows faster" not in text  # one evaluation shows no slope
+
+
+def test_a_hybrid_s_parts_name_its_fuel_and_add_up() -> None:
+    """Review round 2 N6: the fuel branch. A hybrid's refused evaluation names its fuel among the parts, and the parts
+    add up to what the mission needs; no battery-bound clause (a hybrid's buffer pack is not the cause)."""
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
+    from src.tools.sizing.spiral_reason import spiral_reason
+    parts = (12.0, 30.0, 140.0, 8.0)  # battery, fuel, empty, payload
+    text = spiral_reason(150.0, sum(parts), parts, None, None, "lipo", DEFAULT_ASSUMPTIONS)
+    assert text.startswith(f". At an assumed 150 kg the mission needs {sum(parts):.0f} kg (12 kg of battery, 30 kg of "
+                           "fuel, 140 kg empty, 8 kg payload)")
+    assert "found no take-off mass that carries this mission" in text and "battery is sized" not in text

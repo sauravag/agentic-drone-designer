@@ -55,7 +55,7 @@ from src.tools.fabrication.manoeuvre_speed import control_q_pa, flight_q_from_sp
 from src.tools.fabrication.spar_insert_plan import (attach_inserts, capacity_refusal, first_group_that_builds,
                                                     insert_root_groups, sleeved_members, socket_refusal)
 from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, SparInsert
-from src.tools.fabrication.wing_stiffness import (FlutterFix, FlutterShortfall, WingStiffness, clear_strip_chords,
+from src.tools.fabrication.wing_stiffness import (FlutterFix, FlutterShortfall, WingStiffness, clear_strip_memos,
                                                   failures_text, wing_stiffness)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO
@@ -534,10 +534,11 @@ def _deepest_refusal(search: _WingSearch, met: Sequence[tuple[TubeStock, KitUnav
 
 def clear_wing_spar_caches() -> None:
     """Empty every memo an EPP wing spar selection reads (review M8): the selections (`epp_wing_spar`), each wing's
-    station basis (`_wing_basis`) and flutter panel, and the stiffness check's strip chords; for a cold timing."""
+    station basis (`_wing_basis`) and flutter panel, and the stiffness check's strip moments and chords
+    (`wing_stiffness.clear_strip_memos`); for a cold timing."""
     for memo in (epp_wing_spar, _wing_basis, wing_flutter_panel):
         memo.cache_clear()
-    clear_strip_chords()
+    clear_strip_memos()
 
 
 @lru_cache(maxsize=WING_SPAR_CACHE_SIZE)

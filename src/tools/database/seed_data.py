@@ -69,7 +69,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 26: power_modules.min_voltage_v from the makers' figures (rebaseline fixes 2, item (n): PM06 5.9 V, CSKY 29.5 V) and
 #     the CSKY row renamed to its maker's range, "CSKY GaN DroneCAN PMU (10S-14S)"; each branch bumped 24 -> 25 on its
 #     own, so the merged catalogue is 26.
-CATALOG_VERSION: Final[int] = 26
+# 27: the PM06 and CSKY minimum voltages moved again (6.0 -> 5.9 V, 30.0 -> 29.5 V: the lowest loaded floor booked,
+#     rebaseline fixes 2 review I3) after 26 was seeded, so a catalogue seeded at 26 in between is rebuilt.
+CATALOG_VERSION: Final[int] = 27
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,

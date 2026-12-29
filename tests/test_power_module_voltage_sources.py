@@ -19,7 +19,7 @@ from src.tools.database.cell_voltages import LI_ION_LOADED_MIN_V_CELL, LOADED_MI
 from src.tools.database.packs import loaded_min_voltage_v
 from src.tools.database.seed_data import catalog_rows
 from src.tools.electrical import avionics_set
-from src.tools.electrical.avionics_set import OVER_CURRENT_NOTE, choose_power_module
+from src.tools.electrical.avionics_set import OVER_CURRENT_NOTE, PowerModuleChoice, choose_power_module
 
 CUBE: Final[tuple[str, ...]] = ("analog", "dronecan")
 LIGHT_A: Final[float] = 40.0
@@ -33,7 +33,7 @@ def _module(name_start: str) -> PowerModule:
 LOWEST_FLOOR: Final[float] = min(LOADED_MIN_V_CELL.values())  # semi-solid 2.95 V since the battery model's rebuild
 
 
-def _choose(series: int, current_a: float, chemistry: str = "li_ion"):
+def _choose(series: int, current_a: float, chemistry: str = "li_ion") -> PowerModuleChoice:
     return choose_power_module(catalog_rows("power_modules"), series * 4.2, current_a, CUBE,
                                loaded_min_voltage_v(chemistry, series))
 
@@ -42,11 +42,11 @@ def test_each_minimum_is_the_maker_s_figure_or_its_labelled_reading() -> None:
     assert _module("ARK PAB").min_voltage_v == 5.8
     assert _module("Holybro PM06").min_voltage_v == 2 * LOWEST_FLOOR
     assert _module("CSKY").min_voltage_v == 10 * LOWEST_FLOOR
-    basis: dict[str, str] = getattr(avionics_catalog, "POWER_MODULE_MIN_VOLTAGE_BASIS", {})
+    basis = avionics_catalog.POWER_MODULE_MIN_VOLTAGE_BASIS
     assert set(basis) == {m.name for m in catalog_rows("power_modules")}
-    assert "5.8V Minimum Input Voltage" in basis[_module("ARK PAB").name]
-    assert all("2026-12-29" in text for text in basis.values())
-    assert all("the tool's reading of the label" in basis[_module(n).name] for n in ("Holybro PM06", "CSKY"))
+    assert "5.8V Minimum Input Voltage" in basis[_module("ARK PAB").name].text
+    assert all("2026-12-29" in b.text for b in basis.values())
+    assert all("the tool's reading of the label" in basis[_module(n).name].text for n in ("Holybro PM06", "CSKY"))
 
 
 def test_a_2s_li_ion_pack_gets_the_pm06() -> None:
@@ -72,7 +72,7 @@ def test_pass_zero_reads_its_6s_pack_at_the_loaded_floor() -> None:
 
 def test_the_csky_row_is_named_by_its_maker_s_range() -> None:
     assert _module("CSKY").name == "CSKY GaN DroneCAN PMU (10S-14S)"
-    assert "4S-14S" in avionics_catalog.POWER_MODULE_MIN_VOLTAGE_BASIS[_module("CSKY").name]  # ArduPilot's, noted
+    assert "4S-14S" in avionics_catalog.POWER_MODULE_MIN_VOLTAGE_BASIS[_module("CSKY").name].text  # ArduPilot's
 
 
 def test_a_10s_semi_solid_pack_over_60_a_takes_the_csky_its_maker_rates_for_10s() -> None:

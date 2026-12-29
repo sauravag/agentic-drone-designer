@@ -9,20 +9,21 @@ operating point. Every thrust the forward returns must have an operating point, 
 AGREEMENT_RTOL) unless the motor's current limit holds it, where it draws that current.
 """
 
+from collections.abc import Iterator
 from typing import Final
 
 import pytest
 
 from src.tools.database.fpv_seed import registered_fpv_catalog
 from src.tools.fpv.calibration import calibrated_drive, stored_calibration
-from src.tools.fpv.drive import SEA_LEVEL_SITE, OutsideTableError, drive_point, drive_thrust_n
+from src.tools.fpv.drive import SEA_LEVEL_SITE, FpvDrive, OutsideTableError, drive_point, drive_thrust_n
 
 THROTTLES: Final[tuple[float, ...]] = tuple(round(0.05 * k, 2) for k in range(1, 21))  # 0.05 ... 1.00
 AGREEMENT_RTOL: Final[float] = 1e-6  # ten times the inverse's thrust residual (`propulsor.ROOT_THRUST_RTOL`)
 REFUSED: Final[tuple[str, ...]] = ("below table floor", "above table ceiling", "air off table")
 
 
-def _drives():
+def _drives() -> Iterator[tuple[str, FpvDrive]]:
     catalog = registered_fpv_catalog()
     calibration = stored_calibration().final
     volts = sorted({v for pack in catalog.packs
@@ -63,3 +64,10 @@ def test_every_forward_thrust_has_its_operating_point_at_its_throttle() -> None:
                               f"current {point.current_a!r} of {drive.propulsor.max_current_a!r} A")
     assert checked > 0
     assert not misses, f"{len(misses)} of {checked + len(misses)}: " + "; ".join(misses[:5])
+
+
+def test_the_limit_tolerance_is_not_tighter_than_the_inverse_s_own_stop() -> None:
+    """Review round 2 N4: a point counts as on a limit within POINT_LIMIT_RTOL, which on principle is no tighter than
+    the thrust residual the inverse stops at."""
+    from src.tools.propulsion import propulsor
+    assert propulsor.POINT_LIMIT_RTOL >= propulsor.ROOT_THRUST_RTOL

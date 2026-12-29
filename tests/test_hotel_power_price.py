@@ -26,12 +26,12 @@ FIRST_ORDER_REL_TOL: Final[float] = 0.03  # the price is first order: the pack's
 
 
 @pytest.fixture(scope="module")
-def g1_priced():
+def g1_priced() -> tuple[object, list[tuple[object, float]]]:
     """g1's settled electric pass, and the price each pass handed the avionics choice."""
     handed: list[tuple[object, float]] = []
     real = ms.avionics_for_pass
 
-    def captured(req, assumptions, match, rotors, is_hybrid, price):
+    def captured(req, assumptions, match, rotors, is_hybrid, price) -> object:  # type: ignore[no-untyped-def]
         handed.append((match, price))
         return real(req, assumptions, match, rotors, is_hybrid, price)
     patch = pytest.MonkeyPatch()

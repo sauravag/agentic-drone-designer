@@ -8,7 +8,8 @@ or barometer table: both sit inside the Cube Orange+ and the ARK PAB flight cont
 Catalogue names are append-only.
 """
 
-from typing import Final
+from dataclasses import dataclass
+from typing import Final, Optional
 
 from src.schemas.components import AirspeedSensor, GpsUnit, PowerInterface, PowerModule, RcReceiver, TelemetryLink
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
@@ -111,7 +112,9 @@ AIRSPEED_SENSORS: Final[tuple[AirspeedSensor, ...]] = (
 # Minimum input voltage (ruling K-21), the maker's own figure (sources re-read 2026-12-29, rebaseline fixes 2 (n)):
 # volts where the maker states volts; where it states only a cell count nS, the tool's reading of that label, n x
 # RATED_MIN_CELL_V (the lowest end-of-reserve loaded cell voltage over the chemistries the tool books,
-# `cell_voltages.LOADED_MIN_V_CELL`: semi-solid 2.95 V), so any pack of n or more cells passes and fewer cells do not. CSKY's own pages give 10S-14S for the
+# `cell_voltages.LOADED_MIN_V_CELL`: semi-solid 2.95 V), so no pack of n or more cells is held back by the reading;
+# the maker's cell count itself is also required (`label_cells`: a pack of fewer cells is turned away whatever its
+# chemistry's voltage, e.g. a 9S LiPo pack at 31.5 V from the CSKY). CSKY's own pages give 10S-14S for the
 # GaN PMU where ArduPilot's page for the same product (its "Where to Buy" links csky.space/gan_pmu_200) gives 4S-14S:
 # the maker's figure is booked, and the row is named by the maker's range (it was "(4S-14S)" until 2026-12-29).
 RATED_MIN_CELL_V: Final[float] = min(LOADED_MIN_V_CELL.values())
@@ -132,19 +135,35 @@ POWER_MODULES: Final[tuple[PowerModule, ...]] = (
                 min_voltage_v=10 * RATED_MIN_CELL_V, max_current_a=200.0, batt_monitor=BATT_MONITOR_DRONECAN,
                 interface="dronecan"),
 )
+@dataclass(frozen=True)
+class MinimumBasis:
+    """Where a module's minimum input voltage comes from: the source (`text`), and the maker's cell-count rating
+    (`cells`, its nS) when the maker states cells, not volts (then `min_voltage_v` is the tool's reading of it)."""
+    text: str
+    cells: Optional[int] = None
+
+
 # Where each module's minimum input voltage comes from (each read 2026-12-29).
-POWER_MODULE_MIN_VOLTAGE_BASIS: Final[dict[str, str]] = {
-    "ARK PAB power module": ("the maker's volts: \"5.8V Minimum Input Voltage at 6A Out\" "
-                             "(https://docs.px4.io/main/en/power_module/ark_pab_power_module, read 2026-12-29)"),
-    "Holybro PM06 V2-14S power module": (
+POWER_MODULE_MIN_VOLTAGE_BASIS: Final[dict[str, MinimumBasis]] = {
+    "ARK PAB power module": MinimumBasis("the maker's volts: \"5.8V Minimum Input Voltage at 6A Out\" "
+                                         "(https://docs.px4.io/main/en/power_module/ark_pab_power_module, read "
+                                         "2026-12-29)"),
+    "Holybro PM06 V2-14S power module": MinimumBasis(
         "the maker states only \"Input voltage: 2S-14S\" (Holybro PM06 V2-14S manual, https://cdn.shopify.com/s/files/"
         "1/0604/5905/7341/files/PM06V2-14S_Power_Module__Manual.pdf, read 2026-12-29): 2 x the lowest loaded cell "
-        "floor, the tool's reading of the label"),
-    "CSKY GaN DroneCAN PMU (10S-14S)": (
+        "floor, the tool's reading of the label", cells=2),
+    "CSKY GaN DroneCAN PMU (10S-14S)": MinimumBasis(
         "the maker states only \"10S - 14S LiPo\" and not to use it below 10S (https://csky.space/gan_pmu_200 and "
         "https://wiki.csky.space/wiki/hardware/gan-pmu, read 2026-12-29; ArduPilot's page says 4S-14S): 10 x the "
-        "lowest loaded cell floor, the tool's reading of the label"),
+        "lowest loaded cell floor, the tool's reading of the label", cells=10),
 }
+
+
+def label_cells(module: PowerModule) -> Optional[int]:
+    """The maker's cell-count rating (nS) of a catalogue module whose minimum comes from such a label; None when the
+    maker states volts, or for a module without a recorded basis."""
+    basis: Optional[MinimumBasis] = POWER_MODULE_MIN_VOLTAGE_BASIS.get(module.name)
+    return None if basis is None else basis.cells
 
 # The power-monitor interfaces each flight controller reads (final review I2, ruling F-2; pages read 2026-12-02):
 # - Cube Orange+ (standard / ADS-B carrier): POWER1 and POWER2 pins 3-4 are "CURRENT" and "VOLTAGE" (up to +3.3 V,
