@@ -113,12 +113,14 @@ def test_g1_books_the_ledger_it_was_sized_on(g1_closed: ClosedDesign) -> None:
 
 
 def test_closed_design_is_a_fixed_point(g1_closed: ClosedDesign) -> None:
-    """Sized again on its own ledger, with what the closure decided by rule and the pack it pinned, the closed design
-    moves less than BUILT_LOOP_TOL. Task 17b: g1's closure now pins its pack (Samsung 50E 6S3P); sized without the pin
-    the lightest pack is another one (3.823 kg), so the pin is part of what it was sized on."""
+    """Sized again as the closure sizes each pass (on `closure._sizing_input` of its ledger, which leaves the gear and
+    wiring to sizing for whichever bus it tries, K7), with what it decided by rule and any pack it pinned, the closed
+    design moves less than BUILT_LOOP_TOL. Task 17a: sized on the REPORTED ledger instead, the 6S design's gear and
+    wiring stay frozen, a 4S bus no longer pays its own, and the bus closure finds 3.8237 kg on 4S: not what the closure
+    sized on. g1's closure pins no pack at present (pack_pin None, no rule overrides)."""
     assert g1_closed.built is not None
-    again = size_aircraft(G1_ELECTRIC_FW, {**DEFAULT_ROOT, **g1_closed.rule_overrides}, A, g1_closed.built,
-                          pack_pin=g1_closed.pack_pin)
+    again = size_aircraft(G1_ELECTRIC_FW, {**DEFAULT_ROOT, **g1_closed.rule_overrides}, A,
+                          closure._sizing_input(g1_closed.built), pack_pin=g1_closed.pack_pin)
     assert again.mtow_kg == pytest.approx(g1_closed.sizing.mtow_kg, rel=closure.BUILT_LOOP_TOL)
 
 
