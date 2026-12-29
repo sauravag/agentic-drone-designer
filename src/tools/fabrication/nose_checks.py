@@ -94,7 +94,7 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the foam cowl and its hold on the firewall",
     "whether the cowl's foam lip, 3 mm round its air at its front and round the motor's bore (a stand-in), holds its "
     "shape: look at it",
-    "the steering servo's shelf NV-1, which carries only the servo")
+    "the steering servo's shelf NV-1, which carries only the servo, but for where its tabs join it")  # `shelf_neck`
 
 
 @dataclass(frozen=True)

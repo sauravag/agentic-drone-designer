@@ -106,7 +106,11 @@ def _g1_nose(box_front_m: float, has_cover_sheet: bool = False) -> tuple[object,
     steering servo's shelf at z -13.5 mm, the first former, the wing box's, at 256 mm."""
     from types import SimpleNamespace
     servo = PlacedComponent(SERVO_NAME, "box", 0.009, (0.0122, 0.023, 0.027), (0.054, 0.038, -0.016), False)
-    frame = SimpleNamespace(crutch_t_m=0.003, settings=S, components=(servo,),
+    # rb-faults M5: the cheeks keep clear of the shelf's tab as cut (`shelf_tabs_y_m`), which reads the firewall's edge
+    # (53.5 mm out, g1's) and whether a motor's box stands beside it (none here: no motor among the components)
+    frame = SimpleNamespace(crutch_t_m=0.003, settings=S, components=(servo,), stations=(0.060,),
+                            layout=SimpleNamespace(propeller=SimpleNamespace(is_pusher=False)),
+                            inner_section=lambda _x: SimpleNamespace(half_width_m=0.0535),
                             mount=SimpleNamespace(x_min_m=box_front_m, has_cover_sheet=has_cover_sheet))
     return frame, nose_mount.NosePlaces((0.060, 0.066), 0.256, 0.216, (0.0475, 0.0505), None)
 
@@ -121,7 +125,7 @@ def test_the_cheeks_tabs_keep_clear_of_the_servo_shelf_s_tab() -> None:
     assert nose_mount._shelf_foot_m(frame.components[0]) == pytest.approx(foot, abs=1e-12)
     (low, high) = nose_mount.cheek_tabs_z_m(frame, at)
     assert low == pytest.approx((-0.027, foot - nose_mount.MIN_WEB_M), abs=1e-12) and high == (0.013, 0.027)
-    wide = dataclasses.replace(at, y_m=(0.0545, 0.0575))  # the shelf's outer tab ends at 52.5 mm since Task 13p
+    wide = dataclasses.replace(at, y_m=(0.0545, 0.0575))  # the shelf's outer tab is cut to end at 51.5 mm (rb-faults)
     assert nose_mount.cheek_tabs_z_m(frame, wide) == nose_mount.CHEEK_TABS_Z_M
     no_servo = SimpleNamespace(**{**vars(frame), "components": ()})
     assert nose_mount.cheek_tabs_z_m(no_servo, at) == nose_mount.CHEEK_TABS_Z_M

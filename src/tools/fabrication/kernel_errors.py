@@ -11,7 +11,15 @@ from OCP.Standard import (Standard_ConstructionError, Standard_DimensionError, S
                           Standard_NoSuchObject, Standard_NullObject, Standard_OutOfRange, Standard_RangeError)
 from OCP.StdFail import StdFail_InfiniteSolutions, StdFail_NotDone, StdFail_Undefined
 
+from src.tools.fabrication.tubes import KitUnavailable
+
 KERNEL_ERRORS: Final[tuple[type[Exception], ...]] = (
     Standard_Failure, Standard_ConstructionError, Standard_DimensionError, Standard_DomainError, Standard_NoSuchObject,
     Standard_NullObject, Standard_OutOfRange, Standard_RangeError, StdFail_NotDone, StdFail_InfiniteSolutions,
     StdFail_Undefined)
+
+
+class KernelRefusal(KitUnavailable):
+    """A kit whose geometry the kernel could not build: no pod is known to cure it (`build_kit`)."""
+
+    grows = None

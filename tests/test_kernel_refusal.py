@@ -46,3 +46,21 @@ def test_a_programming_error_in_a_solid_still_goes_up(monkeypatch):
     monkeypatch.setattr(joint_scene, "part_solid", broken)
     with pytest.raises(AttributeError):
         _again(built)
+
+
+def test_a_kernel_error_anywhere_in_the_kit_is_a_refusal_not_a_crash(monkeypatch):
+    """Outside the wing box's check too (here the tail's clash check builds the solids): `build_kit` refuses the kit,
+    with no pod to grow, and a programming error still goes up."""
+    from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415
+    from src.tools.fabrication import build_kit as bk  # noqa: PLC0415
+    from src.tools.fabrication import tail_clash  # noqa: PLC0415
+    from src.tools.fabrication.tubes import KitUnavailable  # noqa: PLC0415
+
+    built = flat_kit("g1")
+
+    def broken(part, settings):
+        raise StdFail_NotDone("BRep_API: command not done")
+    monkeypatch.setattr(tail_clash, "part_solid", broken)
+    with pytest.raises(KitUnavailable, match="could not be built") as refusal:
+        bk.build_kit(built.sizing, built.layout, load_airfoil(built.layout.airfoil), built.components, S)
+    assert refusal.value.grows is None
