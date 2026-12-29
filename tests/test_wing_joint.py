@@ -53,8 +53,11 @@ def _kits_spar(flat: Flat, layout: AircraftLayout, settings: FabricationSettings
 
 
 # ---------------------------------------------------------------------------------------------- the loop ---
-@pytest.mark.parametrize(("case", "sleeve_mm", "width_mm"), [("g1", 14, 112.2), ("g1_epp_hand", 20, 110.7),
-                                                              ("g1_hand", 24, 123.8)])
+# Task 17b re-pin: g1 14 -> 16 mm, 112.2 -> 102.0 mm (closed design regenerated 2026-12-29, gust cap); the pinned
+# hand-launched inputs g1_epp_hand 20 -> 18 mm, 110.7 -> 99.2 mm and g1_hand 24 -> 22 mm, 123.8 -> 113.7 mm (gust cap:
+# the wing's gust load capped, manoeuvre n = 4 governs)
+@pytest.mark.parametrize(("case", "sleeve_mm", "width_mm"), [("g1", 16, 102.0), ("g1_epp_hand", 18, 99.2),
+                                                              ("g1_hand", 22, 113.7)])
 def test_the_joint_settles_and_only_ever_grows(case: str, sleeve_mm: float, width_mm: float,
                                                monkeypatch: pytest.MonkeyPatch) -> None:
     """Sleeves and widths as found by hand-set wing heights on 2026-12-23 (the plan's table for option B),
@@ -76,9 +79,11 @@ def test_the_joint_settles_and_only_ever_grows(case: str, sleeve_mm: float, widt
 
 
 def test_a_pod_too_narrow_for_the_wrap_still_learns_its_least_width() -> None:
-    """g1_hand's contents alone give 121.9 mm, where the wrap does not fit: the joint has to say how wide it must be."""
-    narrow = closed_on("g1_hand", PodShape.flat(0.1219, 0.1145, 0.687), STATIONS["g1_hand"])
-    assert least_pod_width_m(settled_joint(narrow.sizing, narrow.layout, S)) == pytest.approx(0.1238, abs=1e-4)
+    """A pod narrower than g1_hand's wrap needs (110.0 mm; the wrap needs 113.7 mm): the joint has to say how wide it
+    must be. Task 17b: the 121.9 mm pod of its contents is no longer too narrow since the gust cap (the wrap needed
+    123.8 mm), so the pod here is narrower than the wrap's."""
+    narrow = closed_on("g1_hand", PodShape.flat(0.1100, 0.1145, 0.687), STATIONS["g1_hand"])
+    assert least_pod_width_m(settled_joint(narrow.sizing, narrow.layout, S)) == pytest.approx(0.1137, abs=1e-4)
 
 
 def test_a_joint_keeps_the_largest_sizes_seen_but_the_last_rounds_boss(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -136,33 +141,37 @@ def test_the_wood_over_the_sleeve_moves_the_tubes_down() -> None:
             joint = settled_joint(flat.sizing, flat.layout, S)
             own = tube_depth_m(pod, joint.socket_od_m, 3.0, joint.wood_over_m, joint.boss_m)
             lower[case] = 1e3 * (own - tube_depth_m(pod, joint.socket_od_m, 3.0))
-    assert lower == pytest.approx({"g1": 0.14, "g1_epp_hand": 3.94, "g1_hand": 8.59}, abs=0.02)
+    # Task 17b re-pin (closed g1 regenerated; gust cap): g1 0.14 -> 0.00, g1_epp_hand 3.94 -> 1.39, g1_hand 8.59 -> 3.71
+    assert lower == pytest.approx({"g1": 0.00, "g1_epp_hand": 1.39, "g1_hand": 3.71}, abs=0.02)
 
 
 # ----------------------------------------------------------------------------------------------- other stock ---
 def _with_fat_sleeve() -> FabricationSettings:
-    """The default stock with a 4 mm wall on the tube that sleeves g1's 12 mm root: 20 mm outside instead of 14."""
-    tubes: list[Any] = [t for t in S.tubes if t.od_m != 0.014]
-    return S.model_copy(update={"tubes": tuple(sorted((*tubes, TubeStock(od_m=0.020, id_m=0.012)),
-                                                      key=lambda t: t.od_m))})
+    """The default stock with a 2 mm wall on the tube that sleeves g1's 14 mm root: 18 mm outside instead of 16. Task
+    17b: g1's root is 14 mm since its closed design was regenerated (it was 12, sleeved 20 for 14); a sleeve of 20 mm or
+    more over it makes the 12 mm root the lighter choice, so the fat sleeve is 18 mm."""
+    tubes: list[Any] = [t for t in S.tubes if (t.od_m, t.id_m) != (0.016, 0.014)]
+    return S.model_copy(update={"tubes": tuple(sorted((*tubes, TubeStock(od_m=0.018, id_m=0.014)),
+                                                      key=lambda t: (t.od_m, t.id_m)))})
 
 
-LOW_POD_M: float = 0.081  # the slim joint fits, the fat one reaches the crutch (79 mm: both refused; 83 mm: both fit)
+# the slim joint fits, the fat one reaches the crutch (71 mm: both refused; 75 mm: both fit). Task 17b: was 81 mm
+LOW_POD_M: float = 0.073
 
 
 def test_a_fatter_sleeve_lowers_the_tubes_or_is_refused_by_the_crutch() -> None:
-    """Review Focus 5: a sleeve 8 mm over its root tube. It sits lower by half of what it gained; in a low pod the
+    """Review Focus 5: a sleeve 4 mm over its root tube. It sits lower by half of what it gained; in a low pod the
     plates would come down to the crutch, and that is said in words."""
     fat, flat = _with_fat_sleeve(), _flat("g1")
     slim_joint, joint = settled_joint(flat.sizing, flat.layout, S), settled_joint(flat.sizing, flat.layout, fat)
-    assert slim_joint.socket_od_m == pytest.approx(0.014) and joint.socket_od_m == pytest.approx(0.020)
+    assert slim_joint.socket_od_m == pytest.approx(0.016) and joint.socket_od_m == pytest.approx(0.018)
     slim, lowered = (seated_layout(flat.sizing, flat.layout, j) for j in (slim_joint, joint))
-    assert slim.wing.z_root_m - lowered.wing.z_root_m == pytest.approx(0.003, abs=2e-4)
+    assert slim.wing.z_root_m - lowered.wing.z_root_m == pytest.approx(0.001, abs=2e-4)
     pod = FLAT_PODS["g1"]
     # 81 mm (Task 13e fix round 2): since the wing bolt keeps its hatch's room (ruling R2) the plates sit deeper, and on
     # the 73 mm pod this used even the slim joint is refused; at 81 mm the slim one fits and the fat one does not
     low = closed_on("g1", PodShape.flat(pod.width_m, LOW_POD_M, pod.length_m), STATIONS["g1"])
-    assert settled_joint(low.sizing, low.layout, S).socket_od_m == pytest.approx(0.014)
+    assert settled_joint(low.sizing, low.layout, S).socket_od_m == pytest.approx(0.016)
     with pytest.raises(KitUnavailable, match="reach down to the crutch"):
         settled_joint(low.sizing, low.layout, fat)
 
@@ -171,13 +180,14 @@ def test_the_bosss_skirt_reaches_the_crutch_before_the_plate_does() -> None:
     """The plate keeps 2 mm under the hole, the boss at least 6: a pod between the two is refused for the boss."""
     pod = FLAT_PODS["g1"]
     joint = settled_joint(_flat("g1").sizing, _flat("g1").layout, S)
-    hole_bottom = tube_depth_m(pod, joint.socket_od_m, 0.0, joint.wood_over_m, joint.boss_m) + 0.00725
+    half_hole = 0.5 * (joint.socket_od_m + HOLE_ALLOWANCE_M)  # Task 17b: g1's sleeve is 16 mm (was 14: 7.25 mm)
+    hole_bottom = tube_depth_m(pod, joint.socket_od_m, 0.0, joint.wood_over_m, joint.boss_m) + half_hole
     for under, is_refused in ((0.0059, True), (0.0061, False)):
         # both halves of the pod count: the corner's radius follows its height, so the height is worked out by steps
         height = 2.0 * (hole_bottom + under + 0.0015)
         for _ in range(20):
             low = PodShape.flat(pod.width_m, height, pod.length_m)
-            seat = tube_depth_m(low, joint.socket_od_m, 0.0, joint.wood_over_m, joint.boss_m) + 0.00725
+            seat = tube_depth_m(low, joint.socket_od_m, 0.0, joint.wood_over_m, joint.boss_m) + half_hole
             height = 2.0 * (seat + under + 0.0015)
         flat = closed_on("g1", PodShape.flat(pod.width_m, height, pod.length_m), STATIONS["g1"])
         if is_refused:
