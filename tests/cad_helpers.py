@@ -37,10 +37,13 @@ from tests.reference_designs import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EP
 DBOX_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.6
 DBOX_STAND_IN_SETTINGS: FabricationSettings = DEFAULT_FABRICATION.model_copy(update={
     "carbon_shear_modulus_pa": DEFAULT_FABRICATION.carbon_shear_modulus_pa * DBOX_STAND_IN_SHEAR_MODULUS_FACTOR})
-# The same stand-in for the ladder's top rung (K-32's 3 mm sheet, whose inset ribs once failed the kerf): measured on
-# saved g1_hand, 0.59 still takes the 2.5 mm sheet, 0.58 / 0.57 / 0.56 take the 3 mm sheet and nest and export
-# (task17-logs/fix1/k32_probe.log; lower factors were not probed). Test-scoped: the product's settings are unchanged.
-DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.58
+# The same stand-in for the ladder's top rung (K-32's 3 mm sheet, whose inset ribs once failed the kerf). Task 17a
+# (Task 16): measured on the synthetic flat g1_hand kit (`pod_fixtures`, its pinned inputs, at its balanced station;
+# `dbox_3mm_stand_in_kit_inputs`), the factor takes the 1.5 mm sheet at 0.55, 2 mm at 0.50, 2.5 mm at 0.45 / 0.42 and
+# the 3 mm sheet at 0.40 / 0.38 / 0.36 (then 2 mm at 0.34, the ladder restarting on a thicker root); the kit is cut at
+# 0.38 with or without its contents. On g1's own flat wing no factor reaches 3 mm (0.535: 2.5 mm; 0.53: refused). The
+# round g1_hand's 0.58 retired with the round kit. Test-scoped: the product's settings are unchanged.
+DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.38
 DBOX_3MM_STAND_IN_SETTINGS: FabricationSettings = DEFAULT_FABRICATION.model_copy(update={
     "carbon_shear_modulus_pa": DEFAULT_FABRICATION.carbon_shear_modulus_pa * DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR})
 
