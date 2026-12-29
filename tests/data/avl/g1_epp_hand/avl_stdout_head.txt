@@ -36,8 +36,8 @@
 
     0 Bodies
     4 Solid surfaces
-  136 Strips
- 1632 Vortices
+  134 Strips
+ 1608 Vortices
 
     3 Control variables
     0 Design parameters
@@ -47,26 +47,26 @@
 
  Mass distribution read ...
 
- Mass        =    2.763      Munit
- Mass        =    2.763      kg
+ Mass        =    2.230      Munit
+ Mass        =    2.230      kg
 
- Ref. x,y,z  =   0.3970       0.000       0.000      Lunit
- C.G. x,y,z  =   0.3970       0.000       0.000      Lunit
- C.G. x,y,z  =   0.3970       0.000       0.000      m
+ Ref. x,y,z  =   0.3523       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.3523       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.3523       0.000       0.000      m
 
- Ixx -Ixy -Ixz   |   0.1598      -0.000     -0.1627E-01  |
-      Iyy -Iyz = |               0.2239      -0.000      |  kg-m^2
-           Izz   |                           0.3616      |
+ Ixx -Ixy -Ixz   |   0.1915      -0.000     -0.1130E-01  |
+      Iyy -Iyz = |               0.1370      -0.000      |  kg-m^2
+           Izz   |                           0.3150      |
  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  Apparent mass, inertia
 
  mxx  mxy  mxz   |    0.000       0.000       0.000      |
-      myy  myz = |               0.2247E-01  0.3652E-17  |  kg
-           mzz   |                           0.1151      |
+      myy  myz = |               0.1856E-01  0.8301E-18  |  kg
+           mzz   |                           0.9792E-01  |
 
- Ixx -Ixy -Ixz   |   0.3213E-01  0.9062E-18 -0.6216E-02  |
-      Iyy -Iyz = |               0.3576E-01 -0.3737E-17  |  kg-m^2
-           Izz   |                           0.1743E-01  |
+ Ixx -Ixy -Ixz   |   0.2472E-01 -0.3345E-17 -0.4475E-02  |
+      Iyy -Iyz = |               0.2482E-01 -0.2698E-17  |  kg-m^2
+           Izz   |                           0.1244E-01  |
 
  ---------------------------------------------------------------
  Trying to read file: design.run  ...
@@ -222,9 +222,3 @@
     CS source-doublet core/radius ratio:     1.00000
 
  ..Select item to change   c>  
- Operation of run case 1/1:   -unnamed-                              
- ==========================================================
-
-  variable          constraint              
-  ------------      ------------------------
-  A lpha        ->  alpha       =   0.000         

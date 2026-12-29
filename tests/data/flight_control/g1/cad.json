@@ -2,41 +2,313 @@
   "oml_vsp3_path": "fixture/oml.vsp3",
   "oml_step_path": "fixture/oml.step",
   "assembly_step_path": "fixture/assembly.step",
-  "x_cg_m": 0.3238038896801715,
-  "static_margin": 0.11253619516276656,
+  "x_cg_m": 0.357614508786667,
+  "static_margin": 0.11190837302792107,
   "collision_count": 0,
-  "as_built_mass_kg": 3.203017925629907,
-  "ixx_kgm2": 0.057698661191561876,
-  "iyy_kgm2": 0.13497763445986863,
-  "izz_kgm2": 0.18096855808887835,
-  "ixz_kgm2": 0.0020514893169580445,
+  "as_built_mass_kg": 4.018697131379657,
+  "ixx_kgm2": 0.07764480754752144,
+  "iyy_kgm2": 0.18629594234410127,
+  "izz_kgm2": 0.25082170624714556,
+  "ixz_kgm2": 0.0032726440328905843,
   "viewer_model_path": "fixture/viewer_model.json",
   "kit_dir": "fixture/kit",
   "build_sheet_path": "fixture/kit/build_sheet.md",
-  "kit_mass_kg": 0.7924757557168268,
+  "kit_mass_kg": 1.1574173455319383,
   "kit_warning": null,
+  "stations_without_oml": [],
+  "oml_fused_booms": null,
+  "pod_length_note": null,
   "connections_path": "fixture/electrical/connections.csv",
-  "routed_wiring_kg": 0.186860762690221,
+  "routed_wiring_kg": 0.18389096938319097,
   "routed_regulator_kg": 0.0275,
-  "fuselage_diameter_m": 0.15304277146065207,
-  "fuselage_length_m": 0.8088934683599963,
+  "fuselage_diameter_m": 0.12441733715777412,
+  "fuselage_length_m": 0.759,
   "as_built_ledger": {
-    "wing": 0.20330456613330306,
-    "tail": 0.03239485420408518,
-    "fuselage": 0.4170757671311537,
-    "tail_boom": 0.0800827727284159,
-    "landing_gear": 0.1272465183741833,
-    "glue_hardware": 0.05961779551986877,
-    "wiring": 0.186860762690221
+    "wing": 0.22090985289695408,
+    "tail": 0.053144433958109076,
+    "fuselage": 0.7458042743161086,
+    "tail_boom": 0.06386604744081327,
+    "landing_gear": 0.19707315576260998,
+    "glue_hardware": 0.07369273691995307,
+    "wiring": 0.18389096938319097
   },
   "built_pod_m": [
-    0.15304277146065207,
-    0.8088934683599963
+    0.12441733715777412,
+    0.759
   ],
-  "cad_reruns": 0,
+  "pod": {
+    "width_m": 0.11000000000000001,
+    "height_m": 0.112,
+    "corner_radius_m": 0.013750000000000002,
+    "length_m": 0.759,
+    "nose_length_m": 0.06
+  },
+  "cad_reruns": 1,
   "cad_rerun_flag": null,
-  "propeller_x_m": 0.0,
+  "propeller_x_m": -0.007000000000000002,
   "propeller_z_m": 0.0,
+  "tail_point_m": [
+    1.1196061013514014,
+    -0.013516
+  ],
   "prop_strike": null,
-  "needs_folding_prop": false
+  "needs_folding_prop": false,
+  "camera_note": "The camera stands 25.7 mm below its belly. With the wheels down its underside is 103 mm above the ground. The camera's drag is counted, by a stand-in: 0.30 of the area that stands out",
+  "spar_insert_note": null,
+  "structure_checks": {
+    "altitude_m": 500.0,
+    "wing_gust": [
+      {
+        "case": "V_C",
+        "speed_ms": 18.0,
+        "gust_ms": 15.2,
+        "load_factor": 2.396449705565287,
+        "alleviation": 0.7213630976091547,
+        "pratt_load_factor": 6.145374841743226,
+        "cl_needed": 3.872440927665472,
+        "cl_max": 1.208077314716308,
+        "down_load_factor": -1.5869512166962885,
+        "cl_min": -0.8
+      },
+      {
+        "case": "V_Cmax",
+        "speed_ms": 22.68,
+        "gust_ms": 7.6,
+        "load_factor": 3.8046035525554496,
+        "alleviation": 0.7213630976091547,
+        "pratt_load_factor": 4.2415861502982315,
+        "cl_needed": 1.6835407210655389,
+        "cl_max": 1.208077314716308,
+        "down_load_factor": -2.2415861502982315,
+        "cl_min": -0.8
+      }
+    ],
+    "tail_gust": [
+      {
+        "surface": "htail",
+        "gust_panel_load_n": 9.273481296205105,
+        "r35_panel_load_n": 3.9203565559145988,
+        "governing": "gust",
+        "balancing_load_included": false
+      },
+      {
+        "surface": "vtail",
+        "gust_panel_load_n": 15.043791438863284,
+        "r35_panel_load_n": 7.52708458735603,
+        "governing": "gust",
+        "balancing_load_included": false
+      }
+    ],
+    "flutter": [
+      {
+        "surface": "wing",
+        "flutter_speed_ms": 25.454144360377942,
+        "required_ms": 31.49533090387636,
+        "gated": false,
+        "panel_aspect_ratio": 5.769739663069339,
+        "thickness_ratio": 0.0921024869874409,
+        "passed": false,
+        "note": null
+      },
+      {
+        "surface": "htail",
+        "flutter_speed_ms": 50.845899694724515,
+        "required_ms": 31.49533090387636,
+        "gated": true,
+        "panel_aspect_ratio": 1.9041634983700362,
+        "thickness_ratio": 0.1,
+        "passed": true,
+        "note": null
+      },
+      {
+        "surface": "vtail",
+        "flutter_speed_ms": 57.93404935157839,
+        "required_ms": 31.49533090387636,
+        "gated": true,
+        "panel_aspect_ratio": 1.4256871452143962,
+        "thickness_ratio": 0.1,
+        "passed": true,
+        "note": null
+      }
+    ],
+    "notes": [
+      "No trim balancing tail load is available when the kit is planned: each tail takes the gust increment alone (CS-VLA 425/443) or its R35 load, whichever is larger.",
+      "Tail flutter stiffness is an estimate: GJ is the tail's carbon spar alone at the panel's mid-span; the ribs, film covering and any foam are credited with no torsional stiffness (conservative)."
+    ]
+  },
+  "side_plates_checked": true,
+  "wing_station": 0.4,
+  "z_cg_m": -0.0014223036897411808,
+  "avl": {
+    "version": "3.52",
+    "chordwise_vortices": 12,
+    "spanwise_vortices": 48,
+    "trailing_leg_forces": true,
+    "tail": "conventional",
+    "z_cg_m": -0.0014223036897411808,
+    "pod_cm_alpha_per_rad": 0.20761201266218482,
+    "pitch_travel_deg": 20.0,
+    "points": [
+      {
+        "name": "cruise",
+        "speed_ms": 18.0,
+        "cl_trim": 0.6282903681934706,
+        "alpha_deg": 3.77899,
+        "pitch_trim_deg": 0.03073,
+        "pitch_trim_with_pod_deg": 0.7045426218377722,
+        "aileron_trim_deg": -0.0,
+        "yaw_trim_deg": -0.0,
+        "cl_alpha": 5.409068,
+        "cl_q": 7.775546,
+        "cm_alpha": -0.871693,
+        "cm_q": -13.835824,
+        "cy_beta": -0.273264,
+        "cl_beta": -0.07458610342041029,
+        "cn_beta": 0.07791057916971135,
+        "cy_p": -0.05086850085916633,
+        "cy_r": 0.2196379163836267,
+        "cl_p": -0.5749146839961342,
+        "cl_r": 0.12779373439529473,
+        "cn_p": -0.09165926560470528,
+        "cn_r": -0.06469831600386577,
+        "x_np_m": 0.384738,
+        "controls": [
+          {
+            "name": "aileron",
+            "cl": -0.0,
+            "cy": 0.04033622877720995,
+            "cl_roll": 0.3145658653933755,
+            "cm": 0.0,
+            "cn": 0.005848222816348946
+          },
+          {
+            "name": "elevator",
+            "cl": 0.31850723831322464,
+            "cy": -0.0,
+            "cl_roll": 0.0,
+            "cm": -1.164364831264859,
+            "cn": -0.0
+          },
+          {
+            "name": "rudder",
+            "cl": -0.0,
+            "cy": 0.1876436779053446,
+            "cl_roll": 0.009060936857729844,
+            "cm": 0.0,
+            "cn": -0.06589459877330509
+          }
+        ]
+      },
+      {
+        "name": "near_stall",
+        "speed_ms": 14.279007661773875,
+        "cl_trim": 0.998411003897775,
+        "alpha_deg": 7.93381,
+        "pitch_trim_deg": -3.40039,
+        "pitch_trim_with_pod_deg": -1.9787568695832314,
+        "aileron_trim_deg": -0.0,
+        "yaw_trim_deg": -0.0,
+        "cl_alpha": 5.316343,
+        "cl_q": 7.538186,
+        "cm_alpha": -1.048349,
+        "cm_q": -13.824048,
+        "cy_beta": -0.280918,
+        "cl_beta": -0.08888569259698727,
+        "cn_beta": 0.07425898844957347,
+        "cy_p": -0.02674491566507563,
+        "cy_r": 0.2334358300669972,
+        "cl_p": -0.5706903029720493,
+        "cl_r": 0.17464682770837694,
+        "cn_p": -0.16213217229162305,
+        "cn_r": -0.06484069702795067,
+        "x_np_m": 0.390804,
+        "controls": [
+          {
+            "name": "aileron",
+            "cl": -0.0,
+            "cy": 0.04291453885529866,
+            "cl_roll": 0.30795717989366733,
+            "cm": 0.0,
+            "cn": 0.01850533770174758
+          },
+          {
+            "name": "elevator",
+            "cl": 0.3170748438253976,
+            "cy": -0.0,
+            "cl_roll": -0.0,
+            "cm": -1.1586352533135507,
+            "cn": 0.0
+          },
+          {
+            "name": "rudder",
+            "cl": -0.0,
+            "cy": 0.1866696496536222,
+            "cl_roll": 0.008267267296993975,
+            "cm": -0.0,
+            "cn": -0.06554832743733108
+          }
+        ]
+      },
+      {
+        "name": "stall",
+        "speed_ms": 12.980916056158067,
+        "cl_trim": 1.208077314716308,
+        "alpha_deg": 10.34658,
+        "pitch_trim_deg": -5.69928,
+        "pitch_trim_with_pod_deg": -3.8308972093567415,
+        "aileron_trim_deg": -0.0,
+        "yaw_trim_deg": -0.0,
+        "cl_alpha": 5.241393,
+        "cl_q": 7.38785,
+        "cm_alpha": -1.151657,
+        "cm_q": -13.781377,
+        "cy_beta": -0.284506,
+        "cl_beta": -0.09695561712736825,
+        "cn_beta": 0.07189259464959637,
+        "cy_p": -0.01274832504065157,
+        "cy_r": 0.24074911170896954,
+        "cl_p": -0.5668585321882993,
+        "cl_r": 0.20141067309690197,
+        "cn_p": -0.202649326903098,
+        "cn_r": -0.06472146781170066,
+        "x_np_m": 0.394596,
+        "controls": [
+          {
+            "name": "aileron",
+            "cl": -0.0,
+            "cy": 0.04417504600458647,
+            "cl_roll": 0.30273791174267256,
+            "cm": 0.0,
+            "cn": 0.02556723556828927
+          },
+          {
+            "name": "elevator",
+            "cl": 0.3150121957629266,
+            "cy": -0.0,
+            "cl_roll": -0.0,
+            "cm": -1.1496971117095098,
+            "cn": 0.0
+          },
+          {
+            "name": "rudder",
+            "cl": -0.0,
+            "cy": 0.18506536782725588,
+            "cl_roll": 0.007785611718361889,
+            "cm": 0.0,
+            "cn": -0.06497541945813991
+          }
+        ]
+      }
+    ],
+    "apparent_mass": {
+      "mxx": 0.0,
+      "myy": 0.005984,
+      "mzz": 0.05479,
+      "ixx": 0.01125,
+      "iyy": 0.0118,
+      "izz": 0.006271,
+      "ixz": 0.0009967
+    },
+    "seconds": 7.034162694006227
+  }
 }

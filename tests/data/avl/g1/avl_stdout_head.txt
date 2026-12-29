@@ -42,8 +42,8 @@
 
     0 Bodies
     5 Solid surfaces
-  138 Strips
- 1656 Vortices
+  135 Strips
+ 1620 Vortices
 
     3 Control variables
     0 Design parameters
@@ -53,26 +53,26 @@
 
  Mass distribution read ...
 
- Mass        =    3.203      Munit
- Mass        =    3.203      kg
+ Mass        =    4.019      Munit
+ Mass        =    4.019      kg
 
- Ref. x,y,z  =   0.3238       0.000       0.000      Lunit
- C.G. x,y,z  =   0.3238       0.000       0.000      Lunit
- C.G. x,y,z  =   0.3238       0.000       0.000      m
+ Ref. x,y,z  =   0.3576       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.3576       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.3576       0.000       0.000      m
 
- Ixx -Ixy -Ixz   |   0.5770E-01  -0.000     -0.2051E-02  |
-      Iyy -Iyz = |               0.1350      -0.000      |  kg-m^2
-           Izz   |                           0.1810      |
+ Ixx -Ixy -Ixz   |   0.7765E-01  -0.000     -0.3273E-02  |
+      Iyy -Iyz = |               0.1863      -0.000      |  kg-m^2
+           Izz   |                           0.2508      |
  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  Apparent mass, inertia
 
  mxx  mxy  mxz   |    0.000       0.000       0.000      |
-      myy  myz = |               0.5708E-02  0.4337E-18  |  kg
-           mzz   |                           0.4073E-01  |
+      myy  myz = |               0.5984E-02 -0.1349E-18  |  kg
+           mzz   |                           0.5479E-01  |
 
- Ixx -Ixy -Ixz   |   0.6679E-02  0.3503E-18 -0.7007E-03  |
-      Iyy -Iyz = |               0.7403E-02 -0.7887E-19  |  kg-m^2
-           Izz   |                           0.4046E-02  |
+ Ixx -Ixy -Ixz   |   0.1125E-01 -0.4558E-19 -0.9967E-03  |
+      Iyy -Iyz = |               0.1180E-01 -0.1006E-18  |  kg-m^2
+           Izz   |                           0.6270E-02  |
 
  ---------------------------------------------------------------
  Trying to read file: design.run  ...

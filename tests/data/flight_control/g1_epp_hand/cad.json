@@ -2,102 +2,211 @@
   "oml_vsp3_path": "fixture/oml.vsp3",
   "oml_step_path": "fixture/oml.step",
   "assembly_step_path": "fixture/assembly.step",
-  "x_cg_m": 0.39695457367380893,
-  "static_margin": 0.09844712528253077,
+  "x_cg_m": 0.35231372146607864,
+  "static_margin": 0.10994615074643266,
   "collision_count": 0,
-  "as_built_mass_kg": 2.763444933232638,
-  "ixx_kgm2": 0.15978164066904083,
-  "iyy_kgm2": 0.22386989426291964,
-  "izz_kgm2": 0.3616288430487447,
-  "ixz_kgm2": 0.016266406373780174,
+  "as_built_mass_kg": 2.229966558066319,
+  "ixx_kgm2": 0.19148374737166327,
+  "iyy_kgm2": 0.13696863794966316,
+  "izz_kgm2": 0.31498263798521087,
+  "ixz_kgm2": 0.011295597472704205,
   "viewer_model_path": "fixture/viewer_model.json",
-  "kit_dir": "fixture/kit",
-  "build_sheet_path": "fixture/kit/build_sheet.md",
-  "kit_mass_kg": 1.2232295565659517,
-  "kit_warning": null,
+  "kit_dir": null,
+  "build_sheet_path": null,
+  "kit_mass_kg": null,
+  "kit_warning": "No laser kit: No laser-cut kit is made for this aircraft: its pod is round, and kits are built on flat-sided pods only. The pod is round because it lands on its belly, and a flat pod that can land on its belly does not exist yet.",
   "stations_without_oml": [],
   "oml_fused_booms": null,
   "pod_length_note": null,
   "connections_path": "fixture/electrical/connections.csv",
-  "routed_wiring_kg": 0.22628213678430104,
+  "routed_wiring_kg": 0.1744354141392917,
   "routed_regulator_kg": 0.027000000000000003,
-  "fuselage_diameter_m": 0.14646533185540814,
-  "fuselage_length_m": 0.7358072954781938,
-  "as_built_ledger": {
-    "wing": 0.39699395700222556,
-    "tail": 0.1701460541650189,
-    "fuselage": 0.34627081802212023,
-    "tail_boom": 0.14550846752906244,
-    "foam_blocks": 0.10150271976028447,
-    "landing_gear": 0.0,
-    "glue_hardware": 0.06280754008724014,
-    "wiring": 0.2262821367843011
-  },
+  "fuselage_diameter_m": 0.10241816824477339,
+  "fuselage_length_m": 0.7169271777134137,
+  "as_built_ledger": null,
   "built_pod_m": [
-    0.14646533185540814,
-    0.7358072954781938
+    0.10241816824477339,
+    0.7169271777134137
   ],
   "cad_reruns": 0,
   "cad_rerun_flag": null,
-  "propeller_x_m": 1.1127425734930567,
+  "propeller_x_m": 1.0278486715573176,
   "propeller_z_m": 0.0,
   "prop_strike": null,
   "needs_folding_prop": true,
   "spar_insert_note": null,
-  "structure_checks": {
-    "altitude_m": 500.0,
-    "wing_gust": [
+  "wing_station": 0.4,
+  "z_cg_m": 0.02539329152029264,
+  "avl": {
+    "version": "3.52",
+    "chordwise_vortices": 12,
+    "spanwise_vortices": 48,
+    "trailing_leg_forces": true,
+    "tail": "v",
+    "z_cg_m": 0.02539329152029264,
+    "pod_cm_alpha_per_rad": 0.11578487820100528,
+    "pitch_travel_deg": 10.0,
+    "points": [
       {
-        "case": "V_C",
+        "name": "cruise",
         "speed_ms": 18.0,
-        "gust_ms": 9.0,
-        "load_factor": 6.558663104516583,
-        "alleviation": 0.5276658266280626
+        "cl_trim": 0.2606947264525159,
+        "alpha_deg": -0.09734,
+        "pitch_trim_deg": 0.6126,
+        "pitch_trim_with_pod_deg": 0.6063549262138719,
+        "aileron_trim_deg": -0.0,
+        "yaw_trim_deg": -0.0,
+        "cl_alpha": 5.833512,
+        "cl_q": 9.365178,
+        "cm_alpha": -0.767585,
+        "cm_q": -9.828662,
+        "cy_beta": -0.421147,
+        "cl_beta": -0.09981462992312992,
+        "cn_beta": 0.0721136794118052,
+        "cy_p": -0.1099468559042764,
+        "cy_r": 0.20383908317534272,
+        "cl_p": -0.5784729058827455,
+        "cl_r": 0.09701072657115166,
+        "cn_p": -0.017160273428848325,
+        "cn_r": -0.036654094117254385,
+        "x_np_m": 0.377924,
+        "controls": [
+          {
+            "name": "aileron",
+            "cl": 0.0,
+            "cy": 0.03237211542489151,
+            "cl_roll": 0.31563187046739744,
+            "cm": 0.0,
+            "cn": -0.006494998272098069
+          },
+          {
+            "name": "rv_pitch",
+            "cl": 0.8884283571298546,
+            "cy": 0.0,
+            "cl_roll": 0.0,
+            "cm": -1.8047024631030668,
+            "cn": -0.0
+          },
+          {
+            "name": "rv_yaw",
+            "cl": -0.0,
+            "cy": -0.44037536133755073,
+            "cl_roll": -0.054675653899088884,
+            "cm": 0.0,
+            "cn": 0.09211004344010398
+          }
+        ]
       },
       {
-        "case": "V_Cmax",
-        "speed_ms": 22.68,
-        "gust_ms": 4.5,
-        "load_factor": 4.5019577558454476,
-        "alleviation": 0.5276658266280626
-      }
-    ],
-    "tail_gust": [
-      {
-        "surface": "vtail_pair",
-        "gust_panel_load_n": 21.854990423741448,
-        "r35_panel_load_n": 17.473259660460236,
-        "governing": "gust",
-        "balancing_load_included": false
-      }
-    ],
-    "flutter": [
-      {
-        "surface": "wing",
-        "flutter_speed_ms": 23.07121287113503,
-        "required_ms": 31.50043976493788,
-        "gated": false,
-        "panel_aspect_ratio": 5.782100294816679,
-        "thickness_ratio": 0.0921024869874409,
-        "passed": false,
-        "note": null
+        "name": "near_stall",
+        "speed_ms": 9.197971977714339,
+        "cl_trim": 0.9983736080420367,
+        "alpha_deg": 7.78589,
+        "pitch_trim_deg": -3.13093,
+        "pitch_trim_with_pod_deg": -2.644323349248147,
+        "aileron_trim_deg": -0.0,
+        "yaw_trim_deg": -0.0,
+        "cl_alpha": 5.709503,
+        "cl_q": 9.165966,
+        "cm_alpha": -0.974558,
+        "cm_q": -10.133872,
+        "cy_beta": -0.442636,
+        "cl_beta": -0.12727734624687423,
+        "cn_beta": 0.062323078665557724,
+        "cy_p": -0.06121652150780388,
+        "cy_r": 0.22939261825848842,
+        "cl_p": -0.5726673007509425,
+        "cl_r": 0.18706744276830778,
+        "cn_p": -0.1521605572316922,
+        "cn_r": -0.034485699249057575,
+        "x_np_m": 0.385536,
+        "controls": [
+          {
+            "name": "aileron",
+            "cl": 0.0,
+            "cy": 0.03752873558106892,
+            "cl_roll": 0.30612527036231935,
+            "cm": 0.0,
+            "cn": 0.017915984895826922
+          },
+          {
+            "name": "rv_pitch",
+            "cl": 0.8959914000255813,
+            "cy": 0.0,
+            "cl_roll": 0.0,
+            "cm": -1.852601734776004,
+            "cn": 0.0
+          },
+          {
+            "name": "rv_yaw",
+            "cl": -0.0,
+            "cy": -0.457907869868554,
+            "cl_roll": -0.05189133486928891,
+            "cm": 0.0,
+            "cn": 0.09445232164553219
+          }
+        ]
       },
       {
-        "surface": "vtail_pair",
-        "flutter_speed_ms": 45.74169513118275,
-        "required_ms": 31.50043976493788,
-        "gated": true,
-        "panel_aspect_ratio": 1.9327288027811966,
-        "thickness_ratio": 0.1,
-        "passed": true,
-        "note": null
+        "name": "stall",
+        "speed_ms": 8.361792707013034,
+        "cl_trim": 1.2080320657308645,
+        "alpha_deg": 10.0999,
+        "pitch_trim_deg": -4.38519,
+        "pitch_trim_with_pod_deg": -3.753824449889892,
+        "aileron_trim_deg": -0.0,
+        "yaw_trim_deg": -0.0,
+        "cl_alpha": 5.639957,
+        "cl_q": 9.086422,
+        "cm_alpha": -1.034117,
+        "cm_q": -10.183523,
+        "cy_beta": -0.447702,
+        "cl_beta": -0.1348167525877993,
+        "cn_beta": 0.05932519280777865,
+        "cy_p": -0.04684140628496666,
+        "cy_r": 0.23578550986489116,
+        "cl_p": -0.5688991770777782,
+        "cl_r": 0.21280194252058876,
+        "cn_p": -0.1912800574794112,
+        "cn_r": -0.03368182292222177,
+        "x_np_m": 0.388001,
+        "controls": [
+          {
+            "name": "aileron",
+            "cl": 0.0,
+            "cy": 0.03873194695084365,
+            "cl_roll": 0.30119154927931785,
+            "cm": 0.0,
+            "cn": 0.024725616839918082
+          },
+          {
+            "name": "rv_pitch",
+            "cl": 0.8921525827982049,
+            "cy": 0.0,
+            "cl_roll": 0.0,
+            "cm": -1.8522006643194124,
+            "cn": 0.0
+          },
+          {
+            "name": "rv_yaw",
+            "cl": -0.0,
+            "cy": -0.45991322215151176,
+            "cl_roll": -0.05063775263423488,
+            "cm": 0.0,
+            "cn": 0.09445553764529042
+          }
+        ]
       }
     ],
-    "notes": [
-      "No trim balancing tail load is available when the kit is planned: each tail takes the gust increment alone (CS-VLA 425/443) or its R35 load, whichever is larger.",
-      "Tail flutter stiffness is an estimate: GJ is the tail's carbon spar alone at the panel's mid-span; the ribs, film covering and any foam are credited with no torsional stiffness (conservative)."
-    ]
-  },
-  "side_plates_checked": true,
-  "side_plate_fault": "Do not build this kit as drawn: the side plates WM-L and WM-R, which carry the wing, are too weak. In unsymmetrical lift one tab carries 171 N, 1.9 times the limit (fore tab bearing, safety factor 1.5 included). No number of sheets in the tabs and the former cures it. In unsymmetrical lift one plate carries 206 N, 3.7 times the limit (plate over the sleeve, safety factor 1.5 included). More sheets in the tabs do not cure that. Do not fly this kit"
+    "apparent_mass": {
+      "mxx": 0.0,
+      "myy": 0.01856,
+      "mzz": 0.09792,
+      "ixx": 0.02472,
+      "iyy": 0.02482,
+      "izz": 0.01244,
+      "ixz": 0.004475
+    },
+    "seconds": 6.7868482949998
+  }
 }

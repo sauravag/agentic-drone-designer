@@ -3,32 +3,32 @@
 
  Configuration: ISR-Forge sd7037 design                                     
      # Surfaces =   5
-     # Strips   = 138
-     # Vortices =1656
+     # Strips   = 135
+     # Vortices =1620
 
-  Sref = 0.25560       Cref = 0.15135       Bref =  1.7513    
-  Xref = 0.32380       Yref =  0.0000       Zref =  0.0000    
+  Sref = 0.31608       Cref = 0.16831       Bref =  1.9475    
+  Xref = 0.35762       Yref =  0.0000       Zref =  0.0000    
 
  Standard axis orientation,  X fwd, Z down         
 
  Run case:  -unnamed-                              
 
-  Alpha =   7.92309     pb/2V =  -0.00000     p'b/2V =  -0.00000
-  Beta  =   0.00000     qc/2V =   0.00000
+  Alpha =   7.93076     pb/2V =  -0.00000     p'b/2V =  -0.00000
+  Beta  =   0.00000     qc/2V =  -0.00000
   Mach  =     0.000     rb/2V =  -0.00000     r'b/2V =  -0.00000
 
-  CXtot =   0.08325     Cltot =  -0.00000     Cl'tot =  -0.00000
-  CYtot =  -0.00000     Cmtot =   0.00000
-  CZtot =  -0.97229     Cntot =  -0.00000     Cn'tot =  -0.00000
+  CXtot =   0.08057     Cltot =   0.00000     Cl'tot =   0.00000
+  CYtot =   0.00000     Cmtot =   0.00000
+  CZtot =  -0.99683     Cntot =   0.00000     Cn'tot =  -0.00000
 
-  CLtot =   0.97448
-  CDtot =   0.05157
-  CDvis =   0.02586     CDind = 0.0257075
-  CLff  =   0.97619     CDff  = 0.0259602    | Trefftz
-  CYff  =  -0.00000         e =    0.9737    | Plane  
+  CLtot =   0.99841
+  CDtot =   0.05774
+  CDvis =   0.03151     CDind = 0.0262277
+  CLff  =   1.00015     CDff  = 0.0268041    | Trefftz
+  CYff  =   0.00000         e =    0.9899    | Plane  
 
    aileron         =  -0.00000
-   elevator        =  -6.50537
+   elevator        =  -3.34933
    rudder          =   0.00000
 
  ---------------------------------------------------------------
@@ -37,35 +37,35 @@
 
                              alpha                beta
                   ----------------    ----------------
- z' force CL |    CLa =   5.409537    CLb =   0.000000
- y  force CY |    CYa =  -0.000000    CYb =  -0.312903
- x  force CD |    CDa =   0.274139    CDb =  -0.000000
- x' mom.  Cl'|    Cla =  -0.000000    Clb =  -0.080456
- y  mom.  Cm |    Cma =  -1.538057    Cmb =  -0.000000
- z' mom.  Cn'|    Cna =   0.000000    Cnb =   0.081465
+ z' force CL |    CLa =   5.316383    CLb =   0.000000
+ y  force CY |    CYa =   0.000000    CYb =  -0.280946
+ x  force CD |    CDa =   0.282269    CDb =   0.000000
+ x' mom.  Cl'|    Cla =  -0.000000    Clb =  -0.077579
+ y  mom.  Cm |    Cma =  -1.035675    Cmb =   0.000000
+ z' mom.  Cn'|    Cna =  -0.000000    Cnb =   0.085798
 
                      roll rate  p'      pitch rate  q'        yaw rate  r'
                   ----------------    ----------------    ----------------
- z' force CL |    CLp =   0.000000    CLq =   7.983010    CLr =  -0.000000
- y  force CY |    CYp =  -0.004140    CYq =  -0.000000    CYr =   0.229329
- x  force CD |    CDp =   0.000000    CDq =   0.346155    CDr =  -0.000000
- x' mom.  Cl'|    Clp =  -0.561035    Clq =  -0.000000    Clr =   0.245973
- y  mom.  Cm |    Cmp =  -0.000000    Cmq = -12.192633    Cmr =   0.000000
- z' mom.  Cn'|    Cnp =  -0.088272    Cnq =   0.000000    Cnr =  -0.065062
+ z' force CL |    CLp =   0.000000    CLq =   7.559131    CLr =   0.000000
+ y  force CY |    CYp =   0.006125    CYq =   0.000000    CYr =   0.234849
+ x  force CD |    CDp =   0.000000    CDq =   0.434077    CDr =  -0.000000
+ x' mom.  Cl'|    Clp =  -0.559244    Clq =  -0.000000    Clr =   0.243322
+ y  mom.  Cm |    Cmp =  -0.000000    Cmq = -13.816557    Cmr =   0.000000
+ z' mom.  Cn'|    Cnp =  -0.093323    Cnq =  -0.000000    Cnr =  -0.076149
 
                   aileron      d01     elevator     d02     rudder       d03 
                   ----------------    ----------------    ----------------
- z' force CL |   CLd01 =  -0.000000   CLd02 =   0.006773   CLd03 =   0.000000
- y  force CY |   CYd01 =  -0.000745   CYd02 =  -0.000000   CYd03 =  -0.003683
- x  force CD |   CDd01 =   0.000000   CDd02 =   0.000213   CDd03 =   0.000000
- x' mom.  Cl'|   Cld01 =  -0.005375   Cld02 =  -0.000000   Cld03 =  -0.000028
- y  mom.  Cm |   Cmd01 =   0.000000   Cmd02 =  -0.020456   Cmd03 =  -0.000000
- z' mom.  Cn'|   Cnd01 =   0.000433   Cnd02 =   0.000000   Cnd03 =   0.001125
- Trefftz drag| CDffd01 =   0.000000 CDffd02 =   0.000191 CDffd03 =   0.000000
- span eff.   |    ed01 =  -0.000000    ed02 =   0.006288    ed03 =  -0.000000
+ z' force CL |   CLd01 =  -0.000000   CLd02 =   0.005534   CLd03 =  -0.000000
+ y  force CY |   CYd01 =  -0.000749   CYd02 =   0.000000   CYd03 =  -0.003259
+ x  force CD |   CDd01 =  -0.000000   CDd02 =   0.000337   CDd03 =   0.000000
+ x' mom.  Cl'|   Cld01 =  -0.005368   Cld02 =  -0.000000   Cld03 =   0.000017
+ y  mom.  Cm |   Cmd01 =   0.000000   Cmd02 =  -0.020218   Cmd03 =   0.000000
+ z' mom.  Cn'|   Cnd01 =   0.000422   Cnd02 =  -0.000000   Cnd03 =   0.001153
+ Trefftz drag| CDffd01 =  -0.000000 CDffd02 =   0.000303 CDffd03 =   0.000000
+ span eff.   |    ed01 =   0.000000    ed02 =  -0.000342    ed03 =  -0.000000
 
 
 
- Neutral point  Xnp =   0.366836
+ Neutral point  Xnp =   0.390403
 
- Clb Cnr / Clr Cnb  =   0.261233    (  > 1 if spirally stable )
+ Clb Cnr / Clr Cnb  =   0.282980    (  > 1 if spirally stable )

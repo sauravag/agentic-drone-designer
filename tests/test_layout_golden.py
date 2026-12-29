@@ -8,27 +8,21 @@ docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md, section
 these fails, the code is wrong: fix the code, never the snapshot.
 """
 
-from typing import Final
 
 import pytest
 
 from tests.golden import GOLDEN_DIR, snapshot, stored_snapshot
 
 VSP_KEYS = ("sizing", "layout", "params", "jsbsim", "kit", "vsp_geometry")
-EXPECTED = {**{case: set(VSP_KEYS) for case in ("g1", "g2")}, "g3": {"sizing", "layout"}, "g1_kit": {"kit"}}
+EXPECTED = {**{case: set(VSP_KEYS) for case in ("g1", "g2")}, "g3": {"sizing", "layout"}}  # g1_kit retired (Task 16)
 STORED = sorted(GOLDEN_DIR.glob("*/*.json"))
 # Kit-fix Task 12 re-baseline: the g1 and g1_kit kit snapshots were regenerated after Task 7 (K-40..K-47: pin and
 # bolt stations; g1 builds with an M3 bolt at 37.5 % chord and its pin at 45 %, g1_kit now refuses), Task 8 (K-51:
 # crutch nose slivers trimmed) and K-34 (plain ribs cleaned after the LE-notch cut).
 
 
-OLD_SHAPE: Final[str] = "Task 17: the golden is the round g1's; on wheels g1 has a flat pod since Task 13a"
-
-
 def _param(path):
-    is_old = path.parent.name == "g1" and path.stem in ("layout", "sizing")  # its kit, params and JSBSim file stand
-    marks = [pytest.mark.xfail(strict=True, reason=OLD_SHAPE)] if is_old else []
-    return pytest.param(path, id=f"{path.parent.name}-{path.stem}", marks=marks)
+    return pytest.param(path, id=f"{path.parent.name}-{path.stem}")
 
 
 @pytest.fixture(scope="module")

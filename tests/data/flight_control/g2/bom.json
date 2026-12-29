@@ -1,17 +1,17 @@
 {
   "cruise_motor": {
-    "id": 7,
-    "name": "Outrunner 5025-271KV",
+    "id": 29,
+    "name": "Outrunner 5025-203KV",
     "mass_kg": 0.55,
     "max_power_w": 3000.0,
     "continuous_power_w": 2200.0,
-    "kv": 271.0,
-    "voltage_v": 50.400000000000006,
+    "kv": 203.0,
+    "voltage_v": 67.2,
     "diameter_m": 0.059,
     "length_m": 0.05,
-    "rm_ohm": 0.062725,
-    "i0_a": 1.486486,
-    "max_current_a": 96.4
+    "rm_ohm": 0.111786,
+    "i0_a": 1.113494,
+    "max_current_a": 72.21107
   },
   "cruise_propeller": {
     "id": 59,
@@ -25,18 +25,18 @@
   },
   "battery": {
     "id": null,
-    "name": "Molicel INR-21700-P50B 11S11P",
-    "mass_kg": 9.193,
+    "name": "Molicel INR-21700-P50B 12S10P",
+    "mass_kg": 9.117,
     "chemistry": "li_ion",
-    "capacity_wh": 2178.0,
+    "capacity_wh": 2160.0,
     "max_c_rate": 4.0,
-    "voltage_v": 39.6,
-    "length_m": 0.2954,
-    "width_m": 0.1477,
-    "height_m": 0.0985,
+    "voltage_v": 43.2,
+    "length_m": 0.2946,
+    "width_m": 0.1473,
+    "height_m": 0.0982,
     "cell_name": "Molicel INR-21700-P50B",
-    "series": 11,
-    "parallel": 11
+    "series": 12,
+    "parallel": 10
   },
   "payload": {
     "supply_min_v": null,
@@ -69,16 +69,16 @@
     "reference_price_usd": null
   },
   "cruise_esc": {
-    "id": 35,
-    "name": "ESC 80A 12S",
-    "mass_kg": 0.1108,
-    "continuous_current_a": 80.0,
-    "burst_current_a": 120.0,
+    "id": 34,
+    "name": "ESC 60A 12S",
+    "mass_kg": 0.0856,
+    "continuous_current_a": 60.0,
+    "burst_current_a": 90.0,
     "max_voltage_v": 50.4,
     "efficiency": 0.95,
-    "length_m": 0.0746,
-    "width_m": 0.0497,
-    "height_m": 0.0249
+    "length_m": 0.0685,
+    "width_m": 0.0456,
+    "height_m": 0.0228
   },
   "vtol_motor": {
     "id": 7,
@@ -95,11 +95,11 @@
     "max_current_a": 46.8
   },
   "vtol_propeller": {
-    "id": 119,
-    "name": "Carbon vtol prop 28x11.2in",
+    "id": 24,
+    "name": "Carbon vtol prop 28x9in",
     "mass_kg": 0.15,
     "diameter_m": 0.7112,
-    "pitch_m": 0.2845,
+    "pitch_m": 0.2286,
     "max_power_w": 3600.0,
     "application": "vtol",
     "is_folding": false
