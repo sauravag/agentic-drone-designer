@@ -147,6 +147,11 @@ class RibSeat:
     stations: tuple[float, ...]
     shift_m: float  # the spar behind its line
     root_holes: tuple[Hole, ...]
+    carries: Optional[int] = None  # how many of the first stations carry the spar; None: all
+
+    @property
+    def carried(self) -> int:
+        return len(self.stations) if self.carries is None else self.carries
 
 
 def _tail_surface_ribs(
@@ -161,7 +166,8 @@ def _tail_surface_ribs(
         label, chord = _label(prefix, index), surface.chord_at(span)
         profile = notched_profile(airfoil, chord, settings)
         hole = tail_spar_hole(surface, airfoil, tube, index, span, settings, 0.0 if seat is None else seat.shift_m)
-        holes = [hole] if keeps_web(profile, hole, []) else []
+        is_past = seat is not None and index >= seat.carried  # outboard of the spar's end: no hole for it
+        holes = [hole] if not is_past and keeps_web(profile, hole, []) else []
         if index == 0 and not holes:
             raise KitUnavailable(f"the tail spar does not fit rib {label} with a {MIN_WEB_M * 1e3:.0f} mm web")
         holes += seat.root_holes if seat is not None and index == 0 else ()
