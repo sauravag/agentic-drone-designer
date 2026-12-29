@@ -24,7 +24,7 @@ NO_BUDGET: Final[float] = math.inf
 REQ_FAILED_LEVERS: Final[frozenset[str]] = frozenset({
     "combat_radius", "cruise_speed", "endurance", "liion_power_cell_max_c_rate", "payload_mass",
     "propulsion", "runway"})
-REQ_FAILED_EVALUATIONS: Final[int] = 21  # the reference design plus every lever's scan and bisection
+REQ_FAILED_EVALUATIONS: Final[int] = 20  # the reference design plus every lever's scan and bisection (21 before Task 17a)
 # Ruling K-67: plus the kit closure of the first-ranked closing option, outside the budget. Since payload placement's
 # final review I1 the first, liion_specific_energy, no longer closes as built (no kit: sizing flies the pod its parts
 # need, and at 45.95 kg its propulsion match does not settle in 12 passes), so the next, propulsion (series hybrid,
