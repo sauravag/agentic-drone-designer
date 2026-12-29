@@ -153,15 +153,18 @@ def test_wing_stiffness_uses_the_user_limits(g1_kit_inputs, kit_designs):
     assert w.deflection_ok  # whether g1 needs a D-box is not pinned here (its tube-only margin is thin)
 
 
-def test_dbox_raises_reversal_speed_and_leaves_deflection(g2_kit_inputs, kit_designs):
-    layout, airfoil, spar, settings = g2_kit_inputs
-    sizing = kit_designs["g2"][0]
+def test_dbox_raises_reversal_speed_and_leaves_deflection(dbox_stand_in_kit_inputs, kit_designs):
+    # Task 16: on the D-box stand-in (g1's flat kit with the stand-in's shear factors); it was saved g2's round kit
+    layout, airfoil, spar, settings = dbox_stand_in_kit_inputs
+    sizing = kit_designs["g1"][0]
 
     def run(dbox_thickness_m: Optional[float]):
         return wing_stiffness(spar, airfoil, dbox_thickness_m, sizing.mtow_kg, layout.wing.semi_span_m,
                               layout.wing.chord_at, sizing.aspect_ratio, sizing.v_cruise_ms, settings)
 
-    tube, box = run(None), run(settings.dbox_sheet_thickness_m[0])
+    # the 2 mm sheet the stand-in's kit takes (conftest); the ladder's first sheet does not reach its reversal speed
+    assert 0.002 in settings.dbox_sheet_thickness_m
+    tube, box = run(None), run(0.002)
     assert box.dbox and not tube.dbox
     assert box.reversal_speed_ms > tube.reversal_speed_ms
     assert box.tip_deflection_m == pytest.approx(tube.tip_deflection_m)
@@ -238,10 +241,11 @@ def test_sizing_without_cruise_speed_is_refused(kit_designs):
         stiffened_spar_plan(old, layout, load_airfoil(layout.airfoil), DEFAULT_FABRICATION)
 
 
-def test_a_chord_too_small_for_the_spar_refuses_the_dbox_naming_the_station(g2_kit_inputs, kit_designs):
-    # Arrange: a 25 mm chord puts the D-box web ahead of the leading edge for any stock tube
-    layout, airfoil, spar, settings = g2_kit_inputs
-    sizing = kit_designs["g2"][0]
+def test_a_chord_too_small_for_the_spar_refuses_the_dbox_naming_the_station(dbox_stand_in_kit_inputs, kit_designs):
+    # Arrange: a 25 mm chord puts the D-box web ahead of the leading edge for any stock tube (Task 16: on the D-box
+    # stand-in, g1's flat kit; it was saved g2's round kit)
+    layout, airfoil, spar, settings = dbox_stand_in_kit_inputs
+    sizing = kit_designs["g1"][0]
     tiny_chord = 0.025
     # Act / Assert: the cell and the full stiffness path both refuse in words, not with a ValueError
     with pytest.raises(KitUnavailable, match=r"too large for a leading-edge D-box at y = 0\.\d{3} m"):
@@ -251,9 +255,10 @@ def test_a_chord_too_small_for_the_spar_refuses_the_dbox_naming_the_station(g2_k
                        lambda y: tiny_chord, sizing.aspect_ratio, sizing.v_cruise_ms, settings)
 
 
-def test_dbox_material_area_matches_an_independent_quadrature(g2_kit_inputs):
-    # Arrange: 2 x integral (arc + web)(y) c(y) dy from the joint to the tip, split at the spar segment steps
-    layout, airfoil, spar, settings = g2_kit_inputs
+def test_dbox_material_area_matches_an_independent_quadrature(dbox_stand_in_kit_inputs):
+    # Arrange: 2 x integral (arc + web)(y) c(y) dy from the joint to the tip, split at the spar segment steps (Task 16:
+    # on the D-box stand-in, g1's flat kit; it was saved g2's round kit)
+    layout, airfoil, spar, settings = dbox_stand_in_kit_inputs
     wing, root = layout.wing, spar.joint_y_m
 
     def material_per_m(y: float) -> float:
