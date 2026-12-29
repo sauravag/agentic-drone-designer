@@ -25,6 +25,7 @@ from src.tools.fabrication.tail_measure import tail_holds  # noqa: E402
 from src.tools.flight_control import param_generator as pg  # noqa: E402
 from src.tools.flight_control.control_channels import servo_outputs  # noqa: E402
 from src.tools.flight_control.flight_model import build_flight_model  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.pod_fixtures import (FLAT_CASES, S, closed_design, contents_design, flat_design, flat_kit,  # noqa: E402
                                 flat_layout)
 from tests.test_flight_control import load_design  # noqa: E402
@@ -40,7 +41,9 @@ def test_an_elevator_has_a_servo_for_each_half_on_a_flat_pod_only() -> None:
     assert run_set.servo_names("htail", "elevator", True) == ("htail_servo",)
     assert run_set.servo_names("htail", "elevator", True, each_half=True) == ("htail_servo_left", "htail_servo_right")
     assert run_set.servo_names("vtail", "rudder", False, each_half=True) == ("vtail_servo",)
-    assert "htail_servo" in wiring.servo_stations(layout_from_sizing(closed_design("g1")[0], 0.36))
+    # Task 17b: closed g1 is flat now, so its own layout has a servo per half; the one servo is a round pod's
+    on_round = closed_design("g1")[0].model_copy(update={"pod": None, "wing_joint": None})
+    assert "htail_servo" in wiring.servo_stations(layout_from_sizing(on_round, 0.36))
     assert "htail_servo_right" in wiring.servo_stations(packed("g1").layout)
 
 
@@ -63,8 +66,11 @@ def test_each_half_s_servo_has_a_lead_a_weight_and_a_line_on_the_shopping_list(c
 @pytest.mark.parametrize("case", CASES)
 def test_the_flight_controller_has_an_output_for_every_servo(case: str) -> None:
     p = packed(case)
-    as_round = build_flight_model(*load_design(case))
-    functions = pg.fw_servo_functions(dataclasses.replace(as_round, pod=p.layout.pod))
+    # Task 17b: the stored g1 (tests/data/flight_control) is flat since its regeneration (2026-12-29), so the round
+    # model is that one on a round pod
+    stored = build_flight_model(*load_design(case))
+    as_round = dataclasses.replace(stored, pod=PodShape.round_pod(p.layout.pod.width_m, p.layout.pod.length_m))
+    functions = pg.fw_servo_functions(dataclasses.replace(stored, pod=p.layout.pod))
     assert len(pg.fw_servo_functions(as_round)) == {"g1": 4}[case]  # as before
     want = {"g1": {1: 4, 2: 19, 3: 70, 4: 21, 5: 4, 6: 19, 7: 26}}[case]
     assert functions == {f"SERVO{n}_FUNCTION": f for n, f in want.items()}
@@ -216,13 +222,15 @@ def test_a_kit_that_lost_its_moving_parts_is_not_ready(case: str) -> None:
 # ------------------------------------------------------------------------------------- names on the sheets ---
 NAME: Final[re.Pattern[str]] = re.compile(r"(?<![A-Za-z0-9])[A-Z]{1,3}-[A-Za-z0-9_]+")
 NOT_PARTS: Final[frozenset[str]] = frozenset({
-    "D-box", "DS-009", "JST-GH", "L-shaped", "V-tail", "CFA-005", "OW-1"})  # words, and the wrap, which is no cut part
+    "D-box", "DS-009", "JST-GH", "L-shaped", "V-tail", "CFA-005", "OW-1",
+    "ONE-WRAP"})  # words (ONE-WRAP: the strap's maker's name), and the wrap, which is no cut part
 BUSHING: Final[re.Pattern[str]] = re.compile(r"^GFM-\d{4}$")  # the maker's number
 
 
 def _is_there(name: str, labels: set[str]) -> bool:
-    """A part, or the parts that share its name: a former in halves (`F-01`) or in pieces (`F-04U`)."""
-    pieces = re.compile(rf"^{re.escape(name)}[ab]$" if name[-1] in "UL" else rf"^{re.escape(name)}[UL][ab]?$")
+    """A part, or the parts that share its name: a former in halves (`F-01`) or in pieces (`F-04U`), or a plate laid up
+    of two sheets (`NT-1`: NT-1a and NT-1b)."""
+    pieces = re.compile(rf"^{re.escape(name)}[ab]$" if name[-1] in "UL" else rf"^{re.escape(name)}([UL][ab]?|[ab])$")
     return name in labels or any(pieces.match(label) for label in labels)
 
 
@@ -242,12 +250,14 @@ def test_every_part_a_sheet_names_is_in_its_kit(case: str, contents: bool) -> No
 
 
 def test_a_rib_too_thin_for_a_servos_plug_gets_a_hole_for_its_bare_wires() -> None:
-    """g1 as sizing closes it with a flat pod has a wing 5 % larger than the fixtures'. Its servo stands past WR-04 then,
-    which has no room for the 8 mm that a plug needs. A pod 147 mm wide used to be the search's cure."""
+    """g1's wing 5 % smaller: its servo stands past WR-04 then, which has no room for the 8 mm that a plug needs. A pod
+    147 mm wide used to be the search's cure. Task 17b: on the regenerated g1 (2026-12-29) the wing 5 % larger, with
+    its root x1.09, leaves an 8 mm hole in every rib, so the rule is tested on the smaller wing (probed: 4 mm holes in
+    WL-04 and WR-04)."""
     base, bom = contents_design("g1")
-    larger = base.model_copy(update={"wing_area_m2": base.wing_area_m2 * 1.05**2, "wingspan_m": base.wingspan_m * 1.05,
-                                     "mean_chord_m": base.mean_chord_m * 1.05, "root_thickness_scale": 1.09})
-    sizing = flat_design(larger, bom, PODS["g1"], 0.36)
+    smaller = base.model_copy(update={"wing_area_m2": base.wing_area_m2 * 0.95**2, "wingspan_m": base.wingspan_m * 0.95,
+                                      "mean_chord_m": base.mean_chord_m * 0.95})
+    sizing = flat_design(smaller, bom, PODS["g1"], 0.36)
     layout = flat_layout(sizing, bom, 0.36)
     held = (components.cruise_motor(bom, layout), components.chin_payload(bom, layout))
     kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), held, S)
