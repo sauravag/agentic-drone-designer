@@ -26,6 +26,7 @@ from typing import Final, Optional, Sequence
 from src.schemas.components import SelectedBOM
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
+from src.tools.aero_cad.servo_record import SG92R
 from src.tools.fabrication.nose_leg_strength import ARM_M  # the arm's slot, from the lower block's foot
 from src.schemas.fabrication import DEFAULT_FABRICATION as _FAB
 from src.tools.gear import (blunt_firewall_back_m, NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_LOWER_BLOCK_M, NOSE_SEATS_M,
@@ -53,15 +54,13 @@ UPPER_SEAT_M, LOWER_SEAT_M = NOSE_SEATS_M
 CRANK_REACH_M: Final[float] = 0.026  # from the wire's line to the outside of the thickest wire beside the tyre
 WIRE_MOST_M: Final[float] = 0.007  # the thickest wire a leg can get (`nose_leg_strength`)
 PROPELLER_HALF_DEPTH_M: Final[float] = 0.005  # stand-in: how far the blades reach ahead of and behind the hub's middle
-SERVO_SIZE_M: Final[Point] = (0.0122, 0.0230, 0.0270)  # along the pod, across it, up
+SERVO_SIZE_M: Final[Point] = (SG92R.thick_m, SG92R.long_m, SG92R.high_m)  # along the pod, across it, up
 SERVO_SPARE_M: Final[float] = 0.0002  # round the servo in its shelf's hole (`nose_mount.SHELF_SPARE_M`)
-SERVO_KG: Final[float] = 0.009
-SERVO_TORQUE_NM: Final[float] = 0.157
+SERVO_KG: Final[float] = SG92R.mass_kg
+SERVO_TORQUE_NM: Final[float] = SG92R.torque_nm
 SERVO_BASIS: Final[str] = (
-    "Tower Pro SG92R or one like it: 23 x 12.2 x 27 mm, 9 g, by a dealer's page (abra-electronics.com, a search "
-    "excerpt of 2026-12-24; the maker's own page could not be read). Dealers give 2.5 kg cm at 4.8 V, one article "
-    "1.6: the lower one counts. Its mass is booked on top of the 3 % for servos and small parts "
-    "(`mass_model.SYSTEMS_FRACTION`), which was made for four to six servos")
+    f"{SG92R.basis}. Its mass is booked on top of the 3 % for servos and small parts (`mass_model.SYSTEMS_FRACTION`), "
+    "which was made for four to six servos")
 SERVO_Y_M: Final[tuple[float, float]] = (0.0263, 0.0493)  # Task 13p: a sheet further out, beside the motor box's
 # sides of two sheets (`nose_mount.BOX_SIDE_SHEETS`); so the shelf's tabs and the speed controller. Then 0.2 mm back in
 # (rb-faults review B1): the shelf's outer tab joins it through MIN_WEB_M beside the servo's hole (`shelf_neck`); the
