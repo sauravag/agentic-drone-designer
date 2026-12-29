@@ -71,7 +71,7 @@ from src.tools.aero_cad.layout import (
     SurfacePlanform,
 )
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
-from src.tools.fabrication import belly_backing, epp_kit, tail_joint
+from src.tools.fabrication import belly_backing, epp_kit, tail_clash, tail_joint
 from src.tools.fabrication.boom_end import with_boom
 from src.tools.fabrication.boom_mounts import boom_places
 from src.tools.fabrication.belly_window import (
@@ -659,6 +659,8 @@ def build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     tail_tubes = surfaces.tail_tubes
     if blocks or surfaces.goes_through:
         _check_tail_root_clear(_tail_root_items(layout, (*ribs, *blocks), tail_tubes, settings), fuselage, settings)
+    if surfaces.goes_through:  # every rod through the boom against every rib and plate of the tail
+        tail_clash.check_tail_clear(layout, ribs, tail_tubes, settings)
     booms = (*booms, *blocks)
     motor = cruise_motor_plate(kit_components, layout, settings, at_boom_end=boom_end)
     parts = _split_all((*ribs, *fuselage, *trays, *booms, *motor, *hatch_parts(top, layout.pod, settings)), settings)
