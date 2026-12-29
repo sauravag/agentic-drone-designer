@@ -23,10 +23,7 @@ WING: Final[spar_tube.WingSparInputs] = spar_tube.WingSparInputs(
 
 
 def _select(wing: spar_tube.WingSparInputs) -> spar_tube.WingSpar:
-    spar_tube.epp_wing_spar.cache_clear()
-    basis = getattr(spar_tube, "_wing_basis", None)
-    if basis is not None:
-        basis.cache_clear()
+    spar_tube.clear_wing_spar_caches()
     return spar_tube.epp_wing_spar(wing, DEFAULT_FABRICATION)
 
 

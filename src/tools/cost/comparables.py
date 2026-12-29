@@ -30,7 +30,8 @@ ESC_CURRENT_BAND: Final[tuple[float, float]] = (1.0, 1.5)  # continuous A from t
 ESC_VOLTAGE_HEADROOM: Final[float] = 2.0  # max voltage from the part's up to 2x (one cell-count class above)
 CELL_CAPACITY_BAND: Final[float] = 0.15  # Ah ±15 % within one chemistry and format
 # A board rated S..S+4 cells is comparable for PRICE only (a board of like size and current); the board bought is for
-# the pack's exact cell count.
+# the pack's exact cell count. So a board rated for 6S is a price comparable for 2S to 6S packs (bf39f1bd's 6S board
+# joins the 4S packs' comparables).
 PACK_SERIES_BAND: Final[int] = 4
 GENERATOR_POWER_BAND: Final[float] = 0.30  # continuous power ±30 %, same fuel
 PAYLOAD_MASS_BAND: Final[float] = 0.40  # catalogue mass ±40 %, same sensor type (a size class)

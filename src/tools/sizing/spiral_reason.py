@@ -7,15 +7,15 @@ delivers or by its continuous-current ceiling (the cell, its class's ceiling and
 set is then visibly binding, or visibly not.
 """
 
-from typing import Optional
+from typing import Final, Optional
 
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import Cell
 from src.schemas.pack_draw import PackDraw
 from src.tools.database.pack_rules import cell_current_a, class_max_c_rate
-from src.tools.database.packs import (_continuous_mass_kg, chemistry_cells, class_cells, current_limited_mass_kg)
+from src.tools.database.packs import chemistry_cells, class_cells, continuous_pack_mass_kg, current_limited_mass_kg
 
-SAME_MASS_REL: float = 1e-9  # a continuous pack this close to its current-limited mass is sized by the current
+SAME_MASS_REL: Final[float] = 1e-9  # a continuous pack this close to its current-limited mass is sized by the current
 
 
 def _pack_cells(cell_name: Optional[str], chemistry: str, assumptions: DesignAssumptions) -> tuple[Cell, ...]:
@@ -25,8 +25,8 @@ def _pack_cells(cell_name: Optional[str], chemistry: str, assumptions: DesignAss
 
 def _pack_bound(draw: PackDraw, cells: tuple[Cell, ...], assumptions: DesignAssumptions) -> str:
     """Whether the lightest continuous pack of `cells` is sized by its energy or by its current ceiling."""
-    best: Cell = min(cells, key=lambda c: _continuous_mass_kg(c, draw, assumptions))
-    continuous: float = _continuous_mass_kg(best, draw, assumptions)
+    best: Cell = min(cells, key=lambda c: continuous_pack_mass_kg((c,), draw, assumptions))
+    continuous: float = continuous_pack_mass_kg((best,), draw, assumptions)
     if continuous > current_limited_mass_kg((best,), draw.highest_power_w, assumptions) * (1.0 + SAME_MASS_REL):
         return (f"the battery is sized by the energy it delivers ({draw.delivered_wh / 1000.0:.1f} kWh, lightest on "
                 f"{best.name}), not by its current ceiling, so no discharge ceiling would close it")

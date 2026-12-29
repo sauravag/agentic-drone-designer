@@ -304,10 +304,17 @@ def _memoised_strip_chords(chord_at: Callable[[float], float], root_m: float, se
     return chords
 
 
+def clear_strip_chords() -> None:
+    """Empty the strip chord memo (`_strip_chords`), for a cold timing."""
+    _memoised_strip_chords.cache_clear()
+
+
 def _strip_chords(chord_at: Callable[[float], float], root_m: float, semi_span_m: float) -> np.ndarray:
     """The chord at each strip (read-only), worked out once per wing: every root an EPP spar selection tries reads
     the same strips (rebaseline fixes 2, item (e)). The same values as the list it replaces; a chord function that
-    cannot be hashed is read each time."""
+    cannot be hashed is read each time. The memo keys on `chord_at` itself (by its equality: a bound method of an
+    equal wing is the same key), so `chord_at` must be a pure function of its wing: the same chords for as long as it
+    lives (`wing_stiffness`'s contract)."""
     try:
         hash(chord_at)
     except TypeError:
@@ -320,7 +327,8 @@ def wing_stiffness(spar: SparPlan, airfoil: AirfoilShape, dbox_thickness_m: Opti
                    semi_span_m: float, chord_at: Callable[[float], float], aspect_ratio: float, v_cruise_ms: float,
                    settings: FabricationSettings, *, section_of: Optional[SectionOf] = None) -> WingStiffness:
     """Tip deflection at 1 g and aileron reversal of the wing built on `spar`, with a D-box of `dbox_thickness_m`
-    balsa sheet, or none when it is None; each D-cell on the section of its station (`section_of_y`)."""
+    balsa sheet, or none when it is None; each D-cell on the section of its station (`section_of_y`). `chord_at` must
+    be a pure function of the wing (its strip chords are memoised on it, `_strip_chords`)."""
     y, dy = _strips(spar.joint_y_m, semi_span_m)
     member = _member_index(spar, y)
     tubes = [segment.tube for segment in spar.segments]

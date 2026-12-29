@@ -120,7 +120,7 @@ def test_g1_epp_hand_block_sizes_are_unchanged(epp_sized: SizingOutput) -> None:
 
 
 def _clear_epp_caches() -> None:
-    spar_tube.epp_wing_spar.cache_clear()
+    spar_tube.clear_wing_spar_caches()  # the selections and every memo they read (fixes 2, review M8)
     foam_impact.sizing_pad_thickness_m.cache_clear()
     wing_stiffness.strip_moments_nm.cache_clear()
 
