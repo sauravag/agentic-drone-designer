@@ -82,13 +82,17 @@ def test_g1_at_n_6_3_on_its_default_pod_is_refused_at_the_overwrap_with_the_widt
 
 
 def test_the_kit_gate_reports_the_cause_of_its_refusal() -> None:
-    """`kit_refusal_cause` reads the refusal's cause. At 165.9 mm the whole kit's lead refusal is the 12 mm insert
-    root's socket (rank 1 leads the 14 mm root's overwrap gap, rank 0, `tubes.all_refused`; ranks unchanged by 6f2).
-    The default loads built there until Task 6; under the V_C gust they are refused there on the socket too, and
-    build on the kit pod the search widens to (180.9 mm; Task 17, task17-logs/d/saved-g1-kit-probe.log)."""
+    """`kit_refusal_cause` reads the refusal's cause. Task 16 (the round kit retired): saved g1_custom on its fitted
+    round pod is refused as a round pod (it was refused on the 12 mm insert root's socket, at n 6.3 and at the default
+    loads); g1 closed on its flat pod builds there, so it has none. The overwrap's own cause rides on its refusal
+    (test_a_short_plate_gap_refuses_with_the_overwrap_gap_cause, test_the_cause_survives_the_root_search_and_a_copy)."""
+    from src.tools.fabrication.round_pod_kit import NO_ROUND_KIT, ROUND_POD_CAUSE  # noqa: PLC0415
+    from src.tools.sizing.pod_record import built_pod  # noqa: PLC0415
+    from tests.pod_fixtures import closed_design  # noqa: PLC0415
+
     _, sizing, bom = saved_kit_design("g1_custom")
     fitted = round_pod_for(sizing, bom, G1_FITTED_POD_M)
-    assert kit_refusal_cause(sizing, bom, fitted, OVER) == "socket"
-    assert kit_refusal(sizing, bom, fitted, OVER).startswith("no stock tube can sleeve the 12 mm spar tube")
-    assert kit_refusal_cause(sizing, bom, fitted, S) == "socket"
-    assert kit_refusal_cause(sizing, bom, kit_pod(sizing, bom, S).pod, S) is None
+    assert kit_refusal_cause(sizing, bom, fitted, OVER) == ROUND_POD_CAUSE
+    assert kit_refusal(sizing, bom, fitted, OVER).startswith(NO_ROUND_KIT)
+    flat, flat_bom = closed_design("g1")
+    assert kit_refusal_cause(flat, flat_bom, built_pod(flat), S) is None
