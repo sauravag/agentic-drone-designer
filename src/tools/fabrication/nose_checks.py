@@ -26,7 +26,7 @@ from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_AFT_M, BLOCK_WIDTH_M, LOW
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import MIN_WEB_M
 from src.tools.fabrication import nose_leg_parts, nose_leg_strength as strength
-from src.tools.fabrication.cowl_fit import cowl_faults
+from src.tools.fabrication.cowl_fit import cowl_fit
 from src.tools.fabrication import nose_mount as nose
 from src.tools.fabrication import nose_plate
 from src.tools.fabrication import side_plate_tabs as tabs
@@ -88,7 +88,10 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the screws of the camera, whose pattern its maker gives",
     "vibration, and a propeller out of balance",
     "running in nose first at flying speed, which breaks this nose",
-    "the foam cowl and its hold on the firewall")
+    "the foam cowl and its hold on the firewall",
+    "whether the cowl's foam lip, 3 mm round its air at its front and round the motor's bore (a stand-in), holds its "
+    "shape: look at it",
+    "the steering servo's shelf NV-1, which carries only the servo")
 
 
 @dataclass(frozen=True)
@@ -472,10 +475,10 @@ def _camera_rows(at: NoseGeometry, camera: PlacedComponent, loads: NoseLoads,
     boxes = [h.outline.bounding_box() for h in hangers]
     along_m = max(b.center().X for b in boxes) - min(b.center().X for b in boxes)
     wide, tall = boxes[0].size.X, boxes[0].max.Y - t
-    if along_m < wide - LOOK_M:  # a camera shorter than its mount: the hangers of a side are cut one into the other
-        needed_mm = (2.0 * wide + 2.0 * nose.HANGER_FROM_ENDS_M) * MM_PER_M
+    needed_m = 2.0 * (wide + nose.HANGER_FROM_ENDS_M)  # two hangers a side, each HANGER_FROM_ENDS_M in from an end
+    if camera.size_m[0] < needed_m - LOOK_M:  # shorter: the hangers of a side are cut one into the other
         return [(f"the camera's hangers, which run into each other: the camera is {camera.size_m[0] * MM_PER_M:.0f} "
-                 f"mm long and its mount needs {needed_mm:.0f} mm", math.inf, FLIGHT,
+                 f"mm long and its mount needs {needed_m * MM_PER_M:.0f} mm", math.inf, FLIGHT,
                  camera.mass_kg * settings.n_limit * G0)]
     under_m = 0.5 * camera.size_m[2] + t  # from the middle of the plate to the camera's own, and a little more
     free_m, plate = at.apart_m - 2.0 * t, camera.size_m[0]
@@ -683,12 +686,12 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
     clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))
     faults += [f"Do not build or fly this kit: {'; '.join(clashes)}"] if clashes else []
-    cowl = cowl_faults(layout, components)
-    faults += [f"Do not build or fly this kit: {'; '.join(cowl)}"] if cowl else []
+    cowl = cowl_fit(layout, components, kit.parts, settings)
+    faults += [f"Do not build or fly this kit: {'; '.join(cowl.faults)}"] if cowl.faults else []
     low = None if camera is None or loads.leg is None else low_camera_fault(camera, -loads.leg.ground_z_m)
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
     said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m)
     rings = () if loads.leg is None or loads.spring is None else ring_parts(loads.leg, loads.spring)
     return dataclasses.replace(kit, parts=(*kit.parts, *rings), nose=MountReport(found, tuple(faults)), extras=bought,
-                               notes=(said, *kit.notes))
+                               notes=(said, *([cowl.note] if cowl.note else []), *kit.notes))

@@ -16,7 +16,7 @@ from typing import Final, Sequence
 import build123d as bd
 
 from src.schemas.components import SelectedBOM
-from src.schemas.fabrication import DEFAULT_FABRICATION
+from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.payload_mount import is_internal_mount, mount_of
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import CONSTANT_SECTION_FRACTION, AircraftLayout
@@ -88,7 +88,14 @@ def fits_section(item: PlacedComponent, layout: AircraftLayout) -> bool:
 PROPELLER_HUB_M: Final[float] = 0.005  # stand-in: half a propeller's hub, on the front of the motor
 
 
-COWL_FRONT_M: Final[float] = 0.028  # half the height of the cowl where it opens for the air: 5 mm round a 40 mm spinner
+COWL_LIP_M: Final[float] = 0.003
+COWL_LIP_BASIS: Final[str] = (
+    "stand-in, no source read; the builder checks the lip holds: the least soft foam the cowl keeps round its air, at "
+    "its lip and round the motor's bore. It is the 3 mm that COWL_FRONT_M had over its stated 5 mm round a 40 mm "
+    "spinner since it came (55067193, 2026-12-24) with no reason given")
+# Half the cowl's opening, on its smaller side: half the 40 mm spinner (`nose_extras.SPINNER_M`), 5 mm of air
+# (`nose_extras.RING_M`) and the foam lip.
+COWL_FRONT_M: Final[float] = 0.020 + 0.005 + COWL_LIP_M
 MOTOR_AHEAD_M: Final[float] = 0.005  # the motor's front, and the spinner's back, ahead of that
 OPENING_TOL_M: Final[float] = 1e-7  # where the cowl opens, found by halving
 # What stands on the firewall's front beside the motor's box: the steering servo's shelf reaches MIN_WEB_M ahead of the
@@ -104,19 +111,25 @@ def _motor_group_kg(bom: SelectedBOM) -> float:
 
 def cowl_opening_m(pod: PodShape) -> float:
     """Where a blunt nose's cowl opens for the air round the spinner: the station at which the pod's outline is
-    COWL_FRONT_M high on each side of its axis; the firewall's when it never is."""
-    if pod.section_at(pod.nose_length_m).half_height_m < COWL_FRONT_M:
+    COWL_FRONT_M from its axis on its smaller side (a round opening); the firewall's when it never is."""
+    if _half_m(pod, pod.nose_length_m) < COWL_FRONT_M:
         return pod.nose_length_m
-    low, high = 0.0, pod.nose_length_m  # the outline grows all the way to the firewall
+    low, high = 0.0, pod.nose_length_m  # the outline grows all the way to the firewall, width and height together
     while high - low > OPENING_TOL_M:
         middle = 0.5 * (low + high)
-        low, high = (middle, high) if pod.section_at(middle).half_height_m < COWL_FRONT_M else (low, middle)
+        low, high = (middle, high) if _half_m(pod, middle) < COWL_FRONT_M else (low, middle)
     return high
 
 
-def nose_motor_most_back_m(pod: PodShape) -> float:
-    """The furthest back a motor in a blunt nose can stand: its box's two front plates ahead of the servo's shelf."""
-    return pod.nose_length_m - SHELF_ROOM_M - 2.0 * DEFAULT_FABRICATION.sheet_for("plate").thickness_m
+def _half_m(pod: PodShape, x_m: float) -> float:
+    section = pod.section_at(x_m)
+    return min(section.half_width_m, section.half_height_m)
+
+
+def nose_motor_most_back_m(pod: PodShape, settings: FabricationSettings = DEFAULT_FABRICATION) -> float:
+    """The furthest back a motor in a blunt nose can stand: its box's two front plates, of `settings`' plate, ahead of
+    the room the steering servo's shelf takes on the firewall's front."""
+    return pod.nose_length_m - SHELF_ROOM_M - 2.0 * settings.sheet_for("plate").thickness_m
 
 
 def _nose_motor_back_m(bom: SelectedBOM, layout: AircraftLayout) -> float:

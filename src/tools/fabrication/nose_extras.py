@@ -11,11 +11,12 @@ from typing import Final, Optional, Sequence
 import build123d as bd
 
 from src.tools.aero_cad import nose_gear
-from src.tools.aero_cad.components import cowl_opening_m
+from src.tools.aero_cad.components import COWL_FRONT_M, cowl_opening_m
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import BLOCK_WIDTH_M, CRUISE_ESC_NAME, CRUISE_MOTOR_NAME, SERVO_NAME, NoseLeg
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit import BoughtPart
+from src.tools.fabrication.tubes import KitUnavailable
 from src.tools.fabrication.nose_leg_parts import CLEAR_M, FIT_M, PIN_LENGTH_M, leg_solids
 from src.tools.fabrication.nose_leg_strength import (NOSE_WHEEL_KG, NYLON_KG_M3, STEERING_KG,  # noqa: F401
                                                      BUSHINGS, COLLAR_M, RING_PREFIX, SEAT_KG_M3, STEEL_KG_M3,
@@ -39,6 +40,9 @@ def _cowl(layout: AircraftLayout, components: Sequence[PlacedComponent], leg: Op
     motor = next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)
     has_motor = motor is not None and not layout.propeller.is_pusher
     front = cowl_opening_m(pod) if has_motor else 0.0
+    if front >= long:  # the pod is never as large as the spinner's opening: no cowl to weigh
+        raise KitUnavailable(f"the nose is nowhere {2e3 * COWL_FRONT_M:.0f} mm across, so its cowl has no room "
+                             "to open round the spinner", grows="width")
     step, volume, moment = (long - front) / SLICES, 0.0, 0.0
     bore_m2 = math.pi * (0.5 * motor.size_m[1] + RING_M) ** 2 if motor is not None and has_motor else 0.0
     for k in range(SLICES):

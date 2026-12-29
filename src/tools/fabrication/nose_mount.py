@@ -179,7 +179,9 @@ def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
     """`MP-C` stands on the motor's back (`fittings.cruise_motor_plate`), the box's front plate behind it."""
     sheet, wall, half = frame.settings.sheet_for(FAMILY).thickness_m, frame.stations[0], BOX_HALF_HEIGHT_M
     front, outer = motor.x_max + sheet, BOX_INNER_Y_M + BOX_SIDE_SHEETS * sheet
-    wide = outer + MIN_WEB_M  # across the pod: clear of the speed controller beside the box (`nose_gear.ESC_Y_M`)
+    # Across the pod MB-F keeps MIN_WEB_M of wood outside its slots for the sides' tabs, the least the kit leaves round
+    # any opening, and no more: so it stays clear of the speed controller beside the box (`nose_gear.ESC_Y_M`).
+    wide = outer + MIN_WEB_M
     plate = rect_face(-wide, -half, wide, half).cut(*(rect_face(min(s * BOX_INNER_Y_M, s * outer), z0,
                                                                 max(s * BOX_INNER_Y_M, s * outer), z1)
                                                       for s in SIDES for z0, z1 in BOX_TABS_Z_M))
@@ -198,7 +200,10 @@ def _servo_shelf(frame: Frame, servo: PlacedComponent) -> KitPart:
     motor, sheet = _nose_motor(frame), frame.settings.sheet_for(FAMILY).thickness_m
     front = wall - SHELF_AHEAD_M if motor is None else max(wall - SHELF_AHEAD_M, motor.x_max + 2.0 * sheet)
     if x - 0.5 * deep - spare - front < MIN_WEB_M - FIT_EPS_M:  # `components.nose_motor_most_back_m` keeps it
-        raise KitUnavailable("the motor's box leaves the steering servo's shelf no wood ahead of the servo")
+        raise KitUnavailable(f"the steering servo's shelf {SHELF} keeps less than {MIN_WEB_M * MM_PER_M:.0f} mm of wood "
+                             "ahead of the servo: the motor's plate MP-C and the box's front MB-F, "
+                             f"{2.0 * sheet * MM_PER_M:.0f} mm together, stand too far back for the room the servo "
+                             "takes on the firewall")
     body = rect_face(front, SHELF_TABS_Y_M[0][0], wall, SHELF_TABS_Y_M[1][1])
     tabs = [rect_face(wall, y0, wall + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m, y1) for y0, y1 in SHELF_TABS_Y_M]
     hole = rect_face(x - 0.5 * deep - spare, y - 0.5 * wide - spare, wall, y + 0.5 * wide + spare)
