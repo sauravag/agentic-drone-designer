@@ -64,7 +64,9 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 # 23: the "LiDAR mapping unit" row removed (user decision 2026-12-17; src/schemas/retired_payloads.py).
 # 24: the cells table is sourced (Task 13j, `cells_catalog`): makers' cells and named packs' per-cell shares with their
 #     sources, cell class and ratings; the estimate rows (4680, large Li-ion pouches, generic LiPo) are gone.
-CATALOG_VERSION: Final[int] = 24
+# 25: power_modules.min_voltage_v from the makers' figures (rebaseline fixes 2, item (n): PM06 6.0 V, CSKY 30.0 V) and
+#     the CSKY row renamed to its maker's range, "CSKY GaN DroneCAN PMU (10S-14S)".
+CATALOG_VERSION: Final[int] = 25
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,

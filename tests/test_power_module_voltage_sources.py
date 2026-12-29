@@ -65,3 +65,8 @@ def test_a_12s_pack_over_60_a_takes_the_csky() -> None:
 
 def test_pass_zero_reads_its_6s_pack_at_the_loaded_floor() -> None:
     assert avionics_set.PASS0_LOADED_BUS_V == pytest.approx(6 * LI_ION_LOADED_MIN_V_CELL)
+
+
+def test_the_csky_row_is_named_by_its_maker_s_range() -> None:
+    assert _module("CSKY").name == "CSKY GaN DroneCAN PMU (10S-14S)"
+    assert "4S-14S" in avionics_catalog.POWER_MODULE_MIN_VOLTAGE_BASIS[_module("CSKY").name]  # ArduPilot's, noted
