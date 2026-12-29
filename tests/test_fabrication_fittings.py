@@ -205,18 +205,20 @@ def test_one_tray_per_internal_component_directly_under_it(g1_kit_inputs, kit_de
 def test_tray_thicker_than_half_the_gap_is_unavailable(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
     thick = [s.model_copy(update={"thickness_m": 0.006}) for s in settings.sheets]
-    # the battery's tray is checked first (Task 11c: saved g1 carries the external Raptor, so no payload tray inside)
-    with pytest.raises(KitUnavailable, match=r"P-battery: a 6\.0 mm tray does not fit"):
+    # the battery's tray is checked first (Task 11c: saved g1 carries the external Raptor, so no payload tray inside).
+    # Task 16 (flat kit): the flat kit's parts as the closure places them carry the battery group, tray P-battery_group
+    with pytest.raises(KitUnavailable, match=r"P-battery_group: a 6\.0 mm tray does not fit"):
         component_plates(real_components(kit_designs, "g1", layout), layout,
                          settings.model_copy(update={"sheets": tuple(thick)}))
 
 
 def test_tray_hitting_another_component_is_unavailable(g1_kit_inputs, kit_designs):
     layout, _, _, settings = g1_kit_inputs
-    battery = real_components(kit_designs, "g1", layout)[2]
+    # Task 16 (flat kit): the battery group of the flat kit's parts as the closure places them (was the third part)
+    battery = next(c for c in real_components(kit_designs, "g1", layout) if c.name == "battery_group")
     below = PlacedComponent("gps", "box", 0.05, (0.03, 0.03, 0.02),
                             (battery.center_m[0], 0.0, battery.center_m[2] - battery.size_m[2] / 2 - 0.011))
-    with pytest.raises(KitUnavailable, match="P-battery.*gps"):
+    with pytest.raises(KitUnavailable, match="P-battery_group.*gps"):
         component_plates((battery, below), layout, settings)
 
 

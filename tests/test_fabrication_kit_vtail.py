@@ -6,10 +6,10 @@ import dataclasses
 import json
 import math
 import re
+from unittest import mock
 
 import pytest
 
-from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.clearance import prop_clearance
 from src.tools.fabrication.build_kit import build_kit
@@ -18,13 +18,12 @@ from src.tools.fabrication.kit import (BOOM_MOTOR_WIRING_NOTE, FOLDING_PROP_NOTE
                                        with_clearance_notes)
 from src.tools.fabrication.kit_export import build_sheet_text
 from src.tools.gear import GearGeometry
-from tests.cad_helpers import _fitted_layout, hole_diameters, part_solid, tube_solid
-from tests.cad_helpers import _placed_with_battery
-from tests.kit_helpers import SETTINGS, G2_VTAIL_SOCKET_REFUSAL, USABLE_LONG_M, USABLE_SHORT_M, _assert_kit_clear
+from src.tools.fabrication import epp_kit
+from tests.cad_helpers import hole_diameters, part_solid, tube_solid
+from tests.kit_helpers import SETTINGS, USABLE_LONG_M, USABLE_SHORT_M, _assert_kit_clear
 
 
 # ------------------------------------------------------------------------------ V-tail pusher kit (Task 8) ---
-VTAIL_WING_STATIONS: dict[str, float] = {"g1_epp_hand": 0.45, "g2": 0.35}
 ANGLE_TOL_DEG = 0.5
 TOUCH_M = 1e-6  # glued faces: solids meet within this distance
 
@@ -38,52 +37,23 @@ class VTailCase:
     kit: Kit
 
 
-def _vtail_placed(sizing, bom, layout, settings) -> tuple:
-    return (*_placed_with_battery(sizing, bom, layout, settings), *components.vtol_motors(bom, layout))
-
-
-# Before Task 6 (kit-fix) the heavier G2 V-tail (21.5 kg) failed two wing rules (the R31 pin on a 5 mm rod; reversal
-# with the 1.5 mm D-box); Task 6's 6 mm rod and D-box ladder built it, on a pin hole at e/d 1.04 / 1.69 (M5). Task 7's
-# sourced edge distance and pin station refuse it again; since Task 6 the gust refuses it at its socket
-# (`test_g2_vtail_kit_refuses_at_its_socket`).
-VTAIL_SETTINGS = {"g1_epp_hand": SETTINGS, "g2": SETTINGS}
-
-
-def _vtail_layout(design, case: str):
-    return _fitted_layout(*design, VTAIL_WING_STATIONS[case], with_propeller=True)
-
-
-def _vtail_case(design, case: str) -> VTailCase:
-    sizing, bom = design
-    layout = _vtail_layout(design, case)
-    placed = _vtail_placed(sizing, bom, layout, VTAIL_SETTINGS[case])
-    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, VTAIL_SETTINGS[case])
-    return VTailCase(sizing, bom, layout, placed, kit)
-
-
-# Task 7: the G2 V-tail's kit refuses (`test_g2_vtail_kit_refuses_at_its_socket`). Task 13g: the hand-launched
-# g1_epp_hand keeps the V-tail pusher kit covered (the wheeled g1_vtail is retired). Its panels are foam on a spar, so
-# the built-up panels' own parts (ribs VR-01..., edge strips, film) have no kit left that builds them: no surviving
-# design builds a built-up V-tail kit (g2_vtail refuses at its socket; a hand-launched built-up G1 V-tail at the
-# overwrap, probe 2026-12-26). Fix round 1: those panel parts are tested on saved g2_vtail's tail parts, built by the
-# tail-part builders themselves (tests/test_fabrication_vtail_panels.py).
+# Task 13g: the hand-launched g1_epp_hand keeps the V-tail pusher kit covered (the wheeled g1_vtail is retired). Its
+# panels are foam on a spar; the built-up panels' own parts are tested on the tail-part builders
+# (tests/test_fabrication_vtail_panels.py). Task 16: a hand-launched design keeps a round pod and gets no kit, so the
+# V-tail pusher kit is g1_epp_hand's on its flat test pod (`pod_fixtures.flat_kit`: at its balanced station 0.40, with
+# its motor, battery and avionics bay; its foam blocks left out, as in every flat fixture). Its root block stands aft
+# of that pod. The G2 V-tail (lift booms) keeps a round pod and gets no kit before its socket is looked at
+# (`test_g2_vtail_kit_refuses_at_its_socket` went; the refusal: test_round_pod_no_kit.py).
 VTAIL_CASES: list[str] = ["g1_epp_hand"]
 
 
 @pytest.fixture(scope="module")
-def vtail_kits(vtail_hand) -> dict[str, VTailCase]:
-    return {"g1_epp_hand": _vtail_case(vtail_hand, "g1_epp_hand")}
+def vtail_kits() -> dict[str, VTailCase]:
+    from tests.pod_fixtures import closed_design, flat_kit  # noqa: PLC0415
 
-
-def test_g2_vtail_kit_refuses_at_its_socket(vtail_g2):
-    """Task 7 (M5; was "builds with the default rod stock" on a 6 mm pin at e/d 1.04 / 1.69): the kit refused naming
-    the root doubler. Task 6 / Task 17 (was `test_g2_vtail_kit_refuses_at_its_root_doubler`): the V_C gust's
-    centreline moment now refuses it earlier, at the fuselage socket of every insert root."""
-    layout = _vtail_layout(vtail_g2, "g2")
-    with pytest.raises(KitUnavailable) as err:
-        build_kit(vtail_g2[0], layout, load_airfoil(layout.airfoil), _vtail_placed(*vtail_g2, layout, SETTINGS),
-                  SETTINGS)
-    assert str(err.value) == G2_VTAIL_SOCKET_REFUSAL
+    built = flat_kit("g1_epp_hand", None, True)
+    return {"g1_epp_hand": VTailCase(built.sizing, closed_design("g1_epp_hand")[1], built.layout, built.components,
+                                     built.kit)}
 
 
 def _vtail_surface(layout):
@@ -97,14 +67,13 @@ def test_tractor_kit_unchanged_after_generalisation():
     Task 7 (K-36, ruling L-2): g1_kit (1.75 h) builds a full kit on the 14x12 root (it refused at its wing bolt)."""
     from tests.golden import GOLDEN_DIR, _kit_text
 
-    for case in ("g1_kit", "g1", "g2"):
+    # Task 16 re-pin (flat kit): g1 closes with a flat kit that is ready, and carries the tractor kit geometry itself;
+    # the g1_kit variant's snapshot is retired with the stored references' regeneration; g2 (lift booms) keeps a round
+    # pod, so its snapshot is the round pod's refusal (was: g1 refused at its wing spar, g1_kit a full kit)
+    for case in ("g1", "g2"):
         assert _kit_text(case) == (GOLDEN_DIR / case / "kit.json").read_text(), case
-    # Task 6 (Task 17 re-pin): at the default knobs the V_C gust refuses g1's kit (no socket sleeves its insert roots
-    # at 56 N·m), so its snapshot is the readable reason; g1_kit carries the tractor kit geometry, with root inserts.
-    # Master merge: on the Raptor g1 is refused at its wing spar (y = 0.150 m) and g1_kit builds at root x1.09
-    # (`reference_designs.KIT_VARIANT_KNOBS`)
-    assert set(json.loads(_kit_text("g1"))) == {"no_kit"}
-    assert set(json.loads(_kit_text("g1_kit"))) == {"parts", "tubes"}  # Task 7: a full kit (was {"no_kit"})
+    assert set(json.loads(_kit_text("g1"))) == {"parts", "ready", "tubes"}
+    assert set(json.loads(_kit_text("g2"))) == {"no_kit"}
 
 
 @pytest.mark.parametrize("case", VTAIL_CASES)
@@ -170,23 +139,16 @@ def test_boom_end_motor_reaching_back_into_its_plate_is_unavailable(vtail_kits):
     motor = next(p for p in c.placed if p.name == "cruise_motor")
     forward = dataclasses.replace(motor, center_m=(c.layout.tail_boom.x_end_m, *motor.center_m[1:]))
     placed = tuple(forward if p is motor else p for p in c.placed)
-    with pytest.raises(KitUnavailable, match="MP-B: the cruise motor reaches back into its mount plate"):
+    with mock.patch.object(epp_kit, "epp_foam", lambda *_: ((), ())), \
+            pytest.raises(KitUnavailable, match="MP-B: the cruise motor reaches back into its mount plate"):
         build_kit(c.sizing, c.layout, load_airfoil(c.layout.airfoil), placed, SETTINGS)
-
-
-# Task 6 (Task 17 re-pin): under the V_C gust saved g1's 12x10 root member and its 10x8 step take bonded inserts, so
-# its build sheet carries their two bond notes (was none; task17-logs/d/saved-g1-kit-probe.log)
-# Master merge: saved g1 on the Raptor at root x1.06 (conftest `kit_designs`) takes one insert pair, at its first step
-# (merge-logs/g1-kits-probe.log); was the old saved g1's root and step pairs (12x10 to 148 mm, 10x8 to 96 mm)
-SAVED_G1_INSERT_NOTES = (
-    "Bond the 8x6 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to 72 mm (full-length "
-    "epoxy) before the member goes in; they carry part of the bending at the step at y = 176 mm.",)
 
 
 def test_boom_end_pusher_notes_the_motor_wiring(vtail_kits, g1_kit):
     assert BOOM_MOTOR_WIRING_NOTE in vtail_kits["g1_epp_hand"].kit.notes
-    # the tractor's build sheet has no motor wiring note; its first is the side plates' (pod-boom plan, Task 7b)
-    assert g1_kit.notes[1:] == SAVED_G1_INSERT_NOTES
+    # the tractor's build sheet has no motor wiring note (Task 16: on g1's flat kit, whose notes are its flat kit's;
+    # was the round saved g1's, its side plates' note and its insert's bond note, compared whole)
+    assert BOOM_MOTOR_WIRING_NOTE not in g1_kit.notes
 
 
 def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
@@ -201,7 +163,8 @@ def test_folding_prop_note_for_hand_launched_pusher(vtail_kits):
 
 def test_folding_prop_note_follows_the_flag_for_a_tractor_too(g1_kit):
     """Controller ruling (Task 6): any hand-launched aircraft whose tip is below the belly line folds its prop."""
-    assert with_clearance_notes(g1_kit, True).notes[1:] == (*SAVED_G1_INSERT_NOTES, FOLDING_PROP_NOTE)
+    # Task 16: on g1's flat kit, the note added last to its own notes (was the round saved g1's notes, written out)
+    assert with_clearance_notes(g1_kit, True).notes == (*g1_kit.notes, FOLDING_PROP_NOTE)
     assert with_clearance_notes(g1_kit, False) == g1_kit
 
 
@@ -230,26 +193,14 @@ def test_built_layout_parts_are_the_tractor_and_the_vtail_pusher():
     assert BUILT_LAYOUT_PARTS == {(s.tail, s.propeller, s.booms) for s in specs}
 
 
-# ------------------------------------------------------------ V-tail root inside the tail cone (M5 ruling) ---
-# Task 7: the G2 V-tail's kit refuses (`test_g2_vtail_kit_refuses_at_its_socket`); the hand V-tail keeps this covered.
-@pytest.mark.parametrize("case,station,in_pod", [("hand", 0.30, True), ("hand", 0.35, False)])
-def test_vtail_root_block_in_the_tail_cone_clears_every_part(case, station, in_pod, request):
-    """Where the V-tail root chord lies over the pod's tail cone (the skin sets its root station), VR-1, the root ribs
-    and the spars clear every former, the crutch and every other kit part. At 0.30 VR-1 itself lies inside the pod (a
-    blended root) and the build sheet says to slot the tail-cone covering; at 0.35 it is already aft of the pod."""
-    sizing, bom = request.getfixturevalue(f"vtail_{case}")
-    layout = _fitted_layout(sizing, bom, station, with_propeller=True)
-    placed = _vtail_placed(sizing, bom, layout, SETTINGS)
-    kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, SETTINGS)
-    block = next(p for p in kit.parts if p.label == "VR-1")
-    assert (block.location.position.X < layout.fuselage_length_m) == in_pod
-    assert (TAIL_CONE_SLOT_NOTE in kit.notes) == in_pod
-    motor = next(p for p in placed if p.name == "cruise_motor")
-    _assert_kit_clear(kit, (("cruise_motor", motor.solid()),))
+# Task 16: a V-tail root block inside the round pod's tail cone (and the slot in its covering) went with the round
+# kit: on the flat test pod the root block stands aft of the pod at every station it builds at (0.30 and 0.40); kept:
+# test_no_tail_cone_slot_note_when_the_root_block_is_aft_of_the_pod, test_vtail_kit_parts_and_tubes_do_not_intersect,
+# test_tail_root_clashing_with_a_fuselage_part_refuses_the_kit
 
 
 def test_no_tail_cone_slot_note_when_the_root_block_is_aft_of_the_pod(vtail_kits):
-    c = vtail_kits["g1_epp_hand"]  # station 0.45: the V-tail root is behind the pod
+    c = vtail_kits["g1_epp_hand"]  # Task 16: the flat test pod at 0.40 (was the round pod at 0.45): behind the pod
     block = next(p for p in c.kit.parts if p.label == "VR-1")
     assert block.location.position.X > c.layout.fuselage_length_m
     assert TAIL_CONE_SLOT_NOTE not in c.kit.notes
