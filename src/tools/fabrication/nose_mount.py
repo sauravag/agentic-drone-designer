@@ -69,7 +69,9 @@ BOX_TABS_Z_M: Final[tuple[tuple[float, float], ...]] = ((-0.020, -0.014), (0.014
 FORMER_LAP_M: Final[float] = 0.056  # the first former stands so far behind the start of the crutch.
 # 4 mm more and g1's cheeks reach the cover's doublers with the wing at DEFAULT_WING_STATION, where pods are searched.
 SHELF_TABS_Y_M: Final[tuple[tuple[float, float], ...]] = ((0.0225, 0.0260), (0.0500, 0.0525))  # beside the box's
-# outer face and round the servo (`nose_gear.SERVO_Y_M`), a sheet further out since the box's sides are two (Task 13p)
+# outer face and round the servo (`nose_gear.SERVO_Y_M`), a sheet further out since the box's sides are two (Task 13p):
+# the shelf's own width and its tabs as drawn; in the firewall they move MIN_WEB_M clear of the box's tab slots and of
+# the firewall's edge (`shelf_tabs_y_m`, rb-faults (c): they left 0.71 and 1.0 mm on g1)
 SHELF_AHEAD_M: Final[float] = 0.020
 SHELF_SPARE_M: Final[float] = 0.0002  # round the servo
 SHELF_UP_M: Final[float] = 0.016  # the servo's ears over its foot, stand-in
@@ -159,6 +161,22 @@ def _shelf_foot_m(servo: PlacedComponent) -> float:
     return servo.center_m[2] - 0.5 * servo.size_m[2] + SHELF_UP_M
 
 
+def shelf_tabs_y_m(frame: Frame) -> tuple[Span, ...]:
+    """The steering servo shelf's tabs across the pod (the right side's), as cut in the shelf and the firewall: as drawn
+    (SHELF_TABS_Y_M) and as wide, but MIN_WEB_M clear of the motor box's tab slots in the firewall, whose sides end
+    beside the inner tab, and of the firewall's edge beyond the outer tab. Refused where the pod has no room for
+    both."""
+    (in0, in1), (out0, out1) = SHELF_TABS_Y_M
+    sheet = frame.settings.sheet_for(FAMILY).thickness_m
+    inner = in0 if _nose_motor(frame) is None else max(in0, BOX_INNER_Y_M + BOX_SIDE_SHEETS * sheet + MIN_WEB_M)
+    outer = min(out1, frame.inner_section(frame.stations[0]).half_width_m - MIN_WEB_M)
+    tabs = ((inner, inner + in1 - in0), (outer - (out1 - out0), outer))
+    if tabs[0][1] + MIN_WEB_M > tabs[1][0] + FIT_EPS_M:
+        raise KitUnavailable("the steering servo shelf's tabs have no room in the firewall beside the motor's box",
+                             grows="width")
+    return tabs
+
+
 def _firewall_cuts(frame: Frame) -> tuple[list[bd.Face], list[Hole]]:
     """(slots, holes) for what is fixed on the firewall's front."""
     slots, holes, sheet = [], [], frame.settings.sheet_for(FAMILY).thickness_m
@@ -171,7 +189,7 @@ def _firewall_cuts(frame: Frame) -> tuple[list[bd.Face], list[Hole]]:
     servo = _held(frame, SERVO_NAME)
     if servo is not None:
         foot = _shelf_foot_m(servo)
-        slots += [rect_face(y0, foot, y1, foot + sheet) for y0, y1 in SHELF_TABS_Y_M]
+        slots += [rect_face(y0, foot, y1, foot + sheet) for y0, y1 in shelf_tabs_y_m(frame)]
     return slots, holes
 
 
@@ -195,7 +213,8 @@ def _servo_shelf(frame: Frame, servo: PlacedComponent) -> KitPart:
     wall, spare = frame.stations[0], SHELF_SPARE_M
     (x, y, _), (deep, wide, _) = servo.center_m, servo.size_m
     body = rect_face(wall - SHELF_AHEAD_M, SHELF_TABS_Y_M[0][0], wall, SHELF_TABS_Y_M[1][1])
-    tabs = [rect_face(wall, y0, wall + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m, y1) for y0, y1 in SHELF_TABS_Y_M]
+    tabs = [rect_face(wall, y0, wall + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m, y1)
+            for y0, y1 in shelf_tabs_y_m(frame)]
     hole = rect_face(x - 0.5 * deep - spare, y - 0.5 * wide - spare, wall, y + 0.5 * wide + spare)
     return _flat(single_face(body.fuse(*tabs).clean().cut(hole), SHELF), SHELF, _shelf_foot_m(servo))
 
