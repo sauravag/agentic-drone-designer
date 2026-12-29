@@ -136,3 +136,34 @@ def test_g1s_sheet_says_how_the_motor_is_reached_now_the_leg_is_behind_the_firew
     note = next(n for n in g1_kit.notes if n.startswith("The nose:"))
     assert "upper block" not in note and "take the leg out" not in note
     assert "the nose wheel and its leg stand behind the firewall, out of its way" in note
+
+
+@pytest.mark.parametrize("across_mm, out_mm", [(38.0, None), (42.0, 1.0)])
+def test_the_foam_lip_round_the_bore_counts(g1_placed: list, g1_kit_inputs: tuple, across_mm: float,
+                                            out_mm: Any) -> None:
+    """At the opening g1's half-width is 28 mm: a 42 mm motor has its 5 mm of air (26) but not the 3 mm lip (29);
+    a 38 mm one has both (27)."""
+    motor = _part(g1_placed, MOTOR)
+    fat = _with_motor(g1_placed, size_m=(motor.size_m[0], across_mm / 1e3, across_mm / 1e3))
+    fit = _fit(g1_kit_inputs[0], fat)
+    if out_mm is None:
+        assert fit.faults == ()
+    else:
+        assert len(fit.faults) == 1 and f"stands outside the cowl's outline by {out_mm:.1f} mm" in fit.faults[0]
+
+
+def test_a_motor_caught_only_by_the_cowls_rounded_corner_says_so(g1_placed: list, g1_kit_inputs: tuple) -> None:
+    """10 x 12 mm, 14 mm out on both axes: inside the opening's straight sides (27 of 28, 28 of 28.5), not its corner
+    (7 mm there). A round motor is taken as round; this one is not."""
+    small = _with_motor(g1_placed, size_m=(_part(g1_placed, MOTOR).size_m[0], 0.010, 0.012))
+    fit = _fit(g1_kit_inputs[0], _moved(small, dy=0.014, dz=0.014))
+    assert len(fit.faults) == 1 and "stands outside the cowl's outline in its rounded corner" in fit.faults[0]
+
+
+def test_a_motor_wholly_ahead_of_the_opening_is_refused(g1_placed: list, g1_kit_inputs: tuple) -> None:
+    """A 4 mm motor at 2..6 mm: its back, where MP-C stands, is ahead of the cowl's opening (8.81 mm)."""
+    motor = _part(g1_placed, MOTOR)
+    short = _with_motor(g1_placed, size_m=(0.004, *motor.size_m[1:]), center_m=(0.004, 0.0, 0.0))
+    fit = _fit(g1_kit_inputs[0], short)
+    assert any(f.startswith("the motor's back, where its plate MP-C stands, is 2.8 mm ahead of the cowl's opening")
+               for f in fit.faults), fit.faults
