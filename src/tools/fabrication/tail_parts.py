@@ -48,6 +48,13 @@ def has_root_block(surface: PlacedTailSurface) -> bool:
     return surface.planform.is_symmetric and not math.isclose(surface.planform.dihedral_deg, 0.0, abs_tol=ANGLE_EPS_DEG)
 
 
+def is_flat_pair(surface: PlacedTailSurface) -> bool:
+    """A flat horizontal tail: two halves across the boom from each other, on one line (no root block); its root
+    ribs carry the notch for the servo's lead (`tail_lead_notch`). One test for the joint, the measures and the
+    sheet."""
+    return surface.planform.is_symmetric and not has_root_block(surface)
+
+
 def panel_planform(surface: PlacedTailSurface) -> SurfacePlanform:
     """The surface in its own panel frame, the parameter s running along the panel: a V-tail panel's dihedral is
     taken out (its frame turns with it); a horizontal tail and a fin are their own frames."""

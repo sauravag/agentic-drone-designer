@@ -36,7 +36,8 @@ from src.tools.fabrication import side_plate_tabs as tabs
 from src.tools.fabrication.kit import BoughtPart, Kit, KitPart, part_solid
 from src.tools.fabrication.kit_mass import kit_mass_entries
 from src.tools.fabrication.load_case_basis import PLY_TENSILE_ALLOW_PA
-from src.tools.fabrication.nose_loads import LANDING_DRAG, NOSE_CRUSH_M, NoseLoads, WheelLoad, nose_loads
+from src.tools.fabrication.nose_loads import (LANDING_DRAG, NOSE_CRUSH_M, TORQUE_NOT_CHECKED, NoseLoads,
+                                              WheelLoad, nose_loads)
 from src.tools.fabrication.rib_outline import common, rect_face
 from src.tools.fabrication.side_plate_tabs import BENDING_FACTOR, PEAK_SHEAR, TabCheck
 from src.tools.fabrication.slider_mounts import MountReport
@@ -607,7 +608,11 @@ def note(found: Sequence[TabCheck], layout: AircraftLayout, loads: NoseLoads, ca
             "nose slapping down and running in nose first, both at 2.1 m/s: "
             f"{result}, the worst at {worst.ratio:.2f} of its limit ({worst.name}, "
             f"{worst.case}).{_crush_words(found, loads)} "
-            f"Not checked: {'; '.join(NOT_CHECKED)}")
+            f"Not checked: {'; '.join(_not_checked(loads))}")
+
+
+def _not_checked(loads: NoseLoads) -> tuple[str, ...]:
+    return ((TORQUE_NOT_CHECKED,) if loads.motor is not None and not loads.motor.has_torque else ()) + NOT_CHECKED
 
 
 def _plate_width_m(kit: Kit) -> Optional[float]:

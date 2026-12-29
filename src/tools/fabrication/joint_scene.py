@@ -90,7 +90,8 @@ def _built(label: str, make: Callable[..., bd.Shape], *args: Any) -> bd.Shape:
     try:
         return make(*args)
     except KERNEL_ERRORS as exc:
-        raise KitUnavailable(f"part {label}: its shape could not be built ({exc})") from exc
+        raise KitUnavailable(f"the shape of part {label} could not be built by the geometry library: {exc}") \
+            from exc
 
 
 class Scene:

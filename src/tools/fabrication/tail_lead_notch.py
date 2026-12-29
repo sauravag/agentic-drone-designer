@@ -6,8 +6,9 @@ and round at the top (`tail_joint._lead_hole` places it). A hole there could not
 against the boom round it (0.005 to 0.24 mm off it on g1).
 
 The lead is three 26 AWG wires side by side, a flat cable LEAD_WIRES x LEAD_WIRE_OD_M across and LEAD_WIRE_OD_M thick:
-it passes the notch's width, and under the rib it needs that thickness between the boom and the rib's outer face
-(`room_m`, `check_room`)."""
+it passes the notch's width (3.9 mm in 4 mm), and its path is open by construction: under the rib's lower edge it
+lies between the boom and the rib's outer face, which is the gap between the rib's inner face and the boom (0 or
+more) and the rib's own thickness (1.5 mm), more than the cable's 1.3 mm; no check could fail there (review A-M1)."""
 
 import dataclasses
 import math
@@ -17,8 +18,7 @@ import build123d as bd
 
 from src.tools.fabrication.kit import KitPart, Notch
 from src.tools.fabrication.rib_outline import Hole, rect_face
-from src.tools.fabrication.surface_holes import LEAD_HOLE_M
-from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable
+from src.tools.fabrication.tubes import KitUnavailable
 from src.units import MM_PER_M
 
 LEAD_WIRE_OD_M: Final[float] = 0.0013  # one wire of the lead, over its insulation (LEAD_WIRE_BASIS)
@@ -112,33 +112,3 @@ def opening_face(face: bd.Face, notch: Notch) -> bd.Face:
     """The opening `notch` cuts in `face`: its round top and a slot of its width out past the edge it opens on."""
     up = -notch.opens
     return notch_face(Hole(notch.top_m[0], notch.top_m[1], notch.width_m), up, _beyond_m(face, up))
-
-
-def room_m(part: KitPart, top: Hole, boom_axis_m: tuple[float, float], boom_od_m: float, face_m: float,
-           thickness_m: float) -> float:
-    """At the rib's lower edge beside the notch (the rib as placed): across the rib, from the boom's surface to the
-    rib's outer face, which is the room the lead has as it rises into the notch. `boom_axis_m`: the boom's axis (y, z);
-    `face_m`: the rib's inner face from it."""
-    up = up_sign(part)
-    low = edge_y(part.outline, top.x_m - 0.5 * top.diameter_m - SIDE_M, up)
-    if low is None:
-        return 0.0
-    at = (part.location * bd.Location((top.x_m, low, 0.0))).position
-    radius, dz = 0.5 * boom_od_m, at.Z - boom_axis_m[1]
-    surface = math.sqrt(radius**2 - dz**2) if abs(dz) < radius else 0.0
-    return face_m + thickness_m - surface
-
-
-def check_room(name: str, room: float) -> None:
-    """Refuses a panel whose lead cannot reach its notch: its flat cable wider than the notch, or thicker than the room
-    under the root rib (`room_m`)."""
-    width = LEAD_WIRES * LEAD_WIRE_OD_M
-    if width > LEAD_HOLE_M + FIT_EPS_M:
-        raise KitUnavailable(f"the lead of the servo in {name} cannot pass the notch in {name}-01: its flat cable is "
-                             f"{width * MM_PER_M:.1f} mm wide and the notch {LEAD_HOLE_M * MM_PER_M:.0f} mm")
-    if room < LEAD_WIRE_OD_M - FIT_EPS_M:
-        raise KitUnavailable(
-            f"the lead of the servo in {name} cannot reach the notch in {name}-01: under the rib's lower edge there "
-            f"is {room * MM_PER_M:.2f} mm between the boom and the rib's outer face, and the lead's flat cable is "
-            f"{LEAD_WIRE_OD_M * MM_PER_M:.1f} mm thick. A deeper tail section at the root or a thinner boom would "
-            "give it room")

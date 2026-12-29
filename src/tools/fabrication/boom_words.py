@@ -14,6 +14,7 @@ from src.tools.fabrication.boom_mounts import CONE_MOUNT, FULL_MOUNT, RING_PREFI
 from src.tools.fabrication.boom_stiffness import as_free_boom_m
 from src.tools.fabrication.formers import inner_section
 from src.tools.fabrication.load_case_basis import LANDING_LOAD_FACTOR_FLOOR, LANDING_SINK_RATE_FLOOR_MS
+from src.tools.fabrication.nose_loads import TORQUE_NOT_CHECKED, torque_bound_nm
 from src.tools.sizing.aero_model import VNE_TO_CRUISE
 from src.tools.structures.boom_flutter import FASTEST_MS
 from src.tools.structures.flutter import required_flutter_speed_ms
@@ -146,6 +147,7 @@ def boom_note(report: "BoomReport", at: "BoomHold", sizing: SizingOutput, layout
     deeper = (layout.pod.length_m - layout.tail_boom.x_start_m) * MM_PER_M
     apart = (at.cone_m - at.full_m) * MM_PER_M - at.sheet_m * MM_PER_M
     unchecked = [*(["the motor's plate MP-B and its clamp on the boom's end"] if report.has_motor_plate else []),
+                 *([TORQUE_NOT_CHECKED] if layout.propeller.is_pusher and torque_bound_nm(sizing) is None else []),
                  *NOT_CHECKED]
     motor = (" The wires of the motor and of the tail's servos run inside the boom and come out of its open end, over "
              "and under the crutch, in the slot ahead of the collar" if layout.propeller.is_pusher else

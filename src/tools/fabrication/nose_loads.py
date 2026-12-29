@@ -1,15 +1,21 @@
 """The limit loads on a blunt nose (SI, aircraft frame), for the heavier of the sized and the packed aircraft and a
 reserve (`nose_checks` uses them).
 
-**The motor.** Nothing in a kit knows the motor's full-throttle thrust, only the match's hardest point (`climb`): its
-power, speed and throttle. At full throttle a propeller turns at most 1 / throttle times as fast, so its power is at
-most 1 / throttle^3 as large. The thrust is then under that of an ideal propeller, standing still, with that power.
-It is a bound, deliberately loose (Task 17b, fault (l), not a fault): the kit does not know the motor's rated current,
-and hobby speed controllers do not hold it. On g1 (QAA2814-600KV, 10 x 10 in, 6S; 2026-12-29) it gives 47.0 N; the
-propeller's table gives 9.3 N at full throttle held at the rated 19.5 A, and up to 25.9 N on a full pack without that
-limit, up to 16 m/s. Before that g1 had 21.1 N against 8.1 (2212-1288KV, 8 x 8 in, 3S) and, from 6aedc512, 32.0 against
-17.0 (2212-966KV, 10 x 7 in, 4S). No part of the nose is sized by it: they are of set sizes (`nose_mount.SIZES_BASIS`)
-and checked under it with the safety factor.
+**The motor.** Its thrust: the kit knows only the match's hardest point (`climb`): its power, speed and throttle. At
+full throttle a propeller turns at most 1 / throttle times as fast, so its power is at most 1 / throttle^3 as large. The
+thrust is then under that of an ideal propeller, standing still, with that power. It is a bound, deliberately loose
+(Task 17b, fault (l), not a fault): the kit does not know the motor's rated current, and hobby speed controllers do not
+hold it. On g1 (QAA2814-600KV, 10 x 10 in, 6S; 2026-12-29) it gives 47.0 N; the propeller's table gives 9.3 N at full
+throttle held at the rated 19.5 A, and on a full pack without that limit 25.9 N up to 12 m/s, 28.4 N at 16 m/s, and at
+most 29.7 N, near 22 m/s, from rest to the dive speed V_D of 25.2 m/s (tests/test_nose_motor_bound.py guards it over
+that range). Before that g1 had 21.1 N against 8.1 (2212-1288KV, 8 x 8 in, 3S) and, from 6aedc512, 32.0 against 17.0
+(2212-966KV, 10 x 7 in, 4S).
+
+Its torque is the match's own bound (`PropulsionMatch.cruise_torque_bound_nm`, `propulsion.torque_bound`): the
+propeller's torque at the motor's no-load speed on a full pack, from rest to V_D. The cube law on the hardest point gave
+too little (g1: 0.745 N m against the real set's 0.858 near V_D; the builder's guard d04ec0bb). A record without that
+bound has the torque said as not checked (TORQUE_NOT_CHECKED), never guessed. No part of the nose is sized by the
+motor: they are of set sizes (`nose_mount.SIZES_BASIS`) and checked under it with the safety factor.
 
 **The ground.** The nose wheel's loads of 14 CFR 23.499, and the nose slapping down on it: the part of the aircraft's
 mass that moves with the nose, at the sink rate of 14 CFR 23.473, stopped by the leg's spring in its travel
@@ -59,15 +65,19 @@ YAW_RATE_BASIS: Final[str] = (
 PROPELLER_SHARE: Final[float] = 0.5
 PROPELLER_SHARE_BASIS: Final[str] = (
     "stand-in: half the mass of motor and propeller turns as the propeller, a slender rod. g1's has 0.18 of it")
+TORQUE_NOT_CHECKED: Final[str] = (
+    "the motor's torque, which its propulsion match carries no bound on (a record sized before 2026-12-29, or a motor "
+    "without its winding's constants): the checks under full thrust count none of it; size the design again")
 
 
 @dataclass(frozen=True)
 class MotorLoads:
     thrust_n: float
-    torque_nm: float
+    torque_nm: float  # 0 where the match has no bound on it (`has_torque`)
     gyro_nm: float
     mass_kg: float
     x_m: float
+    has_torque: bool = True
 
 
 @dataclass(frozen=True)
@@ -117,7 +127,15 @@ def motor_loads(sizing: SizingOutput, layout: AircraftLayout,
     full_w, speed = power_w / throttle**3, rpm / throttle * RPM_TO_RAD_S
     inertia = PROPELLER_SHARE * motor.mass_kg * layout.propeller.diameter_m**2 / 12.0
     thrust_n = (2.0 * density * disc_m2 * full_w**2) ** (1.0 / 3.0)
-    return MotorLoads(thrust_n, full_w / speed, inertia * speed * YAW_RATE_RAD_S, motor.mass_kg, motor.center_m[0])
+    bound = torque_bound_nm(sizing)
+    return MotorLoads(thrust_n, bound or 0.0, inertia * speed * YAW_RATE_RAD_S, motor.mass_kg, motor.center_m[0],
+                      has_torque=bound is not None)
+
+
+def torque_bound_nm(sizing: SizingOutput) -> Optional[float]:
+    """The match's bound on the cruise motor's torque; None without one (TORQUE_NOT_CHECKED)."""
+    match = sizing.propulsion_match
+    return None if match is None else match.cruise_torque_bound_nm
 
 
 def _balance(sizing: SizingOutput, layout: AircraftLayout, masses: Sequence[mp.MassItem]) -> tuple[float, float]:

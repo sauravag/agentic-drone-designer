@@ -15,6 +15,7 @@ outline itself (two of its edges coming close) are not; the first checked is the
 (`shelf_neck`). The rows looked in (`_rows`) are the reports that can cover a web; a foam aircraft's belly landing
 (`kit.landing`) checks no cut sheet's web and is left out."""
 
+import dataclasses
 import itertools
 import math
 import re
@@ -143,6 +144,21 @@ def _deferred(web: Web, kit: Kit) -> bool:
     return kit.tail is not None and bool(kit.tail.faults) and TAIL_PART.match(web.part) is not None
 
 
+POD_SIZED: Final[frozenset[str]] = frozenset({"bulkhead", "former", "crutch"})  # families the pod's width sizes
+
+
+def with_deferred(kit: Kit) -> Kit:
+    """`kit` whose tail report also names each thin web left to its fault (`_deferred`), to be cured with it
+    (review N4)."""
+    deferred = [web for web in uncovered(kit) if _deferred(web, kit)]
+    if not deferred or kit.tail is None:
+        return kit
+    also = "; ".join(f"{web.part}: {web.between[0]} and {web.between[1]} leave {web.web_m * MM_PER_M:.2f} mm"
+                     for web in deferred)
+    said = f"also, once that is cured, wood under {MIN_WEB_M * MM_PER_M:.0f} mm: {also}"
+    return dataclasses.replace(kit, tail=dataclasses.replace(kit.tail, faults=(*kit.tail.faults, said)))
+
+
 def check_webs(kit: Kit) -> None:
     """Refuses a kit with a thin web nothing covers, naming the part and both features; but for one in a tail whose
     report already has a fault (`_deferred`)."""
@@ -151,4 +167,7 @@ def check_webs(kit: Kit) -> None:
         said = "; ".join(f"{web.part}: {web.between[0]} and {web.between[1]} leave {web.web_m * MM_PER_M:.2f} mm of "
                          f"wood, less than the {MIN_WEB_M * MM_PER_M:.0f} mm the kit keeps round every hole and slot"
                          for web in sorted(found, key=lambda web: web.web_m))
+        families = {p.label: p.family for p in kit.parts}
+        if any(families.get(web.part) in POD_SIZED for web in found):  # a wider pod gives these parts more wood
+            raise KitUnavailable(said, grows="width")
         raise WebRefusal(said)

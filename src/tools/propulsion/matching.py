@@ -41,6 +41,7 @@ from src.tools.propulsion.match_types import (  # noqa: F401  (re-exported: the 
     CRUISE_SPEED_POINT, ESC_CURRENT_MARGIN, MAX_MATCH_THROTTLE, MAX_SAGGED_THROTTLE, PROP_TIP_MACH_MAX, FlightPoint,
     MatchContext, PropulsionMatchError,
 )
+from src.tools.propulsion.torque_bound import with_torque_bound
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN, HYBRID_BUFFER_SOC_FLOOR, generator_power_w
 from src.units import KWH_TO_J, WH_TO_J
@@ -72,10 +73,12 @@ def match_propulsion(context: MatchContext) -> PropulsionMatch:
     for cruise_option, lift_option in ranked:  # best first; a bus whose pack breaks the part limit is rejected
         cells = classes[cruise_option.bus.key[:3]]
         try:
-            return assemble_match(context, cruise_option, lift_option, cells,
-                                  _hotel_kg(context, cruise_option.bus), _skipped_propellers(cruise, lift))
+            match = assemble_match(context, cruise_option, lift_option, cells,
+                                   _hotel_kg(context, cruise_option.bus), _skipped_propellers(cruise, lift))
         except PackLimitError as exc:
             pack_limits.append(str(exc))
+            continue
+        return with_torque_bound(context, cruise_option, match)  # once, on the set returned
     raise PropulsionMatchError(f"no propulsion set meets every matching rule; limiting constraints - "
                                f"{pack_limits[0]} (every one of the {len(ranked)} feasible buses)")
 

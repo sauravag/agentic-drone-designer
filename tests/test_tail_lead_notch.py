@@ -147,13 +147,14 @@ def test_the_lead_fits_the_notch():
     assert "SDS Hobby" in tail_lead_notch.LEAD_WIRE_BASIS and "2019" in tail_lead_notch.LEAD_WIRE_BASIS
 
 
-def test_no_room_for_the_lead_under_the_rib_is_refused_in_words():
+def test_the_lead_s_path_under_the_rib_is_open_by_construction():
+    """Review A-M1: under the rib's lower edge the cable lies between the boom and the rib's outer face, the gap from
+    the rib's inner face to the boom (0 or more) and the rib's own thickness: 1.5 mm at least, more than the cable's
+    1.3 mm. A check of that room could never fail, so the kit has none."""
     from src.tools.fabrication import tail_lead_notch  # noqa: PLC0415
 
-    with pytest.raises(KitUnavailable, match=r"the lead of the servo in HL cannot reach the notch in HL-01: .*"
-                                             r"0\.90 mm between the boom and the rib's outer face, and the lead's "
-                                             r"flat cable is 1\.3 mm thick"):
-        tail_lead_notch.check_room("HL", 0.0009)
+    assert S.sheet_for("rib").thickness_m >= tail_lead_notch.LEAD_WIRE_OD_M
+    assert not hasattr(tail_lead_notch, "check_room") and not hasattr(tail_lead_notch, "room_m")
 
 
 @pytest.mark.parametrize("rod_label, rib_label", PAIRS)

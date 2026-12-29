@@ -16,7 +16,7 @@ from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.fabrication.kit import Kit, KitPart, TubePart
 from src.tools.fabrication.rib_outline import oblique_diameter_m
 from src.tools.fabrication.surface_holes import LEAD_HOLE_M
-from src.tools.fabrication.tail_parts import tail_panels
+from src.tools.fabrication.tail_parts import is_flat_pair, tail_panels
 from src.units import MM_PER_M
 
 BOOM_LABEL: Final[str] = "TB-1"  # `boom_parts`
@@ -170,8 +170,7 @@ def _on_both(parts: dict[str, KitPart], tubes: dict[str, TubePart], rods: tuple[
 def is_notched(surface: PlacedTailSurface) -> bool:
     """A flat tailplane's root ribs have a notch for the lead (as `tail_joint._is_flat_pair`, which cuts it); a fin's
     and a V-tail's have a hole."""
-    plan = surface.planform
-    return plan.is_symmetric and math.isclose(plan.dihedral_deg, 0.0, abs_tol=1e-9)
+    return is_flat_pair(surface)
 
 
 def has_lead_hole(kit: Kit, at: PanelHold, settings: FabricationSettings) -> bool:

@@ -30,16 +30,18 @@ def test_a_tail_without_its_pin_is_reported_as_such_through_build_kit(monkeypatc
     assert kit.side_plates is not None and not kit.side_plates.is_ready
 
 
-def test_a_thin_web_asks_no_pod_to_grow(g1_kit):
-    """A web too thin in a part the pod does not size is cured by no pod (as `WingRibRefusal`)."""
+@pytest.mark.parametrize("family, grows", [("rib", None), ("bulkhead", "width")])
+def test_a_thin_web_asks_a_wider_pod_only_where_the_pod_sizes_the_part(g1_kit, family, grows):
+    """A web too thin in a part the pod does not size is cured by no pod (as `WingRibRefusal`); in a firewall, a former
+    or the crutch, which the pod's width sizes, a wider pod is asked for (review N2)."""
     from src.tools.fabrication.kit_webs import check_webs  # noqa: PLC0415
 
     face = rect_face(0.0, 0.0, 0.040, 0.040).cut(rect_face(0.033, 0.020, 0.039, 0.024))
-    kit = dataclasses.replace(g1_kit, parts=(KitPart("T-3", "bulkhead", face.faces()[0], bd.Location()),),
+    kit = dataclasses.replace(g1_kit, parts=(KitPart("T-3", family, face.faces()[0], bd.Location()),),
                               web_covers=())
     with pytest.raises(KitUnavailable) as refusal:
         check_webs(kit)
-    assert refusal.value.grows is None
+    assert refusal.value.grows == grows
 
 
 def test_a_tail_panel_without_a_tip_rib_asks_no_pod_to_grow():
