@@ -138,15 +138,29 @@ LIBRARY_VERSIONS: Final[tuple[tuple[str, str], ...]] = tuple((name, metadata.ver
 LIBRARY_SPEC: str = hashlib.sha1(repr(LIBRARY_VERSIONS).encode()).hexdigest()[:SPEC_HASH_LENGTH]
 
 
+# Thin-air density refinement (rebaseline fixes 2, item (s)): in thin, hot air the propeller's Reynolds numbers sit
+# near the BEMT floor, where CT and CP bend too fast for linear interpolation in log rho_eq across a 17 % cell (the
+# 10 x 4.5 in table missed BEMT by 2.3 % at 10 km ISA+40). Every density cell whose lower node is below
+# RHO_REFINE_BELOW is split into RHO_REFINE_SPLITS geometric parts; every original node stays where it is, and the J
+# axis is still set on the original nodes, so a cell wholly above it (every reference design: rho_eq >= 0.85) holds
+# the same values. Fixed-wing tables only (the FPV axis starts at 0.581, its own site limit).
+RHO_REFINE_BELOW: Final[float] = 0.6
+RHO_REFINE_SPLITS: Final[int] = 2
+FIXED_WING_SPEC: Final[str] = hashlib.sha1(repr((GRID_SPEC, RHO_REFINE_BELOW, RHO_REFINE_SPLITS)).encode()
+                                           ).hexdigest()[:SPEC_HASH_LENGTH]
+
+
 @dataclass(frozen=True)
 class TableGrid:
-    """The bottom of a table family's density axis and the hash that keys its cache files and payloads."""
+    """The bottom of a table family's density axis and the hash that keys its cache files and payloads; and below
+    which density its cells are split (None: never)."""
     name: str
     thin_rho_eq: float
     spec: str
+    refine_below_rho_eq: Optional[float] = None
 
 
-FIXED_WING_GRID: Final[TableGrid] = TableGrid("fixed-wing", TABLE_THIN_RHO_EQ, GRID_SPEC)
+FIXED_WING_GRID: Final[TableGrid] = TableGrid("fixed-wing", TABLE_THIN_RHO_EQ, FIXED_WING_SPEC, RHO_REFINE_BELOW)
 FPV_GRID: Final[TableGrid] = TableGrid("fpv", FPV_THIN_RHO_EQ, FPV_GRID_SPEC)
 
 
@@ -302,6 +316,21 @@ def _axes(diameter_m: float, pitch_m: float, mach_top: float = TABLE_MAX_TIP_MAC
     nodes: int = max(2, math.ceil(math.log(mach_top / mach_low) / math.log(MACH_NODE_RATIO)) + 1)
     mach: np.ndarray = np.geomspace(mach_low, mach_top, nodes)  # >= 2 nodes, ends exactly at the limit
     return mach, np.geomspace(_grid(grid).thin_rho_eq, TABLE_DENSE_RHO_EQ, N_RHO_NODES)
+
+
+def _refined(densities: np.ndarray, grid: Optional[TableGrid] = None) -> np.ndarray:
+    """`densities` with each cell whose lower node lies below the grid's refinement density split into
+    RHO_REFINE_SPLITS geometric parts; the original nodes are kept as they are."""
+    below: Optional[float] = _grid(grid).refine_below_rho_eq
+    if below is None:
+        return densities
+    nodes: list[float] = []
+    for low, high in zip(densities[:-1], densities[1:]):
+        nodes.append(low)
+        if low < below:
+            nodes.extend(low * (high / low) ** (k / RHO_REFINE_SPLITS) for k in range(1, RHO_REFINE_SPLITS))
+    nodes.append(densities[-1])
+    return np.array(nodes)
 
 
 @dataclass(frozen=True)
@@ -461,10 +490,12 @@ def _zero_thrust_j_at_top(table: PropellerTable) -> float:
 def _build_to(blade: BladeGeometry, mach_top: float, grid: Optional[TableGrid] = None) -> PropellerTable:
     """The table up to tip Mach `mach_top`; PropModelError when BEMT fails before zero thrust in some row."""
     diameter_m, pitch_m = blade.diameter_m, blade.pitch_m
-    mach, densities = _axes(diameter_m, pitch_m, mach_top, grid)
+    mach, base = _axes(diameter_m, pitch_m, mach_top, grid)
+    densities: np.ndarray = _refined(base, grid)  # the J axis is set on the original nodes' probe rows
     cells: _Cells = _cells(diameter_m, mach, densities)
-    probes: np.ndarray = _probe_rows(len(mach), len(densities))
-    j_top: float = J_TOP_MARGIN * _zero_thrust_j(blade, _Cells(cells.rpm[probes], cells.rho[probes]))
+    probe_cells: _Cells = _cells(diameter_m, mach, base)
+    probes: np.ndarray = _probe_rows(len(mach), len(base))
+    j_top: float = J_TOP_MARGIN * _zero_thrust_j(blade, _Cells(probe_cells.rpm[probes], probe_cells.rho[probes]))
     for _ in range(MAX_J_EXTENSIONS):
         j_axis: np.ndarray = np.linspace(0.0, j_top, N_J_NODES)
         ct, cp, ok, mach_top = _solve(blade, cells, j_axis)
