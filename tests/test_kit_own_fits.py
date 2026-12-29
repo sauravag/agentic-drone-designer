@@ -122,9 +122,13 @@ def test_the_pusher_mount_takes_the_runs_own_plate() -> None:
 
 # ------------------------------------------------------------------------------------------------ run time ---
 def test_the_same_closure_kit_is_built_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A g1_vtail run from the picker built 32 kits, 12 of them the same kit again (fix round 3's profile)."""
-    sizing, bom = _design("g1")
-    pod = sized_pod(sizing)
+    """A g1_vtail run from the picker built 32 kits, 12 of them the same kit again (fix round 3's profile). Task 17b: on
+    g1 as the closure closed it, on the pod its kit search gives (110.0 x 112.0 x 759 mm): sizing's own pod of g1 is
+    too narrow for the avionics bay between the nose's side plates, so no kit is built on it at all."""
+    from tests.pod_fixtures import closed_design  # noqa: PLC0415  (the CAD stack)
+    from src.tools.fabrication.kit_pod import kit_pod  # noqa: PLC0415
+    sizing, bom = closed_design("g1")
+    pod = kit_pod(sizing, bom, S, anchor_m=sizing.kit_pod_anchor_m).pod
     built: list[int] = []
     real = closure_kit.build_kit
     monkeypatch.setattr(closure_kit, "build_kit", lambda *a, **k: built.append(1) or real(*a, **k))
