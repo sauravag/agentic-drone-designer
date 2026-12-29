@@ -20,6 +20,7 @@ from src.tools.aero_cad.layout import (CONSTANT_SECTION_FRACTION, FUSELAGE_CONST
 from src.tools.electrical import placement  # noqa: E402
 from src.tools.fabrication import kit_gate  # noqa: E402
 from src.tools.fabrication.kit_pod import round_pod_for  # noqa: E402
+from src.tools.sizing.pod_record import record_of  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 
@@ -222,11 +223,13 @@ def test_packed_internal_payload_is_inside_and_contained(kit_designs: dict, tmp_
 
 
 def test_packer_refuses_when_no_payload_station_leaves_the_sliders_a_slot(kit_designs: dict, tmp_path: Path) -> None:
-    sizing, bom = _with_payload(kit_designs["g1"], "Multispectral 5-band camera")  # an internal payload in saved g1
+    sizing, bom = _with_payload(kit_designs["g1"], "Multispectral 5-band camera")  # an internal payload in g1
     roomy = _fitted_layout(sizing, bom)
     bare: float = components.required_fuselage_length_m(sizing, bom, roomy.fuselage_diameter_m, include_payload=False)
-    short = layout_from_sizing(sizing.model_copy(update={"fuselage_length_m": bare}), 0.30,
-                               PodShape.round_pod(roomy.fuselage_diameter_m, bare))  # room for the sliders only
+    # Task 17b: g1 is on its flat pod (it was saved g1's round one): the flat pod as wide and high, as short
+    pod = PodShape.flat(roomy.pod.width_m, roomy.pod.height_m, bare, roomy.pod.nose_length_m)
+    short = layout_from_sizing(sizing.model_copy(update={"fuselage_length_m": bare, "pod": record_of(pod)}), 0.30,
+                               pod)  # room for the sliders only
     with pytest.raises(cad_packer.PackingSlotError):
         cad_packer.pack_layout(sizing, bom, _synthetic_aero(short), short, _synthetic_oml(short, tmp_path / "s.step"))
 
