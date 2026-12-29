@@ -67,6 +67,7 @@ from src.tools.fabrication.balance_words import with_balance_note
 from src.tools.fabrication.build_kit import build_kit, kit_eligible
 from src.tools.fabrication.hatch import hatches
 from src.tools.fabrication.kit import Kit, KitUnavailable, with_clearance_notes
+from src.tools.fabrication.side_plate_tabs import TabReport
 from src.tools.fabrication.spar_choice import spar_strength_worst
 from src.tools.fabrication.spar_insert_plan import CapacityRecord, refusal_capacity
 from src.tools.fabrication.kit_export import KitFiles, KitSolids, export_kit, kit_solid_sets, remove_kit_files
@@ -533,6 +534,9 @@ def _as_built_ledger(final: _Airframe, mass_items: Sequence[mp.MassItem]) -> Opt
     return ledger_from_entries(final.kit_entries, gear, wiring)
 
 
+SIDE_PLATES_NOT_CHECKED: Final[str] = "side plates: not checked (the kit has no side-plate report)"
+
+
 def as_built_wing_box(kit: Kit, sizing_kg: float, as_built_kg: float) -> Kit:
     """Review 13p-b, M1: the plates that carry the wing are checked at sizing's take-off mass (`tubes.plate_loads`); the
     nose and the strap weigh the placed parts. When the as-built mass is the larger, their worst ratio is taken at it:
@@ -556,18 +560,25 @@ def as_built_spar(kit: Kit, worst: tuple[str, float], sizing_kg: float, as_built
     take-off mass) taken at the as-built mass when that is the larger, as `as_built_wing_box` takes the wing box's.
     Scaling by mass is conservative: the flight case is n m g / 2, and since Task 13k caps the up-gust at the wing's
     lift, the gust cases grow less than in proportion to mass. The insertion needs a length in spar diameters, which
-    no mass changes. Above 1 the kit is not ready; else a note gives the ratio at both masses."""
+    no mass changes. Above 1 the kit is not ready and the spar is named in the side plates' fault, after any fault
+    they already carry (review 13q, M3); a kit without a side-plate report gets one that carries the spar's fault and
+    says the plates were not checked. Within 1, a note gives the ratio at both masses."""
     report = kit.side_plates
     name, ratio = worst
-    if report is None or as_built_kg <= sizing_kg:
+    if as_built_kg <= sizing_kg:
         return kit
     at_built: float = ratio * as_built_kg / sizing_kg
     said = (f"the spar's worst check, {name}, is {ratio:.3f} at sizing's {sizing_kg:.3f} kg and {at_built:.3f} at the "
             f"as-built {as_built_kg:.3f} kg")
-    if at_built <= 1.0 or report.fault is not None:
-        return replace(kit, notes=(*kit.notes, said))
-    return replace(kit, side_plates=replace(report, fault=f"Do not build this kit as drawn: {said}"),
-                   notes=(*kit.notes, said))
+    if report is None:
+        said += f"; the {SIDE_PLATES_NOT_CHECKED}"
+    notes = (*kit.notes, said)
+    if at_built <= 1.0:
+        return replace(kit, notes=notes)
+    if report is None:
+        return replace(kit, side_plates=TabReport(None, f"Do not build this kit as drawn: {said}"), notes=notes)
+    fault = (f"Do not build this kit as drawn: {said}" if report.fault is None else f"{report.fault}; also {said}")
+    return replace(kit, side_plates=replace(report, fault=fault), notes=notes)
 
 
 def pack_layout(sizing: SizingOutput, bom: SelectedBOM, aero: AeroStabilityOutput, layout: AircraftLayout,
