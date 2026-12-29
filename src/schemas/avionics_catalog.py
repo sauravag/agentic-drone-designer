@@ -12,7 +12,7 @@ from typing import Final
 
 from src.schemas.components import AirspeedSensor, GpsUnit, PowerInterface, PowerModule, RcReceiver, TelemetryLink
 from src.schemas.requirements import ARK_JETSON_PAB, CUBE_ORANGE_PLUS
-from src.tools.database.cell_voltages import LI_ION_LOADED_MIN_V_CELL
+from src.tools.database.cell_voltages import LOADED_MIN_V_CELL
 
 __all__ = ["AIRSPEED_SENSORS", "ARK_POWER1_I2C_BUS", "AVIONICS_RESEARCH_DATE", "FC_POWER_INTERFACES", "FC_POWER_PORT",
            "GPS_UNITS", "POWER_MODULES", "PRICE_NOT_FOUND", "QUOTE_ONLY_VENDORS", "RC_RECEIVERS", "TELEMETRY_LINKS"]
@@ -110,14 +110,15 @@ AIRSPEED_SENSORS: Final[tuple[AirspeedSensor, ...]] = (
 #   4S-14S, but the maker's page https://csky.space/gan_pmu_200, read 2026-12-29, gives 10S-14S, which is taken).
 # Minimum input voltage (ruling K-21), the maker's own figure (sources re-read 2026-12-29, rebaseline fixes 2 (n)):
 # volts where the maker states volts; where it states only a cell count nS, the tool's reading of that label, n x
-# RATED_MIN_CELL_V (the Li-ion end-of-reserve loaded cell voltage, `cell_voltages.LI_ION_LOADED_MIN_V_CELL`, the lowest
-# the tool books), so any pack of n or more cells passes and fewer cells do not. CSKY's own pages give 10S-14S for the
+# RATED_MIN_CELL_V (the lowest end-of-reserve loaded cell voltage over the chemistries the tool books,
+# `cell_voltages.LOADED_MIN_V_CELL`: semi-solid 2.95 V), so any pack of n or more cells passes and fewer cells do not. CSKY's own pages give 10S-14S for the
 # GaN PMU where ArduPilot's page for the same product (its "Where to Buy" links csky.space/gan_pmu_200) gives 4S-14S:
 # the maker's figure is booked, and the row is named by the maker's range (it was "(4S-14S)" until 2026-12-29).
-RATED_MIN_CELL_V: Final[float] = LI_ION_LOADED_MIN_V_CELL
-RATED_MIN_CELL_V_BASIS: Final[str] = ("an nS input rating admits a pack of n or more cells: n x the Li-ion "
-                                      "end-of-reserve loaded cell voltage (cell_voltages.LI_ION_LOADED_MIN_V_CELL, the "
-                                      "lowest the tool books); the tool's reading of the label, not a maker's volts")
+RATED_MIN_CELL_V: Final[float] = min(LOADED_MIN_V_CELL.values())
+RATED_MIN_CELL_V_BASIS: Final[str] = ("an nS input rating admits a pack of n or more cells of any chemistry the tool "
+                                      "books: n x the lowest end-of-reserve loaded cell voltage among them "
+                                      "(cell_voltages.LOADED_MIN_V_CELL); the tool's reading of the label, not a "
+                                      "maker's volts")
 POWER_MODULES: Final[tuple[PowerModule, ...]] = (
     PowerModule(name="ARK PAB power module", vendor="ARK Electronics", mass_kg=17.9 * G_TO_KG, **_mm(47.5, 34.3, 11.5),
                 max_voltage_v=33.0, min_voltage_v=5.8, max_current_a=60.0,
@@ -137,12 +138,12 @@ POWER_MODULE_MIN_VOLTAGE_BASIS: Final[dict[str, str]] = {
                              "(https://docs.px4.io/main/en/power_module/ark_pab_power_module, read 2026-12-29)"),
     "Holybro PM06 V2-14S power module": (
         "the maker states only \"Input voltage: 2S-14S\" (Holybro PM06 V2-14S manual, https://cdn.shopify.com/s/files/"
-        "1/0604/5905/7341/files/PM06V2-14S_Power_Module__Manual.pdf, read 2026-12-29): 2 x the Li-ion loaded cell "
+        "1/0604/5905/7341/files/PM06V2-14S_Power_Module__Manual.pdf, read 2026-12-29): 2 x the lowest loaded cell "
         "floor, the tool's reading of the label"),
     "CSKY GaN DroneCAN PMU (10S-14S)": (
         "the maker states only \"10S - 14S LiPo\" and not to use it below 10S (https://csky.space/gan_pmu_200 and "
         "https://wiki.csky.space/wiki/hardware/gan-pmu, read 2026-12-29; ArduPilot's page says 4S-14S): 10 x the "
-        "Li-ion loaded cell floor, the tool's reading of the label"),
+        "lowest loaded cell floor, the tool's reading of the label"),
 }
 
 # The power-monitor interfaces each flight controller reads (final review I2, ruling F-2; pages read 2026-12-02):
