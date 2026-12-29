@@ -12,8 +12,8 @@ wheel's leg and the camera, and leads their loads into the pod past the camera, 
   crutch (5, 6). The upright ones are three sheets thick (`NS-R1`, `NS-R1b`, `NS-R1c`): they hold the cheeks square to
   the firewall and the former when the nose is pushed sideways.
 - `MB-F`, `MB-R`, `MB-L`: the box that holds a motor in the nose ahead of the firewall: a front plate, on which `MP-C`
-  is glued, and two sides on edge, tabbed into it and through the firewall. The wire of the nose wheel's leg passes
-  between them.
+  is glued, and two sides on edge, tabbed into it and through the firewall. The motor's screw heads and its
+  wires are between them; the nose wheel's leg stands behind the firewall (Task 13f).
 - `NV-1`: the shelf of the steering servo, tabbed through the firewall.
 - `CM-1`: the camera's plate, flat above it, on four hangers `CM-R1`, `CM-R2`, `CM-L1`, `CM-L2` glued on the cheeks,
   whose tabs go up through it. The camera is screwed on from above through holes in the cover.
@@ -27,7 +27,7 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, SERVO_NAME
+from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, SERVO_NAME, SERVO_SPARE_M
 from src.tools.gear import blunt_firewall_back_m
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
 from src.tools.clearances import BLUNT_FIREWALL_SHEETS, COMPONENT_GAP_M, MIN_WEB_M
@@ -72,8 +72,8 @@ SHELF_TABS_Y_M: Final[tuple[tuple[float, float], ...]] = ((0.0225, 0.0260), (0.0
 # outer face and round the servo (`nose_gear.SERVO_Y_M`), a sheet further out since the box's sides are two (Task 13p):
 # the shelf's own width and its tabs as drawn; in the firewall they move MIN_WEB_M clear of the box's tab slots and of
 # the firewall's edge (`shelf_tabs_y_m`, rb-faults (c): they left 0.71 and 1.0 mm on g1)
-SHELF_AHEAD_M: Final[float] = 0.020
-SHELF_SPARE_M: Final[float] = 0.0002  # round the servo
+SHELF_AHEAD_M: Final[float] = 0.020  # at most: behind the motor's box (`components.SHELF_ROOM_M`)
+SHELF_SPARE_M: Final[float] = SERVO_SPARE_M  # round the servo
 SHELF_UP_M: Final[float] = 0.016  # the servo's ears over its foot, stand-in
 SIZES_BASIS: Final[str] = (
     "design choices, 2026-12-24, held by the checks of `nose_checks`: the cheeks 70 mm high and 3 mm thick as in the "
@@ -197,7 +197,8 @@ def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
     """`MP-C` stands on the motor's back (`fittings.cruise_motor_plate`), the box's front plate behind it."""
     sheet, wall, half = frame.settings.sheet_for(FAMILY).thickness_m, frame.stations[0], BOX_HALF_HEIGHT_M
     front, outer = motor.x_max + sheet, BOX_INNER_Y_M + BOX_SIDE_SHEETS * sheet
-    plate = rect_face(-half, -half, half, half).cut(*(rect_face(min(s * BOX_INNER_Y_M, s * outer), z0,
+    wide = outer + MIN_WEB_M  # across the pod: clear of the speed controller beside the box (`nose_gear.ESC_Y_M`)
+    plate = rect_face(-wide, -half, wide, half).cut(*(rect_face(min(s * BOX_INNER_Y_M, s * outer), z0,
                                                                 max(s * BOX_INNER_Y_M, s * outer), z1)
                                                       for s in SIDES for z0, z1 in BOX_TABS_Z_M))
     body = rect_face(front + sheet, -half, wall, half)
@@ -212,7 +213,11 @@ def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
 def _servo_shelf(frame: Frame, servo: PlacedComponent) -> KitPart:
     wall, spare = frame.stations[0], SHELF_SPARE_M
     (x, y, _), (deep, wide, _) = servo.center_m, servo.size_m
-    body = rect_face(wall - SHELF_AHEAD_M, SHELF_TABS_Y_M[0][0], wall, SHELF_TABS_Y_M[1][1])
+    motor, sheet = _nose_motor(frame), frame.settings.sheet_for(FAMILY).thickness_m
+    front = wall - SHELF_AHEAD_M if motor is None else max(wall - SHELF_AHEAD_M, motor.x_max + 2.0 * sheet)
+    if x - 0.5 * deep - spare - front < MIN_WEB_M - FIT_EPS_M:  # `components.nose_motor_most_back_m` keeps it
+        raise KitUnavailable("the motor's box leaves the steering servo's shelf no wood ahead of the servo")
+    body = rect_face(front, SHELF_TABS_Y_M[0][0], wall, SHELF_TABS_Y_M[1][1])
     tabs = [rect_face(wall, y0, wall + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m, y1)
             for y0, y1 in shelf_tabs_y_m(frame)]
     hole = rect_face(x - 0.5 * deep - spare, y - 0.5 * wide - spare, wall, y + 0.5 * wide + spare)

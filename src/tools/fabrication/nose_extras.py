@@ -11,7 +11,7 @@ from typing import Final, Optional, Sequence
 import build123d as bd
 
 from src.tools.aero_cad import nose_gear
-from src.tools.aero_cad.components import COWL_FRONT_M
+from src.tools.aero_cad.components import cowl_opening_m
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import BLOCK_WIDTH_M, CRUISE_ESC_NAME, CRUISE_MOTOR_NAME, SERVO_NAME, NoseLeg
 from src.tools.aero_cad.placed import PlacedComponent
@@ -38,8 +38,7 @@ def _cowl(layout: AircraftLayout, components: Sequence[PlacedComponent], leg: Op
     pod, long = layout.pod, layout.pod.nose_length_m
     motor = next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)
     has_motor = motor is not None and not layout.propeller.is_pusher
-    front = next((x for x in (k / 1000.0 * long for k in range(1001))
-                  if pod.section_at(x).half_height_m >= COWL_FRONT_M), long) if has_motor else 0.0
+    front = cowl_opening_m(pod) if has_motor else 0.0
     step, volume, moment = (long - front) / SLICES, 0.0, 0.0
     bore_m2 = math.pi * (0.5 * motor.size_m[1] + RING_M) ** 2 if motor is not None and has_motor else 0.0
     for k in range(SLICES):

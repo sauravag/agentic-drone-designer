@@ -54,6 +54,7 @@ CRANK_REACH_M: Final[float] = 0.026  # from the wire's line to the outside of th
 WIRE_MOST_M: Final[float] = 0.007  # the thickest wire a leg can get (`nose_leg_strength`)
 PROPELLER_HALF_DEPTH_M: Final[float] = 0.005  # stand-in: how far the blades reach ahead of and behind the hub's middle
 SERVO_SIZE_M: Final[Point] = (0.0122, 0.0230, 0.0270)  # along the pod, across it, up
+SERVO_SPARE_M: Final[float] = 0.0002  # round the servo in its shelf's hole (`nose_mount.SHELF_SPARE_M`)
 SERVO_KG: Final[float] = 0.009
 SERVO_TORQUE_NM: Final[float] = 0.157
 SERVO_BASIS: Final[str] = (

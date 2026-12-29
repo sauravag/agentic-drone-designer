@@ -26,6 +26,7 @@ from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_AFT_M, BLOCK_WIDTH_M, LOW
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.clearances import MIN_WEB_M
 from src.tools.fabrication import nose_leg_parts, nose_leg_strength as strength
+from src.tools.fabrication.cowl_fit import cowl_faults
 from src.tools.fabrication import nose_mount as nose
 from src.tools.fabrication import nose_plate
 from src.tools.fabrication import side_plate_tabs as tabs
@@ -232,12 +233,14 @@ def _cheek_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) ->
         flat = BENDING_FACTOR * push.across_n / CHEEKS * 0.5 * (x1 - x0) / (high * t**2)  # held upright at both ends
         bent = max(bent, on_edge + flat + push.along_n / CHEEKS / (high * t))
         sheared = max(sheared, PEAK_SHEAR * (push.up_n / CHEEKS + couple_n) / (high * t))
-    free, second = at.crutch_m - x0, nose.CHEEK_HEIGHT_M * t**3 / 12.0
-    limit_n = math.pi**2 * BIRCH_PLY_STIFFNESS_PA * second / free**2
     load = max(push.up_n, push.along_n, push.across_n)
-    return [("the cheeks NC-R and NC-L bent", bent / PLY_TENSILE_ALLOW_PA, push.case, load),
-            ("the cheeks sheared", sheared / settings.ply_shear_allow_pa, push.case, load),
-            ("the cheeks buckled beside the camera", push.along_n / CHEEKS / limit_n, push.case, push.along_n)]
+    rows = [("the cheeks NC-R and NC-L bent", bent / PLY_TENSILE_ALLOW_PA, push.case, load),
+            ("the cheeks sheared", sheared / settings.ply_shear_allow_pa, push.case, load)]
+    free = at.crutch_m - x0  # beside a camera in the chin; none without one: the crutch starts at the firewall
+    if free <= LOOK_M:
+        return rows
+    limit_n = math.pi**2 * BIRCH_PLY_STIFFNESS_PA * nose.CHEEK_HEIGHT_M * t**3 / 12.0 / free**2
+    return [*rows, ("the cheeks buckled beside the camera", push.along_n / CHEEKS / limit_n, push.case, push.along_n)]
 
 
 def _open_shell_m3(cover_m: float, tall_m: float, wide_m: float) -> float:
@@ -469,6 +472,11 @@ def _camera_rows(at: NoseGeometry, camera: PlacedComponent, loads: NoseLoads,
     boxes = [h.outline.bounding_box() for h in hangers]
     along_m = max(b.center().X for b in boxes) - min(b.center().X for b in boxes)
     wide, tall = boxes[0].size.X, boxes[0].max.Y - t
+    if along_m < wide - LOOK_M:  # a camera shorter than its mount: the hangers of a side are cut one into the other
+        needed_mm = (2.0 * wide + 2.0 * nose.HANGER_FROM_ENDS_M) * MM_PER_M
+        return [(f"the camera's hangers, which run into each other: the camera is {camera.size_m[0] * MM_PER_M:.0f} "
+                 f"mm long and its mount needs {needed_mm:.0f} mm", math.inf, FLIGHT,
+                 camera.mass_kg * settings.n_limit * G0)]
     under_m = 0.5 * camera.size_m[2] + t  # from the middle of the plate to the camera's own, and a little more
     free_m, plate = at.apart_m - 2.0 * t, camera.size_m[0]
     n = camera.mass_kg * settings.n_limit * G0
@@ -555,8 +563,10 @@ def _motor_words(loads: NoseLoads) -> str:
             "mm all round the spinner and 5 mm round the motor behind it: the cooling air goes in there, past the "
             "motor and its speed controller, which stands on the firewall left of the box, and out through the two "
             "holes in the firewall, 22 mm across, and round the camera. The motor's wires go out through the open "
-            "bottom of the box. Screw the motor on before the leg goes in: its screws sit right ahead of the leg's "
-            "upper block. To change the motor take the leg out first")
+            "bottom of the box. Screw the motor on before the cowl goes on: the screws go from behind MB-F into the "
+            "motor's back, and their heads and washers sit behind MB-F inside the box, which is open above and below: "
+            "to change the motor take the foam cowl off the firewall and reach them between the box's sides; the leg "
+            "stays in")
 
 
 def _crush_words(found: Sequence[TabCheck], loads: NoseLoads) -> str:
@@ -673,6 +683,8 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
     clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))
     faults += [f"Do not build or fly this kit: {'; '.join(clashes)}"] if clashes else []
+    cowl = cowl_faults(layout, components)
+    faults += [f"Do not build or fly this kit: {'; '.join(cowl)}"] if cowl else []
     low = None if camera is None or loads.leg is None else low_camera_fault(camera, -loads.leg.ground_z_m)
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
