@@ -160,8 +160,6 @@ def test_parse_awg_inverts_awg_text():
 # Raptor flies an 18650 3S8P pack (the 1.0 kg Custom G1 before it flew 18650 2S16P: gauges {8, 10, 18, 26}, AS150,
 # XT90); closed on its kit (the golden, the README) the Raptor G1 flies a 21700 3S5P instead. Its gauges are
 # {12, 18, 26}; XT60 x2, XT30 x4, JST-GH x5, servo plugs x5.
-@pytest.mark.xfail(strict=True, reason="Task 17: the gauges and connectors of the round g1; the flat g1 of `designs` "
-                                       "(the default root) flies 6S3P and has no 12 AWG run")
 def test_g1_wire_metres_and_connectors(designs):
     rows = _rows(designs, "g1")
     lines = _by_item(wiring_lines(rows, default_price_list(), routed=True))
@@ -175,7 +173,8 @@ def test_g1_wire_metres_and_connectors(designs):
     all_26 = sum(r.length_m * r.conductors for r in rows if r.gauge_awg == 26)
     assert lines["wire:silicone:26"].quantity < all_26  # the module cable's wire is not bought
     counts = {item: lines[item].quantity for item in lines if item.startswith("connector:")}
-    assert counts == {"connector:XT60": 2, "connector:XT30": 4, "connector:JST-GH": 5, "connector:servo-plug": 5}
+    # Task 17a re-pin (flat g1 of `designs`, pod-boom plan): gauges {12, 18, 26} as before; servo plugs 5 -> 6
+    assert counts == {"connector:XT60": 2, "connector:XT30": 4, "connector:JST-GH": 5, "connector:servo-plug": 6}
     assert all(lines[f"connector:{name}"].is_priced for name in ("XT60", "XT30"))
     assert not lines["connector:JST-GH"].is_priced and NO_ESTIMATE_FLAG in lines["connector:JST-GH"].cost_flags
 
