@@ -180,16 +180,16 @@ def test_g1_wire_metres_and_connectors(designs):
 
 
 def test_the_heavy_pack_connectors_are_priced_by_the_pair(catalog):
-    """The power connectors of the standalone-sized G1 mission with its 1.0 kg Custom payload (a 2S pack), whichever
-    class its currents need (Task 13f: its motor draws 47 A, past the XT90's 45 A, so both runs are AS150s), are
-    priced by the pair. Task 5: the XT90 rows are priced too (5e8be54)."""
+    """The power connectors of the standalone-sized G1 mission with its 1.0 kg Custom payload, whichever class its
+    currents need, are priced by the pair. Task 17a: on the cell-built packs it sizes on a 6S3P pack and draws 16 A, so
+    its runs are an XT60 and an XT30 (it was a 2S pack drawing 47 A on AS150s, Task 13f); the rule is the same."""
     sizing = size_aircraft(G1_CUSTOM_PAYLOAD)
     bom = select_bom(catalog, component_needs(sizing, G1_CUSTOM_PAYLOAD))
     rows = estimate_run_rows(sizing, G1_CUSTOM_PAYLOAD, bom.battery)
     lines = _by_item(wiring_lines(rows, default_price_list(), routed=True))
     power = {f"connector:{r.connector}" for r in rows if r.kind == "power"}
     assert power and all(lines[name].is_priced and NO_ESTIMATE_FLAG not in lines[name].cost_flags for name in power)
-    assert lines["connector:AS150"].unit == "pair" and lines["connector:AS150"].label == "Connector AS150"
+    assert all(lines[name].unit == "pair" and lines[name].label == f"Connector {name.split(':')[1]}" for name in power)
 
 
 def test_wire_and_connectors_are_bought_in_whole_units(round_designs):  # ruling C-17; a 12 AWG run
@@ -201,16 +201,17 @@ def test_wire_and_connectors_are_bought_in_whole_units(round_designs):  # ruling
     totals = [math.ceil(wire.quantity / r.unit_qty) * r.price_usd for r in close]
     assert wire.cost_low_usd == pytest.approx(min(totals)) and wire.cost_high_usd == pytest.approx(max(totals))
     # two 1 m listings, 2 of each
-    assert wire.cost_low_usd == pytest.approx(4.80) and wire.cost_high_usd == pytest.approx(8.58)
+    assert wire.cost_low_usd == pytest.approx(2.40) and wire.cost_high_usd == pytest.approx(4.29)
     # Task 11c: the standalone G1 V-tail carried the NextVision Raptor (18650 4S5P), so its 12 AWG need was 1.848 m
     # (2.059 m with the 1.0 kg internal Custom payload). Task 13g: g1_epp_hand's need is 1.807 m (this test's own
-    # run, 2026-12-26): 2 x 1 m bought, as before
-    assert any(f.startswith("bought 2 m (2 x 1)") and "need 1.807" in f for f in wire.cost_flags), wire.cost_flags
+    # run, 2026-12-26): 2 x 1 m bought. Task 17a: re-sized on the cell-built packs (4S2P), its only 12 AWG run is
+    # 0.119 m: 1 x 1 m bought, still a whole listing
+    assert any(f.startswith("bought 1 m (1 x 1)") and "need 0.1187" in f for f in wire.cost_flags), wire.cost_flags
     assert not any("30.48" in f for f in wire.cost_flags)  # review M1: the 100 ft spool is not one aircraft's buy
     assert wire.cost_basis == "exact"
-    xt60 = lines["connector:XT60"]  # a 5-set pack for two pairs
+    xt60 = lines["connector:XT60"]  # a 5-set pack for one pair (Task 17a: two before the re-size)
     assert xt60.cost_low_usd == pytest.approx(8.99) and xt60.cost_high_usd == pytest.approx(8.99)
-    assert any("bought 5 pair (1 x 5); need 2" in f for f in xt60.cost_flags)
+    assert any("bought 5 pair (1 x 5); need 1" in f for f in xt60.cost_flags)
     exact_fit = wiring_lines((run_row("a", "b", length=5.0, conductors=1, awg=26),), prices, routed=True)[0]
     assert not any(f.startswith("bought") for f in exact_fit.cost_flags)  # a 5 m reel for 5 m: nothing left over
 
@@ -292,8 +293,10 @@ def test_g3_hv_connectors_grouped_by_rating(designs):
     # 296.689 kg back on a 50S9P buffer pack: the battery feed 230 -> 235 A and the lift feeds 74 -> 75 A
     # Payload placement Phase A Task 5 (4197bd1): the internal payload's shorter wiring takes g3 to 290.065 kg on a
     # 49S20P 2.2Ah buffer pack: the battery feed 235 -> 231 A and the lift feeds 75 -> 74 A
-    assert by_amps[231].quantity == 1 and by_amps[231].is_priced  # SB350: 350 A still within the class
-    assert by_amps[74].quantity == 4 and not by_amps[74].is_priced  # four lift feeds, one line
+    # Task 17a (g3 not worked on; re-pinned as it now sizes, 300.486 kg on a 50S5P Tattu G-Tech pack): the battery feed
+    # 241 A, the lift feeds 77 A
+    assert by_amps[241].quantity == 1 and by_amps[241].is_priced  # SB350: 350 A still within the class
+    assert by_amps[77].quantity == 4 and not by_amps[77].is_priced  # four lift feeds, one line
     assert all(BUILDER_SUPPLIED_FLAG in ln.cost_flags and ln.unit == "pair" for ln in hv_lines)
     assert not any(ln.item.startswith("connector:HV") for ln in lines)
 
