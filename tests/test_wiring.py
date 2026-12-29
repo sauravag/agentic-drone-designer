@@ -34,7 +34,7 @@ BALANCED_CASES: tuple[str, ...] = ("g1", "g3")  # the widest gap before T5-1 (g1
 # Payload placement Phase A (Task 4): g3's untyped Custom payload now rides inside, its station solved with the
 # sliders, and its synthetic search balances again: no case is left unbalanced.
 UNBALANCED_SEARCH_CASES: frozenset[str] = frozenset()
-KIT_CASE: str = "g1_epp_hand"  # builds its EPP kit
+KIT_CASE: str = "g1"  # the one reference with a kit (Task 16: only a flat pod gets one)
 RATING_SLACK: float = 1.0 + 1e-9  # a pack at exactly a part's rating (series x 4.2 V) rounds past it
 
 
@@ -327,8 +327,11 @@ def test_artifacts_carry_the_pod_as_built(wired: dict[str, Design], packed: dict
         (layout.fuselage_diameter_m, layout.fuselage_length_m))
 
 
-def test_build_sheet_electrical_section_with_kit(wired: dict[str, Design], tmp_path: Path) -> None:
-    sizing, bom = wired[KIT_CASE]
+def test_build_sheet_electrical_section_with_kit(tmp_path: Path) -> None:
+    """Task 17b: on g1 as the closure closed it, on its flat pod (tests/data/closed_designs): the designs this file sizes
+    are on round pods, which get no kit (Task 16); g1_epp_hand built its EPP kit here before."""
+    from tests.pod_fixtures import closed_design  # noqa: PLC0415  (the CAD stack)
+    sizing, bom = closed_design(KIT_CASE)
 
     def analyse(layout: AircraftLayout) -> OmlAnalysis:
         return OmlAnalysis(_synthetic_aero(layout), tmp_path / "oml.vsp3", _synthetic_oml(layout, tmp_path / "o.step"))

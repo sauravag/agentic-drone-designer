@@ -49,9 +49,13 @@ CLASH_M3: Final[float] = 1e-10
 SEED: Final[int] = 82
 RANDOM_CASES: Final[int] = 300
 SIDES: Final[tuple[tuple[str, float], ...]] = (("R", 1.0), ("L", -1.0))
-FORE_SHEETS: Final[dict[str, int]] = {"g1": 1, "g1_epp_hand": 2, "g1_hand": 3}
+# Task 17b re-pin (gust cap): g1_hand's lower joint loads need 2 sheets in its fore former (was 3)
+FORE_SHEETS: Final[dict[str, int]] = {"g1": 1, "g1_epp_hand": 2, "g1_hand": 2}
+# Task 17b: at g1_epp_hand's front station its wing box with its cover strips starts at x = 157 mm, 4 mm ahead of the
+# full section (161 mm), so its kit is refused there (`test_a_front_station_ahead_of_the_full_section_is_refused`).
+OFF_SECTION: Final[tuple[tuple[str, float], ...]] = (("g1_epp_hand", 0.17),)
 EVERY_STATION: Final[list[tuple[str, float]]] = [(case, station) for case, flat in FLAT_CASES.items()
-                                                 for station in flat.stations]
+                                                 for station in flat.stations if (case, station) not in OFF_SECTION]
 BOX_PREFIXES: Final[tuple[str, ...]] = ("WM-", "CD-", "F-", "C-1", "SK-", "SP-", "PN-", "OW-", "ST-", "FW-", "BM-",
                                         "P-")
 
@@ -107,6 +111,12 @@ def test_a_flat_kit_builds_with_its_wing_box(case: str, station: float) -> None:
     assert len([label for label in parts if label.startswith("WM-RC")]) == len(met)
     start, end = built.layout.pod.constant_section_m
     assert start <= x0 and x1 <= end
+
+
+@pytest.mark.parametrize(("case", "station"), OFF_SECTION)
+def test_a_front_station_ahead_of_the_full_section_is_refused(case: str, station: float) -> None:
+    with pytest.raises(WingBoxOffSection, match="does not stand on the pod's full section"):
+        flat_kit(case, station)
 
 
 @pytest.mark.parametrize("case", list(FLAT_CASES))
@@ -304,8 +314,8 @@ def test_the_upper_side_stringers_stop_at_the_box(case: str) -> None:
         pieces = [s for s in built.kit.linear if s.label.startswith(name)]
         ahead, behind = (max(s.end_m[0] for s in pieces if s.end_m[0] < middle),
                          min(s.start_m[0] for s in pieces if s.start_m[0] > middle))
-        strip = 0.006  # the cover's, against the box's outer faces; g1_hand has a longer sheet in front
-        front = box.min.X - (0.030 if case == "g1_hand" else strip)
+        strip = 0.006  # the cover's, against the box's outer faces; a kit may have a longer sheet in front
+        front = box.min.X - (0.030 if "CD-R4" in _parts(built) else strip)
         assert front - 0.001 < ahead <= front + 1e-9
         assert box.max.X + strip - 1e-9 <= behind < box.max.X + strip + 0.001
 
@@ -358,11 +368,15 @@ def test_every_link_of_the_load_path_has_a_check_or_a_line() -> None:
 # The unsymmetrical case (lift N, torque and roll N m), the worst one along the pod (x N, yaw N m). Lengths in mm, read
 # off the drawn parts: the wood over the sleeve, from tab to tab, from the fore tab to the sleeve, between the plates,
 # the fore tab's height and its shoulders'.
+# Task 17b re-pins: g1 (closed design regenerated, 2026-12-29) lift 173.3 -> 136.56, torque 1.43 -> 1.57, roll 9.20 ->
+# 8.01, x 5.2 -> 6.50, yaw 4.55 -> 6.29, over 12.11 -> 11.97, gap 96.7 -> 77.96, sleeve 15.6 -> 16.64, tab 12.93 ->
+# 14.87; g1_hand (gust cap) lift 326.3 -> 212.20, torque 9.16 -> 8.57, roll 28.86 -> 18.36, yaw 26.4 -> 24.62, over
+# 29.88 -> 19.99, gap 230.2 -> 223.52, sleeve 23.7 -> 21.18, sheets 3 -> 2, tab 31.46 -> 24.58, shoulders 10.16 -> 9.78.
 HAND: Final[dict[str, dict[str, float]]] = {
-    "g1": {"lift": 173.3, "torque": 1.43, "roll": 9.20, "x": 5.2, "yaw": 4.55, "over": 12.11, "gap": 96.7,
-           "sleeve": 15.6, "span": 104.0, "sheets": 1, "tab": 12.93, "shoulders": 8.07},
-    "g1_hand": {"lift": 326.3, "torque": 9.16, "roll": 28.86, "x": 0.0, "yaw": 26.4, "over": 29.88, "gap": 230.2,
-                "sleeve": 23.7, "span": 112.8, "sheets": 3, "tab": 31.46, "shoulders": 10.16}}
+    "g1": {"lift": 136.56, "torque": 1.57, "roll": 8.01, "x": 6.50, "yaw": 6.29, "over": 11.97, "gap": 77.96,
+           "sleeve": 16.64, "span": 104.0, "sheets": 1, "tab": 14.87, "shoulders": 8.07},
+    "g1_hand": {"lift": 212.20, "torque": 8.57, "roll": 18.36, "x": 0.0, "yaw": 24.62, "over": 19.99, "gap": 223.52,
+                "sleeve": 21.18, "span": 112.8, "sheets": 2, "tab": 24.58, "shoulders": 9.78}}
 
 
 @pytest.mark.parametrize("case", list(HAND))
@@ -560,7 +574,11 @@ def test_a_part_that_cannot_reach_its_place_is_reported() -> None:
     battery = dataclasses.replace(bay, name="battery")  # it comes out first
     fault = _reported(built, components=(battery,)).side_plates.fault or ""
     assert "the battery cannot be taken out" in fault and "wing bolt" not in fault  # it is wider than this opening
-    long = dataclasses.replace(built.kit.overwrap, lap_m=built.kit.overwrap.lap_m + 0.003)
+    # Task 17b: g1's wrap has far more room between the plates on its regenerated joint (it had 1 mm, and a lap 3 mm
+    # longer was too long): each lap is made longer by half the room, and 1 mm more
+    inner = [part_solid(_parts(built)[label], S).bounding_box() for label in ("WM-RT", "WM-LT")]
+    room_m = (inner[0].min.Y - inner[1].max.Y) - 2 * built.kit.overwrap.lap_m
+    long = dataclasses.replace(built.kit.overwrap, lap_m=built.kit.overwrap.lap_m + room_m / 2 + 0.001)
     fault = _reported(built, overwrap=long).side_plates.fault or ""
     assert "WM-RT cannot get to its place: OW-1 is in the way" in fault
 
@@ -603,11 +621,12 @@ def test_the_avionics_pass_under_the_box(case: str) -> None:
 
 
 def test_a_pod_too_low_for_the_wood_under_the_sleeve_says_by_how_much() -> None:
-    """g1_hand's contents ask for 114.5 mm. Its sleeve, pushed down by a wingtip on the ground, needs about 1 mm
-    more."""
-    with pytest.raises(KitUnavailable, match="reach down to the crutch: the pod is 114.5 mm high and would have to "
+    """g1_hand's sleeve, pushed down by a wingtip on the ground, needs about 1 mm more than a 102 mm pod. Task 17b
+    re-pin (gust cap): its 22 mm sleeve now fits a pod as low as 104 mm; the pod asked for here is 102.0 mm (was
+    114.5 mm, its contents' height, when its sleeve was 24 mm)."""
+    with pytest.raises(KitUnavailable, match="reach down to the crutch: the pod is 102.0 mm high and would have to "
                                              "be at least 0.8 mm higher"):
-        flat_kit("g1_hand", None, False, PodShape.flat(0.1228, 0.1145, 0.780))
+        flat_kit("g1_hand", None, False, PodShape.flat(0.1228, 0.1020, 0.780))
 
 
 def test_a_wing_box_off_the_full_section_says_by_how_much() -> None:
@@ -654,20 +673,26 @@ def test_the_build_sheet_says_how_to_make_it_and_what_is_unproven(case: str, tmp
     files = export_kit(built.kit, S, tmp_path)
     text = next(tmp_path.rglob("build_sheet.md")).read_text(encoding="utf-8")
     assert files is not None and (NOT_READY_BANNER in text) is (case == "g1_hand")  # its boom is held too weakly
-    limit_kg = {"g1": 19.7, "g1_hand": 37.0}[case]  # the bags; the wings weigh the rest
+    # the bags; the wings weigh the rest. Task 17b re-pins: g1 19.7 -> 15.6 kg (closed design regenerated, 2026-12-29),
+    # g1_hand 37.0 -> 23.5 kg (gust cap)
+    limit_kg = {"g1": 15.6, "g1_hand": 23.5}[case]
     for words in ("glue WM-RT on the inner face of WM-R",
                   "every check made here passes, the tightest at", "Order of assembly",
                   "this wing has one tube and a pin, and the pod's side of it is unproven",
                   f"{limit_kg} kg in all",
                   "second sheet of the fore tab with the socket boss, inner face of `WM-R`", "on a straight jig"):
         assert words in text, words
-    assert ("F-03U2 and F-03U3 to the front face of F-03U" in text) == (case == "g1_hand")
+    assert ("Glue F-03U2 to the front face of F-03U" in text) == (case == "g1_hand")  # its one extra sheet (gust cap)
     placed = {p.part.label for sheet in nest(built.kit.parts, S).values() for p in sheet}
     assert {p.label for p in built.kit.parts} == placed
 
 
 def test_a_round_pods_box_ignores_what_only_a_flat_one_has(g1_kit_inputs: tuple) -> None:
-    layout, _, spar, settings = g1_kit_inputs
+    """Task 17b: g1's kit inputs are on its flat pod now; its layout is put on the round pod of the same equivalent
+    diameter (a round pod's wing box is still drawn for its CAD)."""
+    flat_layout_, _, spar, settings = g1_kit_inputs
+    pod = flat_layout_.pod
+    layout = dataclasses.replace(flat_layout_, pod=PodShape.round_pod(pod.equivalent_diameter_m, pod.length_m))
     assert layout.pod.is_round
     plain = wing_box_mount(layout, spar, settings)
     assert wing_box_mount(layout, spar, settings, WingBox(former_sheets=3, wood_under_m=0.02)) == plain

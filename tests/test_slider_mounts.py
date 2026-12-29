@@ -354,10 +354,11 @@ def test_a_tray_on_one_former_is_refused_in_words() -> None:
     assert "P-battery stands on one former only, so nothing keeps it level" in fault
 
 
-def test_a_round_pod_and_an_empty_one_get_none_of_it(g1_kit: Any) -> None:
-    assert g1_kit.mounts is None and g1_kit.straps == ()
-    assert not [p.label for p in g1_kit.parts if p.label.startswith("TR-")]
-    assert flat_kit("g1").kit.mounts is None and flat_kit("g1").kit.straps == ()
+def test_an_empty_pod_gets_none_of_it() -> None:
+    """Task 17b: the round kit that this test also asked about is gone (Task 16)."""
+    kit = flat_kit("g1").kit
+    assert kit.mounts is None and kit.straps == ()
+    assert not [p.label for p in kit.parts if p.label.startswith("TR-")]
 
 
 # ------------------------------------------------------------------------------------------- the books, the sheet ---

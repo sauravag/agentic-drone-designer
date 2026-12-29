@@ -443,7 +443,15 @@ def test_a_job_that_does_not_pickle_runs_here(monkeypatch) -> None:  # type: ign
 
 
 def _typed(value):  # type: ignore[no-untyped-def]
-    """A kept kit or refusal as compared: its type, its words and every typed field (fix round 1, M5)."""
+    """A kept kit or refusal as compared: its type, its words and every typed field (fix round 1, M5). Task 17b: g1's
+    tubes now build whole kits, whose text names their parts' outlines by their place in memory; a kit is compared by
+    each part's label, area and place, its tubes, its notes and its report instead."""
+    from src.tools.fabrication.kit import Kit
+
+    if isinstance(value, Kit):
+        parts = tuple((p.label, p.family, round(p.outline.area, 12), tuple(round(c, 9) for c in p.location.position))
+                      for p in value.parts)
+        return "Kit", parts, repr(value.tubes), value.notes, repr(value.side_plates)
     fields = sorted((k, repr(v)) for k, v in vars(value).items() if k != "__notes__") if isinstance(
         value, BaseException) else ()
     return type(value).__name__, str(value), tuple(fields)

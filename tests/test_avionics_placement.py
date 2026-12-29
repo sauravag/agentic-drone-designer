@@ -23,9 +23,8 @@ from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.sizing.mass_model import booked_systems_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
-from tests.cad_helpers import (RAPTOR_EPP_PUSHER_RATING_MS, _fitted_layout, _synthetic_aero,  # noqa: E402
-                               _synthetic_oml)
-from tests.reference_designs import CASES, DESIGN_KNOBS, LEVER_END_KNOBS, saved_kit_design  # noqa: E402
+from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
+from tests.reference_designs import CASES, saved_kit_design  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
 TRACTOR: str = "g1"
@@ -41,17 +40,6 @@ def placed_designs(catalog: Path) -> dict[str, Design]:
     out: dict[str, Design] = {}
     for case in (TRACTOR, PUSHER):
         sizing = size_aircraft(CASES[case])
-        out[case] = (sizing, select_bom(catalog, component_needs(sizing, CASES[case])))
-    return out
-
-
-@pytest.fixture(scope="module")
-def kit_placed_designs(catalog: Path) -> dict[str, Design]:
-    """As `placed_designs`, with g1 at its capacity levers' end (Task 17 group (d): at the default knobs the V_C gust
-    refuses its kit; `LEVER_END_KNOBS`) and g1_epp_hand at its gust rating, where its kit builds (`DESIGN_KNOBS`)."""
-    out: dict[str, Design] = {}
-    for case in (TRACTOR, PUSHER):
-        sizing = size_aircraft(CASES[case], LEVER_END_KNOBS.get(case) or DESIGN_KNOBS.get(case))
         out[case] = (sizing, select_bom(catalog, component_needs(sizing, CASES[case])))
     return out
 
@@ -237,15 +225,20 @@ def test_external_avionics_inside_a_surface_count_as_interference(placed_designs
 
 
 @pytest.mark.parametrize("case", [TRACTOR, PUSHER])
-def test_kit_openings_stay_clear_of_the_gps_mast_and_pitot(case: str, kit_placed_designs: dict[str, Design]) -> None:
+def test_kit_openings_stay_clear_of_the_gps_mast_and_pitot(case: str) -> None:
     """The external avionics change no kit part: the formers and crutch cut nothing for the mast (its foot stands
-    half a gap above the skin) or the pusher's nose pitot (ahead of the nose)."""
+    half a gap above the skin) or the pusher's nose pitot (ahead of the nose). Task 17b: on the flat kits of
+    `pod_fixtures` (g1 as the closure closed it; g1_epp_hand on its synthetic flat pod), at the station each is built
+    at there: the designs this file sizes are on round pods, which get no kit (Task 16)."""
     from src.tools.aero_cad.airfoil_geometry import load_airfoil
     from src.tools.fabrication.build_kit import build_kit
     from src.schemas.fabrication import DEFAULT_FABRICATION
+    from tests.pod_fixtures import FLAT_CASES, closed_design, flat_design, flat_layout
 
-    sizing, bom = kit_placed_designs[case]
-    layout = _layout(kit_placed_designs[case])
+    closed, bom = closed_design(case)
+    flat = FLAT_CASES[case]
+    sizing = flat_design(closed, bom, flat.pod, flat.balanced)
+    layout = flat_layout(sizing, bom, flat.balanced)
     fixed = [components.payload(bom, layout), components.cruise_motor(bom, layout)]
     airfoil = load_airfoil(layout.airfoil)
     plain = build_kit(sizing, layout, airfoil, fixed, DEFAULT_FABRICATION)
@@ -254,18 +247,6 @@ def test_kit_openings_stay_clear_of_the_gps_mast_and_pitot(case: str, kit_placed
                               DEFAULT_FABRICATION)
     assert {p.label: round(p.outline.area, 12) for p in plain.parts} == \
         {p.label: round(p.outline.area, 12) for p in with_avionics.parts}
-
-
-def test_epp_example_kit_builds_on_the_gated_pod(catalog: Path) -> None:
-    """Ruling T4-1: the kit pod grows until every kit check passes, so the user's EPP example (the V-tail pusher)
-    builds its kit (it was refused on the overwrap / payload crutch rails at the slider-fit pod)."""
-    from src.schemas.fabrication import DEFAULT_FABRICATION
-    from tests.cad_helpers import epp_case
-
-    case = epp_case(catalog, "single_boom_vtail_pusher", DEFAULT_FABRICATION,
-                    gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
-    assert case.kit is not None, case.refusal
-    assert case.layout.fuselage_diameter_m > 0.14  # the overwrap needs about 0.145 m at the default station
 
 
 def test_gps_refused_readably_when_the_constant_section_is_shorter_than_the_puck(
