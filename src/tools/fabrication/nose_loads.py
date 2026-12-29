@@ -3,8 +3,13 @@ reserve (`nose_checks` uses them).
 
 **The motor.** Nothing in a kit knows the motor's full-throttle thrust, only the match's hardest point (`climb`): its
 power, speed and throttle. At full throttle a propeller turns at most 1 / throttle times as fast, so its power is at
-most 1 / throttle^3 as large. The thrust is then under that of an ideal propeller, standing still, with that power. On
-g1 that gives about 21 N, where the propeller's table gives 8. The checks have the room for it.
+most 1 / throttle^3 as large. The thrust is then under that of an ideal propeller, standing still, with that power.
+It is a bound, deliberately loose (Task 17b, fault (l), not a fault): the kit does not know the motor's rated current,
+and hobby speed controllers do not hold it. On g1 (QAA2814-600KV, 10 x 10 in, 6S; 2026-12-29) it gives 47.0 N; the
+propeller's table gives 9.3 N at full throttle held at the rated 19.5 A, and up to 25.9 N on a full pack without that
+limit, up to 16 m/s. Before that g1 had 21.1 N against 8.1 (2212-1288KV, 8 x 8 in, 3S) and, from 6aedc512, 32.0 against
+17.0 (2212-966KV, 10 x 7 in, 4S). No part of the nose is sized by it: they are of set sizes (`nose_mount.SIZES_BASIS`)
+and checked under it with the safety factor.
 
 **The ground.** The nose wheel's loads of 14 CFR 23.499, and the nose slapping down on it: the part of the aircraft's
 mass that moves with the nose, at the sink rate of 14 CFR 23.473, stopped by the leg's spring in its travel
