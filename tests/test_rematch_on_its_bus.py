@@ -27,7 +27,8 @@ def test_the_closure_chose_another_bus_than_the_passes(light_pusher) -> None:
     record = light_pusher.record
     assert any(CLOSED_NOTE in note and "using the lightest" in note and record.cell_name in note.split("using")[1]
                for note in record.notes)
-    assert light_pusher.rematch.cell_name != record.cell_name  # the passes' own (unrestricted) choice
+    anywhere = match_propulsion(ms._match_context(light_pusher.evaluation))  # over every bus
+    assert anywhere.cell_name != record.cell_name  # the matcher's own price prefers the passes' cell
 
 
 def test_on_its_own_bus_the_chosen_design_rematches_its_set(light_pusher) -> None:
