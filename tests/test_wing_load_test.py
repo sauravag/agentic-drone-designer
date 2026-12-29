@@ -112,8 +112,19 @@ class Joint:
         return self.fore_tab_n(lift, roll) / self.limit_n(), max(moments), roll
 
 
+# Task 17b: g1_epp_hand's record has its pod's full section from 161 mm now, so at its front station 0.17 the wing box
+# (x = 157-337 mm) stands off it and the kit is refused; 0.19 is the nearest station where the box stands on the full
+# section (lane 2's probe). The shared station table (pod_fixtures.FLAT_CASES) is left as it is.
+EPP_FRONT_STATION: float = 0.19
+
+
+def _stations(case: str) -> tuple[float, ...]:
+    stations = FLAT_CASES[case].stations
+    return (EPP_FRONT_STATION, *stations[1:]) if case == "g1_epp_hand" else stations
+
+
 @pytest.mark.parametrize(("case", "station"), [
-    *((case, None) for case in CASES), *((case, at) for case, flat in FLAT_CASES.items() for at in flat.stations)])
+    *((case, None) for case in CASES), *((case, at) for case in FLAT_CASES for at in _stations(case))])
 def test_no_step_of_the_sandbag_test_passes_the_limit(case: str, station: Optional[float]) -> None:
     """Every step a person passes through, on and off. The hardest is the last bag off in loading 2, and the note gives
     its share. At the other wing stations too, without contents there."""
@@ -222,8 +233,8 @@ def test_the_block_ends_at_its_last_former_ahead_of_the_lid(case: str, fore: str
     assert "ends behind" not in said
 
 
-@pytest.mark.parametrize(("case", "station"), [(case, at) for case, flat in FLAT_CASES.items() for at in
-                                               (None, *flat.stations)])
+@pytest.mark.parametrize(("case", "station"), [(case, at) for case in FLAT_CASES for at in
+                                               (None, *_stations(case))])
 def test_a_block_goes_from_one_whole_former_to_the_next(case: str, station: Optional[float]) -> None:
     """At every wing station: nothing but the two formers it names is over it, and neither a lid that stays on nor an
     opening."""
@@ -265,7 +276,7 @@ def test_a_kit_with_a_cut_former_where_the_block_would_end_gets_no_test(monkeypa
 
 
 @pytest.mark.parametrize(("case", "station"), [(case, at) for case in ("g1_epp_hand", "g1_hand") for at in
-                                               (None, *FLAT_CASES[case].stations)])
+                                               (None, *_stations(case))])
 def test_the_stand_does_not_tip(case: str, station: Optional[float]) -> None:
     """Narrow at the top only. By the weight on it alone, not counting its clamps, it stands at every step, 1.5 times
     over, against the uneven bags and somebody's 40 N push at the pod."""
@@ -293,7 +304,7 @@ def test_the_stand_does_not_tip(case: str, station: Optional[float]) -> None:
 
 
 @pytest.mark.parametrize(("case", "station"), [(case, at) for case in ("g1_epp_hand", "g1_hand") for at in
-                                               (None, *FLAT_CASES[case].stations)])
+                                               (None, *_stations(case))])
 def test_the_hidden_formers_can_be_found_from_outside(case: str, station: Optional[float]) -> None:
     """Measured on the solids from the tip of the nose: the block's two ends, and the former that is packed up."""
     built = flat_kit(case, station, station is None)
@@ -348,7 +359,7 @@ def test_a_lid_over_a_whole_former_rules_it_out() -> None:
 
 
 @pytest.mark.parametrize(("case", "station"), [
-    *((case, None) for case in CASES), *((case, at) for case, flat in FLAT_CASES.items() for at in flat.stations)])
+    *((case, None) for case in CASES), *((case, at) for case in FLAT_CASES for at in _stations(case))])
 def test_no_step_rolls_the_pod_off_its_stand(case: str, station: Optional[float]) -> None:
     """The weight on the stand, the aircraft itself not counted, has 1.5 times the moment that the uneven bags have,
     about the edge of the block or of the base."""

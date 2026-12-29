@@ -256,13 +256,14 @@ def test_cheeks_need_enough_of_the_crutch_beside_them() -> None:
 # ---------------------------------------------------------------------------------------- the leg and the camera ---
 @pytest.mark.parametrize("case", CASES)
 def test_the_leg_stands_behind_the_firewall_clear_of_everything(case: str) -> None:
-    """Task 13f: its axis 30 mm behind the firewall's back face, inside the pod."""
+    """Task 13f: its axis 30 mm behind the firewall's back face, inside the pod. Task 17b: the firewall is three 3 mm
+    sheets since 251c69ce (FW-1a..c, 60 to 69 mm; it was two, FW-1a..b)."""
     p = packed(case)
     nose_contact = next(c for c in p.result.gear.contacts if c.steerable)
-    assert nose_contact.x_m == pytest.approx(0.060 + 0.006 + 0.030) == nose_leg_x_m(p.layout.pod)
+    assert nose_contact.x_m == pytest.approx(0.060 + 0.009 + 0.030) == nose_leg_x_m(p.layout.pod)
     layout = dataclasses.replace(p.layout, propeller=p.result.propeller)
     assert leg_clashes(p.leg, layout, p.result.components) == ()
-    wall = solids_of(case)["FW-1b"].bounding_box()
+    wall = solids_of(case)["FW-1c"].bounding_box()
     assert p.leg.front_m == pytest.approx(wall.max.X)
     # The wire's end, with the leg all the way in; the lower block reaches just under the pod, its screws do not.
     assert p.leg.top_m < wall.max.Z and p.leg.foot_m + 0.011 > wall.min.Z + 0.006
@@ -437,7 +438,8 @@ def test_the_wheel_is_steered_by_its_own_servo(case: str) -> None:
     servo, shelf = p.part("nose_servo"), solids_of(case)["NV-1"].bounding_box()
     assert servo.mass_kg == pytest.approx(0.009) and servo.x_max == pytest.approx(0.060)
     low = servo.center_m[2] - 0.5 * servo.size_m[2]
-    assert shelf.max.X == pytest.approx(0.066) and low < shelf.min.Z < low + servo.size_m[2]
+    # the firewall's back face, three sheets since 251c69ce (Task 17b: was 0.066, two sheets)
+    assert shelf.max.X == pytest.approx(0.069) and low < shelf.min.Z < low + servo.size_m[2]
     arm = p.leg.foot_m + 0.021  # the middle of the arm's slot
     assert 0.0 < servo.center_m[2] - 0.5 * servo.size_m[2] - arm < 0.006
     assert any("nose_servo" in str(run) for run in p.result.wiring)
