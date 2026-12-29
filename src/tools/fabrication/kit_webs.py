@@ -4,7 +4,16 @@ hole or slot to the sheet's edge and to every other one. Thinner wood breaks out
 A thinner web is let be only where a strength row of the kit's own checks has it as its subject and passes: the row is
 named where it is made, with the web it was computed on (`kit.WebCover`), and that web may be no wider than the one cut,
 so a row on a nominal web covers nothing. There is no floor below MIN_WEB_M of its own: that row is the floor. Every
-other thin web refuses the kit, naming the part and both features (rb-faults (c), ruling of 2026-12-29)."""
+other thin web refuses the kit, naming the part and both features (rb-faults (c), ruling of 2026-12-29).
+
+What the exemption is and is not: the 2 mm rule guards wood that breaks out when it is cut or handled; a strength row
+answers the loads in use, not that. A covered thin web is so told to the builder in one line, to handle the part with
+care until it is glued (the user's rule for minor issues: keep the calculation, inform), not passed as if 2 mm.
+
+Measured here: closed openings only (an outline's inner wires), each to the outline and to the others. Necks of an
+outline itself (two of its edges coming close) are not; the first checked is the steering servo shelf's tabs
+(`shelf_neck`). The rows looked in (`_rows`) are the reports that can cover a web; a foam aircraft's belly landing
+(`kit.landing`) checks no cut sheet's web and is left out."""
 
 import itertools
 import math

@@ -135,12 +135,14 @@ def _nose(parts: Sequence[KitPart]) -> list[Move]:
     if box:
         moves += [Move(f"glue {_and(box[1:])} into {box[0]} on the bench, square, and from ahead push them through the "
                        "firewall and glue them", box, (-2.0 * CLEAR_M, 0.0, 0.0))]
-        # as the build sheet's nose words say (`nose_checks._motor_words`); the leg stands behind the firewall
+    plate = of(CAMERA_PLATE)
+    if plate:
+        moves += [Move(f"glue {CAMERA_PLATE} from above onto the hangers' tabs", plate, (0.0, 0.0, 2.0 * CLEAR_M))]
+    if box:  # last of the nose, where it is done: before the cowl, as the build sheet's nose words say
+        # (`nose_checks._motor_words`); its screws are turned through the box's open top and bottom
         moves += [Move(f"screw the motor on {box[0]} from behind with its hexagon head screws, before the cowl goes "
                        "on", ())]
-    plate = of(CAMERA_PLATE)
-    return [*moves, *([Move(f"glue {CAMERA_PLATE} from above onto the hangers' tabs", plate, (0.0, 0.0, 2.0 * CLEAR_M))]
-                      if plate else [])]
+    return moves
 
 
 def _bulkheads_text(parts: Sequence[KitPart], settings: FabricationSettings) -> str:

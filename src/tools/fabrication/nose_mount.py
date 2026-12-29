@@ -172,6 +172,9 @@ def shelf_tabs_y_m(frame: Frame) -> tuple[Span, ...]:
     outer = min(out1, frame.inner_section(frame.stations[0]).half_width_m - MIN_WEB_M)
     tabs = ((inner, inner + in1 - in0), (outer - (out1 - out0), outer))
     servo = _held(frame, SERVO_NAME)
+    # The shelf's body keeps its drawn width (SHELF_TABS_Y_M) round the servo, whose place does not move with the pod;
+    # on a narrower pod only its tabs move in. Where the outer one would then stand wholly beside the servo's hole it
+    # is refused here; where it joins the shelf through less than MIN_WEB_M, `shelf_neck` checks the neck as cut.
     if servo is not None and outer <= servo.center_m[1] + 0.5 * servo.size_m[1] + SHELF_SPARE_M + FIT_EPS_M:
         # the tab would stand wholly beside the servo's hole, which reaches the firewall: joined to the shelf nowhere
         raise KitUnavailable("the steering servo shelf's outer tab has no room in the firewall beside the servo: the "
@@ -240,7 +243,7 @@ def cheek_tabs_z_m(frame: Frame, at: NosePlaces) -> tuple[Span, ...]:
     where the shelf's outer tab (SHELF_TABS_Y_M) comes within MIN_WEB_M of a cheek's inner face across the pod (Task
     13p: on g1's 104 mm pod they met by 0.5 mm in the firewall). Both cheeks keep the same tabs."""
     servo = _held(frame, SERVO_NAME)
-    if servo is None or SHELF_TABS_Y_M[-1][1] + MIN_WEB_M <= at.y_m[0] + FIT_EPS_M:
+    if servo is None or shelf_tabs_y_m(frame)[-1][1] + MIN_WEB_M <= at.y_m[0] + FIT_EPS_M:
         return CHEEK_TABS_Z_M
     sheet = frame.settings.sheet_for(FAMILY).thickness_m
     foot = _shelf_foot_m(servo)

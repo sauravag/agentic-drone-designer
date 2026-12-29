@@ -95,8 +95,8 @@ def _next_joint(joint: WingJoint, found: WingJoint) -> WingJoint:
 def settled_joint(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> WingJoint:
     """The joint of the kit's own spar on `layout`'s pod and station, with the wing at the height that joint gives. The
     wrap's fit between the plates is left to the caller: it sets the pod's width (`wing_seat.least_pod_width_m`). Its
-    wrap length is an upper bound (`_next_joint`): a pod at least that wide always has room for the wrap the kit cuts;
-    a narrower pod may also build with the kit's own fit-checked spar choice.
+    wrap length is the largest over its rounds' spars (`_next_joint`), not over every spar the kit may choose on the
+    pod it gives; a narrower pod may also build with the kit's own fit-checked spar choice.
     `KitUnavailable` in words when no spar builds there, or when the tubes stand so low that the side plates reach the
     crutch."""
     joint = _joint_of(_strength_spar(sizing, layout, settings), MIN_WEB_M, settings)
