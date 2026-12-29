@@ -312,8 +312,9 @@ def test_the_plain_epp_refusal_at_a_blended_root_names_the_station_that_binds() 
     with pytest.raises(SparTubeError) as refused:
         spar_tube.epp_wing_spar(wing, need)
     plain = str(refused.value).split("; with bonded inserts")[0]
-    assert plain == ("no telescoping stock spar steps down through the foam to the tip (the 20x16 mm root: no stock "
-                     "tube fits the wing at y = 0.246 m)")
+    # Task 17b re-pin (gust cap): the plain refusal now binds at the root itself (it was the step-down at y = 0.246 m)
+    assert plain == ("no stock tube carries the wing bending and torsion (R24/R25) within the 19.7 mm foam depth at the "
+                     "wing root")
     assert refused.value.joint_y_m == wing.joint_y_m and refused.value.cause == "bond_length"
 
 
@@ -531,18 +532,16 @@ def _wrapped(spar: SparTubeError, divergence: bool = False) -> NeitherPowertrain
         return exc
 
 
-def test_the_kit_pod_search_forecasts_g1_hands_growth_unchanged_by_a_root_step() -> None:
-    """The real forecast (ruling on concern 1), saved g1_hand at the default loads: unchanged by a root step, so its
-    run takes no root step and converges at pass 0. Was 16.7 mm now and at x1.03 (task6g-logs/probe-forecast-g1_hand.log);
-    Task 6 (Task 17 re-pin): under the V_C gust the socket's overwrap grows, 59.7 mm now and at x1.03
-    (task17-logs/d/g1-hand-forecast-probe.log). Master merge: on the old saved g1_hand record (g1_hand_custom since
-    payload placement Task 11c) the forecast starts, like the search, from a pod that houses the payload: 31.0 mm now and
-    at x1.03 (234.0 - 203.0 mm, merge-logs/undriven-probe.log)."""
+def test_the_kit_pod_search_forecasts_g1s_growth_unchanged_by_a_root_step() -> None:
+    """The real forecast (ruling on concern 1): unchanged by a root step, so the run takes no root step. Task 16: on
+    g1's flat closed design (saved g1_hand's round record, 31.0 mm now and at x1.03, gets no kit and so no search):
+    its battery sets the pod's width, so the wrap drives no growth now or at x1.03."""
     from src.tools.as_built.pod_growth import forecast_overwrap_growth
+    from tests.pod_fixtures import closed_design
 
-    _, sizing, bom = saved_kit_design("g1_hand_custom")
+    sizing, bom = closed_design("g1")
     now, then = forecast_overwrap_growth(sizing, bom, DEFAULT_SETTINGS, 1.03)
-    assert now == pytest.approx(0.0310, abs=0.15e-3) and then == pytest.approx(now, abs=1e-6)
+    assert now == 0.0 and then == now
     assert not plan_capacity(CapacityReading(1.0, sizing.aspect_ratio, growth_m=now), [], (now, then)).blocks
 
 
