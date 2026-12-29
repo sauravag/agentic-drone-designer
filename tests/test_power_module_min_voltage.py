@@ -6,12 +6,13 @@ from typing import Final
 
 import pytest
 
-from src.schemas.avionics_catalog import RATED_MIN_CELL_V
+from src.schemas.avionics_catalog import RATED_MIN_CELL_V, label_cells
 from src.schemas.components import PowerModule
 from src.tools.database.cell_voltages import LOADED_MIN_V_CELL
 from src.tools.database.packs import loaded_min_voltage_v
 from src.tools.database.seed_data import catalog_rows
-from src.tools.electrical.avionics_set import (BELOW_MODULE_MINIMUM_NOTE, HV_BUS_NOTE, LOW_BUS_NOTE, OVER_CURRENT_NOTE,
+from src.schemas.avionics_set import BELOW_MODULE_CELLS_LOADED_NOTE
+from src.tools.electrical.avionics_set import (HV_BUS_NOTE, LOW_BUS_NOTE, OVER_CURRENT_NOTE,
                                               choose_power_module)
 from src.tools.sizing.mission_solver import size_aircraft
 from tests.reference_designs import CASES
@@ -31,8 +32,10 @@ def _pack_v(series: int) -> tuple[float, float]:
 
 
 def _turned_away(module: PowerModule, loaded_v: float) -> str:
-    """The note on a module the loaded bound turned away (rebaseline fixes 2, item (n))."""
-    return BELOW_MODULE_MINIMUM_NOTE.format(module=module.name, minimum=module.min_voltage_v, loaded=loaded_v)
+    """The note on a cell-count-rated module the loaded bound turned away, the pack's cell count not given
+    (rebaseline fixes 2, item (n) and review round 2 N1: the maker's cells, the tool's reading in volts)."""
+    return BELOW_MODULE_CELLS_LOADED_NOTE.format(module=module.name, cells=label_cells(module),
+                                                 minimum=module.min_voltage_v, loaded=loaded_v)
 
 
 def test_every_module_carries_its_sourced_minimum() -> None:
