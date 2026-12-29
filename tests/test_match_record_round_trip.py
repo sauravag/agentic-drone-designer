@@ -37,3 +37,13 @@ def test_the_cruise_torque_bound_is_saved_and_reloaded(g1_hand: SizingOutput) ->
     assert again.propulsion_match.cruise_torque_bound_nm == match.cruise_torque_bound_nm and again == g1_hand
     other = match.model_copy(update={"cruise_torque_bound_nm": 2.0 * match.cruise_torque_bound_nm})
     assert other != match
+
+
+def test_the_cruise_no_load_rpm_is_saved_and_reloaded(g1_hand: SizingOutput) -> None:
+    """The motor's no-load speed (`PropulsionMatch.cruise_no_load_rpm`, kit fix lane c7f6b614: the torque bound runs to
+    it, and the kit's gyroscopic moment spins the propeller at it) survives a save and takes part in equality."""
+    match = g1_hand.propulsion_match
+    assert match is not None and match.cruise_no_load_rpm is not None and match.cruise_no_load_rpm > 0
+    again = SizingOutput.model_validate_json(g1_hand.model_dump_json())
+    assert again.propulsion_match.cruise_no_load_rpm == match.cruise_no_load_rpm and again == g1_hand
+    assert match.model_copy(update={"cruise_no_load_rpm": 2.0 * match.cruise_no_load_rpm}) != match
