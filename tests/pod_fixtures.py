@@ -44,7 +44,7 @@ class FlatCase:
     pod: PodShape
     stations: tuple[float, float, float]
     balanced: float
-    battery_m: Optional[Box]  # None: the closed design's own pack group (`battery_box`), so it cannot go stale
+    battery_m: Box
     battery_is_ahead: bool  # of the wing's tubes
 
 
@@ -54,7 +54,7 @@ class FlatCase:
 # with it (a V-tail pusher has no wheels, and the flat pod is the wheeled one).
 BAY_M: Final[Box] = (0.172, 0.051, 0.040)
 FLAT_CASES: Final[dict[str, FlatCase]] = {
-    "g1": FlatCase(PodShape.flat(0.1140, 0.1032, 0.687), (0.22, 0.40, 0.50), 0.36, None, False),
+    "g1": FlatCase(PodShape.flat(0.1140, 0.1032, 0.687), (0.22, 0.40, 0.50), 0.36, (0.1738, 0.0763, 0.0802), False),
     "g1_epp_hand": FlatCase(PodShape.flat(0.1101, 0.1023, 0.643), (0.17, 0.30, 0.40), 0.40, (0.1496, 0.0751, 0.0791),
                             True),
     "g1_hand": FlatCase(PodShape.flat(0.1228, 0.1157, 0.780), (0.20, 0.30, 0.39), 0.38, (0.1737, 0.0869, 0.0913), True)}
@@ -83,15 +83,6 @@ def on_pod(sizing: SizingOutput, pod: PodShape) -> SizingOutput:
                                      "fuselage_length_m": pod.length_m, "wing_joint": None})
 
 
-def battery_box(case: str) -> Box:
-    """The pack group's box (pack and what rides on it) the flat case arranges: its own `battery_m`, or for g1 the
-    closed design's own (Task 17a: g1's pinned 174 mm went stale when its pack changed; read, it follows the record)."""
-    if FLAT_CASES[case].battery_m is not None:
-        return FLAT_CASES[case].battery_m
-    sizing, bom = closed_design(case)
-    return components.sliders(sizing, bom)[0].size_m
-
-
 def contents_design(case: str) -> tuple[SizingOutput, SelectedBOM]:
     """The closed design as sizing will hand it to the kit from Task 13 on: its pack and avionics bay arranged as
     `pod_contents.best_pod` picks them (`FlatCase.battery_m`, one lane), on the flat pod those contents need."""
@@ -99,7 +90,7 @@ def contents_design(case: str) -> tuple[SizingOutput, SelectedBOM]:
     pack = bom.battery
     own = pack.length_m, pack.width_m, pack.height_m
     group = components.sliders(sizing, bom)[0].size_m  # the pack and what rides on it
-    box = tuple(want - (grouped - side) for want, grouped, side in zip(battery_box(case), group, own))
+    box = tuple(want - (grouped - side) for want, grouped, side in zip(FLAT_CASES[case].battery_m, group, own))
     arranged = pack.model_copy(update=dict(zip(("length_m", "width_m", "height_m"), box)))
     held = sizing.model_copy(update={"battery_box_m": box, "avionics_lanes": 1, "built_pod_diameter_m": None,
                                      "built_pod_length_m": None, "kit_pod_anchor_m": None,
@@ -139,10 +130,9 @@ def contents(case: str, sizing: SizingOutput, bom: SelectedBOM, layout: Aircraft
     """No camera (the packing of a flat pod is the plan's Task 11): the cruise motor, the avionics bay under the wing's
     tubes and the battery beside them, 5 mm clear of the sleeve or of three sheets of former."""
     flat, spar_x = FLAT_CASES[case], layout.wing.x_le_root_m + 0.25 * layout.wing.root_chord_m
-    battery_m = battery_box(case)
-    pod, half = layout.pod, 0.5 * battery_m[0]
+    pod, half = layout.pod, 0.5 * flat.battery_m[0]
     beside = spar_x - 0.036 - half if flat.battery_is_ahead else spar_x + 0.021 + half
-    battery = _slider("battery", battery_m, beside, pod)
+    battery = _slider("battery", flat.battery_m, beside, pod)
     gap = 0.5 * BAY_M[0] + half + 0.010
     bay = _slider("avionics_bay", BAY_M, beside + (gap if flat.battery_is_ahead else -gap), pod)
     return components.cruise_motor(bom, layout), battery, bay
