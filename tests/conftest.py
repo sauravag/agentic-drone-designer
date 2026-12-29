@@ -31,8 +31,7 @@ from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pod_pass import round_pod_reason
-from tests.reference_designs import (CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, LEVER_END_KNOBS, saved_g1_at_its_lever_end,
-                                     saved_kit_design)
+from tests.reference_designs import (CASES, DESIGN_KNOBS, KIT_DESIGN_CASES, LEVER_END_KNOBS, saved_kit_design)
 from tests.round_pods import round_pods, round_pods_for
 
 if TYPE_CHECKING:  # the kit fixtures need build123d; sizing-only tests must collect without it (M5)
@@ -222,7 +221,10 @@ def kit_designs(round_designs: Designs) -> Designs:
     matched propulsion refuses (g1, g2, g2_vtail, g1_hand) replaced by their saved pre-matching records, which still
     build one (tests/data/kit_designs/README.txt). The refusals themselves are pinned in test_fabrication_kit."""
     saved = {case: saved_kit_design(case)[1:] for case in KIT_DESIGN_CASES}
-    return {**round_designs, **saved, "g1": saved_g1_at_its_lever_end()[1:]}  # master merge: saved_g1_at_its_lever_end
+    # Task 16 (the round kit retired, 2026-12-29): g1 is the flat g1 as the closure builds it (tests/data/closed_designs),
+    # so the kit tests of a rule that still exists run on the flat kit; the saved round records build no kit any more
+    from tests.pod_fixtures import closed_design  # noqa: PLC0415  (the CAD stack)
+    return {**round_designs, **saved, "g1": closed_design("g1")}
 
 
 @pytest.fixture()
@@ -271,10 +273,9 @@ def g1_hand_kit_inputs(kit_designs: dict) -> KitInputs:
 
 @pytest.fixture(scope="module")
 def dbox_stand_in_designs(kit_designs: dict) -> dict[str, tuple[SizingOutput, SelectedBOM]]:
-    """`kit_designs` with "g1_hand" the saved g1_hand_custom record: the D-box stand-in shear factors were calibrated
-    on that record (Task 17 group (d), when it was saved g1_hand); master merge: saved g1_hand carries the Raptor since
-    payload placement Task 11c and keeps the old record as g1_hand_custom (tests/data/kit_designs/README.txt)."""
-    return {**kit_designs, "g1_hand": saved_kit_design("g1_hand_custom")[1:]}
+    """`kit_designs`: the D-box stand-in runs on g1's flat kit since Task 16 (it was saved g1_hand_custom's round kit,
+    on which its shear factors were calibrated; on g1's wing they give a 2 mm D-box)."""
+    return kit_designs
 
 
 @pytest.fixture(scope="module")
@@ -283,7 +284,7 @@ def dbox_stand_in_kit_inputs(dbox_stand_in_designs: dict) -> KitInputs:
     tests, which no reference design needs under the V_C gust any more."""
     from tests.cad_helpers import DBOX_STAND_IN_SETTINGS
 
-    return _kit_inputs(dbox_stand_in_designs, "g1_hand", settings=DBOX_STAND_IN_SETTINGS)
+    return _kit_inputs(dbox_stand_in_designs, "g1", settings=DBOX_STAND_IN_SETTINGS)
 
 
 @pytest.fixture(scope="module")
@@ -292,7 +293,7 @@ def dbox_3mm_stand_in_kit_inputs(dbox_stand_in_designs: dict) -> KitInputs:
     row)."""
     from tests.cad_helpers import DBOX_3MM_STAND_IN_SETTINGS
 
-    return _kit_inputs(dbox_stand_in_designs, "g1_hand", settings=DBOX_3MM_STAND_IN_SETTINGS)
+    return _kit_inputs(dbox_stand_in_designs, "g1", settings=DBOX_3MM_STAND_IN_SETTINGS)
 
 
 @pytest.fixture(scope="module")

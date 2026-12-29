@@ -12,7 +12,7 @@ from src.tools.fabrication.round_pod_kit import NO_ROUND_KIT, ROUND_POD_CAUSE, R
 from src.tools.sizing.pod_pass import round_pod_reason, round_pod_reason_for
 from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.topology import GROUP1_UPPER_KG
-from tests.reference_designs import G1_EPP_HAND, saved_kit_design
+from tests.reference_designs import G1_EPP_HAND, G1_HAND_LAUNCH, saved_kit_design
 
 HAND = "it lands on its belly, and a flat pod that can land on its belly does not exist yet"
 
@@ -50,13 +50,15 @@ def test_the_kit_gate_refuses_a_round_pod_with_its_cause() -> None:
     assert kit_refusal_cause(sizing, bom, sized_pod(sizing), DEFAULT_FABRICATION) == ROUND_POD_CAUSE
 
 
-def test_a_round_design_closes_once_on_the_model_estimate_with_the_refusal(tmp_path) -> None:
-    """g1_epp_hand: hand-launched, round. No kit pass, no kit-model re-size, no kit / no-kit cycle."""
+@pytest.mark.parametrize("req", [G1_EPP_HAND, G1_HAND_LAUNCH], ids=["g1_epp_hand", "g1_hand"])
+def test_a_round_design_closes_once_on_the_model_estimate_with_the_refusal(req, tmp_path) -> None:
+    """The hand-launched references through the app's own closure: round, so no kit pass, no kit-model re-size, no
+    kit / no-kit cycle, and the round-pod refusal."""
     from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
     from src.tools.as_built.closure import MODEL_ESTIMATE, size_as_built
     from src.tools.database.seed_data import seed_database
     # Act
-    closed = size_as_built(G1_EPP_HAND, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION,
+    closed = size_as_built(req, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION,
                            seed_database(tmp_path / "c.db"))
     # Assert
     assert closed.built is None and closed.sizing.structure_source == MODEL_ESTIMATE

@@ -7,9 +7,8 @@ goldens: closing a design takes minutes, and the round kits' tabs must not move 
 
 Regenerated 2026-12-28 (Task 13j fix round 1) on the sourced battery model: g1 and g1_hand with the default assumptions; g1_epp_hand with allow_tentative_or_unconfirmed_cells = 1, since on the default (strict) cells its closure does not close (the kit model at about 5.1 kg finds no spar insertion).
 
-Regenerated 2026-12-29 (Task 17a, after Task 16 retired the round kit) in the image (isr-forge:latest), each with
-`closure.size_as_built(CASES[case], DESIGN_KNOBS.get(case), ...)` (scratchpad tools/write_closed.py): g1 at the
-default knobs, 3.9787 kg in 7 passes, on its flat kit (110.0 x 112.0 x 759 mm); g1_hand at AR 9.073724, 4.0304 kg, and
-g1_epp_hand at its 9.0 m/s rating, 2.2148 kg, each one pass on the model estimate with no kit (a round pod gets none).
-The two hand-launched records are no longer kits' inputs as closed: the flat-kit fixtures (`tests/pod_fixtures.py`) put
-them on a flat pod of their own to test the flat kit's rules (foam, runners) on a lighter aircraft.
+Regenerated 2026-12-29 (Task 17a, after Task 16 retired the round kit) in the image (isr-forge:latest) with
+`closure.size_as_built(CASES["g1"], None, ...)` (scratchpad tools/write_closed.py): g1 at the default knobs, 3.9787 kg in
+7 passes, on its flat kit (110.0 x 112.0 x 759 mm). The hand-launched records left this folder: the app builds those
+designs no kit, and the synthetic flat kits that test the flat kit's rules on them read their own pinned inputs
+(tests/data/flat_kit_inputs/README.txt).

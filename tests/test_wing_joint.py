@@ -3,14 +3,11 @@
 are explicit. Expected wood is worked out here from the load cases, and measured on the plates the wing box gives."""
 
 import dataclasses
-import json
-from pathlib import Path
 from typing import Any, Final
 
 import pytest
 
 pytest.importorskip("build123d")
-from src.schemas.components import SelectedBOM  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, TubeStock  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: E402
@@ -25,10 +22,10 @@ from src.tools.fabrication.wing_joint_loads import joint_cases  # noqa: E402
 from src.tools.sizing.pod_record import record_of  # noqa: E402
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from src.tools.sizing.wing_seat import HOLE_ALLOWANCE_M, WingJoint, least_pod_width_m, tube_depth_m  # noqa: E402
+from tests.pod_fixtures import closed_design  # noqa: E402
 from tests.test_wing_seat import FLAT_PODS  # noqa: E402
 
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
-CLOSED_DIR: Final[Path] = Path(__file__).parent / "data" / "closed_designs"
 STATIONS: Final[dict[str, float]] = {"g1": 0.36, "g1_epp_hand": 0.30, "g1_hand": 0.30}
 
 
@@ -40,11 +37,9 @@ class Flat:
 
 def closed_on(case: str, pod: PodShape, station: float) -> Flat:
     """The closed design `case` on a flat pod, without a joint of its own."""
-    def read(name: str) -> dict[str, Any]:
-        return json.loads((CLOSED_DIR / f"{case}_{name}.json").read_text(encoding="utf-8"))
-    sizing = SizingOutput.model_validate(read("sizing")).model_copy(update={
+    closed, bom = closed_design(case)  # Task 17a: the hand-launched cases' pinned flat-kit inputs (pod_fixtures)
+    sizing = closed.model_copy(update={
         "pod": record_of(pod), "fuselage_diameter_m": pod.equivalent_diameter_m, "fuselage_length_m": pod.length_m})
-    bom = SelectedBOM.model_validate(read("bom"))
     return Flat(sizing, layout_from_sizing(sizing, station, None, bom.cruise_propeller.diameter_m))
 
 

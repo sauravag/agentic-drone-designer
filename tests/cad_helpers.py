@@ -13,13 +13,14 @@ from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.aero_cad import build, cad_packer, components, stability
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
-from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
+from src.tools.aero_cad.layout import DEFAULT_WING_STATION, AircraftLayout, layout_from_sizing
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.kit import Kit, KitPart, TubePart
 from src.tools.fabrication.kit_gate import clear_payload
 from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit_pod import kit_pod
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
+from src.tools.sizing.pod_record import built_pod
 from src.tools.sizing.pod_shape import PodShape
 from tests.reference_designs import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS  # noqa: F401
 
@@ -57,8 +58,13 @@ def _fitted_layout(sizing: SizingOutput, bom: SelectedBOM, station: float = 0.30
                    with_propeller: bool = False) -> AircraftLayout:
     """The pod as build.py sizes it; `with_propeller` places the BOM's propeller (a boom-end pusher needs it). A flat
     pod is the kit pod search's own."""
-    found: PodShape = kit_pod(sizing, bom).pod
     propeller: float = bom.cruise_propeller.diameter_m if with_propeller else 0.0
+    closed = built_pod(sizing)
+    if closed is not None and not closed.is_round and station == DEFAULT_WING_STATION:
+        # Task 16: a flat design as the closure closed it: its built pod and the joint seated there, as its kit
+        from src.tools.fabrication.kit_gate import default_station_layout  # noqa: PLC0415
+        return default_station_layout(sizing, bom, closed)  # with the parts list's propeller, as the closure's kit
+    found: PodShape = kit_pod(sizing, bom).pod
     if not found.is_round:
         return layout_from_sizing(sizing, station, found, propeller_diameter_m=propeller)
     diameter: float = max(sizing.fuselage_diameter_m, found.width_m)  # as build.py sizes it
@@ -90,6 +96,9 @@ def real_components(designs: dict, case: str, layout: AircraftLayout,
     """The reference design's payload and cruise motor, and the test battery at the wing socket's station (the
     payload kept clear of it and of a test's own `keep_clear` parts)."""
     sizing, bom = designs[case]
+    if not layout.pod.is_round and not keep_clear:  # Task 16: a flat kit's parts as the closure places them
+        from src.tools.fabrication.kit_gate import default_station_parts  # noqa: PLC0415
+        return tuple(default_station_parts(sizing, bom, layout, DEFAULT_FABRICATION))
     return _placed_with_battery(sizing, bom, layout, DEFAULT_FABRICATION, keep_clear)
 
 

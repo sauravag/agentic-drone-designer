@@ -1,6 +1,7 @@
-"""Flat-sided pods for the kit's tests: three Group 1 references as closed on 2026-12-23
-(tests/data/closed_designs/README.txt), each on the flat pod its contents need, with the joint its kit settles. The app
-itself designs round pods until the plan's Task 13."""
+"""Flat-sided pods for the kit's tests: three Group 1 references as closed (tests/data/closed_designs/README.txt), each
+put on the flat pod its contents need, with the joint its kit settles there. Only g1 gets that pod and a kit from the
+app. The app gives g1_hand and g1_epp_hand round pods and builds them no kit (Task 16; `test_round_pod_no_kit`): these
+fixtures put them on flat pods only to test the flat kit's own rules on a lighter, foam or V-tail aircraft."""
 
 import dataclasses
 import json
@@ -62,9 +63,17 @@ FLAT_CASES: Final[dict[str, FlatCase]] = {
 # balanced one (0.41) put it past the full section. The last stations where it stands on it: 0.40 and 0.39.
 
 
+# The synthetic flat kits' own inputs for the hand-launched designs (tests/data/flat_kit_inputs/README.txt): pinned, as
+# the app builds those designs no kit and their own closed records do not stay put
+FLAT_KIT_INPUTS_DIR: Final[Path] = Path(__file__).parent / "data" / "flat_kit_inputs"
+SYNTHETIC_CASES: Final[frozenset[str]] = frozenset({"g1_hand", "g1_epp_hand"})
+
+
 def closed_design(case: str) -> tuple[SizingOutput, SelectedBOM]:
+    folder = FLAT_KIT_INPUTS_DIR if case in SYNTHETIC_CASES else CLOSED_DIR
+
     def read(name: str) -> Any:
-        return json.loads((CLOSED_DIR / f"{case}_{name}.json").read_text(encoding="utf-8"))
+        return json.loads((folder / f"{case}_{name}.json").read_text(encoding="utf-8"))
     return SizingOutput.model_validate(read("sizing")), SelectedBOM.model_validate(read("bom"))
 
 
