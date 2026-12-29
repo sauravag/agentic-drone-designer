@@ -18,6 +18,7 @@ from src.schemas.components import Battery, Payload
 from src.schemas.knobs import CD0_CORRECTION_KEY, MIN_POD_DIAMETER_KEY, ROOT_THICKNESS_SCALE_KEY
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.payload_mount import is_internal_mount, requirement_mount
+from src.schemas.pack_draw import PackDraw
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.schemas.aero_check import AeroCrossCheck
@@ -90,7 +91,6 @@ from src.tools.sizing.mission_profile import (
     disk_loading_n_m2,
     electric_storage,
     forward_power_w,
-    hotel_energy_kg_per_w,
     hotel_power_w,
     hybrid_storage,
     loiter_speed,
@@ -100,6 +100,8 @@ from src.tools.sizing.mission_profile import (
 )
 from src.tools.sizing.fixed_point import NoBracketError, Point, Probe, Walls, bracket, root_or_jump
 from src.tools.sizing.bus_closure import matcher_buses
+from src.tools.sizing.hotel_price import MatchedDraws, hotel_price_kg_per_w
+from src.tools.propulsion.matching import match_propulsion
 from src.tools.sizing.propulsion_loop import MatchedSizing, flight_points, match_context, matched_hardware, \
     size_with_matching
 from src.tools.sizing.topology import VTOL_ROTOR_COUNT  # re-exported: cad_packer and wiring_runs import it here
@@ -479,7 +481,8 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
                   params: dict[str, float], assumptions: DesignAssumptions, efficiencies: PropulsionEfficiencies,
                   match: Optional[PropulsionMatch], pack: Optional[Battery] = None,
                   built: Optional[BuiltMass] = None,
-                  is_flat: bool = False, pack_pin: Optional[PackPin] = None) -> _Evaluation:
+                  is_flat: bool = False, pack_pin: Optional[PackPin] = None,
+                  matched_draw: Optional[PackDraw] = None) -> _Evaluation:
     """One sizing pass with the propulsion frozen: re-pick the Reynolds-matched airfoil and re-evaluate its
     cruise/stall polars until airfoil and Re are self-consistent. If it never settles (e.g. flip-flopping across the
     Re = 3e5 boundary), fall back to the visited design with the lowest stall CLmax - the conservative wing.
@@ -489,9 +492,9 @@ def _size_airfoil(req: OperationalRequirements, airframe: Airframe, propulsion: 
     rotors: int = VTOL_ROTOR_COUNT if airframe == "quadplane_vtol" else 0
     hardware: Optional[MatchedHardware] = matched_hardware(match, rotors) if match is not None else None
     chemistry: Chemistry = hardware.cell_chemistry if hardware is not None else req.pack_chemistry
-    price: float = hotel_energy_kg_per_w(req, airframe, propulsion, reserve_fraction(params, propulsion, assumptions),
-                                         assumptions, chemistry, _generator_operating_point_w(req, propulsion, match))
-    # ^ the link's draw priced as sizing books it
+    price: float = hotel_price_kg_per_w(req, airframe, propulsion, reserve_fraction(params, propulsion, assumptions),
+                                        assumptions, chemistry, _generator_operating_point_w(req, propulsion, match),
+                                        match, matched_draw)  # the link's draw at the unrounded pack's growth
     avionics: AvionicsSet = avionics_for_pass(req, assumptions, match, rotors, propulsion == "series_hybrid", price)
     design = _Design(req, airframe, propulsion, params, assumptions, initial, initial, efficiencies, avionics, match,
                      hardware, pack, built, pack_pin=pack_pin)
@@ -624,20 +627,22 @@ def _size_on(req: OperationalRequirements, airframe: Airframe, propulsion: Propu
     """Size with the propulsion matched (spec 6.5): `size_with_matching` re-sizes with each matched record frozen
     until the re-match repeats it within OPERATING_POINT_REL_TOL (rulings K-38/K-39: matched at its own MTOW); the
     evaluation's design carries the record it was sized with."""
+    draws: MatchedDraws = MatchedDraws(match_propulsion)  # the draw each set was matched on prices the hotel load
+
     def size_pass(efficiencies: PropulsionEfficiencies, match: Optional[PropulsionMatch]) -> _Evaluation:
         if match is None:  # pass 0 has no matched cell to round (ruling K2)
             return _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, None, built=built,
                                  is_flat=is_flat, pack_pin=pack_pin)
         result: PackSizing[_Evaluation] = size_with_pack(
             lambda pack: _size_airfoil(req, airframe, propulsion, params, assumptions, efficiencies, match, pack,
-                                       built, is_flat, pack_pin),
+                                       built, is_flat, pack_pin, draws.draw_of(match)),
             _pick_pack, lambda ev: ev.mtow_out,
             (lambda pack: None) if pack_pin is not None else lambda pack: one_string_fewer(pack, assumptions))
         return replace(result.evaluation, pack_passes=result.passes, pack_notes=result.notes)
 
     seed: PropulsionEfficiencies = seed_efficiencies(layout_spec(req.airframe_layout),
                                                      assumptions.pusher_efficiency_factor)
-    result: MatchedSizing[_Evaluation] = size_with_matching(size_pass, _match_context, seed,
+    result: MatchedSizing[_Evaluation] = size_with_matching(size_pass, _match_context, seed, draws.matcher,
                                                             mtow_of=lambda ev: ev.mtow_out, buses=matcher_buses(
                                                                 _match_context, lambda ev: (ev.storage.draw,
                                                                                             ev.design.match,
