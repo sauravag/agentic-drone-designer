@@ -33,11 +33,16 @@ BALANCE_REFRESH_BASIS: Final[str] = (
     "4 x 4 mesh to 16 x 20 (AeroSandbox study, 2026-12-28: 0.7-0.8 mm, under 0.005 MAC)")
 # The lattice plus the pod term against the packer's own reference (VSPAERO plus the same pod term, `cad_packer`):
 # a known one-sided bias, stated and not corrected (review of Task 13r, I2).
-LATTICE_BIAS_MAC: Final[tuple[float, float]] = (0.02, 0.04)
+LATTICE_BIAS_MAC: Final[tuple[float, float]] = (0.02, 0.06)
 LATTICE_BIAS_BASIS: Final[str] = (
-    "a known bias, not corrected: on the five references the lattice's neutral point (plus the pod term) stands "
-    "0.02-0.04 MAC aft of VSPAERO's with the same pod term, the reference the CAD's packer balances on (review of "
-    "Task 13r, 2026-12-29)")
+    "a known bias, stated and not subtracted (ruling of 2026-12-29: unstable, median 0.035 +- 0.02 MAC; a constant "
+    "would absorb the parts below, and the CAD packer re-balances on the packed CG, from which the kit's gear, the "
+    "JSBSim contacts and the tail-touch note come): on the five references the lattice's neutral point (plus the pod "
+    "term) stands 0.017-0.059 MAC aft of VSPAERO's with the same pod term, the packer's reference. That is not the "
+    "whole gap to the post-CAD figure: the rest is the wing station (the CAD balanced g1_epp_hand at 0.50 where "
+    "sizing uses 0.30, with no CAD re-run to learn it) and the pod the CAD grows from its components (g2, "
+    "g2_vtail); and VSPAERO plus the pod term itself sits 0.008-0.031 MAC forward of AVL plus the pod term "
+    "(reviews of Task 13r)")
 
 
 def drag_pod(geom: Geometry, built: Optional[BuiltMass], kit: Optional[KitStructure] = None) -> PodShape:
@@ -53,7 +58,8 @@ def drag_pod(geom: Geometry, built: Optional[BuiltMass], kit: Optional[KitStruct
 
 def balance_station(built: Optional[BuiltMass]) -> float:
     """The wing station the balance runs at: the CAD's on a CAD re-run (its ledger carries it), else
-    DEFAULT_WING_STATION."""
+    DEFAULT_WING_STATION. The CAD's station reaches only the balance: sizing's own wing and gear stay at
+    DEFAULT_WING_STATION on a CAD re-run too."""
     return DEFAULT_WING_STATION if built is None or built.wing_station is None else built.wing_station
 
 

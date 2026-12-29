@@ -144,6 +144,7 @@ def test_a_balance_that_never_settles_says_so_and_keeps_its_airfoil(monkeypatch,
     assert "neutral point or the flat pod did not settle" in said
     assert "Airfoil selection did not settle" not in said
     assert sizing.mtow_kg > 0.0
+    assert any("neutral point or the flat pod did not settle" in note for note in sizing.sizing_notes)  # N3: recorded
 
 
 # ------------------------------------------------------------------ review of Task 13r, M6: against a hand-worked wing
