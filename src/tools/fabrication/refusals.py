@@ -1,8 +1,15 @@
 """Why a kit cannot be built, and which side of the pod would have to grow for it (`tubes` and `kit` re-export it)."""
 
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 PodSide = Literal["width", "height", "length"]
+
+
+class _Unsaid:
+    """`grows` not given: the class's own side stays (an explicit None is kept as None)."""
+
+
+UNSAID = _Unsaid()
 
 
 class KitUnavailable(Exception):
@@ -13,9 +20,10 @@ class KitUnavailable(Exception):
     grows: Optional[PodSide] = "width"
     needed_m: Optional[float] = None
 
-    def __init__(self, *args: object, grows: Optional[PodSide] = None, needed_m: Optional[float] = None) -> None:
+    def __init__(self, *args: object, grows: Union[Optional[PodSide], _Unsaid] = UNSAID,
+                 needed_m: Optional[float] = None) -> None:
         super().__init__(*args)
-        if grows is not None:
+        if not isinstance(grows, _Unsaid):  # an explicit None says no side of the pod cures it
             self.grows = grows
         if needed_m is not None:
             self.needed_m = needed_m
