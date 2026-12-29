@@ -24,7 +24,7 @@ from src.tools.fabrication.tail_measure import PanelHold, tail_holds  # noqa: E4
 from src.tools.fabrication.tubes import plate_loads  # noqa: E402
 from src.tools.flight_control import flight_model  # noqa: E402
 from src.tools.sizing.aero_model import airfoil_cm0, airfoil_zero_lift_deg  # noqa: E402
-from tests.pod_fixtures import FLAT_CASES, FlatKit, S, closed_design, flat_kit  # noqa: E402
+from tests.pod_fixtures import FLAT_CASES, FlatKit, S, flat_kit  # noqa: E402
 from tests.test_nose_mount import packed  # noqa: E402
 
 # Task 13g: g1 alone. A V-tail pusher has no wheels, so no flat pod: g1_vtail's V-tail on a flat pod is retired.
@@ -365,12 +365,6 @@ def test_a_smaller_tail_on_a_longer_arm_gets_its_own_joint() -> None:
     holds, loose = tail_holds(kit, layout, S)
     assert loose == () and len(holds) == len(PANELS["g1"])
     assert max(c.ratio for at in holds for c in tail_hold.panel_checks(kit, at, longer, layout, S)) <= 1.0
-
-
-def test_a_round_pod_keeps_its_tail() -> None:
-    sizing, _ = closed_design("g1_epp_hand")  # Task 13g: the round V-tail, for the retired g1_vtail
-    layout = layout_from_sizing(sizing, 0.43)
-    assert layout.pod.is_round and tail_joint.seats(sizing, layout, None, {}, S) == ()  # type: ignore[arg-type]
 
 
 # --------------------------------------------------------------------------------------------------- the build sheet ---
