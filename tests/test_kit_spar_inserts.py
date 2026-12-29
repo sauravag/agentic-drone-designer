@@ -1,24 +1,21 @@
 """Task 6d: bonded spar inserts and the EPP root sleeve in the kit: parts, cut list, build sheet, mass and warnings.
 
-The overloaded kits (test stand-ins; no gust code):
-- g1: saved g1 at Task 6b's `OVER` (n_limit 6.3, the V_C gust's n 6.227 rounded up), on the pod the kit's own pod
-  search sizes at `OVER` (Task 6f2, ruling 2026-12-18; no constructed widening): on the default loads' pod (plates
-  92 mm apart) the centreline overwrap no longer fits at 6.3 (106 mm, task6d-logs/probe-g1.log), so the search
-  widens the pod to 182.7 mm (task6f2-logs/probe-pod-search.log). The spar is then the 6b plan: a 14x12 root with a
-  12x10 insert through the socket, a 12x10 member with a 10x8 insert.
-- g1_epp_hand stays a constructed case: its kit pod widened 20 %, with the carbon allowables scaled down so the
-  deepest tube that fits the joint (18x16) is `EPP_OVERLOAD` x over its capacity there. The scaled allowables load
-  the spar alone; no real load gives these overloads (raising n_limit also grows the centreline overwrap past this
-  narrow pod's plates, task6d-logs/probe-epp.log, and at the x1.425 gust need the real sizing refuses the spar before
-  any kit pod search runs, task6f2-logs/probe-epp-wider-pod.log), so the pod search cannot size this pod for them.
-  At x1.15 the lightest spar is a 16x14 root with a 14x12 insert; at x1.01, with the insert layout refused, it is a
-  16x14 sleeve over a 14x12 tube continuous from the centreline (the user's 2026-12-17 option A).
+Task 16 (the round kit retired, 2026-12-29): the overloaded kits (test stand-ins; no gust code) are flat ones.
+- g1: g1's flat kit as the closure closed it (tests/data/closed_designs/g1_*: its built pod, the joint seated there and
+  the closure's default-station parts) at n_limit 5.5 (`G1_OVER_N_LIMIT`): its 12x10 second member takes a 10x8
+  insert, its root none (probed: at 5.0 no insert; 5.7 and 5.8 the same plan; at 5.9 the centreline overwrap no longer
+  fits between the wing box's plates, at 6.0 the root insert has no room before the next member's overlap). It was
+  saved g1's round kit at 6.3 (inserts in the root and the second member).
+- g1_epp_hand on its flat foam kit (`test_flat_foam_blocks._foam_kit`, pinned inputs) with the carbon allowables scaled
+  down so the deepest tube that fits the joint (18x16) is `EPP_OVERLOAD` x over its capacity there. The scaled
+  allowables load the spar alone; no real load gives these overloads. At x1.15 the lightest spar is a 16x14 root with a
+  14x12 insert; at x1.01, with the insert layout refused, an 18x16 sleeve over a 16x14 tube continuous from the
+  centreline (the user's 2026-12-17 option A). It was the round EPP kit, its pod widened 20 % (a 16x14 sleeve there).
 """
 
 import dataclasses
 import functools
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Final, Iterator
 
 import pytest
@@ -26,42 +23,33 @@ import pytest
 from src import pipeline
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings, TubeStock
 from src.schemas.state import CADArtifacts
-from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.cad_packer import spar_insert_note
-from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
+from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.as_built.ledger import kit_ledger
-from src.tools.database.matcher import select_bom
 from src.tools.fabrication import epp_kit, spar_inserts
 from src.tools.fabrication.build_kit import build_kit, clash_exempt, spar_tubes
 from src.tools.fabrication.foam_parts import CHANNEL_ROLES
-from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit import Kit, TubePart, tube_solid
 from src.tools.fabrication.spar_inserts import SparInsert
 from src.tools.fabrication.tubes import NOMINAL_PIN, SparPlan, SparSegment
 from src.tools.fabrication.kit_export import build_sheet_text
 from src.tools.fabrication.kit_mass import _tube, kit_mass_kg
-from src.tools.fabrication.kit_pod import kit_pod
 from src.tools.fabrication.spar_inserts import UNVERIFIED_BOND_WARNING, insert_notes
 from src.tools.fabrication.tubes import KitUnavailable, load_cases, tube_ratio
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.structures import spar_tube
 from src.tools.structures.spar_tube import epp_wing_spar, wing_spar_mass_kg
-from src.ui.examples import G1_EPP_HAND
-from src.tools.sizing.pod_shape import PodShape
 from tests.as_built_fixtures import cad, kit_sizing
-from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
-from tests.cad_helpers import _fitted_layout, _test_battery, real_components
-from tests.reference_designs import SAVED_G1_PLAIN_ROOT_SCALE, saved_g1_at_root_scale, saved_kit_design
-from tests.cad_helpers import _build
-from tests.conftest import _kit_inputs
+from tests.cad_helpers import _fitted_layout, real_components
+from tests.pod_fixtures import closed_design
+from tests.test_flat_foam_blocks import _foam_kit
 
 S: Final[FabricationSettings] = DEFAULT_FABRICATION
-OVER: Final[FabricationSettings] = S.model_copy(update={"n_limit": 6.3})  # Task 6b's
-EPP_POD_WIDENING: Final[float] = 1.2  # constructed (module docstring)
+G1_OVER_N_LIMIT: Final[float] = 5.5  # probed on g1's flat kit (module docstring)
+OVER: Final[FabricationSettings] = S.model_copy(update={"n_limit": G1_OVER_N_LIMIT})
 EPP_OVERLOAD: Final[float] = 1.15  # the plan's Task 6c OVER_EPP factor
-EPP_SLEEVE_OVERLOAD: Final[float] = 1.01  # probed: the 16 mm sleeve builds here on the widened pod
-STATION_LAYOUT: Final[float] = 0.30  # the tests' default wing station (`cad_helpers._fitted_layout`)
+EPP_SLEEVE_OVERLOAD: Final[float] = 1.01  # probed: the 18 mm sleeve builds here on the flat foam kit
+EPP_STATION: Final[float] = 0.30  # the middle of the flat foam kit's wing stations (test_flat_foam_blocks.PLACES)
 WING_SPAR_ROLES: Final[frozenset[str]] = frozenset({"spar", "spar_insert", "spar_sleeve", "socket"})
 EXTENT_REL: Final[float] = 1e-9
 MASS_AGREEMENT_REL: Final[float] = 2e-3  # the kit trims member ends at ribs and the socket rim (see the test)
@@ -73,32 +61,15 @@ def T(od_mm: int, id_mm: int) -> TubeStock:  # noqa: N802 (the 6b/6c tests' name
     return TubeStock(od_m=od_mm / 1e3, id_m=id_mm / 1e3)
 
 
-def _widened(sizing, bom, factor: float, with_propeller: bool) -> AircraftLayout:
-    fitted = _fitted_layout(sizing, bom, with_propeller=with_propeller)
-    diameter = fitted.fuselage_diameter_m * factor
-    propeller = bom.cruise_propeller.diameter_m if with_propeller else 0.0
-    return layout_from_sizing(sizing, STATION_LAYOUT,
-                              PodShape.round_pod(diameter,
-                                                 components.required_fuselage_length_m(sizing, bom, diameter)),
-                              propeller_diameter_m=propeller)
-
-
 @functools.cache
-def _g1_layout(n_limit: float) -> AircraftLayout:
-    """Saved g1 on the pod the kit pod search sizes at `n_limit` (`cad_helpers._fitted_layout`, at those settings)."""
-    # master merge: the old saved g1 record (g1_custom since payload placement Task 11c), which this family was
-    # calibrated on; saved g1 carries the Raptor, whose wing the V_C gust refuses at its own root
-    _, sizing, bom = saved_kit_design("g1_custom")
-    diameter = max(sizing.fuselage_diameter_m,
-                   kit_pod(sizing, bom, S.model_copy(update={"n_limit": n_limit})).pod.width_m)
-    return layout_from_sizing(sizing, STATION_LAYOUT,
-                              PodShape.round_pod(diameter,
-                                                 components.required_fuselage_length_m(sizing, bom, diameter)))
+def _g1_layout() -> AircraftLayout:
+    """g1's built pod with the joint seated there (`cad_helpers._fitted_layout` of a flat closed design)."""
+    return _fitted_layout(*closed_design("g1"))
 
 
 def _g1_kit(settings: FabricationSettings) -> Kit:
-    _, sizing, bom = saved_kit_design("g1_custom")
-    layout = _g1_layout(settings.n_limit)
+    sizing, bom = closed_design("g1")
+    layout = _g1_layout()
     placed = real_components({"g1": (sizing, bom)}, "g1", layout)
     return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, settings)
 
@@ -109,14 +80,9 @@ def g1_over() -> Kit:
 
 
 @pytest.fixture(scope="module")
-def g1_plain() -> Kit:
-    """Task 17 group (d): under the V_C gust saved g1's kit takes inserts (12x10 root, 10x8 step), so the plain kit was
-    g1 at its capacity levers' end (root x1.06: a plain 16x14 root, task17-logs/d/kit-records-probe.log). Master merge:
-    on the NextVision Raptor (payload placement Task 11c) g1 at x1.06 takes inserts too (a 10x8 root pair), and saved
-    g1 at x1.06 a step pair; saved g1 at root x1.09, the next critic root step, builds a 12x10 root with no insert
-    (merge-logs/saved-kits-probe.log). A constructed test input."""
-    designs = {"g1": saved_g1_at_root_scale(SAVED_G1_PLAIN_ROOT_SCALE)[1:]}
-    return _build(designs, _kit_inputs(designs, "g1"), "g1")
+def g1_plain(g1_kit: Kit) -> Kit:
+    """g1's flat kit at the default settings: no insert (Task 16; it was saved g1 at its plain root scale, round)."""
+    return g1_kit
 
 
 @dataclasses.dataclass(frozen=True)
@@ -141,12 +107,9 @@ class EppInputs:
 
 
 @pytest.fixture(scope="module")
-def epp(catalog: Path) -> EppInputs:
-    sizing = size_aircraft(G1_EPP_HAND, rated(G1_EPP_HAND_GUST_RATING_MS))  # Task 17: at its gust rating
-    bom = select_bom(catalog, component_needs(sizing, G1_EPP_HAND))
-    layout = _widened(sizing, bom, EPP_POD_WIDENING, with_propeller=True)
-    battery = _test_battery(layout).at_x(socket_axis_m(layout, 0.0)[0])
-    return EppInputs(sizing, layout, (components.payload(bom, layout), components.cruise_motor(bom, layout), battery))
+def epp() -> EppInputs:
+    built = _foam_kit(EPP_STATION)
+    return EppInputs(built.sizing, built.layout, built.components)
 
 
 @pytest.fixture(scope="module")
@@ -207,7 +170,7 @@ def _without(kit: Kit, roles: frozenset[str]) -> Kit:
 def test_kit_lists_the_insert_tubes(g1_over: Kit) -> None:
     inserts, tubes = _tubes(g1_over, "spar_insert"), {t.label: t for t in g1_over.tubes}
     planned = {(k, j): insert for k, seg in enumerate(g1_over.spar.segments) for j, insert in enumerate(seg.inserts)}
-    assert set(planned) == {(0, 0), (1, 0)}  # 14x12 root with a 12x10 insert, 12x10 member with a 10x8 insert
+    assert set(planned) == {(1, 0)}  # a 12x10 member with a 10x8 insert (the root carries plain)
     assert set(inserts) == {f"SP-{side}{k + 1}-I{j + 1}" for side in "LR" for k, j in planned}
     for (k, j), insert in planned.items():
         for side in "LR":
@@ -215,8 +178,7 @@ def test_kit_lists_the_insert_tubes(g1_over: Kit) -> None:
             assert tube.tube == insert.tube
             assert tube.start_m == host.start_m  # from its host's cut root end (review C4)
             assert _y_extent(tube)[1] == pytest.approx(insert.y_end_m, rel=EXTENT_REL)  # to its planned end
-    assert inserts["SP-R1-I1"].tube == T(12, 10) and inserts["SP-R2-I1"].tube == T(10, 8)
-    assert _y_extent(inserts["SP-R1-I1"])[0] == 0.0  # from the centreline, through the socket
+    assert tubes["SP-R2"].tube == T(12, 10) and inserts["SP-R2-I1"].tube == T(10, 8)
 
 
 def test_kit_mass_counts_the_inserts(g1_over: Kit) -> None:
@@ -246,13 +208,11 @@ def test_the_as_built_ledger_books_the_sleeve_under_the_wing(epp_sleeve: tuple[K
 
 def test_build_sheet_tells_the_builder_to_bond_the_insert(g1_over: Kit) -> None:
     sheet = build_sheet_text(g1_over, OVER, {})
-    cut = _tubes(g1_over, "spar_insert")["SP-R1-I1"].length_m
-    line = (f"Bond the 12x10 mm inserts SP-L1-I1 / SP-R1-I1 inside SP-L1 / SP-R1 from the root end to "
-            f"{cut * 1e3:.0f} mm (full-length epoxy) before the member goes in; they carry "
-            f"part of the root bending")
+    cut = _tubes(g1_over, "spar_insert")["SP-R2-I1"].length_m
+    line = (f"Bond the 10x8 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2 from the root end to "
+            f"{cut * 1e3:.0f} mm (full-length epoxy) before the member goes in; they carry ")
     assert line in sheet
-    assert "Bond the 10x8 mm inserts SP-L2-I1 / SP-R2-I1 inside SP-L2 / SP-R2" in sheet
-    assert "| SP-R1-I1 | spar_insert |" in sheet  # the parts list names the role
+    assert "| SP-R2-I1 | spar_insert |" in sheet  # the parts list names the role
 
 
 def test_one_build_sheet_line_per_insert_size() -> None:
@@ -276,32 +236,35 @@ def test_inserts_sit_against_the_rib_trimmed_member_ends(g1_over: Kit) -> None:
     """Review C4: member 2 is cut from member 1's trimmed end less its overlap; its insert starts there too, and the
     build sheet's length is the cut length."""
     spar = _trimmed_at_the_first_step(g1_over.spar, 1e-3)
-    tubes = {t.label: t for t in spar_tubes(_g1_layout(OVER.n_limit), spar, OVER)}
+    tubes = {t.label: t for t in spar_tubes(_g1_layout(), spar, OVER)}
     assert _y_extent(tubes["SP-R1"])[1] < spar.segments[0].y_end_m - 1e-4  # the rib trimmed member 1
     for side in "LR":
         insert, host = tubes[f"SP-{side}2-I1"], tubes[f"SP-{side}2"]
         assert insert.start_m == pytest.approx(host.start_m, abs=1e-12)
     cut_mm = tubes["SP-R2-I1"].length_m * 1e3
-    assert f"inside SP-L2 / SP-R2 from the root end to {cut_mm:.0f} mm" in insert_notes(spar, cut_lengths={
-        (k, j): tubes[f"SP-R{k + 1}-I{j + 1}"].length_m for k, j in ((0, 0), (1, 0))})[1]
+    (note,) = insert_notes(spar, cut_lengths={(1, 0): tubes["SP-R2-I1"].length_m})
+    assert f"inside SP-L2 / SP-R2 from the root end to {cut_mm:.0f} mm" in note
 
 
-def test_an_insert_reaching_a_trimmed_overlap_is_refused(g1_over: Kit) -> None:
+def test_an_insert_reaching_a_trimmed_overlap_is_refused(epp: EppInputs,
+                                                         epp_over: tuple[Kit, FabricationSettings]) -> None:
     """The root insert ends exactly at the next member's planned overlap (rule 7's limit); the rib trim moves that
-    overlap inboard, so the kit refuses rather than cut two tubes into one bore."""
-    spar = _trimmed_at_the_first_step(g1_over.spar, 1e-3)
+    overlap inboard, so the kit refuses rather than cut two tubes into one bore. (Task 16: on the flat EPP kit's root
+    insert; it was saved g1's round kit.)"""
+    kit, settings = epp_over
+    spar = _trimmed_at_the_first_step(kit.spar, 1e-3)
     root = spar.segments[0]
-    limit = root.y_end_m - OVER.min_insertion_diameters * spar.segments[1].tube.od_m
+    limit = root.y_end_m - settings.min_insertion_diameters * spar.segments[1].tube.od_m
     stretched = dataclasses.replace(root, inserts=(dataclasses.replace(root.inserts[0], y_end_m=limit),))
     spar = dataclasses.replace(spar, segments=(stretched, *spar.segments[1:]))
     with pytest.raises(KitUnavailable, match="SP-R1-I1 reaches into SP-R2's overlap"):
-        spar_tubes(_g1_layout(OVER.n_limit), spar, OVER)
+        spar_tubes(epp.layout, spar, settings)
 
 
 def test_the_kit_carries_its_insert_notes_in_order(g1_over: Kit) -> None:
     notes = insert_notes(g1_over.spar, cut_lengths=_cut_lengths(g1_over))
     assert g1_over.spar_insert_notes == notes
-    assert notes[0].startswith("Bond the 12x10 mm inserts") and notes[1].startswith("Bond the 10x8 mm inserts")
+    assert notes[0].startswith("Bond the 10x8 mm inserts")
     assert UNVERIFIED_BOND_WARNING not in notes  # the bond strength is sourced (DP460, Task 6a)
     assert all(note in g1_over.notes for note in notes)
 
@@ -320,15 +283,18 @@ def _clashes(kit: Kit) -> list[tuple[str, str]]:
     return found
 
 
-def test_clash_exempt_is_the_mitre_and_an_insert_in_its_host(g1_over: Kit) -> None:
-    tubes, spar = {t.label: t for t in g1_over.tubes}, g1_over.spar
+def test_clash_exempt_is_the_mitre_and_an_insert_in_its_host(g1_over: Kit,
+                                                             epp_over: tuple[Kit, FabricationSettings]) -> None:
+    """(Task 16: the root insert's pairs on the flat EPP kit, the second member's on g1's flat kit.)"""
+    tubes, spar = {t.label: t for t in epp_over[0].tubes}, epp_over[0].spar
     assert clash_exempt(tubes["SP-L1"], tubes["SP-L1-I1"], spar)
-    assert clash_exempt(tubes["SP-R2-I1"], tubes["SP-R2"], spar)
     assert clash_exempt(tubes["SP-R1-I1"], tubes["SP-L1-I1"], spar)  # the root inserts meet in the centreline mitre
     assert clash_exempt(tubes["SK-R"], tubes["SP-L1"], spar)  # opposite sides: the mitre
     assert not clash_exempt(tubes["SK-R"], tubes["SP-R1"], spar)  # same side: flush, never exempt
     assert not clash_exempt(tubes["SP-R1-I1"], tubes["SP-R2"], spar)
     assert not clash_exempt(tubes["SP-L1-I1"], tubes["PN-L"], spar)
+    g1_tubes = {t.label: t for t in g1_over.tubes}
+    assert clash_exempt(g1_tubes["SP-R2-I1"], g1_tubes["SP-R2"], g1_over.spar)
 
 
 @pytest.mark.parametrize("case", ["g1_over", "epp_over", "epp_sleeve"])
@@ -375,10 +341,9 @@ def test_a_kit_without_inserts_is_unchanged(g1_plain: Kit) -> None:
     assert g1_plain.spar_insert_notes == () and spar_insert_note(g1_plain) is None
     labels = [t.label for t in g1_plain.tubes if t.role == "spar"]
     assert labels == [f"SP-{side}{k + 1}" for side in "RL" for k in range(len(g1_plain.spar.segments))]
-    # before Task 6d (07e5be4) build_kit's notes were the boom-end wiring and V-tail tail-cone notes only, and g1 (a
-    # nose tractor with a conventional tail) carries neither (`git show 07e5be4:src/tools/fabrication/build_kit.py`,
-    # the `notes = ...` line in `build_kit`)
-    assert g1_plain.notes[1:] == ()  # the first is the side plates' (pod-boom plan, Task 7b)
+    # Task 16 (narrowed): the round kit's notes were the side plates' alone; the flat kit's sheet has many notes of
+    # its own, none of them on inserts
+    assert not [n for n in g1_plain.notes if "insert" in n or n.startswith("Bond the")]
 
 
 # -------------------------------------------------------------------------------------- warnings ---
@@ -421,19 +386,20 @@ def test_epp_kit_at_overload_cuts_its_insert(epp_over: tuple[Kit, FabricationSet
     inserts = _tubes(kit, "spar_insert")
     assert set(inserts) == {"SP-L1-I1", "SP-R1-I1"}
     start, end = _y_extent(inserts["SP-R1-I1"])
-    assert (start, end) == (0.0, pytest.approx(root.inserts[0].y_end_m, rel=EXTENT_REL))
+    assert (start, end) == (0.0, pytest.approx(root.inserts[0].y_end_m, rel=EXTENT_REL))  # through the socket
     wing_note = spar_tube.spar_insert_notes(kit.spar, settings)
     assert kit.spar_insert_notes == (*insert_notes(kit.spar, cut_lengths=_cut_lengths(kit)), *wing_note)
     assert wing_note[0].startswith("spar root 16 mm with a bonded 14x12 mm insert: insertion ")
 
 
 def test_sleeved_epp_root_cuts_one_continuous_tube(epp_sleeve: tuple[Kit, FabricationSettings]) -> None:
-    """Decision 2026-12-17: the 14x12 tube runs from the centreline through the old step in one piece (member 2's
-    label, no R18 overlap) and the 16x14 sleeve is bonded over it from the centreline to its own end."""
+    """Decision 2026-12-17: the inner tube runs from the centreline through the old step in one piece (member 2's
+    label, no R18 overlap) and the sleeve is bonded over it from the centreline to its own end. (Task 16: on the flat
+    foam kit an 18x16 sleeve over a 16x14 tube; it was a 16x14 over a 14x12 on the round kit.)"""
     kit, _ = epp_sleeve
     sleeve, continuous = kit.spar.segments[:2]
-    assert sleeve.sleeved and (sleeve.tube, sleeve.inserts[0].tube, continuous.tube) == (T(16, 14), T(14, 12),
-                                                                                         T(14, 12))
+    assert sleeve.sleeved and (sleeve.tube, sleeve.inserts[0].tube, continuous.tube) == (T(18, 16), T(16, 14),
+                                                                                         T(16, 14))
     tubes = {t.label: t for t in kit.tubes}
     for side in "LR":
         assert tubes[f"SP-{side}1"].role == "spar_sleeve" and tubes[f"SP-{side}2"].role == "spar"
@@ -448,12 +414,12 @@ def test_sleeved_epp_build_sheet(epp_sleeve: tuple[Kit, FabricationSettings]) ->
     kit, settings = epp_sleeve
     sleeve = kit.spar.segments[0]
     cut = next(t for t in kit.tubes if t.label == "SP-R1").length_m
-    bond = (f"Bond the 16x14 mm sleeves SP-L1 / SP-R1 over SP-L2 / SP-R2 from the root end to "
+    bond = (f"Bond the 18x16 mm sleeves SP-L1 / SP-R1 over SP-L2 / SP-R2 from the root end to "
             f"{cut * 1e3:.0f} mm (full-length epoxy) before the spar goes in; they carry part of the root "
             f"bending")
     sheet = build_sheet_text(kit, settings, {})
     assert bond in sheet
-    assert ("spar root: a 14x12 mm tube continuous from the centreline with a bonded 16x14 mm sleeve to "
+    assert ("spar root: a 16x14 mm tube continuous from the centreline with a bonded 18x16 mm sleeve to "
             f"y = {sleeve.y_end_m * 1e3:.0f} mm: insertion ") in sheet
     assert "| SP-R1 | spar_sleeve |" in sheet
 
