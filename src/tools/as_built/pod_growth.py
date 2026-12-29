@@ -68,8 +68,27 @@ def overwrap_pod_growth(sizing: SizingOutput, bom: SelectedBOM, req: Operational
         return None
     pod, without = (_at_required_length(sizing, bom, shape) for shape in (built.pod, free))
     cd0 = _fuselage_cd0(sizing, req, pod) - _fuselage_cd0(sizing, req, without)
+    joint = built.wing_joint
     return OverwrapPodGrowth(pod_without_m=without.width_m, pod_m=pod.width_m,
-                             mass_kg=KIT_POD_AREAL_DENSITY_KG_M2 * _added_area_m2(pod, without), cd0_delta=cd0)
+                             mass_kg=KIT_POD_AREAL_DENSITY_KG_M2 * _added_area_m2(pod, without), cd0_delta=cd0,
+                             wrap_bound_m=None if joint is None else joint.wrap_length_m,
+                             wrap_cut_m=wrap_cut_m(sizing, bom, built.pod, settings))
+
+
+def wrap_cut_m(sizing: SizingOutput, bom: SelectedBOM, pod: PodShape, settings: FabricationSettings) -> Optional[float]:
+    """The centreline wrap the kit cuts on `pod`: both laps of its own spar's overwrap at the default wing station, as
+    `kit_gate.default_station_kit` chooses that spar; None where the kit chooses none there."""
+    from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415 (the CAD stack, as above)
+    from src.tools.fabrication.build_kit import stiffened_spar_plan  # noqa: PLC0415
+    from src.tools.fabrication.kit_gate import default_station_layout  # noqa: PLC0415
+    from src.tools.fabrication.spar_choice import wing_box_overwrap  # noqa: PLC0415
+    from src.tools.fabrication.tubes import KitUnavailable, WRAP_SIDES, plate_loads  # noqa: PLC0415
+    try:
+        layout = default_station_layout(sizing, bom, pod, settings)
+        spar = stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), settings)
+        return WRAP_SIDES * wing_box_overwrap(layout, spar, plate_loads(sizing, settings), settings, fit=False).lap_m
+    except KitUnavailable:
+        return None
 
 
 def forecast_overwrap_growth(sizing: SizingOutput, bom: SelectedBOM, settings: FabricationSettings,
