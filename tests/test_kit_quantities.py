@@ -15,7 +15,6 @@ from src.tools.cost import CostEstimateError
 from src.tools.fabrication.kit_export import export_kit, remove_kit_files
 from src.tools.fabrication.kit_quantities import OVERWRAP_LAP_SIDES, kit_quantities
 from src.tools.fabrication.nesting import nest
-from tests.cad_helpers import RAPTOR_EPP_PUSHER_RATING_MS, epp_case
 from tests.cad_helpers import _build
 
 S = DEFAULT_FABRICATION
@@ -64,27 +63,48 @@ def test_g1_kit_lines_with_the_default_price_list(kit):
     q = kit_quantities(kit, S, nest(kit.parts, S))
     lines = {ln.label: ln for ln in kit_lines(q, default_price_list())}
     # Task 11 (ruling C-21) priced the rod 3 mm, tube 40x36 and the LE/TE strips. Task 11c: the 2 mm fallback pin rod
-    # (saved g1 on the Raptor) has no sourced price row yet, so it is the one line not priced ("no estimate")
-    assert [ln.label for ln in lines.values() if not ln.is_priced] == ["Carbon rod 2 mm"]
+    # (saved g1 on the Raptor) had no sourced price row. Task 16 re-pin (flat kit): the flat g1 takes the 3 mm stock pin
+    # rod, and its 25x23 mm tail boom tube is the one line with no sourced price row ("no estimate")
+    assert [ln.label for ln in lines.values() if not ln.is_priced] == ["Carbon tube 25x23 mm"]
     assert all(ln.group == "airframe" and ln.cost_basis in (None, "kit") for ln in lines.values())
     # Task 7: g1's anti-rotation pins moved to the 3 mm rod (K-42), so the 4 mm rod line shrank to its other uses
     # Task 17 re-pin: 0.264260 m x 4.31 USD/m -> 0.392588 m (1.13896 -> 1.69205 USD). Task 10's tail flutter moves
     # saved g1's htail spar from the 3 mm to the 4 mm rod and its fin from the 4 mm rod to a 6x4 tube (Task 6 moved
     # it 1.1390 -> 1.1169 first); measured, task17-logs/full2/shard_ar.log. Master merge: saved g1 on the Raptor (Task
     # 11c: the 4 mm rod its outboard spar step, 0.3288 m x 4.31 on master) at root x1.06 under the gust and the flutter
-    # tails: 0.503541 m x 4.31 USD/m (measured, merge-logs/batch2.log)
-    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(2.170261876709538)
+    # tails: 0.503541 m x 4.31 USD/m (measured, merge-logs/batch2.log). Task 16 re-pin (flat kit): the flat g1's 4 mm
+    # rod (its tail spars, the fin's joint and its outboard spar step) 2.170262 -> 2.073735 USD (measured 2026-12-29)
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(2.0737351239241733)
     assert lines["Carbon rod 3 mm"].is_priced
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
 
 
-def test_epp_foam_is_grouped_by_kind(catalog):
-    case = epp_case(catalog, "single_boom_vtail_pusher", S, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
-    assert case.kit is not None, case.refusal
-    q = kit_quantities(case.kit, S, nest(case.kit.parts, S))
+def test_epp_foam_is_grouped_by_kind():
+    """Task 16: on g1_epp_hand's flat test pod with its foam blocks (`pod_fixtures`; was the round EPP pusher's kit, which
+    no longer builds)."""
+    kit = _flat_foam_kit()
+    q = kit_quantities(kit, S, nest(kit.parts, S))
+    assert {u.kind for u in q.foam} >= {"panel", "nose_block", "belly_pad"}  # the foam of wing, tail and pod blocks
     for use in q.foam:
-        assert use.volume_m3 == pytest.approx(sum(f.volume_m3 for f in case.kit.foam if f.kind == use.kind))
-    assert [u.kind for u in q.foam] == sorted({f.kind for f in case.kit.foam})
+        assert use.volume_m3 == pytest.approx(sum(f.volume_m3 for f in kit.foam if f.kind == use.kind))
+    assert [u.kind for u in q.foam] == sorted({f.kind for f in kit.foam})
+
+
+def _flat_foam_kit():
+    """g1_epp_hand's foam kit on its flat test pod at its balanced station, with its motor and chin camera (to which the
+    pod's foam blocks are fitted)."""
+    from src.tools.aero_cad.airfoil_geometry import load_airfoil  # noqa: PLC0415
+    from src.tools.aero_cad.components import cruise_motor  # noqa: PLC0415
+    from src.tools.aero_cad.placed import chin_payload  # noqa: PLC0415
+    from src.tools.fabrication.build_kit import build_kit  # noqa: PLC0415
+    from tests.pod_fixtures import FLAT_CASES, closed_design, flat_design, flat_layout  # noqa: PLC0415
+
+    closed, bom = closed_design("g1_epp_hand")
+    flat = FLAT_CASES["g1_epp_hand"]
+    sizing = flat_design(closed, bom, flat.pod, flat.balanced)
+    layout = flat_layout(sizing, bom, flat.balanced)
+    placed = (cruise_motor(bom, layout), chin_payload(bom, layout))
+    return build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, S)
 
 
 def test_export_writes_and_removes_quantities_json(kit, tmp_path):
