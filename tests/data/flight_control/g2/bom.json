@@ -1,17 +1,17 @@
 {
   "cruise_motor": {
     "id": 29,
-    "name": "Outrunner 5025-203KV",
+    "name": "Outrunner 5025-202KV",
     "mass_kg": 0.55,
     "max_power_w": 3000.0,
     "continuous_power_w": 2200.0,
-    "kv": 203.0,
+    "kv": 202.0,
     "voltage_v": 67.2,
     "diameter_m": 0.059,
     "length_m": 0.05,
-    "rm_ohm": 0.111786,
-    "i0_a": 1.113494,
-    "max_current_a": 72.21107
+    "rm_ohm": 0.111235,
+    "i0_a": 1.116246,
+    "max_current_a": 72.314498
   },
   "cruise_propeller": {
     "id": 59,
@@ -92,7 +92,7 @@
     "kv": 111.0,
     "rm_ohm": 0.10952,
     "i0_a": 0.851351,
-    "max_current_a": 46.8
+    "max_current_a": 46.9
   },
   "vtol_propeller": {
     "id": 24,
