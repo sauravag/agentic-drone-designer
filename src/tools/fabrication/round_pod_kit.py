@@ -10,8 +10,8 @@ from src.tools.fabrication.refusals import KitUnavailable
 from src.tools.sizing.pod_pass import round_pod_reason_for
 
 ROUND_POD_CAUSE: Final[str] = "round_pod"
-NO_ROUND_KIT: Final[str] = ("No laser-cut kit is made for this aircraft: its pod is round, and kits are built on "
-                            "flat-sided pods only.")
+NO_ROUND_KIT_LEAD: Final[str] = "No laser-cut kit is made for this aircraft: "
+NO_ROUND_KIT: Final[str] = f"{NO_ROUND_KIT_LEAD}its pod is round, and kits are built on flat-sided pods only."
 # A record whose pod is round though the rule gives it a flat one: sized before the rule, or on a test's round pod
 SIZED_ROUND: Final[str] = "it was sized on a round pod"
 
@@ -21,6 +21,12 @@ class RoundPodKitRefusal(KitUnavailable):
 
     cause: Final[str] = ROUND_POD_CAUSE
     grows = None
+
+
+def without_lead(text: str) -> str:
+    """A refusal's words after the run's own "No laser kit: " (`state.NO_KIT_PREFIX`): the round-pod refusal's opening
+    says the same, so it is left out there (the review of 2026-12-30: it read "No laser kit: No laser-cut kit ...")."""
+    return text.removeprefix(NO_ROUND_KIT_LEAD)
 
 
 def round_pod_text(reason: Optional[str]) -> str:

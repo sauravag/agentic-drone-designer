@@ -24,7 +24,7 @@ from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 from tests.cad_helpers import _cases, _coeffs, _pack, _synthetic_analyser  # noqa: E402
-from src.tools.fabrication.round_pod_kit import round_pod_text  # noqa: E402
+from src.tools.fabrication.round_pod_kit import round_pod_text, without_lead  # noqa: E402
 from src.tools.sizing.pod_pass import ROUND_FOR_BELLY, ROUND_FOR_BOOMS  # noqa: E402
 
 DEG: float = math.pi / 180.0
@@ -151,7 +151,7 @@ def test_vtail_pusher_balances_on_host(vtail_hand, tmp_path: Path) -> None:
     assert packing.clearance.tail_gap_m > 0 and packing.clearance.belly_m is not None
     # Task 16 rewrite (was: Task 8's kit, with its motor wiring note): a hand-launched design keeps a round pod and gets
     # no kit; the V-tail pusher kit's own notes: test_fabrication_kit_vtail.py
-    assert packing.kit is None and packing.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BELLY)
+    assert packing.kit is None and packing.kit_warning == NO_KIT_PREFIX + without_lead(round_pod_text(ROUND_FOR_BELLY))
 
 
 # Task 16: the round V-tail pusher's kit at every balance station went with the round kit (a hand-launched design
@@ -165,7 +165,7 @@ def test_g2_vtail_pusher_packs_no_kit_and_says_why(vtail_g2, tmp_path: Path) -> 
     lay = _pusher_layout(sizing, bom, 0.35)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
     # Task 16 rewrite: the G2 V-tail (lift booms) keeps a round pod, which gets no kit (was the socket's refusal)
-    assert result.kit is None and result.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BOOMS)
+    assert result.kit is None and result.kit_warning == NO_KIT_PREFIX + without_lead(round_pod_text(ROUND_FOR_BOOMS))
 
 
 KIT_BUILDING_VTAIL_STATION: float = 0.30  # the station the host V-tail balance settles at
@@ -357,7 +357,7 @@ def test_hand_launched_g1_closes(designs: dict, tmp_path: Path) -> None:
     assert packing.is_balanced and packing.interference_count == 0
     assert packing.gear.kind == "none" and GEAR_NAME not in {i.name for i in packing.mass_items}
     assert packing.clearance.ground_m is None and packing.clearance.belly_m is not None
-    assert packing.kit is None and packing.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BELLY)
+    assert packing.kit is None and packing.kit_warning == NO_KIT_PREFIX + without_lead(round_pod_text(ROUND_FOR_BELLY))
 
 
 # --------------------------------------- hand launch assumes 30 % laminar flow (phase 2, Task 9 fix round 2) ---

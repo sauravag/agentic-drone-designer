@@ -27,7 +27,7 @@ from src.tools.electrical import placement  # noqa: E402
 from src.tools.electrical.placement import SYSTEMS_ITEM  # noqa: E402
 from src.tools.electrical.servo_masses import SERVO_PREFIX  # noqa: E402
 from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
-from src.tools.fabrication.round_pod_kit import round_pod_text  # noqa: E402
+from src.tools.fabrication.round_pod_kit import round_pod_text, without_lead  # noqa: E402
 from src.tools.sizing.pod_pass import ROUND_FOR_BOOMS  # noqa: E402
 
 DEG: float = math.pi / 180.0
@@ -95,7 +95,7 @@ def test_kit_designs_pack_with_the_kit_and_a_positive_margin(case: str, kit_desi
 def test_group_3_falls_back_with_a_warning(packed) -> None:
     r = packed("g3")
     # Task 16: g3 (lift booms) keeps a round pod, so its refusal is the round pod's, before the Group 1-2 check
-    assert r.kit is None and r.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BOOMS)
+    assert r.kit is None and r.kit_warning == NO_KIT_PREFIX + without_lead(round_pod_text(ROUND_FOR_BOOMS))
     assert r.structure is not None and r.shell_areal_density_kg_m2 > 0
     names = {i.name for i in r.mass_items}
     assert "oml_shell" in names and GLUE_NAME not in names and GEAR_NAME not in names

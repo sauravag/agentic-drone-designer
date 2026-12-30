@@ -45,7 +45,7 @@ from src.tools.fabrication.tubes import (
 )
 from src.tools.sizing.aero_model import air_properties
 from src.tools.sizing.pod_pass import ROUND_FOR_BOOMS
-from src.tools.fabrication.round_pod_kit import round_pod_text
+from src.tools.fabrication.round_pod_kit import round_pod_text, without_lead
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
 from src.tools.fabrication.pin_holes import pin_boss_width_m
 from src.tools.fabrication.wing_parts import wing_ribs
@@ -513,7 +513,7 @@ def test_vtail_boom_check_includes_motor_mass():
 
 # Task 7: the packer's warning wraps the kit's own refusal. Task 16: g2 (lift booms) is on a round pod, which gets no
 # kit, before any wing bolt or pin is tried (was the WR-01 pin refusal)
-G2_PACK_REFUSAL = NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BOOMS)
+G2_PACK_REFUSAL = NO_KIT_PREFIX + without_lead(round_pod_text(ROUND_FOR_BOOMS))
 
 
 def test_g2_packs_no_kit_and_says_why(kit_designs, tmp_path):

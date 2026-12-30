@@ -32,7 +32,7 @@ from tests.reference_designs import CASES, saved_kit_design  # noqa: E402
 from tests.sizing_helpers import sizing_output_gear  # noqa: E402
 from tests.cad_helpers import _cases, _coeffs, _synthetic_analyser  # noqa: E402
 from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
-from src.tools.fabrication.round_pod_kit import round_pod_text  # noqa: E402
+from src.tools.fabrication.round_pod_kit import round_pod_text, without_lead  # noqa: E402
 from src.tools.sizing.pod_pass import ROUND_FOR_BOOMS  # noqa: E402
 
 DEG: float = math.pi / 180.0
@@ -269,7 +269,7 @@ def test_balancing_hits_static_margin_without_collisions(case: str, kit_designs:
     assert ("avionics_tray" in names) if bom.gps is None else (named <= names and "avionics_tray" not in names)
     assert (result.kit is not None) == (case == "g1"), result.kit_warning  # R23: no shell fallback
     if case == "g2":  # Task 16: g2 (lift booms) keeps a round pod, which gets no kit (was the WR-01 pin refusal, Task 7)
-        assert result.kit_warning == NO_KIT_PREFIX + round_pod_text(ROUND_FOR_BOOMS)
+        assert result.kit_warning == NO_KIT_PREFIX + without_lead(round_pod_text(ROUND_FOR_BOOMS))
     assert ("fuel_tank" in names) == (sizing.propulsion_type == "series_hybrid")
 
 

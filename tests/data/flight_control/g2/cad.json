@@ -14,7 +14,7 @@
   "kit_dir": null,
   "build_sheet_path": null,
   "kit_mass_kg": null,
-  "kit_warning": "No laser kit: No laser-cut kit is made for this aircraft: its pod is round, and kits are built on flat-sided pods only. The pod is round because it has lift booms, and the flat pod's kit was never built with any.",
+  "kit_warning": "No laser kit: its pod is round, and kits are built on flat-sided pods only. The pod is round because it has lift booms, and the flat pod's kit was never built with any.",
   "stations_without_oml": [],
   "oml_fused_booms": null,
   "pod_length_note": null,

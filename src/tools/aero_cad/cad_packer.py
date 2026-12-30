@@ -33,6 +33,7 @@ from src.schemas.components import SelectedBOM
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.schemas.requirements import EPP_WING
 from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, SizingOutput
+from src.tools.fabrication.round_pod_kit import without_lead
 from src.tools.aero_cad import components as parts
 from src.tools.tail_contact import tail_point_of
 from src.tools.aero_cad import mass_properties as mp
@@ -218,7 +219,7 @@ def _airframe(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShap
     try:
         return _kit_airframe(sizing, layout, airfoil, placed, settings, gear)
     except KitUnavailable as exc:
-        warning = f"{NO_KIT_PREFIX}{exc}"
+        warning = f"{NO_KIT_PREFIX}{without_lead(str(exc))}"
         expected: bool = not kit_eligible(sizing)
         logger.log(logging.INFO if expected else logging.WARNING, "%s - using the shell mass model", warning)
         exc.__traceback__, exc.__context__ = None, None  # kept with the design, without the frames it was raised in
@@ -351,7 +352,7 @@ def _screening_airframe(design: _Design, shape: tuple[bd.Shape, AirfoilShape, Ge
         return _kit_airframe(sizing, layout, airfoil, placed, settings, gear)
     except (KitUnavailable, layouts.PusherBoomClearanceError) as exc:
         logger.debug("payload stations screened without a kit (%s: %s)", type(exc).__name__, exc)
-        warning = f"{NO_KIT_PREFIX}{exc}"
+        warning = f"{NO_KIT_PREFIX}{without_lead(str(exc))}"
     except Exception as exc:  # noqa: BLE001 - geometry-kernel errors must not fail the run (`_airframe`)
         logger.exception("payload stations screened without a kit: unexpected error building the kit")
         warning = f"{NO_KIT_PREFIX}unexpected error building the kit ({type(exc).__name__}: {exc})"
