@@ -12,7 +12,8 @@ from src.api.errors import ApiError
 from src.api.run_service import RunRequest, build_spec
 from src.schemas.requirements import OperationalRequirements, broken_rules
 from src.tools.sizing.topology import launch_note, resolved_launch_method, select_airframe
-from src.ui.examples import EXAMPLE_MISSIONS, G1_ELECTRIC_FW
+from src.ui.examples import EXAMPLE_MISSIONS
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.field_help import FIELD_HELP
 from src.ui.presenters import form_defaults
 

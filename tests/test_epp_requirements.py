@@ -15,7 +15,7 @@ from src.schemas.state import SizingOutput
 from src.tools.sizing.mission_solver import SizingDivergenceError, size_aircraft
 from src.tools.sizing.topology import (HAND_LAUNCH_MAX_MTOW_KG, HAND_LAUNCH_SPEED_MS, HAND_LAUNCH_STALL_MARGIN,
                                        effective_max_stall_speed_ms, hand_launch_limits)
-from src.ui.examples import G1_HAND_LAUNCH, G1_ELECTRIC_FW
+from tests.reference_designs import G1_HAND_LAUNCH, G1_ELECTRIC_FW
 
 LEGACY_DIR = Path(__file__).parent / "data" / "flight_control" / "legacy_g1"
 VTAIL = "single_boom_vtail_pusher"

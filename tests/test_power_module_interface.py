@@ -17,7 +17,7 @@ from src.tools.electrical import run_set
 from src.tools.electrical.avionics_set import PowerModuleError, choose_power_module, select_avionics
 from src.tools.flight_control import avionics_params as ap
 from src.tools.sizing.mission_solver import size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from tests.reference_designs import CASES
 from tests.test_flight_control import KNOWN_PARAMS
 

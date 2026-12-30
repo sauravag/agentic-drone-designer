@@ -7,7 +7,7 @@ from typing import Final
 import pytest
 
 from src.tools.sizing.mission_solver import size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL
+from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL
 
 BASELINE_PATH: Final[Path] = Path(__file__).parent / "data" / "avionics_baseline.json"
 BASELINE_FIELDS: Final[tuple[str, ...]] = (
@@ -36,7 +36,7 @@ from pydantic import ValidationError  # noqa: E402
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions  # noqa: E402
 from src.schemas.changes import AssumptionChanges, ChangeSet, KnobChanges, RequirementChanges, apply_changes  # noqa: E402
 from src.schemas.requirements import OperationalRequirements  # noqa: E402
-from src.ui.examples import G1_ELECTRIC_FW  # noqa: E402
+from tests.reference_designs import G1_ELECTRIC_FW  # noqa: E402
 
 LEGACY_REQUIREMENTS: Final[Path] = Path(__file__).parent / "data" / "flight_control" / "g1" / "requirements.json"
 MTOW_KG: Final[float] = 10.0

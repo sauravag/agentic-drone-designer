@@ -22,7 +22,7 @@ from src.schemas.requirements import ARK_JETSON_PAB, HAND_LAUNCH_MTOW_CEILING_KG
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT, UNKNOWN_DEPTH_CAPTION
 from src.ui.edit_change import LOCKED_FIELDS, LOCKED_REASON
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.kit_form import kit_form
 from src.ui.presenters import HAND_LIMIT_FORM_TOLERANCE
 from src.ui.run_folder import load_run_view
@@ -364,7 +364,8 @@ def test_a_locked_field_gets_only_the_locked_message(rerun_client, value):
 def test_a_fixed_size_class_cannot_go_back_to_auto(rerun_client, value):
     client, run_id = rerun_client
     path = _folder(client, run_id) / "requirements.json"
-    path.write_text(json.dumps({**json.loads(path.read_text()), "group_constraint": 1}))
+    # Group 2: the run is the wheeled g1 on a runway, which a stated Group 1 may not take (Task 18)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "group_constraint": 2}))
     _refused(_review(client, run_id, requirements={"group_constraint": value}),
              "Size class (US DoD group): Can be changed only in a new design.")
 

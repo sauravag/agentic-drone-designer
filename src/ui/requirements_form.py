@@ -2,17 +2,17 @@
 configuration selects. Session state is the store: one key per `presenters.FIELD_LABELS` field, which main() hands to
 `presenters.parse_form` when Design aircraft is clicked.
 """
-from typing import Final
+from typing import Any, Final, Mapping, Optional
 
 import streamlit as st
 
 from src.schemas.payload_catalog import payload_choices, payload_label, payload_spec
 from src.schemas.requirements import (
     ARK_JETSON_PAB, BUILT_UP_WING, CUSTOM_PAYLOAD, EPP_LAYOUTS, LAYOUT_LABELS, VTAIL_PUSHER_LAYOUT,
-    WING_MATERIAL_LABELS, takes_off_from_a_runway)
+    WING_MATERIAL_LABELS, group1_takes_off_from_a_runway, takes_off_from_a_runway)
 from src.ui import form_sync, payload_form, presenters
 from src.tools.sizing.topology import VTAIL_AUTO_HAND_NOTE, throws_a_vtail_pusher
-from src.ui.field_help import FIELD_HELP, VTAIL_RUNWAY_CAPTION
+from src.ui.field_help import FIELD_HELP, GROUP1_RUNWAY_CAPTION, VTAIL_RUNWAY_CAPTION
 from src.ui.form_choices import (AIRFRAMES, BATTERY_CHEMISTRIES, GROUPS, LAUNCHES, LAYOUTS,  # noqa: F401
                                  PROPULSION, SENSOR_TYPES)  # (re-exported)
 from src.ui.review_widgets import choice_label
@@ -67,21 +67,23 @@ def _configuration_inputs() -> None:
     g.selectbox(presenters.FIELD_LABELS["group_constraint"], GROUPS, key="group_constraint",
                 format_func=lambda v: choice_label("group_constraint", v), help=FIELD_HELP["group_constraint"])
     r.checkbox(presenters.FIELD_LABELS["runway_available"], key="runway_available")
-    _vtail_launch_caption()
+    if (caption := launch_caption(st.session_state)) is not None:
+        st.caption(caption)
     _hand_launch_inputs()
 
 
-def _vtail_launch_caption() -> None:
-    """A V-tail pusher's launch in words: refused off a runway, thrown on `auto` (as sizing resolves it)."""
-    if st.session_state["airframe_layout"] != VTAIL_PUSHER_LAYOUT:
-        return
-    if takes_off_from_a_runway(st.session_state):
-        st.caption(VTAIL_RUNWAY_CAPTION)
-        return
-    is_fixed_wing = (st.session_state["airframe_topology"] == "fixed_wing"
-                     or (st.session_state["airframe_topology"] == "auto" and st.session_state["runway_available"]))
-    if st.session_state["launch_method"] == "auto" and is_fixed_wing:
-        st.caption(VTAIL_AUTO_HAND_NOTE)
+def launch_caption(state: Mapping[str, Any]) -> Optional[str]:
+    """The launch in words under the configuration selects: a stated Group 1 refused off a runway; a V-tail pusher
+    refused off a runway, or thrown on `auto` (as sizing resolves it); None when it needs no word."""
+    if group1_takes_off_from_a_runway(state):
+        return GROUP1_RUNWAY_CAPTION
+    if state["airframe_layout"] != VTAIL_PUSHER_LAYOUT:
+        return None
+    if takes_off_from_a_runway(state):
+        return VTAIL_RUNWAY_CAPTION
+    is_fixed_wing = (state["airframe_topology"] == "fixed_wing"
+                     or (state["airframe_topology"] == "auto" and state["runway_available"]))
+    return VTAIL_AUTO_HAND_NOTE if state["launch_method"] == "auto" and is_fixed_wing else None
 
 
 def _hand_launch_inputs() -> None:

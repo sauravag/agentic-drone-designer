@@ -13,7 +13,7 @@ from src.tools.fabrication.tubes import (
     lightest_buildable, lightest_first, pick_socket, smallest_passing,
 )
 from src.tools.structures.gust_basis import default_service_ceiling_m
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.tools.structures.spar_tube import (
     TailPanelInputs, epp_tail_spar, spar_station_thickness_ratio, tail_flutter_panel, tail_spar_mass_kg,
 )

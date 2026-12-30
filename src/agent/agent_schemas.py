@@ -112,7 +112,9 @@ class RequirementsDraft(BaseModel):
         default=None, description="Only if the user names a battery type: li_ion (Li-ion cells, 18650/21700), lipo, "
                                   "lipo_hv (high-voltage LiPo, 4.35 V cells), semi_solid (semi-solid-state); otherwise "
                                   "null (the app chooses Li-ion or LiPo)")
-    dod_group: Optional[Literal[1, 2, 3]] = Field(default=None, description="Only if the user named a DoD UAS group")
+    dod_group: Optional[Literal[1, 2, 3]] = Field(
+        default=None, description="Only if the user named a DoD UAS group. Group 1 is hand-launched and lands on its "
+                                  "belly (no landing gear), never from a runway")
     ambiguities: list[str] = Field(default_factory=list, description="Anything unclear or contradictory")
 
     @model_validator(mode="before")

@@ -169,7 +169,7 @@ def test_a_vtail_pusher_set_to_take_off_from_a_runway_is_told_it_never_does(tmp_
 
     from src.tools.sizing.topology import VTAIL_AUTO_HAND_NOTE
 
-    at = _app(tmp_path, monkeypatch)  # the first example is a runway fixed-wing on auto
+    at = _on_a_runway(_app(tmp_path, monkeypatch))  # a fixed-wing on auto beside a runway
     said = lambda: {c.value for c in at.caption} & {VTAIL_RUNWAY_CAPTION, VTAIL_AUTO_HAND_NOTE}  # noqa: E731
     assert said() == set()
     _set(at, "airframe_layout", VTAIL)
@@ -178,6 +178,15 @@ def test_a_vtail_pusher_set_to_take_off_from_a_runway_is_told_it_never_does(tmp_
     assert said() == {VTAIL_RUNWAY_CAPTION}
     _set(at, "launch_method", "hand")
     assert said() == set()
+
+
+def _on_a_runway(at: Any) -> Any:
+    """The form set to a runway fixed-wing on auto: no example is one since Task 18 (Group 1 has no wheels; the first
+    example is the hand-launched G1)."""
+    at.checkbox(key="runway_available").set_value(True)
+    at.run()
+    _set(at, "launch_method", "auto")
+    return at
 
 
 def _set(at: Any, key: str, value: Any) -> None:
@@ -189,13 +198,11 @@ def _set(at: Any, key: str, value: Any) -> None:
 
 def test_wing_material_select_disabled_unless_hand_and_built_layout(tmp_path: Path,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
-    at = _app(tmp_path, monkeypatch)
-    assert at.selectbox(key="wing_material").disabled  # the first example is a runway fixed-wing
+    at = _on_a_runway(_app(tmp_path, monkeypatch))
+    assert at.selectbox(key="wing_material").disabled  # a runway fixed-wing
     assert all(box.disabled for box in (at.number_input(key="hand_launch_max_mtow_kg"),
                                         at.number_input(key="hand_launch_max_stall_speed_ms")))
-    at.selectbox(key="preset").set_value("G1 hand-launched fixed-wing (reference)")
-    at.run()
-    assert not at.exception
+    _set(at, "launch_method", "hand")  # as the G1 hand-launched reference (the selected preset) states it
     assert not at.selectbox(key="wing_material").disabled
     assert not at.number_input(key="hand_launch_max_mtow_kg").disabled
     _set(at, "wing_material", "epp")
@@ -208,7 +215,7 @@ def test_a_vtail_pusher_thrown_on_auto_gets_the_hand_launch_limits_but_no_foam_w
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Task 13g fix round 2: on auto a fixed-wing V-tail pusher is thrown (`topology.resolved_launch_method`), so its
     hand-launch limits are live; an EPP wing still needs the launch stated as hand (the schema's rule)."""
-    at = _app(tmp_path, monkeypatch)  # the first example: a runway fixed-wing on auto
+    at = _on_a_runway(_app(tmp_path, monkeypatch))  # a runway fixed-wing on auto
     boxes = ("hand_launch_max_mtow_kg", "hand_launch_max_stall_speed_ms")
     assert all(at.number_input(key=key).disabled for key in boxes)
     _set(at, "airframe_layout", VTAIL)

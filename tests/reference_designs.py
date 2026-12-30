@@ -9,8 +9,17 @@ from src.schemas.fpv_catalog.references import OSCAR_LIANG_MOTORS_URL
 from src.schemas.fpv_requirements import FpvRequirements
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
-from src.ui.examples import (FPV7_SCOUT, G1_ELECTRIC_FW, G1_EPP_HAND, G1_HAND_LAUNCH, G2_ELECTRIC_VTOL,
-                             G2_VTAIL_PUSHER_VTOL, G3_HYBRID_VTOL)
+from src.ui.examples import (FPV7_SCOUT, G1_EPP_HAND, G1_HAND_LAUNCH, G2_ELECTRIC_VTOL, G2_VTAIL_PUSHER_VTOL,
+                             G3_HYBRID_VTOL)
+
+# The wheeled G1 (the flat-pod kit on a nose wheel): an internal test kit only, never offered to users (user decision
+# 2026-12-30, Task 18: "Keep as an internal test kit"; Group 1 is hand-launched, requirements.GROUP1_NO_RUNWAY). It
+# states no size class (group_constraint None: Group 1 only after sizing), which the Group 1 rule does not read, so it
+# still builds; the hand-launched kit replaces it later. The G1 hand-launch reference taken back to its runway: the
+# same fields, so it sizes as before. Tests import it from here, the one place.
+G1_ELECTRIC_FW: OperationalRequirements = OperationalRequirements.model_validate(
+    {**G1_HAND_LAUNCH.model_dump(), "mission_name": "G1 electric fixed-wing", "runway_available": True,
+     "launch_method": "auto"})
 
 # Electric quadplane VTOL that fails to close at defaults (copy of the failing g1 run's requirements). A test fixture,
 # not a reference mission: the ceiling was raised from 500 m to 550 m (ruling T3-6), the smallest round ceiling whose

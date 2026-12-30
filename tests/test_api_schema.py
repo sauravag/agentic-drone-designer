@@ -63,13 +63,13 @@ def test_schema_describes_the_kit_form(client):
     assert form["defaults"]["values"]["bed_width_m"] == 600.0 and form["defaults"]["rods"] == "3, 4, 5, 6, 8"
 
 
-def test_references_are_the_six_examples(client):
-    """Six since Task 13g retired the wheeled g1_vtail."""
+def test_references_are_the_five_examples(client):
+    """Five since Task 18 retired the wheeled G1 (Task 13g had retired the wheeled g1_vtail)."""
     refs = client.get("/api/references").json()
     assert [r["name"] for r in refs] == list(EXAMPLE_MISSIONS)
-    assert refs[0]["id"] == "g1-electric-fixed-wing-reference"
-    assert refs[0]["image_url"] == "/api/references/g1-electric-fixed-wing-reference/image"
-    assert all(r["image_url"] is not None for r in refs) and len(refs) == 6
+    assert refs[0]["id"] == "g1-hand-launched-fixed-wing-reference"
+    assert refs[0]["image_url"] == "/api/references/g1-hand-launched-fixed-wing-reference/image"
+    assert all(r["image_url"] is not None for r in refs) and len(refs) == 5
 
 
 def test_every_reference_image_is_served_as_png(client):

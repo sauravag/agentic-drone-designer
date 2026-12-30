@@ -17,11 +17,10 @@ PARSE_MAX_CHARS: Final[int] = 2000
 IMAGES_DIR: Final[Path] = Path(__file__).resolve().parents[2] / "docs" / "images" / "references"
 # Example name -> white-background render in IMAGES_DIR (served by id, never by a name from the URL).
 REFERENCE_IMAGES: Final[dict[str, str]] = {
-    "G1 electric fixed-wing (reference)": "g1_tractor.png",
+    "G1 hand-launched fixed-wing (reference)": "g1_hand.png",
     "G2 electric quadplane (reference)": "g2_quad.png",
     "G3 hybrid quadplane (reference, experimental)": "g3_hybrid.png",
     "G2 V-tail pusher quadplane (reference)": "g2_vtail_quad.png",
-    "G1 hand-launched fixed-wing (reference)": "g1_hand.png",
     "G1 hand-launched EPP fixed-wing (reference)": "g1_epp.png",
 }
 FALLBACK_SECTION: Final[str] = "More"
