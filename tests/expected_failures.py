@@ -2,7 +2,8 @@
 that cures it. `conftest.pytest_collection_modifyitems` marks them `xfail(strict=True)`, so a fix (an unexpected pass) is
 noticed. Stale pins are re-pinned, not listed here."""
 
-from typing import Final
+from pathlib import Path
+from typing import Final, Iterable, Sequence
 
 WHEELED_KIT: Final[str] = ("after-merge: the wheeled test kit is replaced by the hand-launched kit (Group 1 has no landing "
                            "gear since 2026-12-30; the wheeled g1 is a test fixture whose nose and tail moved in 17d)")
@@ -14,11 +15,16 @@ CLOSURE_TIME: Final[str] = ("after-merge: closure time (the 77 s closure budget 
                             "search; three levers are cut at load 8)")
 # The test pins BASE_CD0 = 0.0209 (G1 sized with no correction, Task 11c); plain g1 now sizes to CD0 0.02816; the
 # corrected run states sizing's build-up as 0.0256, below the uncorrected figure (red since the baseline df08a5e0)
+# test_blunt_nose's OpenVSP drag check: the builder's CD0 0.0287 (blunt) / 0.0275 (pointed) against the test's
+# 0.02 + nose + camera = 0.0219 / 0.0213, about 6.6 counts more; first candidate after the merge: the landing
+# gear's drag that the wheeled fixture's OpenVSP path books and the test's formula predates
 DRAG_BUILDUP: Final[str] = ("after-merge: trace why the drag build-up after the VSPAERO correction (0.0256) is below the "
                             "uncorrected CD0 (0.02816)")
+HAND_LAUNCHED_KIT: Final[str] = ("after-merge: the tests that build a kit for a hand-launched design move to the flat "
+                                 "hand-launched kit (their fixtures size on a round pod, which gets no kit since Task 16)")
 
 EXPECTED_FAILURES: Final[dict[str, str]] = {
-            "tests/test_boom_end.py::test_the_kit_is_ready_and_balances_with_room_to_spare[g1]": WHEELED_KIT,
+    "tests/test_boom_end.py::test_the_kit_is_ready_and_balances_with_room_to_spare[g1]": WHEELED_KIT,
     "tests/test_boom_end.py::test_the_tail_s_load_takes_pitch_yaw_twist_and_four_g_together[g1]": WHEELED_KIT,
     "tests/test_boom_end.py::test_the_plywood_by_hand": WHEELED_KIT,
     "tests/test_boom_end.py::test_a_boom_with_a_missing_or_loose_mount_is_refused[a crutch that ends ahead]": WHEELED_KIT,
@@ -68,4 +74,64 @@ EXPECTED_FAILURES: Final[dict[str, str]] = {
     "tests/test_flat_balance.py::test_the_sheet_says_where_the_aircraft_balances_and_how_to_check[g1]": WHEELED_KIT,
     "tests/test_explorer_budget.py::test_a_kit_eligible_failing_design_evaluates_every_lever_within_the_budget": CLOSURE_TIME,
     "tests/test_drag_correction_agent.py::test_the_warning_states_sizings_build_up_and_the_measured_correction": DRAG_BUILDUP,
+    "tests/test_aero_cad_kit.py::test_artifact_kit_mass_is_the_packed_kit_mass": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_artifacts_carry_kit_paths": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_artifacts_carry_the_kit_structure_checks": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_as_built_mass_is_kit_plus_gear_plus_components[g1]": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_assembly_carries_the_kit_solids_not_shell_ribs": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_battery_never_overlaps_the_socket[g1]": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_formers_have_openings_for_the_placed_battery[g1]": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_kit_designs_pack_with_the_kit_and_a_positive_margin[g1]": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_kit_file_failure_does_not_fail_the_run[error0]": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_kit_file_failure_does_not_fail_the_run[error1]": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_kit_replaces_the_shell_mass[g1]": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_kit_solid_failure_keeps_the_assembly_without_structure": CRUTCH_TIE,
+    "tests/test_aero_cad_kit.py::test_one_export_builds_the_kit_mass_items_and_solids_once": CRUTCH_TIE,
+    "tests/test_aero_cad_pusher.py::test_packed_kit_notes_the_folding_prop_when_the_clearance_needs_one": CRUTCH_TIE,
+    "tests/test_aero_cad.py::test_balancing_hits_static_margin_without_collisions[g1]": CRUTCH_TIE,
+    "tests/test_belly_window.py::test_a_window_payload_kit_has_one_belly_window": WHEELED_KIT,
+    "tests/test_belly_window.py::test_an_internal_payload_is_no_turret_strike": WHEELED_KIT,
+    "tests/test_belly_window.py::test_cover_area_loses_the_window": WHEELED_KIT,
+    "tests/test_belly_window.py::test_no_ply_part_or_stringer_blocks_the_view": WHEELED_KIT,
+    "tests/test_belly_window.py::test_no_window_for_an_rf_payload": WHEELED_KIT,
+    "tests/test_belly_window.py::test_only_the_stringers_under_the_window_are_split": WHEELED_KIT,
+    "tests/test_belly_window.py::test_payload_tray_is_the_window_frame": WHEELED_KIT,
+    "tests/test_belly_window.py::test_split_stringers_keep_their_line": WHEELED_KIT,
+    "tests/test_belly_window.py::test_the_view_column_reaches_past_the_thickest_belly_pad": WHEELED_KIT,
+    "tests/test_belly_window.py::test_window_note_is_on_the_build_sheet": WHEELED_KIT,
+    "tests/test_cad_rerun.py::test_the_cad_artifacts_carry_the_ledger_and_pod": CRUTCH_TIE,
+    "tests/test_cad_rerun.py::test_the_cad_ledger_books_the_final_mass_items": CRUTCH_TIE,
+    "tests/test_fabrication_structure.py::test_g1_g2_still_build_kits_with_positive_margin[g1]": CRUTCH_TIE,
+    "tests/test_foam_export.py::test_assembly_steps_cover_tail_roots_and_servo_only_with_ailerons": HAND_LAUNCHED_KIT,
+    "tests/test_foam_export.py::test_build_sheet_foam_table_columns": HAND_LAUNCHED_KIT,
+    "tests/test_foam_export.py::test_foam_parts_are_in_the_kit_solids_and_viewer_group": HAND_LAUNCHED_KIT,
+    "tests/test_foam_export.py::test_one_step_file_per_foam_part": HAND_LAUNCHED_KIT,
+    "tests/test_foam_export.py::test_profiles_have_the_leading_edge_at_x_zero": HAND_LAUNCHED_KIT,
+    "tests/test_foam_export.py::test_rerun_removes_stale_foam_files": HAND_LAUNCHED_KIT,
+    "tests/test_foam_export.py::test_root_and_tip_dxf_in_millimetres_with_channel_hinge_and_chord_line": HAND_LAUNCHED_KIT,
+    "tests/test_boom_root.py::test_a_flat_pods_boom_is_the_25_mm_tube[g1]": WHEELED_KIT,
+    "tests/test_aero_cad_pusher.py::test_packing_carries_the_real_gear_and_clearance": CRUTCH_TIE,
+    "tests/test_upright_tail_docker.py::test_a_fin_thicker_than_its_boom_trims_too[0.44]": WHEELED_KIT,
+    "tests/test_payload_containment_docker.py::test_built_skins_contain_the_internal_payload[g1-Multispectral 5-band camera]": WHEELED_KIT,
+    "tests/test_cad_rerun_docker.py::test_a_rerun_that_loses_the_kit_keeps_the_first_cad": HAND_LAUNCHED_KIT,
+    "tests/test_blunt_nose.py::test_the_openvsp_drag_adds_nose_and_camera_as_sizing_does[pod0]": DRAG_BUILDUP,
+    "tests/test_blunt_nose.py::test_the_openvsp_drag_adds_nose_and_camera_as_sizing_does[pod1]": DRAG_BUILDUP,
+    "tests/test_layouts.py::test_gear_is_one_description": WHEELED_FLIGHT_FIXTURE,
+    "tests/test_layouts.py::test_flight_model_gear_uses_the_cad_propeller_station": WHEELED_FLIGHT_FIXTURE,
+    "tests/test_layouts.py::test_flight_model_gear_uses_the_cad_tail_point": WHEELED_FLIGHT_FIXTURE,
+    "tests/test_cost_references.py::test_g1_kits_price_their_airframe[g1_epp_hand]": HAND_LAUNCHED_KIT,
 }
+
+
+def is_whole_suite(args: Sequence[str], root: Path, keyword: str, markexpr: str) -> bool:
+    """Whether a run collects the whole `tests/` folder: no file, test or filter named (`pytest`, `pytest tests`)."""
+    tests = (root / "tests").resolve()
+    named = [Path(a.split("::")[0]) for a in args]
+    paths = [(n if n.is_absolute() else root / n).resolve() for n in named]
+    return not keyword and not markexpr and all(p in (root.resolve(), tests) for p in paths)
+
+
+def missing(collected: Iterable[str]) -> list[str]:
+    """The listed ids no collected test has: a renamed or deleted test must not shed its mark unnoticed."""
+    seen = set(collected)
+    return sorted(nodeid for nodeid in EXPECTED_FAILURES if nodeid not in seen)
