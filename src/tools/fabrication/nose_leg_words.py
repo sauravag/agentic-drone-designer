@@ -85,7 +85,9 @@ def _spring(leg: NoseLeg, spring: LegSpring, wire_m: float) -> str:
 def _steering() -> str:
     return ("(5) Look at the collar's solder and at the two centring rings before each flight. "
             "The steering servo hangs under NV-1 beside the leg, its output down, its shaft level with the wire: its "
-            "ears are screwed up into NV-1 from below. Fit its arm pointing forward like the leg's, the rod's hole "
+            "ears are screwed up into NV-1 from below, through the hatch in the belly under it, which the servo goes "
+            "in and comes out by (the connection table says whether its own lead reaches the flight controller). Fit "
+            "its arm pointing forward like the leg's, the rod's hole "
             f"{_mm(parts.ROD_AT_M)} mm from the middle of its shaft, and join the two holes with a 1.5 mm rod, a "
             f"clevis at each end, {_mm(ROD_LONG_M)} mm between their pins, straight across the pod: the leg then "
             f"turns as the servo does. Set the servo to {parts.STEER_DEG:.0f} degrees each way. How the spring is "

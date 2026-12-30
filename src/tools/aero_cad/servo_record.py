@@ -34,6 +34,7 @@ class ServoRecord:
     torque_nm: float
     mass_kg: float
     basis: str
+    lead_m: float  # its own lead, from the servo to its plug
 
     @property
     def ear_m(self) -> float:
@@ -49,6 +50,7 @@ STAND_INS: Final[str] = (
 SG92R: Final[ServoRecord] = ServoRecord(
     name="Tower Pro SG92R", long_m=0.0228, thick_m=0.0122, high_m=0.0267, over_ears_m=0.0325, ears_up_m=0.016,
     ear_thick_m=0.0025, ear_width_m=0.0126, shaft_top_m=0.0345, shaft_from_end_m=0.0059, holes_apart_m=0.0286,
-    screw_m=0.002, torque_nm=0.157, mass_kg=0.009,
-    basis=("Tower Pro SG92R: its maker's table (module docstring), 9 g. Dealers give 2.5 kg cm at 4.8 V, one article "
-           "1.6: the lower one counts. " + STAND_INS))
+    screw_m=0.002, torque_nm=0.157, mass_kg=0.009, lead_m=0.25,
+    basis=("Tower Pro SG92R: its maker's table (module docstring), 9 g, its lead 25 cm (\"servo wire length: 25 cm\" "
+           "on the maker's page as a dealer copies it, \"25cm wire\" in Adafruit's data sheet, both read 2026-12-30). "
+           "Dealers give 2.5 kg cm at 4.8 V, one article 1.6: the lower one counts. " + STAND_INS))

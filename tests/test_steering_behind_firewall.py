@@ -96,3 +96,13 @@ def test_the_motor_keeps_its_place_now_the_box_sets_it(g1_nose):
 
 def test_g1_is_ready_with_the_firewalls_webs_kept(g1_kit):
     assert g1_kit.side_plates is not None and g1_kit.side_plates.is_ready
+
+
+def test_the_sheet_says_how_the_servo_goes_in_and_what_of_it_is_not_checked(g1_kit):
+    """Task 17d step 6: fitted (and changed) through the belly's hatch; not checked: the servo's own arm and gears and
+    the clevises, bought parts, and the rod in compression."""
+    note = next(n for n in g1_kit.notes if n.startswith("The nose:"))
+    assert "through the hatch in the belly under it" in note
+    unchecked = note.split("Not checked:")[1]
+    assert "the steering servo's own arm and gears and the rod's clevises, which are bought" in unchecked
+    assert "the steering rod in compression" in unchecked

@@ -43,3 +43,30 @@ def test_the_servo_with_its_ears_is_checked_against_the_parts_round_it():
         bd.Location((0.0426, 0.019, 0.0)))  # MB-Rb: y 19 to 22 mm
     said = faults(servo_solids(servo, SG92R, hanging=False), [("MB-Rb", block)])
     assert said == ["the steering servo's ears run 0.55 mm into MB-Rb"]
+
+
+def test_a_servo_run_longer_than_its_own_lead_is_told_its_extension():
+    """Task 17d step 6: the record's lead, 25 cm by its maker; a run to a servo longer than that gets an extension line
+    in its note, one as long as it falls short; a run within it gets none."""
+    import dataclasses  # noqa: PLC0415
+
+    from src.tools.electrical.run_set import WireRun  # noqa: PLC0415
+    from src.tools.electrical.wiring import with_lead_notes  # noqa: PLC0415
+
+    assert SG92R.lead_m == 0.25 and "25 cm" in SG92R.basis
+    run = WireRun("flight_controller", "nose_servo", 5.0, None, None, 26, 0.209, "servo plug", 0.004, 3, "signal",
+                  None, "output 9", ())
+    long = dataclasses.replace(run, to_part="htail_servo_right", length_m=0.612)
+    near, far = with_lead_notes((run, long), ("nose_servo", "htail_servo_right"))
+    assert near.note == "output 9"
+    assert far.note == "output 9; the kit's servo (Tower Pro SG92R) has a 250 mm lead: an extension of 362 mm"
+
+
+def test_g1s_steering_servo_reaches_the_controller_on_its_own_lead():
+    """Behind the firewall the run is 209 mm (it was 264, past the lead, and nothing said so)."""
+    from src.tools.electrical.wiring import routed_wiring  # noqa: PLC0415
+    from tests.test_nose_mount import packed  # noqa: PLC0415
+
+    p = packed("g1")
+    run = next(r for r in routed_wiring(p.sizing, p.bom, p.layout, p.result.components) if r.to_part == "nose_servo")
+    assert run.length_m <= SG92R.lead_m and "extension" not in run.note
