@@ -660,12 +660,20 @@ def _steering_faults(kit: Kit, layout: AircraftLayout, loads: NoseLoads,
     return steering_faults(kit, layout, loads.leg, loads.spring, loads.wire.wire_m, settings)
 
 
-def _steering_mount(loads: NoseLoads, settings: FabricationSettings) -> list[TabCheck]:
+def _steering_mount(loads: NoseLoads, settings: FabricationSettings, packing_m: float = 0.0) -> list[TabCheck]:
     """The steering servo's tray, stop and ears' screws, and the leg's block beside the rod's slot (`steering_rows`)."""
     if loads.leg is None or loads.spring is None or loads.wire is None or not loads.wheel:
         return []
     push, worst = max((_bearing_n(loads, w), w.case) for w in loads.wheel)
-    return steering_rows(loads.leg, loads.spring, loads.wire.wire_m, push, worst, settings)
+    return steering_rows(loads.leg, loads.spring, loads.wire.wire_m, push, worst, settings, packing_m)
+
+
+def _packing_words(packing_m: float) -> str:
+    """The stop's packing to the steering servo's body, where the pod is wider than the stop (review-17d I3)."""
+    if packing_m <= nose.TRAY_SPARE_M:
+        return ""
+    return (f" The steering servo's stop: glue a packing strip {packing_m * 1e3:.1f} mm thick (veneer or card) on "
+            f"{nose.STOP_LABELS[-1]}'s inner face, so that the servo's body bears on the stop.")
 
 
 def _not_checked(loads: NoseLoads, unchecked: Sequence[str] = ()) -> tuple[str, ...]:
@@ -790,7 +798,9 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     unknown = () if loads.motor is None or loads.motor.has_torque else moment_rows(
         at, loads, camera, _plate_width_m(kit), settings)
     found = tuple(c for c in found if c.name not in unknown)  # not checked: never passed at no moment (review T5)
-    found = (*found, *_steering_mount(loads, settings))
+    packing = (nose.stop_packing_m(layout.pod, 0.5 * (at.apart_m - at.cheek_m), at.sheet_m)
+               if loads.leg is not None else 0.0)
+    found = (*found, *_steering_mount(loads, settings, packing))
     faults = _fault([c for c in found if not tabs.passes((c,))])
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
     clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))
@@ -803,7 +813,7 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
     said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m, unknown,
-                steering_clear=loads.leg is not None and not steer)
+                steering_clear=loads.leg is not None and not steer) + _packing_words(packing)
     rings = () if loads.leg is None or loads.spring is None else ring_parts(loads.leg, loads.spring)
     return dataclasses.replace(kit, parts=(*kit.parts, *rings), nose=MountReport(found, tuple(faults)), extras=bought,
                                notes=(said, *(n for n in (cowl.note, access.note) if n), *kit.notes))

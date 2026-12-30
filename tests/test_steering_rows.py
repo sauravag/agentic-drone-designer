@@ -157,3 +157,24 @@ def test_the_tray_is_held_between_the_stop_and_a_cap_so_its_couple_bears_and_she
     assert not any("glue of NV-1 and NV-2 to the cheek" in n for n in names)
     sheet = next(n for n in g1_kit.notes if n.startswith("The nose:"))
     assert "the glue of NV-1 on the stop NV-2 across its face (in peel)" in sheet
+
+
+def test_the_stop_reaches_the_servos_body_packed_where_the_pod_is_wider(g1_kit):
+    """review-17d I3: the stop is placed from the cheek inward and the servo from the leg, so a gap opens between them
+    as the pod widens (0.3 mm on one kit, 1.4 mm on the packed g1); the outward rows assume the body bears on the
+    stop. The gap is packed, told to the builder, and the rows say it."""
+    from src.schemas.fabrication import DEFAULT_FABRICATION as S  # noqa: PLC0415
+    from src.tools.fabrication.kit import part_solid  # noqa: PLC0415
+
+    inner = part_solid(next(p for p in g1_kit.parts if p.label == "NV-2c"), S).bounding_box().min.Y
+    servo = next(b for b in g1_kit.extras if b.label == "nose servo")
+    body = servo.center_m[1] + 0.5 * 0.0122
+    packing = inner - body
+    out = _row(g1_kit, "the stop NV-2 crushed by the servo's body", "outward")
+    sheet = next(n for n in g1_kit.notes if n.startswith("The nose:"))
+    if packing > 0.0002:
+        assert f"(the body on the stop, packed {packing * 1e3:.1f} mm)" in out.case
+        assert (f"glue a packing strip {packing * 1e3:.1f} mm thick (veneer or card) on NV-2c's inner face, so that "
+                "the servo's body bears on the stop") in sheet
+    else:
+        assert out.case.endswith("(the body on the stop)") and "packing strip" not in sheet

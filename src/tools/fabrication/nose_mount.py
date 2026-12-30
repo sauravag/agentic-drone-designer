@@ -38,6 +38,8 @@ from src.tools.fabrication.rib_outline import Hole, drill, rect_face, single_fac
 from src.tools.fabrication.skin import section_face
 from src.tools.fabrication.tubes import FIT_EPS_M, StationRefusal
 from src.units import MM_PER_M
+from src.tools.fabrication.tubes import KitUnavailable
+from src.tools.sizing.pod_shape import PodShape
 
 SIDES: Final[dict[int, str]] = {1: "R", -1: "L"}
 CHEEK_PREFIX: Final[str] = "NC-"
@@ -196,6 +198,13 @@ def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
               for s, name in SIDES.items() for k in range(BOX_SIDE_SHEETS))]
 
 
+def stop_packing_m(pod: PodShape, cheek_inner_m: float, sheet_m: float) -> float:
+    """What is left between the stop (STOP_LABELS on edge from the cheek's inner face `cheek_inner_m` inward) and the
+    steering servo's body, placed from the leg: packed by the builder (review-17d I3)."""
+    servo = steering_servo(pod)
+    return cheek_inner_m - len(STOP_LABELS) * sheet_m - (servo.center_m[1] + 0.5 * SG92R.thick_m)
+
+
 def _steering_tray(frame: Frame, at: NosePlaces) -> list[KitPart]:
     """NV-1 over the steering servo's ears and the stop beside its body (TRAY_BASIS), on the right."""
     steer, servo = steering(frame.layout.pod), steering_servo(frame.layout.pod)
@@ -213,6 +222,10 @@ def _steering_tray(frame: Frame, at: NosePlaces) -> list[KitPart]:
     main = rect_face(x0, inner, x1, at.y_m[0]).cut(notch)  # the doubler: the tray's body, not its arm forward
     doubler = _flat(single_face(main, DOUBLER), DOUBLER, ears_top + sheet)
     low = top - SG92R.high_m
+    packing = stop_packing_m(frame.layout.pod, at.y_m[0], sheet)
+    if packing >= sheet:
+        raise KitUnavailable(f"the stop NV-2 stands {packing * 1e3:.1f} mm off the steering servo's body: a pod this "
+                             "wide needs a fourth sheet in it, which the kit does not cut")
     stop = rect_face(body_x[0], low, body_x[1], ears_top)
     over = ears_top + TRAY_SHEETS * sheet  # review-17d I4: the tray held between the stop and the cap, in bearing
     cap = rect_face(body_x[0], over, body_x[1], over + CAP_HIGH_M)

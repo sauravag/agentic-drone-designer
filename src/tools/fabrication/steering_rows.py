@@ -68,7 +68,7 @@ def _stop_high_m() -> float:
     return SG92R.high_m - SG92R.ears_up_m
 
 
-def _mount_rows(settings: FabricationSettings) -> list[TabCheck]:
+def _mount_rows(settings: FabricationSettings, packing_m: float = 0.0) -> list[TabCheck]:
     sf, sheet = settings.safety_factor, settings.sheet_for(FAMILY).thickness_m
     tray = TRAY_SHEETS * sheet  # NV-1 and NV-1b
     force, couple_nm, share = rod_force_n(), rod_force_n() * below_m(), front_share()
@@ -82,10 +82,12 @@ def _mount_rows(settings: FabricationSettings) -> list[TabCheck]:
     held_n = couple_nm / (stop_w / 3.0)  # review-17d I4: the tray between stop and cap, two triangles over stop_w
     out_q, in_q = share * abs(bearing - force) + held, share * force + held
     shanks = f"the steering servo's front ear screw in {SHELF}, on its shank"
+    packed = f"(the body on the stop, packed {packing_m * 1e3:.1f} mm)"
+    out = OUT if packing_m <= TRAY_SPARE_M else OUT.replace("(the body on the stop)", packed)
     return [
         TabCheck(f"the stop {STOP_LABELS[0][:4]} crushed by the servo's body",
-                 sf * 2.0 * bearing / (SG92R.long_m * _stop_high_m()) / BIRCH_FLAT_CRUSH_PA, OUT, bearing),
-        TabCheck(shanks, sf * out_q / screw / settings.ply_bearing_allow_pa, OUT, out_q),
+                 sf * 2.0 * bearing / (SG92R.long_m * _stop_high_m()) / BIRCH_FLAT_CRUSH_PA, out, bearing),
+        TabCheck(shanks, sf * out_q / screw / settings.ply_bearing_allow_pa, out, out_q),
         TabCheck(shanks, sf * in_q / screw / settings.ply_bearing_allow_pa, IN, in_q),
         TabCheck(f"the steering servo's front ear screw pulled out of {SHELF}",
                  sf * pull / (math.pi * SG92R.screw_m * tray) / settings.ply_shear_allow_pa, IN, pull),
@@ -114,12 +116,12 @@ def block_section_m2(leg: NoseLeg, spring: LegSpring, wire_m: float) -> float:
 
 
 def steering_rows(leg: NoseLeg, spring: LegSpring, wire_m: float, bushing_n: float, case: str,
-                  settings: FabricationSettings) -> list[TabCheck]:
+                  settings: FabricationSettings, packing_m: float = 0.0) -> list[TabCheck]:
     """Every row of the steering servo's mount; `bushing_n`: the most a bushing pushes on the block, in `case`."""
     area = block_section_m2(leg, spring, wire_m)
     block = TabCheck("the nose leg's block beside the steering rod's slot, in shear",
                      settings.safety_factor * bushing_n / area / NYLON_SHEAR_PA, case, bushing_n)
-    return [*_mount_rows(settings), block, _rod_row(settings)]
+    return [*_mount_rows(settings, packing_m), block, _rod_row(settings)]
 
 
 def _rod_row(settings: FabricationSettings) -> TabCheck:
