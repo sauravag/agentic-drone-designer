@@ -96,3 +96,21 @@ def test_every_lids_nuts_and_bolt_ends_are_drawn_under_their_strips(g1_kit):
         assert strip.min.X <= box.center().X <= strip.max.X
         assert box.size.X >= M3.nut_across_flats_m - 1e-6
         assert box.max.Z <= strip.min.Z + 1e-6 or box.min.Z >= strip.max.Z - 1e-6  # on its inner face
+
+
+def test_the_belly_lid_laps_the_flat_belly_inboard_and_only_its_outboard_edge_is_short(g1_kit):
+    """review-17d M3: the lid was cut symmetric about its opening, so its inboard edge too rested on 0.85 mm of cover,
+    though the belly is flat there. Inboard it now takes the whole side lap, short of the cover's web round the nose
+    leg's hole; only the outboard edge, at the flat's end, is short, and the sheet says which."""
+    from src.tools.fabrication.hatch import BOLT_HATCH_SIDE_LAP_M  # noqa: PLC0415
+    from src.tools.fabrication.nose_leg_strength import BELLY_HOLE_M  # noqa: PLC0415
+    from src.tools.fabrication.tubes import MIN_WEB_M  # noqa: PLC0415
+
+    hatch = _belly(g1_kit)
+    lid = next(p for p in g1_kit.parts if p.label == hatch.label).outline.bounding_box()
+    inner = hatch.y_m - hatch.half_width_m
+    assert lid.min.Y == pytest.approx(max(inner - BOLT_HATCH_SIDE_LAP_M, 0.5 * BELLY_HOLE_M + MIN_WEB_M), abs=1e-6)
+    assert lid.max.Y == pytest.approx(hatch.y_m + hatch.lid_half_width_m, abs=1e-6)
+    note = next(n for n in g1_kit.notes if n.startswith(f"Hatch {hatch.label} in the belly"))
+    assert "Its outboard edge rests on only" in note
+    assert "unclip the steering rod at both its ends" not in note and "unclip the rod's clevis from the horn" in note
