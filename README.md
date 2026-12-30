@@ -417,9 +417,12 @@ the next piece of work.
 |---|---|---|---|---|---|
 | G1 hand-launched fixed-wing | 4.562 (G1) | 130 mm round × 912 mm | no kit: round pod (it lands on its belly, and a flat pod that can land on its belly does not exist yet) | 4.577 | **converged**, SITL pass. Molicel P50B 4S4P; static margin 0.110; L/D 10.9. |
 | G1 hand-launched EPP fixed-wing | 2.215 (G1) | 102 mm round × 717 mm | no kit: round pod (as above) | 2.238 | **converged**, SITL pass. Samsung 50E 4S2P; static margin 0.110; L/D 9.6. |
-| G2 electric quadplane | 22.917 (G2) | 236 mm round × 1562 mm | no kit: round pod (lift booms) | 22.889 | **converged**, SITL pass. Molicel P50B 12S10P; static margin 0.110; L/D 17.8. |
-| G2 V-tail pusher quadplane | 24.185 (G2) | 236 mm round × 1591 mm | no kit: round pod (lift booms) | 24.237 | **converged**, SITL pass (gain scale 1.33). Molicel M35A 12S16P; static margin 0.081; L/D 17.9. |
-| G3 hybrid quadplane (experimental) | 342.08 (G3) | 716 mm round × 4394 mm | no kit (Group 3; round pod) | 341.95 | not converged: VSPAERO L/D 19.4 against sizing's 14.8 (+31 %), outside the ±15 % gate; static margin 0.096. No SITL. |
+| G2 electric quadplane | 22.917 (G2) | 236 mm round × 1562 mm | no kit: round pod (lift booms) | 22.901 | **converged**, SITL pass. Molicel P50B 12S10P; static margin 0.110; L/D 17.8. |
+| G2 V-tail pusher quadplane | 24.185 (G2) | 236 mm round × 1591 mm | no kit: round pod (lift booms) | 24.253 | **converged**, SITL pass (gain scale 1.33). Molicel M35A 12S16P; static margin 0.081; L/D 17.9. |
+| G3 hybrid quadplane (experimental) | 343.32 (G3) | 716 mm round × 4399 mm | no kit (Group 3; round pod) | 343.22 | not converged: VSPAERO L/D 19.5 against sizing's 14.8 (+31 %), outside the ±15 % gate; static margin 0.098. No SITL. |
+
+Figures from the acceptance runs of 2026-12-30 (Docker image, simulated flight on). G3 moved from 342.08 kg because the
+derived motor ratings were regenerated on the pinned propeller tables; it was not worked on.
 
 The payload placement re-runs of 2026-12-15 to 17 are recorded in
 [docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md](docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md).
