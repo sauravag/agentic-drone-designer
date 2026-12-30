@@ -1509,7 +1509,11 @@ def test_edit_panel_choices_read_as_words(tmp_path: Path, monkeypatch: pytest.Mo
 
 
 def test_history_table_compares_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    # the hand-launched G1 the form offers (a user cannot submit the wheeled test fixture's runway G1); its quick run
+    # closes on a round pod in seconds, where the wheeled g1's kit closure ran past AppTest's 300 s in the image
+    from src.ui.examples import G1_HAND_LAUNCH
+
+    at = _form_app_with(tmp_path, monkeypatch, G1_HAND_LAUNCH)
     at.number_input(key="endurance_hours").set_value(1.5)
     at.button(key="submit").click()
     at.run()

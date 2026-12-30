@@ -67,10 +67,11 @@ def test_two_real_closures_at_once_on_the_shared_pool_are_the_sequential_ones(mo
         assert looked_ahead[case] == sequential, f"{case}: the closure on the pool differs from the sequential one"
 
 
-@pytest.mark.parametrize("case", AT_ONCE)
+# g1_hand has no pod search since Task 16 (a round pod gets no kit; its closure runs once on the model estimate), so
+# only g1's closure puts work on the pool; g1_hand stays in AT_ONCE as the second closure run at the same time
+@pytest.mark.parametrize("case", ["g1"])
 def test_the_look_aheads_are_used_by_these_closures(monkeypatch, catalog, case) -> None:  # type: ignore[no-untyped-def]
-    """The comparison above means something only if the pool did the work: g1 builds tube kits ahead, g1_hand looks
-    the round pod's search ahead."""
+    """The comparison above means something only if the pool did the work: g1 builds tube kits ahead."""
     from src.tools import parallel
     from src.tools.fabrication import closure_kit, search_ahead
 
@@ -86,5 +87,4 @@ def test_the_look_aheads_are_used_by_these_closures(monkeypatch, catalog, case) 
     monkeypatch.setattr(closure_kit, "outcomes_in_order", counted)
     monkeypatch.setenv(parallel.WORKERS_ENV, POOL_WORKERS)
     _closed_dump(case, catalog)
-    expected = {"g1": "_refusal_on_tube", "g1_hand": "_fits_at_json"}[case]
-    assert expected in used
+    assert "_refusal_on_tube" in used

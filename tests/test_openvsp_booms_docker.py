@@ -51,8 +51,10 @@ def _booms(layout: AircraftLayout) -> dict[str, Boom]:
 def _loop_layout(entry: dict, station: float, pod: Optional[PodShape] = None) -> AircraftLayout:
     """The recorded design at `station`, on `pod` instead of its own round one when given."""
     pod = pod or PodShape.round_pod(entry["pod_diameter_m"], entry["pod_length_m"])
-    # wing_joint: the layout reads the joint the pod was sized for (none for these recorded round-pod designs)
+    # wing_joint and propulsion_match: the layout reads the joint the pod was sized for and the matched motor's length;
+    # these recorded round-pod designs have neither (the motor mount then takes its length fraction)
     sizing = SimpleNamespace(**{**entry["sizing"], "pod": record_of(pod), "tail_boom_tube_m": None, "wing_joint": None,
+                                "propulsion_match": None,
                                 "tail_surfaces": tuple(TailSurface(**t) for t in entry["sizing"]["tail_surfaces"])})
     return layout_from_sizing(sizing, station,  # type: ignore[arg-type]
                               propeller_diameter_m=entry["propeller_diameter_m"])
@@ -244,5 +246,5 @@ def test_an_analysis_refuses_a_step_that_lacks_part_of_the_aircraft(designs: dic
     sizing, bom = designs["g1"]
     real = ob.oml_skin_m2
     monkeypatch.setattr(ob, "oml_skin_m2", lambda: 1.05 * real())  # the STEP lacks 5 %, a small tail surface
-    with pytest.raises(OmlNotWatertightError, match="of the aircraft's"):
+    with pytest.raises(OmlNotWatertightError, match="lacks the .*: OpenVSP's trim lost it"):
         ob.analyse_layout(_fitted_layout(sizing, bom), sizing, CASES["g1"].service_ceiling_m, tmp_path)

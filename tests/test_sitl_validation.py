@@ -509,13 +509,19 @@ def test_arduplane_vtail_mixer_matches_the_modelled_mix(tmp_path: Path, monkeypa
     pg.write_param_file(params, tmp_path / sv.PARAM_FILE)
     pg.write_param_file(pg.sitl_overrides(), tmp_path / sv.SITL_PARAM_FILE)
     received: list[tuple[int, ...]] = []
-    real_apply = sitl_bridge._apply_channels
+    real_handle = sitl_bridge.JsonPhysicsBridge._handle
 
-    def spy(fdm: Any, channels: Any, pwm: Any) -> None:
-        received.append(tuple(pwm))
-        real_apply(fdm, channels, pwm)
+    # The spy reads every servo packet ArduPilot sends, held or not: a hand-launched fixture (g1_epp_hand) rests in the
+    # hand until the throttle passes the throw (sitl_bridge.py JsonPhysicsBridge._handle), and these MANUAL sticks hold
+    # the throttle low, so the physics step (_apply_channels) is never reached
+    def spy(bridge: Any, data: bytes) -> bytes:
+        try:
+            received.append(tuple(sitl_bridge.decode_servo_packet(data)[2]))
+        except ValueError:
+            pass  # a malformed packet: the bridge itself skips and logs it
+        return real_handle(bridge, data)
 
-    monkeypatch.setattr(sitl_bridge, "_apply_channels", spy)
+    monkeypatch.setattr(sitl_bridge.JsonPhysicsBridge, "_handle", spy)
     sticks = {"pitch_up": (1.0, 0.0, [1500, 2000, 1000, 1500]), "yaw_right": (0.0, 1.0, [1500, 1500, 1000, 2000])}
     with (sitl_bridge.JsonPhysicsBridge(export_jsbsim(model, tmp_path / "jsbsim"), config.home,
                                         config.physics_port) as bridge, ExitStack() as stack):
