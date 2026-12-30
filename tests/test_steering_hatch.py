@@ -69,3 +69,11 @@ def test_the_hard_landing_line_names_only_the_lids_over_the_wing_joint(g1_kit):
     """The wing joint's inspection takes off the top's lids; the belly hatch is the steering servo's, nowhere near."""
     line = next(n for n in g1_kit.notes if n.startswith("After a hard landing"))
     assert line.startswith("After a hard landing take off LID-1 and the wings") and "LID-2" not in line
+
+
+def test_the_pre_flight_line_counts_every_lids_bolts(g1_kit):
+    """review-17d M2: with LID-1 and LID-2 there are 8 bolts, 4 on each lid; the line said 4."""
+    lids = [h.label for h in g1_kit.hatches]
+    assert lids == ["LID-1", "LID-2"]
+    assert any(n.startswith("Before every flight check the 8 bolts (4 on each lid) and the tape of LID-1 and LID-2.")
+               for n in g1_kit.notes)

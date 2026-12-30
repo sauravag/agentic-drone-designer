@@ -402,6 +402,12 @@ def test_the_hatches_are_booked_as_fuselage_mass_and_the_tail_keeps_its_ribs() -
     assert sum(booked[label][1] for label in mine) == pytest.approx((lids + strips) * 0.0015 * 680, rel=0.01)
 
 
+def _bolts(lids: str) -> str:
+    """review-17d M2: 4 bolts on each lid, counted for all of them."""
+    count = len(lids.split(", "))
+    return "4 bolts" if count == 1 else f"{4 * count} bolts (4 on each lid)"
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks(case: str, tmp_path: Path) -> None:
     built = flat_kit(case, None, True)
@@ -415,8 +421,8 @@ def test_the_build_sheet_says_how_the_lid_is_held_and_what_a_hard_landing_breaks
                   f"Reach the wing bolts with an L-shaped key through {to_bolts}{battery_out}.",
                   "The lids' bolts are not checked.",
                   "The lid does not hold the battery down",
-                  f"Before every flight check the 4 bolts and the tape of {' and '.join(lids.split(', '))}. A lid that "
-                  "comes off in flight can hit the tail",
+                  f"Before every flight check the {_bolts(lids)} and the tape of "
+                  f"{' and '.join(lids.split(', '))}. A lid that comes off in flight can hit the tail",
                   f"After a hard landing take off {lids} and the wings. The nylon wing bolts may have snapped: replace "
                   "them. Look for cracks in WM-L and WM-R round the sleeve and the pin, in the fore former's tab "
                   "slots, at the wrap's ends and in the formers' glue to the cover. Nothing in this joint is made to "

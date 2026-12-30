@@ -386,6 +386,10 @@ def hatch_note(n: int, hatch: Hatch, cut: Sequence[str], pod: PodShape) -> str:
             f"Its long edges rest on only {rest} of cover: tape them down")
 
 
+def _bolts_text(lids: int) -> str:
+    """Every lid's bolts, counted (review-17d M2: two lids have 8, and the line said 4)."""
+    return f"{LID_BOLTS} bolts" if lids == 1 else f"{LID_BOLTS * lids} bolts ({LID_BOLTS} on each lid)"
+
 def _listed(words: Sequence[str]) -> str:
     return " and ".join(filter(None, (", ".join(words[:-1]), words[-1])))
 
@@ -416,8 +420,9 @@ def hatch_notes(found: Sequence[Hatch], parts: Sequence[KitPart], pod: PodShape,
     return (
         *(hatch_note(n, h, cut(h), pod) for n, h in enumerate(found, start=1)),
         *(steering_hatch_note(n, h) for n, h in enumerate(below, start=len(found) + 1)),
-        f"Before every flight check the {LID_BOLTS} bolts and the tape of {_listed(lids)}. A lid that comes off in "
-        f"flight can hit the tail{' or the propeller behind it' if is_pusher else ''}, and the aircraft may then be "
+        f"Before every flight check the {_bolts_text(len(lids))} and the tape of {_listed(lids)}. A lid that comes "
+        f"off in flight can hit the tail{' or the propeller behind it' if is_pusher else ''}, and the aircraft may "
+        "then be "
         "lost",
         f"Reach the wing bolts with an L-shaped key through {to_bolts.label}"
         f"{', the battery out' if BATTERY in to_bolts.over else ''}. The lids' bolts "
