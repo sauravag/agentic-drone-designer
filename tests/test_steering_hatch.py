@@ -63,3 +63,9 @@ def test_the_belly_hatch_cuts_the_cover_and_the_belly_stringers_and_the_bolts_ar
            and min(s.start_m[0], s.end_m[0]) < hatch.x1_m and max(s.start_m[0], s.end_m[0]) > hatch.x0_m
            and abs(s.start_m[1] - hatch.y_m) < hatch.half_width_m]
     assert not low  # no belly stringer runs across the opening
+
+
+def test_the_hard_landing_line_names_only_the_lids_over_the_wing_joint(g1_kit):
+    """The wing joint's inspection takes off the top's lids; the belly hatch is the steering servo's, nowhere near."""
+    line = next(n for n in g1_kit.notes if n.startswith("After a hard landing"))
+    assert line.startswith("After a hard landing take off LID-1 and the wings") and "LID-2" not in line
