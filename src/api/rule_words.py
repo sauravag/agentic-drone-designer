@@ -7,7 +7,8 @@ from typing import Any, Callable, Final, Mapping, Optional
 
 from pydantic import TypeAdapter, ValidationError
 
-from src.schemas.requirements import (ENABLED_LAYOUTS, EPP_LAYOUTS, EPP_NEEDS_HAND_LAUNCH, EPP_WING, LAYOUT_LABELS,
+from src.schemas.requirements import (ENABLED_LAYOUTS, EPP_LAYOUTS, EPP_NEEDS_HAND_LAUNCH, EPP_WING, GROUP1_NO_RUNWAY,
+                                      LAYOUT_LABELS,
                                       REQUIREMENT_RULES, VTAIL_PUSHER_LAYOUT, VTAIL_PUSHER_NO_RUNWAY,
                                       WING_MATERIAL_LABELS, OperationalRequirements, broken_rules, with_legacy_launch)
 from src.ui.plain_labels import AIRFRAME_WORDS, FIELD_LABELS, LAUNCH_WORDS
@@ -60,6 +61,10 @@ _RULES: Final[tuple[tuple[str, str, Words], ...]] = (
                 "the tail boom, would need wheels so tall to clear the ground that it would tip over; choose "
                 f"{HAND}, {AIRFRAME_WORDS['quadplane_vtol']} as the {FIELD_LABELS['airframe_topology']}, or "
                 f"{LAYOUT_LABELS['pod_boom_tractor']} for a {LAUNCH_WORDS['runway']}"),
+    (GROUP1_NO_RUNWAY, "launch_method",
+     lambda *_: "Group 1 aircraft are hand-launched and land on their belly, with no landing gear, so not from a "
+                f"runway; choose {HAND} as the {FIELD_LABELS['launch_method']}, or Group 2 or Group 3 as the "
+                f"{FIELD_LABELS['group_constraint']} for a {LAUNCH_WORDS['runway']}"),
     (EPP_NEEDS_HAND_LAUNCH, "wing_material",
      lambda *_: f"{EPP} is for hand-launched {AIRFRAME_WORDS['fixed_wing']}s, so choose {HAND} as the "
                 f"{FIELD_LABELS['launch_method']}"),

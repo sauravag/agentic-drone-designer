@@ -18,7 +18,7 @@ from src.tools.electrical import run_set, supply_rails
 from src.tools.electrical.avionics_set import select_avionics
 from src.tools.electrical.supply_rails import SupplyRange
 from src.tools.sizing.mission_solver import size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from tests.reference_designs import CASES
 
 BUS_FED: Final[frozenset[str]] = frozenset({"telemetry", "companion_computer", "payload"})

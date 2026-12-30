@@ -170,6 +170,10 @@ def _runway_fields(draft: RequirementsDraft, notes: list[str]) -> dict[str, obje
         notes.append("VTOL not required and runway availability not stated: assumed a hand launch (a V-tail pusher "
                      "never takes off from a runway).")
         return {"launch_method": "hand", "runway_available": False}
+    if draft.vtol_required is False and draft.runway_available is None and draft.dod_group == 1:
+        notes.append("VTOL not required and runway availability not stated: assumed a hand launch (a Group 1 "
+                     "aircraft never takes off from a runway).")
+        return {"launch_method": "hand", "runway_available": False}
     if draft.vtol_required is False and draft.runway_available is None:
         notes.append("VTOL not required and runway availability not stated: assumed a runway (fixed-wing).")
         return {"airframe_topology": "fixed_wing", "runway_available": True}

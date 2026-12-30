@@ -26,6 +26,10 @@ _HAND_STALL_MS: Final[float] = HAND_LAUNCH_DEFAULTS["hand_launch_max_stall_speed
 # Under the configuration selects while a V-tail pusher is set to take off from a runway, which the schema refuses.
 VTAIL_RUNWAY_CAPTION: Final[str] = (f"A {LAYOUT_LABELS[VTAIL_PUSHER_LAYOUT]} never takes off from a runway: choose a "
                                     "hand launch, a quadplane, or the Pod-and-boom tractor.")
+# ... and while a stated Group 1 is set to take off from a runway (requirements.GROUP1_NO_RUNWAY).
+GROUP1_RUNWAY_CAPTION: Final[str] = ("Group 1 never takes off from a runway: it is hand-launched and lands on its belly, "
+                                     "with no landing gear. Choose hand launch as the Launch, or Group 2 or 3 as the "
+                                     "Size class for a runway take-off.")
 
 FIELD_HELP: Final[dict[str, str]] = {
     "payload_model": "A catalogue camera or sensor fills in its datasheet mass and power. Custom keeps the numbers "
@@ -64,7 +68,8 @@ FIELD_HELP: Final[dict[str, str]] = {
                        "a runway with its payload outside; otherwise it is round (a hand-launched aircraft lands on "
                        "its belly, a quadplane has lift booms, an internal payload or Group 2 and up).",
     "launch_method": "auto: off a runway if there is one, else VTOL. hand: a hand-launched fixed-wing "
-                     "(Group 1, no runway). A V-tail pusher never takes off from a runway: on auto it is thrown.",
+                     "(Group 1, no runway). Group 1 never takes off from a runway. A V-tail pusher never takes off "
+                     "from a runway: on auto it is thrown.",
     "propulsion_type": "auto: battery-electric, falling back to series-hybrid when electric cannot close or its "
                        f"design is outside the electric envelope (over {ELECTRIC_MAX_MTOW_KG:g} kg or over "
                        f"{ELECTRIC_MAX_ENDURANCE_H:g} h).",
@@ -73,7 +78,8 @@ FIELD_HELP: Final[dict[str, str]] = {
                           "was found, and the report says so."),
     "group_constraint": f"US DoD size class: Group 1 is up to {GROUP1_UPPER_KG:g} kg ({_lb(GROUP1_UPPER_KG)}), "
                         f"Group 2 up to {GROUP2_UPPER_KG:g} kg ({_lb(GROUP2_UPPER_KG)}), Group 3 up to "
-                        f"{GROUP3_UPPER_KG:g} kg ({_lb(GROUP3_UPPER_KG)}). auto: set by the design's mass.",
+                        f"{GROUP3_UPPER_KG:g} kg ({_lb(GROUP3_UPPER_KG)}). auto: set by the design's mass. Group 1 is "
+                        "hand-launched and lands on its belly (no landing gear), never from a runway.",
     "wing_material": "EPP foam: a foam wing and tail on a carbon spar. Only for a hand-launched fixed-wing "
                      "on a layout with kit parts (pod-and-boom tractor, single-boom V-tail pusher).",
     "flight_controller": "Cube Orange+: flight controller only, Jetson optional. ARK Jetson PAB: flight controller "

@@ -16,7 +16,7 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, SizingOutput
 from src.tools.flight_control.sitl_validator import AttemptResult
 from src.tools.flight_control.step_metrics import StepResponse
 from src.ui.cost_presenters import AIR_TOTAL_LABEL, COST_COLUMN, SUMMARY_ITEM, cost_summary_rows
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.presenters import aero_rows, bom_rows, cad_rows, form_defaults, sizing_summary
 from tests.api_helpers import api_client, api_settings, job_events
 

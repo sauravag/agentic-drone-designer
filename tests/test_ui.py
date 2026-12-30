@@ -23,7 +23,7 @@ APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
 
 
 def test_examples_are_valid_requirements() -> None:
-    assert "G1 electric fixed-wing (reference)" in EXAMPLE_MISSIONS
+    assert "G1 hand-launched fixed-wing (reference)" in EXAMPLE_MISSIONS
     assert all(req.mission_name for req in EXAMPLE_MISSIONS.values())
 
 

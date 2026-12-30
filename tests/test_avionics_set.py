@@ -22,7 +22,7 @@ from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_wirin
 from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.mission_profile import hotel_power_w
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 
 RETIRED_ALLOWANCE_KEYS: Final[dict[str, float]] = {
     "avionics_base_mass_kg": 0.227, "avionics_mass_per_mtow": 0.01,

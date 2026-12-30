@@ -35,6 +35,17 @@ test("a rule between fields shows only while every field it is about is as it wa
   expect([...withServerErrors(new Map(), onFields, { ...sent, cruise_speed_ms: 40 })]).toEqual([]);
 });
 
+test("a Group 1 refused a runway take-off clears when the size class changes, not only the launch", () => {
+  const sent = { group_constraint: 1, airframe_layout: "pod_boom_tractor", airframe_topology: "auto",
+    launch_method: "runway", runway_available: true };
+  const { onFields } = splitFieldErrors(["Launch: Group 1 aircraft are hand-launched and land on their belly, with no "
+    + "landing gear, so not from a runway; choose hand launch as the Launch, or Group 2 or Group 3 as the Size class "
+    + "(US DoD group) for a runway take-off"], MODEL, sent);
+  expect([...withServerErrors(new Map(), onFields, sent).keys()]).toEqual(["launch_method"]);
+  expect([...withServerErrors(new Map(), onFields, { ...sent, group_constraint: 2 })]).toEqual([]);
+  expect([...withServerErrors(new Map(), onFields, { ...sent, runway_available: false })]).toEqual([]);
+});
+
 test("with no server errors the local map is returned as is", () => {
   const local = new Map([["a", "b"]]);
   expect(withServerErrors(local, new Map(), {})).toBe(local);

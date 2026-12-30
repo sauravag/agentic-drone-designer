@@ -20,7 +20,7 @@ from src.tools.flight_control import param_generator as pg
 from src.tools.flight_control.flight_model import FlightModelError, build_flight_model
 from src.tools.flight_control.perturbation import HOT, SLUGGISH, PlantCase, perturbed_model
 from src.tools.sizing.layouts import TAILED_BAND, StaticMarginBand
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from tests.test_flight_control import (KNOWN_PARAMS, design, load_design,  # noqa: F401 (design is a fixture)
                                         load_vtail_design)
 

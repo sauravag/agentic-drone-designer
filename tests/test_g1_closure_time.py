@@ -17,7 +17,7 @@ from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.as_built.closure import size_as_built
 from src.tools.database.seed_data import seed_database
 from src.tools.parallel import WORKERS_ENV
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 
 CLOSURE_TARGET_S: Final[float] = 200.0  # the ledger's target for g1's default closure (Tasks 13i-13n): reported only
 BENCHMARK_ENV: Final[str] = "ISR_FORGE_BENCHMARK"

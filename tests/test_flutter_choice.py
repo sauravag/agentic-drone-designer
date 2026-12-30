@@ -31,7 +31,7 @@ from src.tools.structures import spar_tube
 from src.tools.structures.flutter import FlutterEstimate, PanelGeometry
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import TailPanelInputs, WingSparInputs, epp_tail_spar, epp_wing_spar
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from tests.cad_helpers import fitted_layout
 from tests.reference_designs import saved_g1_at_its_lever_end, saved_kit_design
 

@@ -23,7 +23,7 @@ from src.tools.flight_control import sitl_validator as sv
 from src.tools.structures.gust_basis import AEP83_EDITION as ED
 from src.ui import gate_text, presenters
 from src.ui.agent_service import AgentRunView
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.results_summary import checks_line
 from tests.gate_fixtures import cad_artifacts
 from tests.test_flight_control import load_design

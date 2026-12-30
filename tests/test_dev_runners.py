@@ -16,7 +16,7 @@ from src.schemas.changes import ChangeSet
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.progress import step_of
 from src.ui.run_folder import RUN_ID_PATTERN, OriginRecord
 

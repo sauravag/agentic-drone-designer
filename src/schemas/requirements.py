@@ -38,6 +38,11 @@ VTAIL_PUSHER_LAYOUT: Final[str] = "single_boom_vtail_pusher"
 # from a runway: a stated runway launch is refused, and `auto` resolves to a hand launch on a fixed-wing
 # (`topology.resolved_launch_method`, the ruling of Task 13g fix round 1).
 VTAIL_PUSHER_NO_RUNWAY: Final[str] = "a single-boom V-tail pusher cannot take off from a runway"
+# Group 1 has no wheels (user decision 2026-12-30: "Group 1 should be built only in the no landing gear
+# configuration"; Task 18): a STATED Group 1 (group_constraint=1) is hand-launched and belly-landed, or vertical, never
+# off a runway; wheels stay for Groups 2 and 3. The class left on auto is known only after sizing, and a runway design
+# that sizes into Group 1 is not refused (the tests' wheeled g1 is one; an after-merge item).
+GROUP1_NO_RUNWAY: Final[str] = "a Group 1 aircraft cannot take off from a runway"
 # Layouts whose laser-cut kit parts exist, so the only ones an EPP wing can be built for (build_kit.py's
 # BUILT_LAYOUT_PARTS holds the same two; requirements cannot import it).
 EPP_LAYOUTS: Final[tuple[str, ...]] = ("pod_boom_tractor", "single_boom_vtail_pusher")
@@ -116,6 +121,24 @@ def takes_off_from_a_runway(v: Mapping[str, Any]) -> bool:
     return v["launch_method"] == "runway" and v["airframe_topology"] != "quadplane_vtol"
 
 
+def group1_takes_off_from_a_runway(v: Mapping[str, Any]) -> bool:
+    """Whether a stated Group 1 is set to take off from a runway: a stated runway launch, or `auto` beside a runway on
+    a fixed-wing (which resolves to one, except on a V-tail pusher, which `auto` throws)."""
+    if v["group_constraint"] != 1 or v["airframe_topology"] == "quadplane_vtol":
+        return False
+    is_auto_off_a_runway: bool = (v["launch_method"] == "auto" and bool(v["runway_available"])
+                                  and v["airframe_layout"] != VTAIL_PUSHER_LAYOUT)
+    return v["launch_method"] == "runway" or is_auto_off_a_runway
+
+
+def _group1_launch(v: Mapping[str, Any]) -> Optional[str]:
+    """A stated Group 1 is hand-launched or vertical, never off a runway (GROUP1_NO_RUNWAY)."""
+    if not group1_takes_off_from_a_runway(v):
+        return None
+    return (f"{GROUP1_NO_RUNWAY}: Group 1 is hand-launched and lands on its belly, with no landing gear; set "
+            "launch_method='hand', or group_constraint=2 or 3 for a runway take-off on wheels")
+
+
 def _vtail_pusher_launch(v: Mapping[str, Any]) -> Optional[str]:
     """A V-tail pusher is launched by hand or vertically, never from a runway (VTAIL_PUSHER_NO_RUNWAY)."""
     if v["airframe_layout"] != VTAIL_PUSHER_LAYOUT or not takes_off_from_a_runway(v):
@@ -155,6 +178,8 @@ REQUIREMENT_RULES: Final[tuple[FieldRule, ...]] = (
     FieldRule(("airframe_topology", "launch_method", "runway_available"), _launch),
     FieldRule(("airframe_layout", "airframe_topology", "launch_method"), _layout_is_built),
     FieldRule(("airframe_layout", "airframe_topology", "launch_method"), _vtail_pusher_launch),
+    FieldRule(("group_constraint", "airframe_layout", "airframe_topology", "launch_method", "runway_available"),
+              _group1_launch),
     FieldRule(("wing_material", "launch_method"), _epp_launch),
     FieldRule(("wing_material", "airframe_layout"), _epp_layout),
 )
@@ -208,7 +233,7 @@ class OperationalRequirements(BaseModel):
     airspeed_sensor_fitted: bool = True
     runway_available: bool = False
     # How the aircraft gets airborne. auto: a runway fixed-wing if there is a runway, else a VTOL quadplane.
-    # hand: a hand-launched fixed-wing (no runway, no VTOL; Group 1 only).
+    # hand: a hand-launched fixed-wing (no runway, no VTOL; Group 1 only). A stated Group 1 never takes a runway.
     launch_method: LaunchChoice = "auto"
     # The wing's construction. epp: a hand-launched fixed-wing with a foam (EPP) wing and tail on a carbon spar.
     wing_material: WingMaterial = BUILT_UP_WING

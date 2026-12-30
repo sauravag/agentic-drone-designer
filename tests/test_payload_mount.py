@@ -21,7 +21,7 @@ from src.tools.as_built.closure import size_as_built
 from src.tools.database.matcher import load_catalog, select_bom
 from src.tools.database.seed_data import CATALOG_VERSION, catalog_version, seed_database
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW, G1_EPP_HAND
+from tests.reference_designs import G1_ELECTRIC_FW, G1_EPP_HAND
 from tests.reference_designs import G1_CUSTOM_PAYLOAD
 
 # Saved g2 (2026-11-25): its 3 kg Custom payload's parts-list line, the Hyperspectral imager class, has no mount field

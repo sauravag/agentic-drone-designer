@@ -29,7 +29,7 @@ from src.tools.structures.gust_loads import wing_gust_basis, wing_gust_cases
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, epp_tail_spar, epp_wing_spar,
                                             spar_station_thickness_ratio, tail_flutter_panel, tail_spar_mass_kg)
-from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
+from tests.reference_designs import G1_ELECTRIC_FW, G1_HAND_LAUNCH
 
 SETTINGS = DEFAULT_FABRICATION
 # A hand-launched mission light enough for the foam wing to close (the reference G1 hand launch does not, below).

@@ -25,7 +25,7 @@ from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, WingSparInputs, epp_tail_spar,
                                             epp_wing_spar, foam_depth_at, spar_station_thickness_ratio,
                                             tail_flutter_panel)
-from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
+from tests.reference_designs import G1_ELECTRIC_FW, G1_HAND_LAUNCH
 from src.tools.sizing.pod_record import record_of
 from src.tools.sizing.pod_shape import PodShape
 from tests.cad_helpers import fitted_layout

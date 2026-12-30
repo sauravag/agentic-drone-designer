@@ -31,7 +31,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.explore_store import write_explored
 from src.ui.option_text import is_no_lighter, savings_first
 from src.ui.presenters import form_defaults

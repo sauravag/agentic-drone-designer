@@ -21,7 +21,9 @@ if the user asks for a V-tail pusher off a runway, list that in ambiguities); a 
 twin-boom inverted-V pusher or flying wing is its own id; a conventional pod-and-boom is pod_boom_tractor. \
 Set wing_material=epp for an "EPP wing", "foam wing" or a foam-core wing, \
 otherwise leave it null. \
-Only set dod_group if the user names a group. \
+Only set dod_group if the user names a group. Group 1 is hand-launched and lands on its belly, with no landing \
+gear, never from a runway: if the user asks for a Group 1 aircraft off a runway or on wheels, list that in \
+ambiguities. \
 Set flight_controller to ark_jetson_pab when the user names ARK, PAB or a Jetson carrier with an autopilot, \
 to cube_orange_plus when they name a Cube, otherwise leave it null. Set companion_computer=true \
 for autonomous operation, onboard AI or a named Jetson / companion computer, false only if the user \
