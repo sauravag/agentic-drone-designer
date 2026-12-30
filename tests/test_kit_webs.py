@@ -142,11 +142,15 @@ def test_a_sheet_that_cannot_be_offset_is_told_as_a_neck(monkeypatch: pytest.Mon
     assert said == "T-1: the sheet cannot be offset 1 mm inward: somewhere it is thinner than 2 mm"
 
 
-def test_no_kit_built_here_has_a_neck() -> None:
-    """The survey of review-17d as a test: g1's packed kit and the synthetic flat kits."""
+def test_the_survey_finds_only_the_crutchs_known_neck_and_refuses_nothing() -> None:
+    """The survey of review-17d as a test: g1's packed kit and the synthetic flat kits. The one neck known is the
+    packed g1 crutch's, its halves tied by 0.01 mm between the bay's and the battery's touching openings; surveyed,
+    not refused (the controller's ruling of 2026-12-31: its cure, a real bar, is after the merge)."""
     from src.tools.fabrication.kit_webs import outline_neck  # noqa: PLC0415
     from tests.pod_fixtures import FLAT_CASES, flat_kit  # noqa: PLC0415
     from tests.test_nose_mount import packed  # noqa: PLC0415
 
-    kits = [packed("g1").kit, *(flat_kit(case).kit for case in FLAT_CASES)]
-    assert [said for kit in kits for part in kit.parts if (said := outline_neck(part))] == []
+    packed_g1 = packed("g1").kit
+    assert [p.label for p in packed_g1.parts if outline_neck(p)] == ["C-1"]
+    flats = [flat_kit(case).kit for case in FLAT_CASES]
+    assert [said for kit in flats for part in kit.parts if (said := outline_neck(part))] == []

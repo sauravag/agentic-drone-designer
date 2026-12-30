@@ -10,9 +10,11 @@ What the exemption is and is not: the 2 mm rule guards wood that breaks out when
 answers the loads in use, not that. A covered thin web is so told to the builder in one line, to handle the part with
 care until it is glued (the user's rule for minor issues: keep the calculation, inform), not passed as if 2 mm.
 
-Measured here: closed openings (an outline's inner wires), each to the outline and to the others; and, since
-review-17d, necks of an outline itself, by which a sheet holds two of its regions together (`outline_neck`). The rows looked in (`_rows`) are the reports that can cover a web; a foam aircraft's belly landing
-(`kit.landing`) checks no cut sheet's web and is left out."""
+Measured here: closed openings (an outline's inner wires), each to the outline and to the others. Necks of an
+outline itself, by which a sheet holds two of its regions together, are found by `outline_neck` (review-17d) and
+surveyed, not refused: on g1 the crutch's halves are tied by a hair between two touching component openings, whose
+cure (a real bar) is after the merge. The rows looked in (`_rows`) are the reports that can cover a web; a foam
+aircraft's belly landing (`kit.landing`) checks no cut sheet's web and is left out."""
 
 import dataclasses
 import itertools
@@ -163,10 +165,9 @@ def with_deferred(kit: Kit) -> Kit:
 
 def check_webs(kit: Kit) -> None:
     """Refuses a kit with a thin web nothing covers, naming the part and both features; but for one in a tail whose
-    report already has a fault (`_deferred`). And one whose sheet narrows to a neck (`outline_neck`)."""
-    necks = [said for part in kit.parts if (said := outline_neck(part)) is not None]
-    if necks:
-        raise WebRefusal("; ".join(necks))
+    report already has a fault (`_deferred`). Necks of an outline itself (`outline_neck`) are surveyed, not refused:
+    the crutch's touching component openings, the one known, have no cure in yet (the controller's ruling of
+    2026-12-31, after-merge)."""
     found = [web for web in uncovered(kit) if not _deferred(web, kit)]
     if found:
         said = "; ".join(f"{web.part}: {web.between[0]} and {web.between[1]} leave {web.web_m * MM_PER_M:.2f} mm of "

@@ -41,7 +41,6 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent, boom_obstacles, overlap_volume_m3
-from src.tools.fabrication.component_rooms import rooms_x_m
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication.belly_window import window_aperture
 from src.tools.fabrication.boom_parts import CLAMP_CHEEK_M, boom_parts, motor_plate_diameter_m, motor_plate_outline
@@ -108,18 +107,15 @@ def _skin_section(layout: AircraftLayout, settings: FabricationSettings, x0: flo
     return bd.Face(bd.Wire.make_polygon(upper + lower, close=True))
 
 
-def _tray_outline(c: PlacedComponent, room_x_m: tuple[float, float], layout: AircraftLayout,
-                  settings: FabricationSettings, label: str) -> bd.Face:
-    """Its room along the pod (`component_rooms`, as its crutch opening) and the half gap either side, round the
-    component centre (local origin), clipped to the skin at the tray's worse face."""
-    _, ly, lz = c.size_m
-    hy = (ly + COMPONENT_GAP_M) / 2.0
+def _tray_outline(c: PlacedComponent, layout: AircraftLayout, settings: FabricationSettings, label: str) -> bd.Face:
+    """Footprint + gap round the component centre (local origin), clipped to the skin at the tray's worse face."""
+    lx, ly, lz = c.size_m
+    hx, hy = (lx + COMPONENT_GAP_M) / 2.0, (ly + COMPONENT_GAP_M) / 2.0
     top = c.center_m[2] - lz / 2.0
     z = max(abs(top), abs(top - settings.sheet_for("plate").thickness_m))
     cx, cy = c.center_m[0], c.center_m[1]
-    x0, x1 = room_x_m
-    skin = _skin_section(layout, settings, x0, x1, z, label).moved(bd.Location((-cx, -cy, 0.0)))
-    faces = _faces(rect_face(x0 - cx, -hy, x1 - cx, hy).intersect(skin))
+    skin = _skin_section(layout, settings, cx - hx, cx + hx, z, label).moved(bd.Location((-cx, -cy, 0.0)))
+    faces = _faces(rect_face(-hx, -hy, hx, hy).intersect(skin))
     if len(faces) != 1:
         raise KitUnavailable(f"{label}: the tray under the {c.name} does not fit inside the fuselage")
     return _window_frame(faces[0], c, label) if c.has_window else faces[0]
@@ -165,8 +161,7 @@ def _tray(c: PlacedComponent, components: Sequence[PlacedComponent], obstacles: 
         raise KitUnavailable(f"{label}: a {t * 1e3:.1f} mm tray does not fit the "
                              f"{COMPONENT_GAP_M / 2.0 * 1e3:.0f} mm gap under the {c.name}")
     z0 = c.center_m[2] - c.size_m[2] / 2.0 - t
-    room = rooms_x_m(components, settings.crutch_rail_min_m)[c.name]
-    outline = _tray_outline(c, room, layout, settings, label)
+    outline = _tray_outline(c, layout, settings, label)
     part = KitPart(label, "plate", outline, bd.Location((c.center_m[0], c.center_m[1], z0)))
     solid = bd.extrude(part.outline, amount=t, dir=(0, 0, 1)).moved(part.location)
     for name, other in [(o.name, o.solid()) for o in components if o is not c] + list(obstacles):

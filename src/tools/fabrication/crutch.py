@@ -16,7 +16,6 @@ import build123d as bd
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.aero_cad.structure import STATION_EPS
-from src.tools.fabrication.component_rooms import narrow_bars, rooms_x_m
 from src.tools.fabrication import boom_mounts, nose_mount
 from src.tools.fabrication.cover_doublers import crutch_notches
 from src.tools.fabrication.crutch_rails import check_rails, plan_rails, tab_filled
@@ -54,17 +53,14 @@ def _is_nose_camera(component: PlacedComponent) -> bool:
 
 def _crutch_openings(frame: Frame) -> list[tuple[PlacedComponent, Box2]]:
     """Footprint + COMPONENT_GAP_M (half each side) under each internal component and each component crossing
-    the crutch plane, in aircraft x, y; an internal one's along the pod as `component_rooms` parts it."""
+    the crutch plane, in aircraft x, y."""
     x0, x1 = frame.crutch_x
     gap, half_t = COMPONENT_GAP_M / 2.0, frame.crutch_t_m / 2.0
     is_blunt = frame.layout.pod.has_blunt_nose  # the crutch then starts behind the camera
     hits = [c for c in frame.components if overlaps(c, 0, x0, x1, gap) and not (is_blunt and _is_nose_camera(c))
             and (c.is_internal or overlaps(c, 2, -half_t, half_t, gap))]
-    rooms = rooms_x_m(frame.components, frame.settings.crutch_rail_min_m)  # an inside part's, with its tray's
-    return [(c, (rooms[c.name][0] if c.name in rooms else c.x_min - gap,
-                 c.center_m[1] - (c.size_m[1] + COMPONENT_GAP_M) / 2.0,
-                 rooms[c.name][1] if c.name in rooms else c.x_max + gap,
-                 c.center_m[1] + (c.size_m[1] + COMPONENT_GAP_M) / 2.0)) for c in hits]
+    return [(c, (c.x_min - gap, c.center_m[1] - (c.size_m[1] + COMPONENT_GAP_M) / 2.0,
+                 c.x_max + gap, c.center_m[1] + (c.size_m[1] + COMPONENT_GAP_M) / 2.0)) for c in hits]
 
 
 def _crutch_slots(frame: Frame) -> list[Cut]:
@@ -121,12 +117,3 @@ def crutch_part(frame: Frame) -> KitPart:
     boxes = [plan.opening for _, plan in plans]
     tagged = tuple((b[0] - x0, b[1], b[2] - x0, b[3]) for b in boxes)  # the split may cut through these
     return KitPart("C-1", "crutch", face, bd.Location((x0, 0.0, -frame.crutch_t_m / 2.0)), openings=tagged)
-
-
-def crutch_bar_notes(part: KitPart, bar_m: float) -> list[str]:
-    """A line for the builder for each crossbar of the crutch between two openings narrower than a rail `bar_m`
-    (`component_rooms`): it may be all that ties the crutch's halves together until it is glued in the pod."""
-    front = part.location.position.X
-    return [f"{part.label} has a bar only {width * 1e3:.1f} mm wide between two openings, "
-            f"{(front + x + 0.5 * width) * 1e3:.0f} mm from the pod's front: handle the crutch with care until it is "
-            "glued to the formers" for x, width in narrow_bars(part.openings, bar_m)]

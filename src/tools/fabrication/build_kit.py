@@ -100,7 +100,6 @@ from src.tools.fabrication.fittings import (
 from src.tools.fabrication.flat_box import stopped_at_the_box
 from src.tools.fabrication.flat_wing_box import choose_box, with_box_report
 from src.tools.fabrication.formers import STRINGER_COUNT, inner_section, seating_faces, stringer_points
-from src.tools.fabrication.crutch import crutch_bar_notes
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_mount
 from src.tools.fabrication.hatch import (cover_cuts, hatch_columns, hatch_notes, hatch_parts, hatches,
                                          steering_hatch, stringer_cuts)
@@ -700,9 +699,7 @@ def _build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilSha
     linear = (*split_stringers(stringers, (*windows, *stringer_cuts(below)), settings.stringer_side_m),
               *surfaces.edges)
     assert_unique_labels(parts, tubes)
-    crutch = next((p for p in parts if p.label == "C-1"), None)
     notes = (*((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()),
-             *(crutch_bar_notes(crutch, settings.crutch_rail_min_m) if crutch is not None else ()),
              *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()),
              *hatch_notes(top, parts, layout.pod, settings, layout.propeller.is_pusher, below),
              *(window_note(w, crossing_stringers(stringers, w, settings.stringer_side_m)) for w in windows))

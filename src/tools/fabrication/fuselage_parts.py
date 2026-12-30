@@ -32,12 +32,11 @@ from typing import Callable, Final, Optional, Sequence
 import build123d as bd
 
 from src.units import MM_PER_M
-from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import TAIL_BOOM_START_FRACTION, AircraftLayout
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION, STATION_EPS
-from src.tools.fabrication.component_rooms import rooms_x_m
 from src.tools.fabrication.boom_mounts import STRIP_PREFIX, boom_mount_parts, boom_places
 from src.tools.fabrication.cover_doublers import doublers, sheet_middle_m
 from src.tools.fabrication.crutch import crutch_part
@@ -211,13 +210,12 @@ def _bolt_band_m(layout: AircraftLayout, spar: SparPlan, settings: FabricationSe
 
 
 def under_trays(components: Sequence[PlacedComponent], stations: Sequence[float], is_free: Callable[[float], bool],
-                former_t_m: float, bar_m: float = DEFAULT_FABRICATION.crutch_rail_min_m) -> list[float]:
+                former_t_m: float) -> list[float]:
     """The stations to add so that every tray in a flat pod stands on two formers: the free ones farthest from the
     former it has. A tray without room for them keeps what it has, and the kit says so (`slider_mounts`)."""
     added: list[float] = []
-    rooms = rooms_x_m(components, bar_m)  # each tray's length, as its crutch opening's (`component_rooms`)
     for item in (c for c in components if c.is_internal and c.mass_kg > 0.0):
-        x0, x1 = rooms[item.name][0], rooms[item.name][1] - former_t_m
+        x0, x1 = item.x_min - 0.5 * COMPONENT_GAP_M, item.x_max + 0.5 * COMPONENT_GAP_M - former_t_m
         steps = range(int((x1 - x0) / TRAY_LOOK_M) + 1) if x1 > x0 else range(0)
         for _ in range(TRAY_FORMERS):
             under = [x for x in (*stations, *added) if x0 - FIT_EPS_M <= x <= x1 + FIT_EPS_M]
@@ -270,7 +268,7 @@ def former_stations(layout: AircraftLayout, spar: SparPlan, settings: Fabricatio
         is_apart = all(abs(x - m) >= STATION_MERGE_M for m in taken)
         in_the_way = fore < x < aft or x < bolt_hi and x + t > bolt_lo
         return is_apart and layout.pod.constant_section_m[0] <= x < last and not in_the_way
-    stations = sorted((*stations, *under_trays(components, stations, is_free, t, settings.crutch_rail_min_m)))
+    stations = sorted((*stations, *under_trays(components, stations, is_free, t)))
     return (firewall, *stations)
 
 
