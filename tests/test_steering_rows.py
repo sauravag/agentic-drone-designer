@@ -84,7 +84,7 @@ def test_every_steering_row_is_at_most_point_eight_and_the_linkage_rows_hold(g1_
     assert len(rows) >= 10 and max(r.ratio for r in rows) <= 0.8, max(rows, key=lambda r: r.ratio)
     assert len(reach) == 2 and max(r.ratio for r in reach) <= 1.0  # clear, not by the structural rows' 0.8
     names = {r.name: r for r in g1_kit.nose.checks}
-    assert names["the steering servo"].ratio == pytest.approx(0.707, abs=0.002)  # what it can do: the lower stall
+    assert names["the steering servo"].ratio == pytest.approx(0.712, abs=0.002)  # what it can do: the lower stall
     pin = names["the steering pin bent"]
     assert pin.load_n == pytest.approx(LOAD_NM / 0.008, rel=1e-6)  # the load: the higher stall at the rail
 

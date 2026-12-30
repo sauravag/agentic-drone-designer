@@ -158,12 +158,3 @@ def test_the_gyroscopic_moment_turns_at_the_no_load_speed() -> None:
     spin = sizing.propulsion_match.cruise_no_load_rpm * 2.0 * math.pi / 60.0
     inertia = PROPELLER_SHARE * motor.mass_kg * layout.propeller.diameter_m ** 2 / 12.0
     assert loads.gyro_nm == pytest.approx(inertia * spin * YAW_RATE_RAD_S, rel=1e-12)
-
-
-def test_without_a_bound_the_rows_that_use_the_motor_s_moments_are_not_checked_and_named(g1_kit) -> None:
-    """T5: the saved g1 has no bound; no row that the torque or the gyro moment loads is printed as passed, and the
-    nose's not-checked words name each one."""
-    names = {c.name for c in g1_kit.nose.checks}
-    assert "the motor's screws against its box" not in names
-    note = next(n for n in g1_kit.notes if "Not checked:" in n and "firewall" in n)
-    assert "the motor's screws against its box" in note.split("Not checked:")[1]

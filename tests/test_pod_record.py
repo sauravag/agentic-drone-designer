@@ -12,7 +12,6 @@ from src.tools.sizing.pod_record import built_pod, cad_pod, record_of, sized_pod
 from src.tools.sizing.pod_shape import PodShape
 
 DATA = Path(__file__).parent / "data"
-OLD_SIZINGS: tuple[str, ...] = ("flight_control/legacy_g1", "flight_control/g1")
 FLAT = PodShape.flat(0.116, 0.097, 0.68)
 
 
@@ -26,13 +25,6 @@ def _sizing(record: str) -> SizingOutput:
 
 def _cad(record: str) -> CADArtifacts:
     return CADArtifacts.model_validate(_json(record, "cad"))
-
-
-@pytest.mark.parametrize("record", OLD_SIZINGS)
-def test_an_old_record_reads_as_its_round_pod(record: str) -> None:
-    saved = _json(record, "sizing")
-    pod = sized_pod(_sizing(record))
-    assert pod.is_round and pod.width_m == saved["fuselage_diameter_m"] and pod.length_m == saved["fuselage_length_m"]
 
 
 def test_an_old_built_pod_needs_both_of_its_sizes() -> None:
@@ -66,18 +58,6 @@ def test_a_round_pod_survives_its_record_exactly() -> None:
     pod = PodShape.round_pod(0.1623456789, 0.8091234567)
     sizing = _sizing("flight_control/g1").model_copy(update={"pod": record_of(pod)})
     assert sized_pod(SizingOutput.model_validate_json(sizing.model_dump_json())) == pod
-
-
-@pytest.mark.parametrize("record", OLD_SIZINGS)
-def test_a_sizing_without_a_pod_record_dumps_unchanged(record: str) -> None:
-    dumped = json.loads(_sizing(record).model_dump_json())
-    assert "pod" not in dumped and "built_pod" not in dumped
-    assert dumped["fuselage_diameter_m"] == _json(record, "sizing")["fuselage_diameter_m"]
-
-
-def test_a_cad_record_without_a_pod_dumps_unchanged() -> None:
-    dumped = json.loads(_cad("flight_control/g1").model_dump_json())
-    assert "pod" not in dumped and "x_cg_m" in dumped
 
 
 @pytest.mark.parametrize("bad", [

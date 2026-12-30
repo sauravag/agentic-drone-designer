@@ -74,7 +74,7 @@ def test_g1s_kit_has_no_uncovered_thin_web_and_says_where_one_is_covered(g1_kit)
     assert uncovered(g1_kit) == []
     assert sorted(web.part for web, _ in covered(g1_kit)) == ["HR-01", "HR-RP"]
     line = next(n for n in g1_kit.notes if "under the 2 mm" in n)
-    assert "HR-RP 1.73 mm" in line and "HR-01 1.82 mm" in line and "TP-H" in line
+    assert "HR-RP 1.74 mm" in line and "HR-01 1.83 mm" in line and "TP-H" in line
 
 
 def test_the_pin_row_uses_the_web_as_cut(g1_kit, g1_kit_inputs):
@@ -82,7 +82,7 @@ def test_the_pin_row_uses_the_web_as_cut(g1_kit, g1_kit_inputs):
     from src.tools.fabrication.kit_webs import covered  # noqa: PLC0415
 
     webs = {web.part: web.web_m for web, _ in covered(g1_kit)}
-    assert webs["HR-RP"] == pytest.approx(0.00173, abs=1e-5) and webs["HR-01"] == pytest.approx(0.00182, abs=1e-5)
+    assert webs["HR-RP"] == pytest.approx(0.00174, abs=1e-5) and webs["HR-01"] == pytest.approx(0.00183, abs=1e-5)
     holds, _ = tail_hold.tail_holds(g1_kit, g1_kit_inputs[0], S)
     assert next(at for at in holds if at.name == "HR").web_m == pytest.approx(webs["HR-RP"], abs=2e-6)
 

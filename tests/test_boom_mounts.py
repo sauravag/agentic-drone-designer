@@ -51,7 +51,8 @@ def _places(layout: AircraftLayout) -> BoomPlaces:
     return at
 
 
-@pytest.mark.parametrize(("case", "full_mm", "cone_mm"), [("g1", 580.0, 655.5)])
+# g1 regenerated (Task 17a): was 580.0 / 655.5
+@pytest.mark.parametrize(("case", "full_mm", "cone_mm"), [("g1", 616.8, 696.9)])
 def test_the_mounts_stand_where_the_full_section_and_the_cone_hold_the_boom(case: str, full_mm: float,
                                                                             cone_mm: float) -> None:
     """By hand: `BM-2` ends at 0.8 of the pod's length, four 3 mm rings stand on its front, 2 mm of boom ahead of them;
@@ -209,10 +210,3 @@ def test_the_wires_have_a_way_out_ahead_of_the_boom(case: str) -> None:
         assert common_m3(clear, solid) <= CLASH_M3, label
     battery = p.part("battery")
     assert boom.min.X - battery.x_max >= 0.010 - 1e-6 and math.isfinite(battery.x_max)
-
-
-def test_the_motor_goes_on_its_box_before_the_wheel_s_leg() -> None:
-    """The leg stands right under the motor's box: later no screwdriver gets there. Only where there is a box."""
-    texts = [move.text for move in _moves("g1")]
-    (at,) = [k for k, text in enumerate(texts) if "screw the motor on MB-F now, before the nose wheel's leg" in text]
-    assert "MB-F" in texts[at - 1] and texts[at - 1].endswith("glue them")

@@ -51,7 +51,8 @@ def _booms(layout: AircraftLayout) -> dict[str, Boom]:
 def _loop_layout(entry: dict, station: float, pod: Optional[PodShape] = None) -> AircraftLayout:
     """The recorded design at `station`, on `pod` instead of its own round one when given."""
     pod = pod or PodShape.round_pod(entry["pod_diameter_m"], entry["pod_length_m"])
-    sizing = SimpleNamespace(**{**entry["sizing"], "pod": record_of(pod), "tail_boom_tube_m": None,
+    # wing_joint: the layout reads the joint the pod was sized for (none for these recorded round-pod designs)
+    sizing = SimpleNamespace(**{**entry["sizing"], "pod": record_of(pod), "tail_boom_tube_m": None, "wing_joint": None,
                                 "tail_surfaces": tuple(TailSurface(**t) for t in entry["sizing"]["tail_surfaces"])})
     return layout_from_sizing(sizing, station,  # type: ignore[arg-type]
                               propeller_diameter_m=entry["propeller_diameter_m"])

@@ -417,7 +417,8 @@ def test_reversed_elevator_fails_sitl(tmp_path: Path) -> None:
         assert "SitlFlightError" in reversed_.error
         assert "Floating point exception" in reversed_.error or "timed out" in reversed_.error  # divergence / no climb
     else:  # flew the sequence tumbling (matched G1, 2026-11-25): the validator's pitch criterion fails it
-        assert reversed_.pitch is not None and not reversed_.pitch.passes(sv.MAX_OVERSHOOT, sv.MAX_SETTLING_S)
+        limits = (sv.MAX_OVERSHOOT, sv.MAX_SETTLING_S, sv.MAX_STEADY_STATE_ERROR)
+        assert reversed_.pitch is not None and not reversed_.pitch.passes(*limits)
 
 
 @pytest.mark.docker

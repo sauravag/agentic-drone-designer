@@ -10,13 +10,13 @@ import pytest
 
 from src.schemas.components import Battery, CruiseMotor, Esc, Propeller, VtolMotor
 from src.schemas.propulsion import OperatingPoint
-from src.tools.database.seed_data import catalog_rows
+from src.tools.database.seed_data import catalog_rows, frame_key
 from src.tools.propulsion import prop_tables
 from src.tools.propulsion.prop_tables import PropellerTable, propeller_table
 from src.tools.propulsion.propulsor import Propulsor, propulsor_from_parts
 
 SMALL_PROP: Final[tuple[float, float]] = (0.254, 0.1143)  # 10 x 4.5 inch
-MOTOR_NAME: Final[str] = "Outrunner 2814-1009KV"
+MOTOR_FRAME: Final[str] = "Outrunner 2814"  # by frame: its KV is derived (seed_data.DERIVED_MOTOR_RATINGS) and moves
 RHO, MU, SOUND = 1.225, 1.81e-5, 340.3
 AIR: Final[tuple[float, float, float]] = (RHO, MU, SOUND)
 BUS_V: Final[float] = 14.8
@@ -37,7 +37,7 @@ def isolated_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
 
 def _motor() -> CruiseMotor:
-    return next(m for m in catalog_rows("cruise_motors") if m.name == MOTOR_NAME)
+    return next(m for m in catalog_rows("cruise_motors") if frame_key(m.name) == MOTOR_FRAME)  # its base winding
 
 
 @pytest.fixture

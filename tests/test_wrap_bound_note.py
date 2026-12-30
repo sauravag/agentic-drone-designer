@@ -41,5 +41,5 @@ def test_g1s_kit_cuts_a_shorter_wrap_than_its_joint_asks_for():
     from tests.pod_fixtures import closed_design  # noqa: PLC0415
 
     sizing, bom = closed_design("g1")
-    assert sizing.wing_joint is not None and sizing.wing_joint.wrap_length_m == pytest.approx(0.08204, abs=1e-5)
-    assert wrap_cut_m(sizing, bom, PodShape.flat(0.110, 0.112, 0.759), S) == pytest.approx(0.06481, abs=1e-5)
+    assert sizing.wing_joint is not None and sizing.wing_joint.wrap_length_m == pytest.approx(0.08237, abs=1e-5)
+    assert wrap_cut_m(sizing, bom, PodShape.flat(0.110, 0.112, 0.759), S) == pytest.approx(0.06499, abs=1e-5)

@@ -106,8 +106,10 @@ def test_the_parser_reads_the_trim_and_the_derivatives_of_a_stored_st_file() -> 
     st, controls = parse_pairs(text), parse_control_values(text)
     # Assert
     assert list(controls) == ["aileron", "elevator", "rudder"]
-    assert controls["elevator"] == pytest.approx(-1.59, abs=0.01)  # the AVL study's g1 cruise trim
-    assert st["Clp"] == pytest.approx(-0.57, abs=0.01) and st["Cmq"] == pytest.approx(-12.2, abs=0.05)
+    # g1's regenerated st file (Task 17a; the AVL study's old g1: -1.59)
+    assert controls["elevator"] == pytest.approx(0.0511, abs=0.01)
+    # regenerated g1 (Task 17a): Cmq -13.83 (the study's old g1: -12.2)
+    assert st["Clp"] == pytest.approx(-0.57, abs=0.01) and st["Cmq"] == pytest.approx(-13.83, abs=0.05)
 
 
 def test_an_untrimmed_or_incomplete_st_file_is_refused() -> None:
@@ -159,8 +161,8 @@ def test_control_derivatives_are_per_radian_in_the_apps_signs() -> None:
     aileron, elevator, rudder = (cruise.control(n) for n in ("aileron", "elevator", "rudder"))
     # Assert: aileron right roll positive, elevator trailing edge down nose down, rudder trailing edge left nose left
     assert aileron.cl_roll == pytest.approx(0.315, abs=0.005)  # the study's 0.3145 (VSPAERO 0.268)
-    assert elevator.cm == pytest.approx(-1.181, abs=0.005)
-    assert rudder.cn == pytest.approx(-0.0637, abs=0.001) and rudder.cy > 0
+    assert elevator.cm == pytest.approx(-1.164, abs=0.005)  # regenerated g1 (was -1.181)
+    assert rudder.cn == pytest.approx(-0.0658, abs=0.001) and rudder.cy > 0  # regenerated g1 (was -0.0637)
 
 
 def test_the_pod_moment_moves_the_trim_by_minus_cm_pod_alpha_over_cm_delta() -> None:
@@ -171,7 +173,7 @@ def test_the_pod_moment_moves_the_trim_by_minus_cm_pod_alpha_over_cm_delta() -> 
     # Assert
     shift = -math.degrees(result.pod_cm_alpha_per_rad * math.radians(near.alpha_deg) / near.control("elevator").cm)
     assert near.pitch_trim_with_pod_deg - near.pitch_trim_deg == pytest.approx(shift)
-    assert near.pitch_trim_deg == pytest.approx(-6.5, abs=0.05)  # the AVL study's near-stall trim on g1
+    assert near.pitch_trim_deg == pytest.approx(-3.33, abs=0.05)  # regenerated g1's near-stall trim (the study's: -6.5)
 
 
 def test_the_three_points_are_cruise_1_1_vs_and_cl_max() -> None:

@@ -65,13 +65,13 @@ def test_g1s_tailplane_halves_end_in_a_tip_rib(g1_kit_inputs):
     layout = g1_kit_inputs[0]
     seats = _seats(layout)
     hr, hl, fin = seats["HR"].ribs, seats["HL"].ribs, seats["V"].ribs
-    assert hr.stations == pytest.approx((0.0125, 0.07589, 0.13929, 0.19499), abs=1e-5)
-    assert hl.stations == pytest.approx((0.0125, 0.08540, 0.15829, 0.19499), abs=1e-5)
+    assert hr.stations == pytest.approx((0.0125, 0.07612, 0.13974, 0.19517), abs=1e-5)  # g1 regenerated (Task 17a)
+    assert hl.stations == pytest.approx((0.0125, 0.08562, 0.15874, 0.19517), abs=1e-5)
     assert (hr.carried, hl.carried, fin.carried) == (3, 3, 4)
-    assert fin.stations[-1] == pytest.approx(0.2345, abs=1e-4)
+    assert fin.stations[-1] == pytest.approx(0.2347, abs=1e-4)
     worst = max(max(unribbed_m(seat.ribs.stations, 0.19749, T_RIB, is_centred=True)[0]) for seat in (seats["HR"],
                                                                                                      seats["HL"]))
-    assert worst == pytest.approx(0.0714, abs=1e-4)
+    assert worst == pytest.approx(0.0716, abs=1e-4)  # g1 regenerated (Task 17a; was 0.0714)
 
 
 def test_g1s_tip_ribs_are_cut_parts_without_the_spar(g1_kit):

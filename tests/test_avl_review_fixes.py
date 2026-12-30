@@ -83,13 +83,14 @@ def test_vspaeros_beta_terms_are_turned_to_body_axes_at_the_trim_alpha() -> None
         assert (airframe.d["Clb"], airframe.d["Cnb"]) == pytest.approx(
             body_moment_pair(aero.cl_beta_per_rad, aero.cn_beta_per_rad, math.radians(point.alpha_deg)), rel=1e-12)
     # Without AVL there is no trim alpha of its own: VSPAERO's figures as they are
-    plain = build_flight_model(req, sizing, bom, aero, load_design("g1_epp_hand")[4]).aero
+    no_avl = load_design("g1_epp_hand")[4].model_copy(update={"avl": None})  # the regenerated record carries one
+    plain = build_flight_model(req, sizing, bom, aero, no_avl).aero
     assert (plain.cl_beta, plain.cn_beta) == (aero.cl_beta_per_rad, aero.cn_beta_per_rad)
 
 
 def test_near_stall_the_spiral_doubles_later_with_the_beta_terms_in_body_axes() -> None:
     """The review: 2.45 s unrotated, 2.84 s rotated, on the Docker-run g1_epp_hand; the stored fixture's own design
-    gives 2.55 s and 2.98 s (the same ratio, 1.17)."""
+    gave 2.55 s and 2.98 s; regenerated with the motor ratings (Task 17a) it gives 2.35 s and 2.72 s (ratio 1.16)."""
     from dataclasses import replace
 
     from src.tools.avl.modes import natural_motions
@@ -100,8 +101,8 @@ def test_near_stall_the_spiral_doubles_later_with_the_beta_terms_in_body_axes() 
     unrotated = replace(near_airframe, d={**near_airframe.d, "Clb": aero.cl_beta_per_rad,
                                           "Cnb": aero.cn_beta_per_rad})
     near = point_motions(sizing, aero, cad, bom)[1].motions.spiral
-    assert natural_motions(unrotated).spiral.time_to_double_or_halve_s == pytest.approx(2.55, abs=0.005)
-    assert near.re > 0 and near.time_to_double_or_halve_s == pytest.approx(2.98, abs=0.005)
+    assert natural_motions(unrotated).spiral.time_to_double_or_halve_s == pytest.approx(2.345, abs=0.005)
+    assert near.re > 0 and near.time_to_double_or_halve_s == pytest.approx(2.720, abs=0.005)
 
 
 def test_the_adverse_yaw_is_formed_with_the_models_own_aileron_power() -> None:
@@ -160,15 +161,16 @@ def test_g1_epp_hands_thrust_slopes_and_phugoid_damping() -> None:
     cruise, near = point_airframes(sizing, aero, cad, bom)
     # The propeller tables are built by each environment's AeroSandbox: the development venv gives -0.3646 / -0.2405,
     # the image -0.3542 / -0.2458 N per m/s (2026-12-28), so the slope-dependent figures carry that spread.
-    assert (cruise.thrust_slope_n_per_ms, near.thrust_slope_n_per_ms) == pytest.approx((-0.3646, -0.2405), abs=0.011)
+    # Task 17a: the fixture regenerated on the regenerated motor ratings (2212-961KV) and the pinned tables
+    assert (cruise.thrust_slope_n_per_ms, near.thrust_slope_n_per_ms) == pytest.approx((-0.2575, -0.1332), abs=0.011)
     # The review's figures, on the mean chord the model used before (I2): held 0.063 / -0.045, falling 0.181 / -0.003
     on_mean = [replace(a, c=sizing.mean_chord_m) for a in (cruise, near)]
     held = [natural_motions(replace(a, thrust_slope_n_per_ms=0.0)).phugoid.zeta for a in on_mean]
     falling = [natural_motions(a).phugoid.zeta for a in on_mean]
-    assert held == pytest.approx([0.063, -0.045], abs=0.0005)
-    assert falling == pytest.approx([0.181, -0.003], abs=0.004)
+    assert held == pytest.approx([0.0761, -0.0344], abs=0.0005)  # Task 17a (was 0.063 / -0.045)
+    assert falling == pytest.approx([0.178, -0.008], abs=0.004)  # Task 17a (was 0.181 / -0.003)
     # On the MAC (this round's model)
-    assert [natural_motions(a).phugoid.zeta for a in (cruise, near)] == pytest.approx([0.186, 0.005], abs=0.004)
+    assert [natural_motions(a).phugoid.zeta for a in (cruise, near)] == pytest.approx([0.182, -0.000], abs=0.004)
 
 
 def test_the_natural_motions_note_says_the_thrust_falls_with_speed() -> None:

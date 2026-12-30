@@ -47,16 +47,16 @@
 
  Mass distribution read ...
 
- Mass        =    2.230      Munit
- Mass        =    2.230      kg
+ Mass        =    2.238      Munit
+ Mass        =    2.238      kg
 
  Ref. x,y,z  =   0.3523       0.000       0.000      Lunit
  C.G. x,y,z  =   0.3523       0.000       0.000      Lunit
  C.G. x,y,z  =   0.3523       0.000       0.000      m
 
- Ixx -Ixy -Ixz   |   0.1915      -0.000     -0.1130E-01  |
-      Iyy -Iyz = |               0.1370      -0.000      |  kg-m^2
-           Izz   |                           0.3150      |
+ Ixx -Ixy -Ixz   |   0.1918      -0.000     -0.1130E-01  |
+      Iyy -Iyz = |               0.1375      -0.000      |  kg-m^2
+           Izz   |                           0.3159      |
  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  Apparent mass, inertia
 

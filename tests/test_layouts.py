@@ -217,8 +217,10 @@ def test_gear_is_one_description(tmp_path: Path) -> None:
     from tests.sizing_helpers import sizing_output_gear
     from tests.test_flight_control import load_design
 
-    inputs = load_design("g1")
-    sizing, model = inputs[1], build_flight_model(*inputs)
+    req, sizing, bom, aero, cad = load_design("g1")
+    # the regenerated g1 record has a tail point (flat pod, Task 17a); this tests the gear without one
+    inputs = (req, sizing, bom, aero, cad.model_copy(update={"tail_point_m": None}))
+    model = build_flight_model(*inputs)
     gear = landing_gear(GearInputs("runway", model.pod, model.mean_chord_m,
                                    model.wingspan_m, model.x_cg_m,
                                    PropellerDisc(0.0, 0.0, model.cruise_prop_diameter_m)))
@@ -487,6 +489,8 @@ def test_flight_model_gear_uses_the_cad_propeller_station() -> None:
     from src.tools.gear import GearInputs, PropellerDisc, landing_gear
 
     req, sizing, bom, aero, cad = load_design("g1")
+    # the regenerated g1 record has a tail point (flat pod, Task 17a); this tests the gear without one
+    cad = cad.model_copy(update={"tail_point_m": None})
     tractor = build_flight_model(req, sizing, bom, aero, cad)
     at_nose = cad.model_copy(update={"propeller_x_m": 0.0, "propeller_z_m": 0.0})
     assert build_flight_model(req, sizing, bom, aero, at_nose).gear == tractor.gear
@@ -503,7 +507,9 @@ def test_flight_model_gear_uses_the_cad_propeller_station() -> None:
 def test_flight_model_gear_uses_the_cad_tail_point() -> None:
     """Only a flat pod's record has one; without it the gear is as it was."""
     req, sizing, bom, aero, cad = load_design("g1")
-    assert cad.tail_point_m is None and "tail_point_m" not in cad.model_dump_json()
+    # the regenerated g1 record has a tail point (flat pod, Task 17a); this tests the gear without one
+    cad = cad.model_copy(update={"tail_point_m": None})
+    assert "tail_point_m" not in cad.model_dump_json()
     plain = build_flight_model(req, sizing, bom, aero, cad)
     held = build_flight_model(req, sizing, bom, aero, cad.model_copy(update={"tail_point_m": (1.4, -0.0125)}))
     main = held.gear.contacts[1]

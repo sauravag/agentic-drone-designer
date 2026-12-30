@@ -36,9 +36,16 @@ def test_with_avl_the_model_takes_every_rate_and_cross_term_from_avl_at_cruise()
     assert a.source_of("cl_delta_a") == VSPAERO and a.cl_delta_a == aero.cl_delta_a_per_rad  # control power kept
 
 
+def _without_avl(case: str) -> tuple:
+    """The saved design with its CAD record's AVL result taken off: the regenerated fixtures carry one (Task 17a), and
+    these tests are about a design without it."""
+    req, sizing, bom, aero, cad = load_design(case)
+    return req, sizing, bom, aero, cad.model_copy(update={"avl": None})
+
+
 def test_without_avl_every_affected_term_is_marked_formula_assumed_or_absent() -> None:
     # Arrange
-    req, sizing, bom, aero, cad = load_design("g1")
+    req, sizing, bom, aero, cad = _without_avl("g1")
     # Act
     a = build_flight_model(req, sizing, bom, aero, cad).aero
     # Assert
@@ -66,7 +73,7 @@ def test_a_v_tail_takes_each_panels_roll_and_side_force_from_avl_and_its_powers_
 def test_the_roll_gains_fall_with_avls_roll_damping() -> None:
     # Arrange
     req, sizing, bom, aero, cad = with_avl("g1")
-    old = build_flight_model(req, sizing, bom, aero, load_design("g1")[4])
+    old = build_flight_model(req, sizing, bom, aero, _without_avl("g1")[4])
     # Act
     new = build_flight_model(req, sizing, bom, aero, cad)
     # Assert: FF = -L_p / L_da, so it moves with Cl_p alone (Cl_da is VSPAERO's in both)
@@ -81,7 +88,7 @@ def test_the_jsbsim_plant_carries_the_side_force_terms_only_avl_gives(tmp_path: 
     req, sizing, bom, aero, cad = with_avl("g1")
     # Act
     with_terms = export_jsbsim(build_flight_model(req, sizing, bom, aero, cad), tmp_path / "a")
-    without = export_jsbsim(build_flight_model(req, sizing, bom, aero, load_design("g1")[4]), tmp_path / "b")
+    without = export_jsbsim(build_flight_model(req, sizing, bom, aero, _without_avl("g1")[4]), tmp_path / "b")
     # Assert
     names = {f.get("name") for f in ET.parse(with_terms.xml_path).iter("function")}
     assert {"aero/coefficient/CYp", "aero/coefficient/CYr", "aero/coefficient/CYdr",
@@ -158,6 +165,6 @@ def test_the_roll_gain_sensitivity_flies_the_written_gains_on_avls_aileron_power
 
 def test_the_roll_gain_sensitivity_needs_avl() -> None:
     # Arrange
-    req, sizing, bom, aero, cad = load_design("g1")
+    req, sizing, bom, aero, cad = _without_avl("g1")
     # Act / Assert
     assert roll_gain_sensitivity(build_flight_model(req, sizing, bom, aero, cad), 0.3, 1.0) is None

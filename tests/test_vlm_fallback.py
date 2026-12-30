@@ -21,7 +21,8 @@ CN_P_ABS = 0.005
 def _without_avl(case: str):  # type: ignore[no-untyped-def]
     req, sizing, bom, aero, cad = load_design(case)
     record = vlm_rates_record(fixture_run_inputs(case))
-    return req, sizing, bom, aero, cad.model_copy(update={"asb_vlm": record, "z_cg_m": 0.0})
+    # the regenerated fixtures carry their AVL result (Task 17a): taken off, as these tests are about a design without it
+    return req, sizing, bom, aero, cad.model_copy(update={"asb_vlm": record, "z_cg_m": 0.0, "avl": None})
 
 
 def test_the_five_terms_come_from_the_lattice_and_say_so() -> None:

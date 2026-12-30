@@ -21,7 +21,7 @@ CAD_RERUN_TOL), so each path is forced by perturbing one input, and everything e
 import dataclasses
 import hashlib
 from pathlib import Path
-from typing import Final, Mapping
+from typing import Final, Mapping, Optional
 
 import pytest
 
@@ -186,8 +186,9 @@ def test_a_forced_resize_past_the_group_2_line_reports_the_resized_design_withou
     real = _resize("g1", db)
     out_dir = tmp_path / "run"
 
-    def inflated(ledger: Mapping[str, float], pod_m: tuple[float, float]) -> ClosedDesign:
-        return real({**ledger, INFLATED_KEY: ledger[INFLATED_KEY] + FORCED_OVER_CAP_EXTRA_KG}, pod_m)
+    def inflated(ledger: Mapping[str, float], pod_m: tuple[float, float], station: Optional[float]) -> ClosedDesign:
+        # the re-size takes the first CAD's wing station since the kit fix lane
+        return real({**ledger, INFLATED_KEY: ledger[INFLATED_KEY] + FORCED_OVER_CAP_EXTRA_KG}, pod_m, station)
 
     closed, _, cad = _run(req, first, out_dir, inflated)
 

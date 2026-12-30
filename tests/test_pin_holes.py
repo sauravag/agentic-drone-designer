@@ -45,7 +45,7 @@ FORCE_NEEDING_6MM_PLAIN = 0.95 * PIN_ALLOW * 0.006 * THINNEST_PIN_SHEET_M
 G1_BOLT = BoltPlan(M2_5, 0.475)
 # Task 17b: g1's flat kit as the closure builds it (g1_kit): the same bolt and pin, the load 49.6112 -> 50.1971 N
 # (closed design regenerated 2026-12-29; to be checked again on the final g1 references)
-G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(50.1970679527159, rel=1e-6), plate_boss=False,
+G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(50.290949243968825, rel=1e-6), plate_boss=False,
                  root_boss=False, chord_fraction=0.4)
 
 

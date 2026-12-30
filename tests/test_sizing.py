@@ -338,7 +338,7 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     # section, not the nose bay: 23.724 -> 23.701 kg and 20.822 -> 20.801 kg (lighter wiring; same packs)
     # Task 17b re-pin (battery model; pack choice): 23.701 -> 20.200 kg on Molicel INR-21700-P50B 8S7P (was LiPo pouch
     # 5Ah 25C 8S7P) and 20.801 -> 19.764 kg (Molicel INR-18650-P30B 12S7P at 5C)
-    assert base.mtow_kg == pytest.approx(20.200, rel=1e-3)
+    assert base.mtow_kg == pytest.approx(20.0300, rel=1e-3)
     assert base.battery_pack_name == "Molicel INR-21700-P50B 8S7P"
     assert fast.mtow_kg == pytest.approx(19.764, rel=1e-3)
     assert fast.mtow_kg < base.mtow_kg

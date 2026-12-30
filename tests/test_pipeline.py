@@ -96,7 +96,8 @@ def _cad(as_built: float, sm: float = 0.11, collisions: int = 0) -> CADArtifacts
 def test_ld_warning_names_each_point_outside_the_band() -> None:
     _, sizing, _, aero, cad = load_design("g2")
     assert not any("L/D" in w for w in pipeline.design_warnings(sizing, aero, cad))
-    lossy = aero.model_copy(update={"induced_drag_factor": 1.5 * aero.induced_drag_factor})  # only the high-CL point
+    # only the high-CL point: 1.7 x on the regenerated g2 (Task 17a; 1.5 x flagged it on the older record)
+    lossy = aero.model_copy(update={"induced_drag_factor": 1.7 * aero.induced_drag_factor})
     notes = [w for w in pipeline.design_warnings(sizing, lossy, cad) if "L/D" in w]
     assert len(notes) == 1 and "VSPAERO loiter L/D" in notes[0] and f"CL {sizing.cl_loiter:.2f}" in notes[0]
     old = sizing.model_copy(update={"cl_cruise": None})

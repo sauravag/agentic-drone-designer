@@ -56,7 +56,7 @@ def _kits_spar(flat: Flat, layout: AircraftLayout, settings: FabricationSettings
 # Task 17b re-pin: g1 14 -> 16 mm, 112.2 -> 102.0 mm (closed design regenerated 2026-12-29, gust cap); the pinned
 # hand-launched inputs g1_epp_hand 20 -> 18 mm, 110.7 -> 99.2 mm and g1_hand 24 -> 22 mm, 123.8 -> 113.7 mm (gust cap:
 # the wing's gust load capped, manoeuvre n = 4 governs)
-@pytest.mark.parametrize(("case", "sleeve_mm", "width_mm"), [("g1", 16, 102.0), ("g1_epp_hand", 18, 99.2),
+@pytest.mark.parametrize(("case", "sleeve_mm", "width_mm"), [("g1", 16, 102.26), ("g1_epp_hand", 18, 99.2),
                                                               ("g1_hand", 22, 113.7)])
 def test_the_joint_settles_and_only_ever_grows(case: str, sleeve_mm: float, width_mm: float,
                                                monkeypatch: pytest.MonkeyPatch) -> None:

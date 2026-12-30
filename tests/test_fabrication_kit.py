@@ -347,7 +347,8 @@ def test_kit_mass_is_sum_of_parts_tubes_stock_covering_and_glue(case, request):
     expected_extra = {"glue_hardware", "fuselage_cover", "film_wing", "film_htail", "film_vtail", "OW-1",
                       # Task 16 (flat kit): its battery strap, nose leg fittings, cowl, spinner and tail wear strip
                       "BS-1", "lower spring seat", "nose cowl", "nose leg block", "nose leg bushings", "nose leg spring",
-                      "nose steering", "nose wheel", "spinner", "spring collar", "tail wear strip", "upper spring seat"}
+                      "nose steering", "nose wheel", "spinner", "spring collar", "tail wear strip", "upper spring seat",
+                      "motor screws"}  # the nose lane's motor screws (3a3bf91b)
     assert set(by) - named == expected_extra | ({"dbox_wing"} if kit.spar.dbox else set())
     assert by["OW-1"].mass_kg == pytest.approx(kit.overwrap.mass_kg, rel=1e-12)  # R24: its own mass, glue-free
 
