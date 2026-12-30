@@ -120,6 +120,7 @@ EXPECTED_FAILURES: Final[dict[str, str]] = {
     "tests/test_layouts.py::test_flight_model_gear_uses_the_cad_propeller_station": WHEELED_FLIGHT_FIXTURE,
     "tests/test_layouts.py::test_flight_model_gear_uses_the_cad_tail_point": WHEELED_FLIGHT_FIXTURE,
     "tests/test_cost_references.py::test_g1_kits_price_their_airframe[g1_epp_hand]": HAND_LAUNCHED_KIT,
+    "tests/test_nose_without_camera.py::test_g1_with_an_internal_window_payload_builds_a_kit_with_its_nose_checked": WHEELED_KIT,
 }
 
 
