@@ -47,7 +47,7 @@ from src.tools.fabrication.wood_basis import (BALSA_CRUSH_PA, BALSA_ROLLING_SHEA
 from src.tools.fabrication.nose_extras import COWL_KG_M3, extras
 from src.tools.fabrication.nose_leg_words import leg_words
 from src.tools.fabrication.steering_room import steering_faults
-from src.tools.fabrication.steering_rows import steering_rows
+from src.tools.fabrication.steering_rows import load_torque_nm, steering_rows
 from src.tools.gear import NOSE_COLLAR_M, nose_leg_x_m
 from src.units import G0, MM_PER_M
 
@@ -453,7 +453,7 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
     seats = (UPPER_SEAT_M, LOWER_SEAT_M)
     upper, lower = strength.seat_ratios(loads.spring, BLOCK_AFT_M, seats, settings)
     solder = strength.solder_ratio(loads.spring, loads.wire.wire_m, settings)
-    pin = strength.pin_ratio(SERVO_TORQUE_NM, loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1], settings)
+    pin = strength.pin_ratio(load_torque_nm(), loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1], settings)  # C1
     peak = loads.spring.peak_n
     bushings = strength.bushing_ratio(loads.leg, loads.wire.wire_m, LANDING_DRAG * loads.wheel[-1].up_n, settings)
     fit, lip, glue, bearing = strength.ring_ratios(loads.spring, settings)
@@ -462,7 +462,7 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
             TabCheck("the lower seat of the nose leg's spring bent", lower, SLAP, peak),
             TabCheck("the solder of the spring's collar", solder, SLAP, peak),
             TabCheck("the steering pin bent", pin, "the servo pushing with all it has",
-                     SERVO_TORQUE_NM / strength.PIN_AT_M),
+                     load_torque_nm() / strength.PIN_AT_M),
             TabCheck("the nose leg's spring", loads.spring.ratio, SLAP, loads.spring.peak_n),
             TabCheck("the nose spring's rings fit inside the coil", fit, SLAP, peak),
             TabCheck("the nose spring's rings hold the coil's end", lip, SLAP, peak),

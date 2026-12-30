@@ -72,6 +72,8 @@ FORMER_LAP_M: Final[float] = 0.056  # the first former stands so far behind the 
 TRAY_MARGIN_M: Final[float] = 0.003  # of the tray beyond the servo's ears, along the pod
 TRAY_SPARE_M: Final[float] = SERVO_SPARE_M  # round the servo's body in the tray's notch
 STOP_LABELS: Final[tuple[str, ...]] = ("NV-2a", "NV-2b", "NV-2c")  # from the cheek in
+TRAY_SHEETS: Final[int] = 2  # NV-1 and NV-1b on it (review-17d C1: one sheet bent at the servo's load torque)
+DOUBLER: Final[str] = "NV-1b"
 TRAY_BASIS: Final[str] = (
     "task 17d: the steering servo hangs by its ears under NV-1, a 3 mm plate lying flat over them, its screws up "
     "through the ears into it from below (reached through the belly's hatch). NV-1 is glued on edge to the right "
@@ -206,9 +208,12 @@ def _steering_tray(frame: Frame, at: NosePlaces) -> list[KitPart]:
     body = rect_face(x0, inner, x1, at.y_m[0]).fuse(rect_face(at.firewall_m[1], inner, x0, strips)).clean()
     notch = rect_face(body_x[0] - TRAY_SPARE_M, inner - 0.001, body_x[1] + TRAY_SPARE_M, body_y1 + TRAY_SPARE_M)
     tray = _flat(single_face(body.cut(notch), SHELF), SHELF, ears_top)
+    main = rect_face(x0, inner, x1, at.y_m[0]).cut(notch)  # the doubler: the tray's body, not its arm forward
+    doubler = _flat(single_face(main, DOUBLER), DOUBLER, ears_top + sheet)
     low = top - SG92R.high_m
     stop = rect_face(body_x[0], low, body_x[1], ears_top)
-    return [tray, *(_on_edge(stop, label, 1, at.y_m[0] - k * sheet, sheet) for k, label in enumerate(STOP_LABELS))]
+    return [tray, doubler,
+            *(_on_edge(stop, label, 1, at.y_m[0] - k * sheet, sheet) for k, label in enumerate(STOP_LABELS))]
 
 
 def cheek_tabs_z_m(frame: Frame, at: NosePlaces) -> tuple[Span, ...]:

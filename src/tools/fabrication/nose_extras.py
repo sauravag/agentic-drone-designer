@@ -25,6 +25,8 @@ from src.tools.fabrication.nose_leg_strength import (NOSE_WHEEL_KG, NYLON_KG_M3,
                                                      BUSHINGS, COLLAR_M, RING_PREFIX, SEAT_KG_M3, STEEL_KG_M3,
                                                      LegSpring,
                                                      bend_radius_m)
+from src.tools.fabrication.nose_leg_strength import PIN_M
+from src.tools.fabrication.steering_rows import ear_screw_m, load_torque_nm
 from src.tools.gear import NOSE_COLLAR_M
 
 COWL_KG_M3: Final[float] = 30.0
@@ -35,6 +37,8 @@ SPINNER_BASIS: Final[str] = "stand-in: a hollow plastic spinner 40 mm across and
 BUSHING_KG_M3: Final[float] = 1460.0  # stand-in for iglidur G, not read at the maker's
 RING_M: Final[float] = 0.005  # the air round the motor
 SLICES: Final[int] = 60
+
+KG_CM_NM: Final[float] = 0.0980665  # a kilogram-force centimetre in newton metres
 
 
 def _cowl(layout: AircraftLayout, components: Sequence[PlacedComponent], leg: Optional[NoseLeg]) -> BoughtPart:
@@ -119,14 +123,19 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
         BoughtPart("nose steering", STEERING_KG, (leg.x_m - 0.006, 0.020, leg.foot_m + nose_gear.ARM_M[0]),
                    (0.012, 0.040, 0.010),
                    "1 steering set for the nose leg: a 12 mm arm, "
-                   f"a pin of 2 mm music wire {PIN_LENGTH_M * 1e3:.0f} mm long, a 1.5 mm music wire rod with two clevises "
+                   f"a pin of {PIN_M * 1e3:g} mm music wire {PIN_LENGTH_M * 1e3:.0f} mm long, "
+                   f"a 1.5 mm music wire rod with two clevises "
                    f"{nose_gear.ROD_LONG_M * 1e3:.0f} mm between their pins, straight across to the servo"),
         BoughtPart(SERVO_NAME.replace("_", " "), 0.0,
                    nose_gear.servo_at(nose_gear.steering_at(leg.x_m, leg.foot_m)).center_m, nose_gear.SERVO_SIZE_M,
                    f"1 micro servo for the nose leg, {SG92R.name} or one of its size: {SG92R.long_m * 1e3:.1f} × "
                    f"{SG92R.thick_m * 1e3:.1f} × {SG92R.high_m * 1e3:.1f} mm, {SG92R.over_ears_m * 1e3:.1f} mm over "
-                   f"its ears, {SG92R.torque_nm / 0.0980665:.1f} kg cm or more, {SG92R.mass_kg * 1e3:.0f} g, with "
-                   "its screws and a single arm"),
+                   f"its ears, {SG92R.torque_nm / KG_CM_NM:.1f} to {SG92R.stall_high_nm / KG_CM_NM:.1f} kg cm at "
+                   f"{SG92R.stall_high_v:.1f} V, no stronger: what holds it is checked for "
+                   f"{load_torque_nm() / KG_CM_NM:.1f} kg cm (its stall on the 5 V rail), {SG92R.mass_kg * 1e3:.0f} g, "
+                   f"with a single arm, and two 2 mm wood screws at least "
+                   f"{ear_screw_m(DEFAULT_FABRICATION) * 1e3:.1f} mm long for its "
+                   "ears (its own are for one sheet)"),
         BoughtPart("nose wheel", nose_wheel_kg(solids["wire"]), (leg.x_m, 0.0, leg.axle_z_m),
                    (0.040, 0.015, 0.040),
                    f"1 nose wheel 40 mm and {wire_m * 1e3:.0f} mm music wire (ASTM A228) for its leg, "

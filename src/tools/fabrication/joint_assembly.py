@@ -29,7 +29,7 @@ from src.tools.fabrication.joint_scene import CLASH_M3, Scene, common_m3, may_cl
 from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt
 from src.tools.fabrication.motor_mount import crutch_gap_m
 from src.tools.fabrication.nose_mount import (BOX_DOUBLER_LABELS, BOX_LABELS, CAMERA_PLATE, CHEEK_PREFIX, FIREWALL_LABELS, SHELF,
-                                               STOP_LABELS,
+                                               DOUBLER, STOP_LABELS,
                                                STRIP_PREFIX, nose_label)
 from src.tools.fabrication.slider_mounts import RAIL_PREFIX, STOP_ENDS
 from src.tools.fabrication.tubes import FIT_EPS_M
@@ -130,10 +130,11 @@ def _nose(parts: Sequence[KitPart]) -> list[Move]:
     moves += [Move(f"glue {_and([c for c in corners if c.startswith(STRIP_PREFIX + name)])} in the corners behind the "
                    "firewall", tuple(c for c in corners if c.startswith(STRIP_PREFIX + name)),
                    (0.0, -side * 2.0 * CLEAR_M, 0.0)) for side, name in SIDE_NAMES.items()]
-    tray, stop = of(SHELF), of(*STOP_LABELS)
+    tray, stop = of(SHELF, DOUBLER), of(*STOP_LABELS)
     if tray:  # task 17d: the steering servo's tray behind the firewall, before the cover closes the nose
-        moves += [Move(f"from below glue {SHELF} on edge to the right cheek, to the corner strips' inner face and to "
-                       "the firewall's back face", tray, (0.0, 0.0, -2.0 * CLEAR_M))]
+        moves += [Move(f"glue {DOUBLER} on {SHELF}, then from below glue them on edge to the right cheek, {SHELF}'s "
+                       "arm to the corner strips' inner face and the firewall's back face", tray,
+                       (0.0, 0.0, -2.0 * CLEAR_M))]
     if stop:
         moves += [Move(f"glue {_and(stop)} face to face, and from the pod's middle onto the right cheek under "
                        f"{SHELF}", stop, (0.0, -2.0 * CLEAR_M, 0.0))]

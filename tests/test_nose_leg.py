@@ -196,10 +196,20 @@ def test_the_pin_is_ordered_as_long_as_drawn_and_holds_the_servos_turn(case: str
     long = _parts(case)["pin"].bounding_box().size.Z
     assert long == pytest.approx(0.053)  # 5 in the collar, the travel, from the block's top to the arm's foot, 2
     assert "53 mm" in _bought(case)["nose steering"].words and "53 mm" in _sheet(case)
-    push, free = 1.5 * 0.157 / 0.008, 0.042
-    assert _check(case, "the steering pin bent") == pytest.approx(
-        32.0 * push * free / (math.pi * 0.002**3) / 1950e6, rel=0.02)
+    load_nm = 2.5 * 0.0980665 * 5.0 / 4.8  # review-17d C1: the higher stall, at the 5 V rail
+    push, free = 1.5 * load_nm / 0.008, 0.042
+    assert _check(case, "the steering pin bent") == pytest.approx(  # 2.5 mm, 4.5 mm wire's 1680 MPa counting for it
+        32.0 * push * free / (math.pi * 0.0025**3) / 1680e6, rel=0.02)
 
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_thicker_pin_keeps_its_room_in_the_blocks_notch_at_full_turn(case: str) -> None:
+    """review-17d C1: the 2.5 mm pin turned 20 degrees comes 8 cos 20 - 1.25 = 6.27 mm from the wire's middle; the
+    notch keeps more than twice the wire's play in its bushings (0.1 mm) off it."""
+    for up_m in (0.0, _loads(case).leg.travel_m):
+        parts = _parts(case, up_m, 20.0)
+        assert parts["pin"].distance_to(parts["block"]) >= 0.00025
 
 # ---------------------------------------------------------------------------------------- 4: the wheel and servo ---
 @pytest.mark.parametrize("case", CASES)

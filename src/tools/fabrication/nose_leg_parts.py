@@ -30,7 +30,10 @@ PIN_LENGTH_M: Final[float] = PIN_IN_CLAMP_M + NOSE_LEG_TRAVEL_M + LOWER_BLOCK_M 
 ARM_TIP_M: Final[float] = 0.0155
 ARM_HALF_M: Final[float] = 0.004
 FIT_M: Final[float] = 0.0001  # round what slides
-NOTCH_M: Final[tuple[float, float]] = (0.0062, 0.005)  # for the pin: from the wire's middle forward; to either side
+# for the pin: from the wire's middle forward; to either side. 6.0 since review-17d C1: the 2.5 mm pin at full turn
+# comes 8 cos 20 - 1.25 = 6.27 mm from the wire's middle (0.27 mm, the wire's play 0.1), and the 12 mm flanges of
+# the 5 and 6 mm wires' bushings stay whole
+NOTCH_M: Final[tuple[float, float]] = (0.006, 0.005)
 SLOT_M: Final[tuple[float, float]] = (0.007, 0.008)  # for the arm: behind the wire's middle; to either side
 SEAT_SLOT_M: Final[tuple[float, float]] = (0.0062, 0.0098)  # for the pin in the upper seat, ahead of the wire
 CLEVIS_M: Final[float] = 0.0015  # stand-in: a clevis's fork reaches this far above and below the arm it holds

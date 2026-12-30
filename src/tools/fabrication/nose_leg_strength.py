@@ -63,7 +63,7 @@ AXLE_END_M: Final[float] = WHEEL_HALF_M + 0.006  # past the wheel's middle, room
 AXLE_GAP_M: Final[float] = 0.001  # from the wheel to the bend of its axle
 BEND_WIRES: Final[float] = 2.0  # stand-in: the wire is bent round a radius of so many times its thickness
 COLLAR_M: Final[float] = 0.007  # the radius of the collar that carries the lower seat
-PIN_M: Final[float] = 0.002  # the steering pin
+PIN_M: Final[float] = 0.0025  # the steering pin: 2.5 mm since review-17d C1 (2 mm bent at the servo's load torque)
 PIN_AT_M: Final[float] = 0.008  # its middle from the wire's
 ROD_AT_M: Final[float] = 0.012  # the rod's hole in the steering arm, and in the servo's horn, from their shafts
 PIN_IN_CLAMP_M: Final[float] = 0.005
@@ -72,7 +72,7 @@ ARM_M: Final[tuple[float, float]] = (0.019, 0.023)  # the steering arm's slot, f
 BELLY_HOLE_M: Final[float] = 0.022  # across the hole in the belly the wire and the swinging pin come out of
 PIN_OUT_M: Final[float] = (NOSE_LEG_TRAVEL_M + PIN_END_M - ARM_M[0]
                            - DEFAULT_FABRICATION.fuselage_cover_thickness_m)  # the pin under the belly, the leg out
-PIN_WIRE_PA: Final[float] = 1950e6  # MUSIC_WIRE_BASIS, 2.0 mm
+PIN_WIRE_PA: Final[float] = 1680e6  # MUSIC_WIRE_BASIS: no 2.5 mm figure read; the 4.5 mm one counts for it
 SEAT_YIELD_PA: Final[float] = 130e6
 SEAT_KG_M3: Final[float] = 2670.0  # stand-in, a textbook figure
 SEAT_BASIS: Final[str] = (

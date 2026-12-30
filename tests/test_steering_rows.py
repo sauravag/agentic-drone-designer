@@ -1,16 +1,15 @@
-"""Task 17d step 3: the steering servo's mount behind the firewall under its real loads, each row by hand on g1.
+"""Task 17d steps 3 and review-17d C1, M1: the steering servo's mount behind the firewall under the servo's LOAD
+torque, each row by hand on g1.
 
-The stall at full turn: the horn and the arm both 12 mm and parallel, the rod across the pod, so its force is the
-servo's torque over the horn's lever, 12 mm x cos 20: 0.157 / 0.011276 = 13.92 N, across the pod. It acts at the horn,
-5.8 + 26.7 - 16 = 16.5 mm below the ears' upper face (the horn's arm 5.8 mm below the case's face, the case 26.7 high,
-the ears 16 above its foot): a couple of 229.7 N mm about the pod's axis.
-- Pushed outward, the body bears on the stop NV-2 (10.7 mm high, 22.8 long), the bearing rising from the ears to the
-  stop's foot: B = 13.92 x 16.5 / (2/3 x 10.7) = 32.2 N, its peak 2B / (22.8 x 10.7 mm^2) = 0.264 MPa; the ears take
-  B - F = 18.3 N inward, 9.14 N a screw, and the torque's couple over the holes 28.6 mm apart, 5.49 N.
-- Pulled inward, nothing but the ears hold it: each screw 6.96 + 5.49 = 12.45 N on its shank; the couple pivots the
-  ears about their plates' far edge, 6.3 mm from the screws: 229.7 / 6.3 / 2 = 18.2 N pulling each screw out of NV-1.
-  NV-1's pad under each ear (7.65 mm along the pod, 3 mm thick) bends under half the couple; NV-1 and the stop glued
-  to the cheek take all of it, across the stop's glued top face (22.8 x 9 mm)."""
+The load (C1): the highest sourced stall, 2.5 kg cm at 4.8 V, scaled to the 5 V servo rail the wiring gives it (a DC
+motor's stall torque goes with its voltage): 0.24517 x 5 / 4.8 = 0.25538 N m. The rod's force at full turn: 0.25538 /
+(0.012 x cos 20) = 22.65 N, across the pod, at the servo's shaft, 16.5 mm below the ears' upper face: a couple of 373.7
+N mm about the pod's axis. The shaft stands 69.2 % of the way from the aft ear's hole to the front one ((118.8 - 99) /
+28.6, M1): the front screw takes that share; the torque's couple over the holes 28.6 mm apart, 8.93 N, each.
+- Pushed outward, the body bears on the stop NV-2 (10.7 mm high, 22.8 long): B = 22.65 x 16.5 / (2/3 x 10.7) = 52.4 N;
+  the ears take B - F = 29.7 N inward.
+- Pulled inward, the ears alone: the couple pivots them about their plates' far edge, 6.3 mm from the screws.
+NV-1 is two sheets now (NV-1b on it, C1), 6 mm: the screws bear and pull out through 6 mm, the pads bend 6 mm thick."""
 
 import math
 
@@ -20,8 +19,12 @@ pytest.importorskip("build123d")
 
 from src.schemas.fabrication import DEFAULT_FABRICATION as S  # noqa: E402
 
-F_N = 0.157 / (0.012 * math.cos(math.radians(20.0)))
+LOAD_NM = 2.5 * 0.0980665 * 5.0 / 4.8
+F_N = LOAD_NM / (0.012 * math.cos(math.radians(20.0)))
 M_NMM = F_N * 16.5
+SHARE = (118.8 - 99.0) / 28.6  # the front screw's, the shaft nearer it
+COUPLE_N = LOAD_NM * 1e3 / 28.6
+TRAY_MM = 6.0
 SF = 1.5
 
 
@@ -42,31 +45,27 @@ def test_the_stop_bears_the_body_pushed_outward(g1_kit):
     assert row.ratio == pytest.approx(SF * 2.0 * b / (22.8 * 10.7) / 4.1, rel=1e-3)
 
 
-def test_the_ears_screws_on_their_shanks_both_ways(g1_kit):
+def test_the_front_ear_screw_on_its_shank_both_ways(g1_kit):
     b = F_N * 16.5 / (2.0 / 3.0 * 10.7)
-    couple = 157.0 / 28.6
-    out = _row(g1_kit, "the steering servo's ear screws in NV-1, on their shanks", "outward")
-    inward = _row(g1_kit, "the steering servo's ear screws in NV-1, on their shanks", "inward")
-    assert out.load_n == pytest.approx(0.5 * (b - F_N) + couple, rel=1e-3)
-    assert out.ratio == pytest.approx(SF * out.load_n / (2.0 * 3.0) / 15.0, rel=1e-3)
-    assert inward.load_n == pytest.approx(0.5 * F_N + couple, rel=1e-3)
+    out = _row(g1_kit, "the steering servo's front ear screw in NV-1, on its shank", "outward")
+    inward = _row(g1_kit, "the steering servo's front ear screw in NV-1, on its shank", "inward")
+    assert out.load_n == pytest.approx(SHARE * (b - F_N) + COUPLE_N, rel=1e-3)
+    assert out.ratio == pytest.approx(SF * out.load_n / (2.0 * TRAY_MM) / 15.0, rel=1e-3)
+    assert inward.load_n == pytest.approx(SHARE * F_N + COUPLE_N, rel=1e-3)
 
 
-def test_the_ears_screws_pulled_out_and_the_pads_bent(g1_kit):
-    pull = M_NMM / 6.3 / 2.0
-    row = _row(g1_kit, "the steering servo's ear screws pulled out of NV-1", "inward")
+def test_the_front_ear_screw_pulled_out_and_its_pad_bent(g1_kit):
+    pull = SHARE * M_NMM / 6.3
+    row = _row(g1_kit, "the steering servo's front ear screw pulled out of NV-1", "inward")
     assert row.load_n == pytest.approx(pull, rel=1e-3)
-    assert row.ratio == pytest.approx(SF * pull / (math.pi * 2.0 * 3.0) / 7.0, rel=1e-3)
-    pad = _row(g1_kit, "NV-1 bent under the servo's ear", "inward")
-    assert pad.ratio == pytest.approx(SF * 6.0 * 0.5 * M_NMM / (7.65 * 9.0) / 23.44, rel=2e-3)
+    assert row.ratio == pytest.approx(SF * pull / (math.pi * 2.0 * TRAY_MM) / 7.0, rel=1e-3)
+    pad = _row(g1_kit, "NV-1 bent under the servo's front ear", "inward")
+    assert pad.ratio == pytest.approx(SF * 6.0 * SHARE * M_NMM / (7.65 * TRAY_MM**2) / 23.44, rel=2e-3)
 
 
-def test_the_tray_and_the_stop_glued_to_the_cheek(g1_kit):
-    glue = _row(g1_kit, "the glue of NV-1 and NV-2 to the cheek", "inward")
-    stress = 6.0 * M_NMM / (22.8 * 81.0) + F_N / (38.5 * 3.0)
-    assert glue.ratio == pytest.approx(SF * stress / 3.72, rel=2e-3)
+def test_the_tray_bent_where_it_meets_the_stop_and_the_cheek(g1_kit):
     bent = _row(g1_kit, "NV-1 bent where it meets the stop and the cheek", "inward")
-    assert bent.ratio == pytest.approx(SF * 6.0 * M_NMM / (38.5 * 9.0) / 23.44, rel=2e-3)
+    assert bent.ratio == pytest.approx(SF * 6.0 * M_NMM / (38.5 * TRAY_MM**2) / 23.44, rel=2e-3)
 
 
 def test_the_legs_block_beside_the_rods_slot(g1_kit):
@@ -79,12 +78,21 @@ def test_the_legs_block_beside_the_rods_slot(g1_kit):
 
 
 def test_every_steering_row_is_at_most_point_eight_and_the_linkage_rows_hold(g1_kit):
-    rows = [r for r in g1_kit.nose.checks if any(w in r.name for w in ("NV-1", "NV-2", "ear screws", "rod's slot"))]
-    assert len(rows) >= 8 and max(r.ratio for r in rows) <= 0.8
-    names = {r.name: r.ratio for r in g1_kit.nose.checks}
-    assert names["the steering servo"] == pytest.approx(0.707, abs=0.002)
-    assert names["the steering pin bent"] == pytest.approx(0.807, abs=0.002)
-    assert S.safety_factor == SF
+    rows = [r for r in g1_kit.nose.checks if any(w in r.name for w in ("NV-1", "NV-2", "ear screw", "rod's slot",
+                                                                        "steering"))]
+    assert len(rows) >= 10 and max(r.ratio for r in rows) <= 0.8, max(rows, key=lambda r: r.ratio)
+    names = {r.name: r for r in g1_kit.nose.checks}
+    assert names["the steering servo"].ratio == pytest.approx(0.707, abs=0.002)  # what it can do: the lower stall
+    pin = names["the steering pin bent"]
+    assert pin.load_n == pytest.approx(LOAD_NM / 0.008, rel=1e-6)  # the load: the higher stall at the rail
+
+
+def test_the_record_keeps_what_the_servo_can_do_and_the_load_it_puts_on_the_structure():
+    from src.tools.aero_cad.servo_record import SG92R  # noqa: PLC0415
+    from src.tools.fabrication.steering_rows import load_torque_nm  # noqa: PLC0415
+
+    assert SG92R.torque_nm == pytest.approx(0.157) and SG92R.stall_high_nm == pytest.approx(2.5 * 0.0980665)
+    assert SG92R.stall_high_v == 4.8 and load_torque_nm() == pytest.approx(LOAD_NM)
 
 
 def test_the_steering_rod_does_not_buckle(g1_kit):
@@ -93,6 +101,27 @@ def test_the_steering_rod_does_not_buckle(g1_kit):
     d, length = 0.0015, 0.026 + 0.5 * 0.0122
     critical = math.pi**2 * 203e9 * math.pi * d**4 / 64.0 / length**2
     row = _row(g1_kit, "the steering rod buckled", "")
-    assert row.ratio == pytest.approx(SF * F_N / critical, rel=1e-6) and row.ratio < 0.1
+    assert row.ratio == pytest.approx(SF * F_N / critical, rel=1e-6) and row.ratio < 0.1  # at the load torque
     bought = next(b for b in g1_kit.extras if b.label == "nose steering")
     assert "a 1.5 mm music wire rod" in bought.words
+
+
+def test_the_shopping_line_names_the_torque_range_the_structure_is_checked_for(g1_kit):
+    """C1: "1.6 kg cm or more" invited a stronger servo than the structure is checked for."""
+    servo = next(b for b in g1_kit.extras if b.label == "nose servo")
+    assert "or more" not in servo.words
+    assert "1.6 to 2.5 kg cm at 4.8 V" in servo.words and "no stronger: what holds it is checked for 2.6 kg cm" in \
+        servo.words
+
+
+def test_the_ear_screws_are_long_enough_for_the_doubled_tray(g1_kit):
+    """C1: NV-1 and NV-1b, 6 mm, under the ears, 2.5: the servo's own screws are not said to reach through both."""
+    servo = next(b for b in g1_kit.extras if b.label == "nose servo")
+    assert "two 2 mm wood screws at least 8.5 mm long" in servo.words
+
+
+def test_the_sheet_and_the_list_name_the_pin_as_drawn(g1_kit):
+    """C1: the pin is 2.5 mm; the words took it as 2 by hand."""
+    steering = next(b for b in g1_kit.extras if b.label == "nose steering")
+    sheet = next(n for n in g1_kit.notes if n.startswith("The nose:"))
+    assert "a pin of 2.5 mm music wire" in steering.words and "steering pin, 2.5 mm music wire" in sheet
