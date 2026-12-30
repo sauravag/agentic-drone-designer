@@ -346,7 +346,7 @@ def test_the_gps_mast_stands_just_behind_the_camera() -> None:
     p = packed("g1")
     mast, camera = p.part("gps_mast"), p.part("payload")
     assert camera.x_max < mast.x_min < camera.x_max + 0.060
-    assert mast.x_max < min(h.lid_m[0] for h in p.kit.hatches)
+    assert mast.x_max < min(h.lid_m[0] for h in p.kit.hatches if h.side > 0)  # the top's lids (task 17d: a belly one)
 
 
 # ------------------------------------------------------------------------------------------------- the loads ---

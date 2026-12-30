@@ -384,7 +384,7 @@ def with_boom(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
         return dataclasses.replace(kit, boom=BoomReport((), (said,)))
     masses = [*(e.item for e in kit_mass_entries(kit, settings)), *(c.mass_item() for c in components)]
     masses = [item for item in masses if item.mass_kg > 0.0]
-    openings = [(h.x0_m, h.x1_m) for h in kit.hatches]
+    openings = [(h.x0_m, h.x1_m) for h in kit.hatches if h.side > 0]  # the top's; a belly hatch is far ahead
     found = checks(at, boom_cases(sizing, layout, components, masses, at.cone_m, settings), layout, openings, settings)
     strike = tail_strike(sizing, layout, masses, at.tube.od_m)
     if strike is not None:

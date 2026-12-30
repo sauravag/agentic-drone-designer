@@ -8,7 +8,7 @@ the leg's own parts (its block, bushings, seats, rings, spring, collar and wire,
 leg's arm and pin are left out for the rod, whose clevis holds the arm."""
 
 import math
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 import build123d as bd
 
@@ -20,6 +20,9 @@ from src.tools.fabrication.kit import Kit, part_solid
 from src.tools.fabrication.nose_leg_parts import CLEVIS_M, STEER_DEG, leg_solids
 from src.tools.fabrication.nose_leg_strength import LegSpring
 from src.tools.fabrication.servo_room import faults, servo_solids
+
+if TYPE_CHECKING:
+    from src.tools.fabrication.hatch import Hatch
 
 TURNS_DEG: Final[tuple[float, ...]] = (-STEER_DEG, -0.5 * STEER_DEG, 0.0, 0.5 * STEER_DEG, STEER_DEG)
 HORN_WIDE_M: Final[float] = 0.006  # stand-in: a 9 g servo's single arm
@@ -86,3 +89,45 @@ def steering_faults(kit: Kit, layout: AircraftLayout, leg: NoseLeg, spring: LegS
 def _overlap_boxes(a: bd.BoundBox, b: bd.BoundBox) -> bool:
     return not (a.max.X < b.min.X or b.max.X < a.min.X or a.max.Y < b.min.Y or b.max.Y < a.min.Y
                 or a.max.Z < b.min.Z or b.max.Z < a.min.Z)
+
+
+DROP_CLEAR_M: Final[float] = 0.0005  # the servo's foot this far under the tray before it slides
+
+
+def _box_of(lo: bd.Vector, hi: bd.Vector) -> bd.Shape:
+    return bd.Box(*(hi - lo), align=(bd.Align.MIN, bd.Align.MIN, bd.Align.MIN)).moved(bd.Location(lo))
+
+
+def _swept_box(box: bd.BoundBox, moves: list[tuple[float, float, float]]) -> list[bd.Shape]:
+    """A box moved along straight steps: each step's sweep, the box round both its ends."""
+    out, at = [], (0.0, 0.0, 0.0)
+    for step in moves:
+        to = tuple(a + d for a, d in zip(at, step))
+        lo = bd.Vector(*(min(c + a, c + b) for c, a, b in zip(box.min, at, to)))
+        hi = bd.Vector(*(max(c + a, c + b) for c, a, b in zip(box.max, at, to)))
+        out += [_box_of(lo, hi)]
+        at = to
+    return out
+
+
+def way_out_faults(kit: Kit, layout: AircraftLayout, hatch: "Hatch", settings: FabricationSettings) -> list[str]:
+    """The steering servo taken out, its rod out first and the lid off: dropped below its tray, slid forward by the
+    hatch's `slide_m`, and down through the opening: what it runs into, in words; and whether the opening passes it."""
+    servo, at = steering_servo(layout.pod), steering(layout.pod)
+    solids = servo_solids(servo, SG92R, hanging=True)
+    horn = _bar(at.shaft_m, (at.shaft_m[0] - at.arm_m, at.shaft_m[1]), at.horn_z_m, HORN_WIDE_M, HORN_THICK_M)
+    drop = SG92R.ears_up_m + DROP_CLEAR_M
+    below = -layout.pod.full_section.half_height_m - 0.01 - (servo.center_m[2] - drop)  # past the pod's underside
+    moves = [(0.0, 0.0, -drop), (-hatch.slide_m, 0.0, 0.0), (0.0, 0.0, below - SG92R.high_m)]
+    pieces = [piece for solid in (*solids.values(), horn) for piece in _swept_box(solid.bounding_box(), moves)]
+    lid = {hatch.label, *(f"{hatch.label.replace('LID-', 'HN-')}{end}" for end in "ab")}
+    near = [(p.label, part_solid(p, settings)) for p in kit.parts if p.label not in lid]
+    reach = bd.Compound(pieces).bounding_box()
+    near = [(label, solid) for label, solid in near if _overlap_boxes(solid.bounding_box(), reach)]
+    said = faults({"way out": bd.Compound(pieces).fuse()}, near, who="the steering servo's")
+    out = bd.Compound([s.moved(bd.Location((-hatch.slide_m, 0.0, 0.0))) for s in (*solids.values(), horn)])
+    box = out.bounding_box()
+    if (box.min.X < hatch.x0_m - 1e-9 or box.max.X > hatch.x1_m + 1e-9 or box.min.Y < hatch.y_m - hatch.half_width_m
+            - 1e-9 or box.max.Y > hatch.y_m + hatch.half_width_m + 1e-9):
+        said += [f"the steering servo does not pass through {hatch.label}'s opening"]
+    return said

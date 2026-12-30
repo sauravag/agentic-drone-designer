@@ -52,7 +52,7 @@ def _hold(case: str) -> boom_end.BoomHold:
 
 
 def _openings(p: Packed) -> list[tuple[float, float]]:
-    return [(h.x0_m, h.x1_m) for h in p.kit.hatches]
+    return [(h.x0_m, h.x1_m) for h in p.kit.hatches if h.side > 0]  # the top's (task 17d: g1 has a belly one too)
 
 
 def _found(case: str, *cases: BoomCase, **changes: Any) -> dict[str, TabCheck]:
