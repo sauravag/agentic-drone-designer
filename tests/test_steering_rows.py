@@ -78,9 +78,11 @@ def test_the_legs_block_beside_the_rods_slot(g1_kit):
 
 
 def test_every_steering_row_is_at_most_point_eight_and_the_linkage_rows_hold(g1_kit):
+    reach = [r for r in g1_kit.nose.checks if r.name.startswith("a 3 mm driver's reach")]  # review-17d I2: a clearance
     rows = [r for r in g1_kit.nose.checks if any(w in r.name for w in ("NV-1", "NV-2", "ear screw", "rod's slot",
-                                                                        "steering"))]
+                                                                        "steering")) and r not in reach]
     assert len(rows) >= 10 and max(r.ratio for r in rows) <= 0.8, max(rows, key=lambda r: r.ratio)
+    assert len(reach) == 2 and max(r.ratio for r in reach) <= 1.0  # clear, not by the structural rows' 0.8
     names = {r.name: r for r in g1_kit.nose.checks}
     assert names["the steering servo"].ratio == pytest.approx(0.707, abs=0.002)  # what it can do: the lower stall
     pin = names["the steering pin bent"]
@@ -178,3 +180,21 @@ def test_the_stop_reaches_the_servos_body_packed_where_the_pod_is_wider(g1_kit):
                 "the servo's body bears on the stop") in sheet
     else:
         assert out.case.endswith("(the body on the stop)") and "packing strip" not in sheet
+
+
+def test_the_ear_screws_have_pilot_holes_and_a_driver_reaches_each_through_the_hatch(g1_kit):
+    """review-17d I2: the screws were said to be driven "from below", but the front one is above the horn and the aft
+    one 3.3 mm behind the hatch's edge, over HN-2b; NV-1 had no holes. Cut, they would leave 1.95 mm to the notch, so
+    the sheet says to drill them through the ears' holes with the servo held; the ears are screwed before the horn goes
+    on, and the horn comes off first to change the servo; and
+    each screw's driver, a 3 mm shank from inside the opening to the screw's head, is a row: its least clearance to
+    the servo's body and to the opening's edge."""
+    names = {r.name: r for r in g1_kit.nose.checks}
+    for end in ("front", "aft"):
+        row = names[f"a 3 mm driver's reach to the {end} ear screw through the hatch"]
+        assert 0.0 < row.ratio <= 1.0
+    sheet = next(n for n in g1_kit.notes if n.startswith("The nose:"))
+    assert "screw the ears up into NV-1 before the horn goes on" in sheet
+    assert "take the horn off first" in sheet
+    assert ("drill the two pilot holes up into NV-1 and NV-1b through the ears' holes, the servo held in NV-1's "
+            "notch, before the belly's cover goes on") in sheet

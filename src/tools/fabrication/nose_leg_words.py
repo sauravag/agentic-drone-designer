@@ -86,13 +86,18 @@ def _spring(leg: NoseLeg, spring: LegSpring, wire_m: float) -> str:
 
 def _steering() -> str:
     return ("(5) Look at the collar's solder and at the two centring rings before each flight. "
-            "The steering servo hangs under NV-1 beside the leg, its output down, its shaft level with the wire: its "
-            "ears are screwed up into NV-1 from below, through the hatch in the belly under it, which the servo goes "
-            "in and comes out by (the connection table says whether its own lead reaches the flight controller). Fit "
+            "The steering servo hangs under NV-1 beside the leg, its output down, its shaft level with the wire: "
+            "drill the two pilot holes up into NV-1 and NV-1b through the ears' holes, the servo held in NV-1's notch, "
+            "before the belly's cover goes on; screw the ears up into NV-1 before the horn goes on (to change the "
+            "servo, take the horn off first: its screw is on the shaft, from below), through the hatch in the belly "
+            "under it, which the servo goes in and comes out by (the connection table says whether its own lead "
+            "reaches the flight controller). Fit "
             "its arm pointing forward like the leg's, the rod's hole "
-            f"{_mm(parts.ROD_AT_M)} mm from the middle of its shaft, and join the two holes with a 1.5 mm rod, a "
-            f"clevis at each end, {_mm(ROD_LONG_M)} mm between their pins, straight across the pod: the leg then "
-            f"turns as the servo does. Set the servo to {parts.STEER_DEG:.0f} degrees each way. How the spring is "
+            f"{_mm(parts.ROD_AT_M)} mm from the middle of its shaft, and join the two holes with a 1.5 mm rod, "
+            f"{_mm(ROD_LONG_M)} mm from the bend to the clevis's pin, straight across the pod: hook the rod's Z-bend "
+            "into the arm's outer hole before the wire goes up into the block, and clip its clevis on the horn: the "
+            "leg then turns as the servo does; to change the servo, unclip the rod's clevis from its horn through the "
+            f"hatch (review-17d I1). Set the servo to {parts.STEER_DEG:.0f} degrees each way. How the spring is "
             "changed in the finished pod is not worked out: the kit has no hatch over the leg")
 
 

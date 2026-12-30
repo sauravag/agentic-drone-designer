@@ -126,8 +126,10 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
                    (0.012, 0.040, 0.010),
                    "1 steering set for the nose leg: a 12 mm arm, "
                    f"a pin of {PIN_M * 1e3:g} mm music wire {PIN_LENGTH_M * 1e3:.1f} mm long, "
-                   f"a 1.5 mm music wire rod with two clevises "
-                   f"{nose_gear.ROD_LONG_M * 1e3:.0f} mm between their pins, straight across to the servo"),
+                   f"a 1.5 mm music wire rod, Z-bent at one end for the leg's arm, a clevis at the other for the "
+                   "servo's horn, "
+                   f"{nose_gear.ROD_LONG_M * 1e3:.0f} mm from the bend to the clevis's pin, straight across to the "
+                   "servo"),
         BoughtPart(SERVO_NAME.replace("_", " "), 0.0,
                    nose_gear.servo_at(nose_gear.steering_at(leg.x_m, leg.foot_m)).center_m, nose_gear.SERVO_SIZE_M,
                    f"1 micro servo for the nose leg, {SG92R.name} or one of its size: {SG92R.long_m * 1e3:.1f} × "

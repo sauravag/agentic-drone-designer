@@ -46,7 +46,7 @@ from src.tools.fabrication.wood_basis import (BALSA_CRUSH_PA, BALSA_ROLLING_SHEA
                                               BIRCH_PLY_PLANAR_SHEAR_PA)
 from src.tools.fabrication.nose_extras import COWL_KG_M3, extras
 from src.tools.fabrication.nose_leg_words import leg_words
-from src.tools.fabrication.steering_room import steering_faults
+from src.tools.fabrication.steering_room import reach_rows, steering_faults
 from src.tools.fabrication.steering_rows import load_torque_nm, rod_force_n, steering_rows
 from src.tools.gear import NOSE_COLLAR_M, nose_leg_x_m
 from src.units import G0, MM_PER_M
@@ -93,7 +93,7 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the nose wheel's axle and the solder of the steering pin in the collar",
     nose_plate.NOT_CHECKED,
     "the hole in the belly the leg comes out of",
-    "the steering servo's own arm and gears and the rod's clevises, which are bought",
+    "the steering servo's own arm and gears and the rod's clevis, which are bought",
     "the glue of NV-1 on the stop NV-2 across its face (in peel): no flatwise-tension allowable of birch plywood or "
     "its glue is read; the servo's couple on NV-1 is carried in bearing between the stop and the cap NV-3 instead",
     "the spring and the wire when they are used often",
@@ -800,7 +800,8 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     found = tuple(c for c in found if c.name not in unknown)  # not checked: never passed at no moment (review T5)
     packing = (nose.stop_packing_m(layout.pod, 0.5 * (at.apart_m - at.cheek_m), at.sheet_m)
                if loads.leg is not None else 0.0)
-    found = (*found, *_steering_mount(loads, settings, packing))
+    found = (*found, *_steering_mount(loads, settings, packing),
+             *(reach_rows(kit, layout, settings) if loads.leg is not None else ()))
     faults = _fault([c for c in found if not tabs.passes((c,))])
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
     clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))

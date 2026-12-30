@@ -513,7 +513,7 @@ def test_the_sheet_says_what_the_builder_must_not_do(case: str) -> None:
     assert "ends closed and ground flat" in spring
     for words in ("cold, in a bender, never heated", "no silver brazing", "keep the heat off the nylon",
                   "How the spring is changed in the finished pod is not worked out", "13.5 mm past the wheel's middle",
-                  "a clevis at each end", "grease it lightly", "rings"):
+                  "Z-bend into the arm's outer hole", "grease it lightly", "rings"):
         assert words in said, words
     bought = _bought(case)
     assert "2 rings" in bought["spring rings"].words and "NR-1 and NR-2" in bought["spring rings"].words

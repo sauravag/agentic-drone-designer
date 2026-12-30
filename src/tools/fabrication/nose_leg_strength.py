@@ -392,7 +392,7 @@ NOSE_WHEEL_BASIS: Final[str] = (
     "stand-in, 2026-12-25: a wheel of 40 x 7 mm sold for small robots weighs 4.3 g (Pololu, its listing at RobotShop); "
     "no maker's figure for a model aircraft's nose wheel of 40 mm was found")
 NYLON_KG_M3: Final[float] = 1150.0  # stand-in, a textbook figure
-STEERING_KG: Final[float] = 0.008  # stand-in: arm, pin, rod, two clevises
+STEERING_KG: Final[float] = 0.008  # stand-in: arm, pin, rod, a clevis (it held two)
 BLOCK_AFT_M: Final[float] = 0.010  # `aero_cad.nose_gear.BLOCK_AFT_M`
 BLOCK_WIDE_M: Final[float] = 0.030  # `aero_cad.nose_gear.BLOCK_WIDTH_M`
 
