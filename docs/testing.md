@@ -3,8 +3,8 @@
 ## On the host
 
 ```sh
-export PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables
-PY=/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python
+export PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables
+PY=<repo>/.venv/bin/python
 $PY -m pytest -q -p no:cacheprovider -n 4 --dist loadfile <files>                 # day to day
 ```
 

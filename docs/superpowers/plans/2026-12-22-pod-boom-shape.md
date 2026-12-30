@@ -45,7 +45,7 @@ amended 2026-12-23), with `docs/images/pod-boom-proposal.png`.
   modules named below; those five only gain calls, and each task ends with `wc -l` on the files it touched.
 - A `...` in a test below is a requirement in its name: the implementer writes the assertion and shows it failing first.
 - Tests first. Frozen dataclasses, type hints, no mutation, no swallowed errors.
-- `HOST <files>` = `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`
+- `HOST <files>` = `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables <repo>/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`
 - `DOCKER <files>` = `docker run --rm --user root -v "$PWD":/app -w /app isr-forge:latest sh -c 'pip install -q --root-user-action=ignore "fastapi>=0.115" "httpx>=0.27" && runuser -u forge -- env PATH="$PATH" python -m pytest -q -p no:cacheprovider <files>'`
 - `GOLDENS` = `HOST tests/test_layout_golden.py tests/test_fpv_isolation.py tests/test_fpv_golden.py tests/test_as_built_closure.py tests/test_reference_agreement.py`
 - Commits: `<type>: <description>`, ending with `Co-Authored-By: WOZCODE <contact@withwoz.com>` and

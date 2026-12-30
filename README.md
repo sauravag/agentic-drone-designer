@@ -79,8 +79,8 @@ To run your first design in the classic form:
 3. Leave **How thorough?** on **Full design with simulated flight (minutes)**, the default in Docker, and press
    **Design aircraft**, and wait for the run to finish.
 
-This example ends "not converged": as built it comes out about 3 % heavier than it was sized, and the result says why
-and what you could change.
+This example converges (acceptance run of 2026-12-30, Docker): sized at 4.562 kg, it comes out 4.577 kg as built
+(+0.3 %), and its simulated flight passes. It gets no laser-cut kit: its pod is round, because it lands on its belly.
 
 ![The start page with the G1 V-tail pusher example loaded (an example retired since)](docs/images/ui-mission-form.png)
 
@@ -362,11 +362,14 @@ ISR_FORGE_MODEL=openai/gpt-5.6-sol      # the name your router uses; there is no
   behind the boom end. It is launched by hand or vertically, never from a runway (no wheels: see "What it will and
   won't design"). The V-tail is one mirrored pair of ruddervators sized from the horizontal and vertical tail
   volumes. Cruise efficiency takes the pusher installation factor (0.95). ArduPilot mixes the pair as a V-tail. The
-  kit adds the V-tail root block, per-panel spars and ribs, and a boom-end motor plate and clamp. The parser maps
-  "V-tail" with "pusher" to it.
+  kit code for it (a V-tail root block, per-panel spars and ribs, a boom-end motor plate and clamp) is kept for the
+  flat-pod work; no reference design produces a kit at present (see "The pod"). The parser maps "V-tail" with
+  "pusher" to it.
 
-**The pod.** A Group 1 aircraft that takes off from a runway with its payload outside gets a flat-sided pod, given as
-width × height × length (G1: 110 × 112 × 759 mm as built). Every other design keeps a round pod, given as its diameter
+**The pod.** A stated Group 1 aircraft never takes off from a runway (the user's decision of 2026-12-30: the form, the
+API and the agent refuse it). A flat-sided pod, given as width × height × length, arises only for a runway aircraft
+whose size class is left on automatic and that sizes into Group 1 with its payload outside (the wheeled G1 test kit:
+110 × 112 × 750 mm as built). Every other design keeps a round pod, given as its diameter
 and length: a hand-launched aircraft lands on its belly, and a flat pod that can land on its belly does not exist yet;
 a quadplane has lift booms; an internal payload, or Group 2 and up, was never checked on a flat pod's kit. **No kit is
 made on a round pod** (the user's decision of 2026-12-29): those designs are sized once on the model estimate, and
@@ -412,8 +415,8 @@ the next piece of work.
 
 | Example | MTOW kg (group) | Pod | Laser kit | As built kg | Result |
 |---|---|---|---|---|---|
-| G1 hand-launched fixed-wing | 4.562 (G1) | 130 mm round × 912 mm | no kit: round pod (it lands on its belly, and a flat pod that can land on its belly does not exist yet) | 4.572 | **converged**, SITL pass. Molicel P50B 4S4P; static margin 0.110; L/D 10.9. |
-| G1 hand-launched EPP fixed-wing | 2.215 (G1) | 102 mm round × 717 mm | no kit: round pod (as above) | 2.230 | **converged**, SITL pass. Samsung 50E 4S2P; static margin 0.110; L/D 9.6. |
+| G1 hand-launched fixed-wing | 4.562 (G1) | 130 mm round × 912 mm | no kit: round pod (it lands on its belly, and a flat pod that can land on its belly does not exist yet) | 4.577 | **converged**, SITL pass. Molicel P50B 4S4P; static margin 0.110; L/D 10.9. |
+| G1 hand-launched EPP fixed-wing | 2.215 (G1) | 102 mm round × 717 mm | no kit: round pod (as above) | 2.238 | **converged**, SITL pass. Samsung 50E 4S2P; static margin 0.110; L/D 9.6. |
 | G2 electric quadplane | 22.917 (G2) | 236 mm round × 1562 mm | no kit: round pod (lift booms) | 22.889 | **converged**, SITL pass. Molicel P50B 12S10P; static margin 0.110; L/D 17.8. |
 | G2 V-tail pusher quadplane | 24.185 (G2) | 236 mm round × 1591 mm | no kit: round pod (lift booms) | 24.237 | **converged**, SITL pass (gain scale 1.33). Molicel M35A 12S16P; static margin 0.081; L/D 17.9. |
 | G3 hybrid quadplane (experimental) | 342.08 (G3) | 716 mm round × 4394 mm | no kit (Group 3; round pod) | 341.95 | not converged: VSPAERO L/D 19.4 against sizing's 14.8 (+31 %), outside the ±15 % gate; static margin 0.096. No SITL. |
@@ -512,7 +515,8 @@ run folder:
 
 ![Laser-cut sheet layout of a V-tail pusher kit](docs/images/laser-kit-sheet-birch-ply-3mm.png)
 
-*One 3 mm birch ply sheet of a V-tail pusher kit as written to DXF: red is the outer cut, blue the holes and slots.*
+*One 3 mm birch ply sheet of a V-tail pusher kit as written to DXF, from before the round kit was retired: red is the
+outer cut, blue the holes and slots. No reference design produces a kit at present.*
 
 **Sizing closes on the kit.** The kit's own mass replaces sizing's structure estimate, and sizing repeats until the
 two agree. The CAD then re-runs once if the kit or pod moved by more than 0.5 % of MTOW or 0.5 mm. The report's
@@ -723,8 +727,6 @@ built when you download and exists only inside the zip.
 
 - **Group 3 is experimental**, and the Group 3 reference does not converge (L/D gate). See "What it will and won't
   design".
-- **Neither G1 reference run since the gust loads converges.** They build 7.6 % (hand-launched) and 7.1 % (EPP)
-  heavier than sized, over the ±3 % tolerance (the wheeled G1 test kit: 3.1 %). See the table under "Reference designs".
 - **The drag correction is one-sided.** It closes a gap where VSPAERO's zero-lift drag is higher than sizing's. A
   VSPAERO L/D above sizing's (the G3 case) or an induced-drag gap is not corrected.
 - **Kit load cases are incomplete**: cruise-speed torsion, tail gust and landing loads are not checked.
