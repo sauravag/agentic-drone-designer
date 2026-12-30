@@ -99,3 +99,54 @@ def test_a_root_rib_without_its_lead_notch_is_a_fault():
     kit = dataclasses.replace(built.kit, parts=tuple(bare if p.label == "HR-01" else p for p in built.kit.parts))
     found = tail_hold.with_tail(kit, built.sizing, built.layout, built.components, S).tail
     assert found.fault is not None and "HR-01 has no notch for the lead of the servo in HR" in found.fault
+
+
+# ---------------------------------------------------------------------- review-17d: necks of an outline itself ---
+def _neck_sheet(face) -> "KitPart":  # noqa: ANN001
+    from src.tools.fabrication.kit import KitPart  # noqa: PLC0415
+
+    return KitPart("T-1", "crutch", face, bd.Location())
+
+
+def test_two_regions_held_together_by_a_neck_under_the_minimum_are_found() -> None:
+    """The controller's ruling of 2026-12-31: a sliver between two stretches of a sheet's own outline (the crutch's
+    halves tied by 0.01 mm on g1) is a web like any other. A 1 mm neck between two squares."""
+    from src.tools.fabrication.kit_webs import outline_neck  # noqa: PLC0415
+    from src.tools.fabrication.rib_outline import rect_face  # noqa: PLC0415
+
+    face = rect_face(0.0, 0.0, 0.03, 0.03).fuse(rect_face(0.03, 0.014, 0.05, 0.015), rect_face(0.05, 0.0, 0.08, 0.03))
+    said = outline_neck(_neck_sheet(face.faces()[0]))
+    # build123d refuses a shrink that falls apart ("Unexpected result type"): told as the sheet that cannot be offset
+    assert said is not None and said.startswith("T-1: ") and "2 mm" in said
+
+
+def test_a_thin_tab_is_not_a_neck_and_a_neck_of_exactly_the_minimum_passes() -> None:
+    from src.tools.fabrication.kit_webs import outline_neck  # noqa: PLC0415
+    from src.tools.fabrication.rib_outline import rect_face  # noqa: PLC0415
+
+    tab = rect_face(0.0, 0.0, 0.03, 0.03).fuse(rect_face(0.03, 0.014, 0.04, 0.015))  # 1 mm wide, free at its end
+    exact = rect_face(0.0, 0.0, 0.03, 0.03).fuse(rect_face(0.03, 0.014, 0.05, 0.016), rect_face(0.05, 0.0, 0.08, 0.03))
+    assert outline_neck(_neck_sheet(tab.faces()[0])) is None
+    assert outline_neck(_neck_sheet(exact.faces()[0])) is None  # 2.00 mm: the tolerance's reason
+
+
+def test_a_sheet_that_cannot_be_offset_is_told_as_a_neck(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.tools.fabrication import kit_webs  # noqa: PLC0415
+    from src.tools.fabrication.rib_outline import rect_face  # noqa: PLC0415
+
+    def fails(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("BRepOffsetAPI failed")
+
+    monkeypatch.setattr(kit_webs.bd, "offset", fails)
+    said = kit_webs.outline_neck(_neck_sheet(rect_face(0.0, 0.0, 0.03, 0.03)))
+    assert said == "T-1: the sheet cannot be offset 1 mm inward: somewhere it is thinner than 2 mm"
+
+
+def test_no_kit_built_here_has_a_neck() -> None:
+    """The survey of review-17d as a test: g1's packed kit and the synthetic flat kits."""
+    from src.tools.fabrication.kit_webs import outline_neck  # noqa: PLC0415
+    from tests.pod_fixtures import FLAT_CASES, flat_kit  # noqa: PLC0415
+    from tests.test_nose_mount import packed  # noqa: PLC0415
+
+    kits = [packed("g1").kit, *(flat_kit(case).kit for case in FLAT_CASES)]
+    assert [said for kit in kits for part in kit.parts if (said := outline_neck(part))] == []
