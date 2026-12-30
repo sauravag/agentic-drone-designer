@@ -29,6 +29,10 @@ def _parts(case: str, up_m: float = 0.0, turn_deg: float = 0.0) -> dict[str, bd.
     return leg_solids(loads.leg, loads.spring, loads.wire.wire_m, up_m, turn_deg)
 
 
+def _rows(case: str) -> dict[str, float]:
+    return {r.name: r.ratio for r in packed(case).kit.nose.checks}
+
+
 def _sheet(case: str) -> str:
     return next(n for n in packed(case).kit.notes if n.startswith("The nose:"))
 
@@ -235,6 +239,37 @@ def test_the_notch_is_deep_enough_for_a_hand_cut_and_the_sheet_gives_its_depth(c
         parts = _parts(case, up_m, 20.0)
         assert parts["pin"].distance_to(parts["block"]) >= 0.0005
     assert "to 5.8 mm ahead of the wire's middle" in _sheet(case)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_blocks_wall_beside_each_bushing_at_the_pins_notch_is_checked(case: str) -> None:
+    """review-17d C1, the controller's ruling: the wire a beam on its two bushings, the slap's level load (the wire's
+    own case) at the axle pointing whichever way pushes each toward the notch, and the steering rod's stall force at
+    the arm shared by the two. The wall left between a bushing's bore (radius r) and the notch (c = 5.75 mm from the
+    wire's middle) is a beam fixed where the bore stops cutting it, 2r long, as deep as the bore leaves it; its
+    moments lie between those of a uniform beam fixed at both ends and of two cantilevers. Hand check at its thinnest,
+    the middle, 2.25 mm on a 5 mm wire's bushing: M = q (2r)^2 / 24."""
+    from src.tools.fabrication.nose_leg_strength import ARM_M, BUSHINGS
+    from src.tools.fabrication.nose_loads import LANDING_DRAG
+    loads = _loads(case)
+    leg, bushing = loads.leg, BUSHINGS[loads.wire.wire_m]
+    level = LANDING_DRAG * loads.wheel[-1].up_n
+    rod = 2.5 * 0.0980665 * 5.0 / 4.8 / (0.012 * math.cos(math.radians(20.0)))
+    z0, z1 = leg.bearings_z_m
+    lever, span, arm_z = z0 - leg.axle_z_m, leg.bearing_m, leg.foot_m + 0.5 * sum(ARM_M)
+    pushes = {"lower": level * (lever + span) / span + rod * (z1 - arm_z) / span,
+              "upper": level * lever / span + rod * (arm_z - z0) / span}
+    r, c, long_m = 0.5 * bushing.across_m, 0.00575, bushing.long_m
+    for name, push in pushes.items():
+        rows = {k: v for k, v in _rows(case).items() if f"beside its {name} bushing" in k}
+        middle = push / (2.0 * r) * (2.0 * r) ** 2 / 24.0
+        bent = 1.5 * 6.0 * middle / (long_m * (c - r) ** 2) / 68.9e6
+        sheared = 1.5 * 1.5 * (0.5 * push) / (c * long_m) / 69e6
+        bearing = 1.5 * push / (bushing.across_m * long_m) / 93.1e6
+        assert next(v for k, v in rows.items() if k.endswith("bent")) == pytest.approx(bent, rel=2e-3)
+        assert next(v for k, v in rows.items() if k.endswith("sheared")) == pytest.approx(sheared, rel=1e-3)
+        assert next(v for k, v in rows.items() if k.endswith("in bearing")) == pytest.approx(bearing, rel=1e-3)
+    assert any("0.82 of the bushing's width" in k for k in _rows(case))
 
 # ---------------------------------------------------------------------------------------- 4: the wheel and servo ---
 @pytest.mark.parametrize("case", CASES)

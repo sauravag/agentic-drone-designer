@@ -47,7 +47,7 @@ from src.tools.fabrication.wood_basis import (BALSA_CRUSH_PA, BALSA_ROLLING_SHEA
 from src.tools.fabrication.nose_extras import COWL_KG_M3, extras
 from src.tools.fabrication.nose_leg_words import leg_words
 from src.tools.fabrication.steering_room import steering_faults
-from src.tools.fabrication.steering_rows import load_torque_nm, steering_rows
+from src.tools.fabrication.steering_rows import load_torque_nm, rod_force_n, steering_rows
 from src.tools.gear import NOSE_COLLAR_M, nose_leg_x_m
 from src.units import G0, MM_PER_M
 
@@ -460,6 +460,7 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
     bushings = strength.bushing_ratio(loads.leg, loads.wire.wire_m, LANDING_DRAG * loads.wheel[-1].up_n, settings)
     fit, lip, glue, bearing = strength.ring_ratios(loads.spring, settings)
     return [TabCheck("the bushings of the nose leg pressed", bushings, SLAP, peak),
+            *_block_wall_rows(loads, settings),
             TabCheck("the upper seat of the nose leg's spring bent", upper, SLAP, peak),
             TabCheck("the lower seat of the nose leg's spring bent", lower, SLAP, peak),
             TabCheck("the solder of the spring's collar", solder, SLAP, peak),
@@ -547,6 +548,23 @@ def _half_inside_m(at: NoseGeometry) -> float:
 
 
 # ------------------------------------------------------------------------------------------------ the report ---
+def _block_wall_rows(loads: NoseLoads, settings: FabricationSettings) -> list[TabCheck]:
+    """The nylon block beside each bushing, where the pin's notch thins it (`strength.block_wall_ratios`)."""
+    wire_m, notch_m = loads.wire.wire_m, nose_leg_parts.NOTCH_M[0]
+    across = strength.BUSHINGS[wire_m].across_m
+    arm_z = loads.leg.foot_m + 0.5 * sum(ARM_M)
+    pushes = strength.bushing_reactions_n(loads.leg, LANDING_DRAG * loads.wheel[-1].up_n, rod_force_n(), arm_z)
+    wall = (f"the nose leg's block's wall at the pin's notch ({(notch_m - 0.5 * across) * 1e3:.2f} mm; the notch "
+            f"{notch_m / across:.2f} of the bushing's width from the wire's middle)")
+    rows = []
+    for name, push in zip(("lower", "upper"), pushes):
+        bearing, bent, sheared = strength.block_wall_ratios(push, wire_m, notch_m, settings)
+        rows += [TabCheck(f"the nose leg's block beside its {name} bushing, in bearing", bearing, SLAP, push),
+                 TabCheck(f"{wall} beside its {name} bushing, bent", bent, SLAP, push),
+                 TabCheck(f"{wall} beside its {name} bushing, sheared", sheared, SLAP, push)]
+    return rows
+
+
 def _fault(failing: Sequence[TabCheck]) -> list[str]:
     said = "; ".join(
         f"{c.name}, {c.ratio:.2f} times its limit in {c.case}" if math.isfinite(c.ratio) else c.name

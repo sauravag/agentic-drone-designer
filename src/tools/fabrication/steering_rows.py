@@ -25,7 +25,7 @@ from src.tools.aero_cad.nose_gear import ARM_M, HORN_UNDER_M, ROD_LONG_M, NoseLe
 from src.tools.aero_cad.servo_record import SG92R
 from src.tools.fabrication.load_case_basis import PLY_TENSILE_ALLOW_PA
 from src.tools.fabrication.nose_leg_parts import STEER_DEG, leg_solids
-from src.tools.fabrication.nose_leg_strength import ROD_AT_M, STEEL_E_PA, LegSpring
+from src.tools.fabrication.nose_leg_strength import NYLON_SHEAR_PA, ROD_AT_M, STEEL_E_PA, LegSpring  # noqa: F401
 from src.tools.electrical.run_set import AVIONICS_RAIL_V
 from src.tools.fabrication.nose_mount import FAMILY, SHELF, STOP_LABELS, TRAY_MARGIN_M, TRAY_SHEETS, TRAY_SPARE_M
 from src.tools.fabrication.side_plate_tabs import TabCheck, ply_glue_pa
@@ -33,7 +33,6 @@ from src.tools.fabrication.steering_room import ROD_M
 from src.tools.fabrication.wood_basis import BIRCH_FLAT_CRUSH_PA
 
 BEARING_SHARE: Final[float] = 2.0 / 3.0  # the triangle's resultant, from the ears
-NYLON_SHEAR_PA: Final[float] = 69e6
 NYLON_SHEAR_BASIS: Final[str] = (
     "cast nylon 6 in shear, ASTM D732: 10,000 to 11,000 psi for Cast Nylons Ltd's NYCAST 6PA (69 to 76 MPa), 76 MPa for "
     "Mitsubishi's Nylatron MC 907, by a search of their data sheets on 2026-12-30; the lowest is taken, dry as tested")

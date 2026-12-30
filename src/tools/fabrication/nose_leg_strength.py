@@ -104,6 +104,14 @@ FRICTION_BASIS: Final[str] = (
     "igus iglidur G dry against steel: 0.08 to 0.15, the highest counts; with grease 0.09; the maker's page "
     "igus.co.uk/info/plain-bearings-iglidur-g-material-data, read 2026-12-24. It asks for a shaft ground to Ra 0.8 and "
     "of 50 HRC; music wire is as hard but drawn, not ground")
+WALL_SAMPLES: Final[int] = 200  # points along the wall beside a bushing
+NYLON_TENSILE_PA: Final[float] = 10_000 * 6894.76  # 68.9 MPa
+NYLON_COMPRESSIVE_PA: Final[float] = 13_500 * 6894.76  # 93.1 MPa
+NYLON_SHEAR_PA: Final[float] = 69e6  # `steering_rows.NYLON_SHEAR_BASIS`
+NYLON_BASIS: Final[str] = (
+    "cast nylon 6, NYCAST 6PA Natural and Black: tensile 10,000 to 13,500 psi (ASTM D638), compressive 13,500 to "
+    "16,000 psi (D695), Curbell Plastics' copy of the Cast Nylons Ltd sheet 'NYCAST 6PA Standard Grades', read as a "
+    "search excerpt on 2026-12-30; the lowest is taken, dry as tested")
 BUSHING_PA: Final[float] = 60e6  # 'resistant to high loads (> 60 N/mm2)', the same page
 
 
@@ -310,10 +318,53 @@ def friction_rise(leg: NoseLeg, drag_share: float) -> tuple[float, float]:
     return (math.inf if held <= 0.0 else 1.0 / math.sqrt(held)), 1.0 / out
 
 
+def bushing_push_n(leg: NoseLeg, level_n: float) -> float:
+    """How hard the lower bushing is pushed by the drag `level_n` on the wheel, with the leg out."""
+    return level_n * ((leg.bearings_z_m[0] - leg.axle_z_m) / leg.bearing_m + 1.0)
+
+
 def bushing_ratio(leg: NoseLeg, wire_m: float, level_n: float, settings: FabricationSettings) -> float:
     """The lower bushing pressed by the drag on the wheel, with the leg out."""
-    pushed = level_n * ((leg.bearings_z_m[0] - leg.axle_z_m) / leg.bearing_m + 1.0)
-    return settings.safety_factor * pushed / (wire_m * BUSHINGS[wire_m].long_m) / BUSHING_PA
+    return settings.safety_factor * bushing_push_n(leg, level_n) / (wire_m * BUSHINGS[wire_m].long_m) / BUSHING_PA
+
+
+def bushing_reactions_n(leg: NoseLeg, level_n: float, rod_n: float, arm_z_m: float) -> tuple[float, float]:
+    """(lower, upper) bushing's push toward the pin's notch at worst: the wire a beam on its two bushings, the level
+    load `level_n` at the axle pointing whichever way pushes each there, and the steering rod's `rod_n` at the arm's
+    height `arm_z_m` shared by the two (review-17d C1, the controller's ruling of 2026-12-31)."""
+    z0, z1 = leg.bearings_z_m
+    lever, span = z0 - leg.axle_z_m, leg.bearing_m
+    return (level_n * (lever + span) / span + rod_n * (z1 - arm_z_m) / span,
+            level_n * lever / span + rod_n * (arm_z_m - z0) / span)
+
+
+def _ligament_bent(push_n: float, radius_m: float, notch_m: float, long_m: float) -> float:
+    """The most stress in the nylon left between a bushing's bore and the notch: a beam fixed where the bore stops
+    cutting it (2 r long), loaded evenly by the bushing, as deep at each point as the bore leaves it. Its depth grows
+    toward its ends, which draws moment to them, so its end moments lie between a uniform beam's (q L^2 / 12) and two
+    cantilevers' (q L^2 / 8); each point is taken at the worse of the two."""
+    span = 2.0 * radius_m
+    q = push_n / span
+    worst = 0.0
+    for k in range(WALL_SAMPLES + 1):
+        y = span * k / WALL_SAMPLES
+        depth = notch_m - math.sqrt(max(radius_m**2 - (y - radius_m) ** 2, 0.0))
+        simple = 0.5 * q * y * (span - y)
+        moment = max(abs(simple - q * span**2 / 12.0), abs(simple - q * span**2 / 8.0))
+        worst = max(worst, 6.0 * moment / (long_m * depth**2))
+    return worst
+
+
+def block_wall_ratios(push_n: float, wire_m: float, notch_m: float,
+                      settings: FabricationSettings) -> tuple[float, float, float]:
+    """(bearing, bent, sheared at its ends) of the nylon block beside a bushing pushed by `push_n` toward the pin's
+    notch `notch_m` from the wire's middle (NYLON_BASIS)."""
+    bushing, sf = BUSHINGS[wire_m], settings.safety_factor
+    radius = 0.5 * bushing.across_m
+    bearing = sf * push_n / (bushing.across_m * bushing.long_m) / NYLON_COMPRESSIVE_PA
+    bent = sf * _ligament_bent(push_n, radius, notch_m, bushing.long_m) / NYLON_TENSILE_PA
+    sheared = sf * 1.5 * 0.5 * push_n / (notch_m * bushing.long_m) / NYLON_SHEAR_PA
+    return bearing, bent, sheared
 
 
 def ring_slack_m(spring: LegSpring) -> float:
