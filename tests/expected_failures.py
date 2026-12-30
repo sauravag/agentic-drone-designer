@@ -1,6 +1,6 @@
 """Known red tests marked as expected failures (user decision 2026-12-30, "Close now"): each names the after-merge item
 that cures it. `conftest.pytest_collection_modifyitems` marks them `xfail(strict=True)`, so a fix (an unexpected pass) is
-noticed. Stale pins are re-pinned, not listed here."""
+noticed; the few in NOT_STRICT flip with machine load and are marked without strict. Stale pins are re-pinned, not listed here."""
 
 from pathlib import Path
 from typing import Final, Iterable, Sequence
@@ -12,7 +12,7 @@ WHEELED_FLIGHT_FIXTURE: Final[str] = ("after-merge: the flight-control tests mov
 CRUTCH_TIE: Final[str] = ("after-merge: crutch openings that touch (the 0.01 mm tie between component openings on C-1; "
                           "progress.md AFTER-MERGE LIST (crutch) item 1)")
 CLOSURE_TIME: Final[str] = ("after-merge: closure time (the 77 s closure budget no longer covers the kit-eligible "
-                            "search; three levers are cut at load 8)")
+                            "search; flaky across load: 140 s alone at load 2.8-4.4, within budget once at load ~5)")
 # The test pins BASE_CD0 = 0.0209 (G1 sized with no correction, Task 11c); plain g1 now sizes to CD0 0.02816; the
 # corrected run states sizing's build-up as 0.0256, below the uncorrected figure (red since the baseline df08a5e0)
 # test_blunt_nose's OpenVSP drag check: the builder's CD0 0.0287 (blunt) / 0.0275 (pointed) against the test's
@@ -22,6 +22,13 @@ DRAG_BUILDUP: Final[str] = ("after-merge: trace why the drag build-up after the 
                             "uncorrected CD0 (0.02816)")
 HAND_LAUNCHED_KIT: Final[str] = ("after-merge: the tests that build a kit for a hand-launched design move to the flat "
                                  "hand-launched kit (their fixtures size on a round pod, which gets no kit since Task 16)")
+
+# The forced re-size adds 24 kg to the wheeled g1's CAD ledger; with a flat pod it lands past Group 1, so size_from_cad
+# (closure.py ~715-721) re-closes the host's own inputs on a round pod: 3.161 kg, Group 1, no kit, the 24 kg lost.
+# pipeline._rerun (~427-429) takes any re-sized design with `built is None` for the K-71 Group 2 cap, so the flag reads
+# "the re-sized design is DoD Group 1 (MTOW 3.161 kg; Group 2 ends at 24.95 kg) ... so no kit" (ruling 2026-12-31: (b))
+RERUN_FLAG: Final[str] = ("after-merge: a CAD re-size that turns round is reported as the Group 2 kit cap; say the "
+                          "round-pod turn and report the design the ledger asked for")
 
 EXPECTED_FAILURES: Final[dict[str, str]] = {
     "tests/test_boom_end.py::test_the_kit_is_ready_and_balances_with_room_to_spare[g1]": WHEELED_KIT,
@@ -121,7 +128,14 @@ EXPECTED_FAILURES: Final[dict[str, str]] = {
     "tests/test_layouts.py::test_flight_model_gear_uses_the_cad_tail_point": WHEELED_FLIGHT_FIXTURE,
     "tests/test_cost_references.py::test_g1_kits_price_their_airframe[g1_epp_hand]": HAND_LAUNCHED_KIT,
     "tests/test_nose_without_camera.py::test_g1_with_an_internal_window_payload_builds_a_kit_with_its_nose_checked": WHEELED_KIT,
+    "tests/test_cad_rerun_docker.py::test_a_forced_resize_past_the_group_2_line_reports_the_resized_design_without_a_kit": RERUN_FLAG,
 }
+
+# Entries marked without strict: a test that flips with machine load, so its unexpected pass is not a failure
+# (ruling 2026-12-31). Every other entry is strict.
+NOT_STRICT: Final[frozenset[str]] = frozenset({
+    "tests/test_explorer_budget.py::test_a_kit_eligible_failing_design_evaluates_every_lever_within_the_budget",
+})
 
 
 def is_whole_suite(args: Sequence[str], root: Path, keyword: str, markexpr: str) -> bool:

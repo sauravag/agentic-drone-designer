@@ -56,13 +56,14 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """The known red tests (`tests/expected_failures.py`) are expected failures, strict, each with its after-merge item."""
-    from tests.expected_failures import EXPECTED_FAILURES, is_whole_suite, missing  # noqa: PLC0415
+    """The known red tests (`tests/expected_failures.py`) are expected failures, each with its after-merge item; strict
+    except the few in NOT_STRICT, which flip with machine load."""
+    from tests.expected_failures import EXPECTED_FAILURES, NOT_STRICT, is_whole_suite, missing  # noqa: PLC0415
 
     for item in items:
         reason = EXPECTED_FAILURES.get(item.nodeid)
         if reason is not None:
-            item.add_marker(pytest.mark.xfail(strict=True, reason=reason))
+            item.add_marker(pytest.mark.xfail(strict=item.nodeid not in NOT_STRICT, reason=reason))
     whole = is_whole_suite(config.args, config.rootpath, config.option.keyword, config.option.markexpr)
     if whole and (gone := missing(item.nodeid for item in items)):
         raise pytest.UsageError(f"tests/expected_failures.py lists tests that were not collected: {', '.join(gone)}")
