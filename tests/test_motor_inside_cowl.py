@@ -167,3 +167,43 @@ def test_a_motor_wholly_ahead_of_the_opening_is_refused(g1_placed: list, g1_kit_
     fit = _fit(g1_kit_inputs[0], short)
     assert any(f.startswith("the motor's back, where its plate MP-C stands, is 2.8 mm ahead of the cowl's opening")
                for f in fit.faults), fit.faults
+
+
+# ---------------------------------------------------------------- task 17d step 5: everything in the cowl ---
+@pytest.fixture(scope="module")
+def g1_cowl():
+    from src.tools.aero_cad import nose_gear  # noqa: PLC0415
+    from tests.cad_helpers import _fitted_layout  # noqa: PLC0415
+    from tests.pod_fixtures import closed_design  # noqa: PLC0415
+
+    sizing, bom = closed_design("g1")
+    layout = _fitted_layout(sizing, bom)
+    esc = next(c for c in nose_gear.nose_fittings(bom, layout) if c.name == nose_gear.CRUISE_ESC_NAME)
+    return layout, bom, esc
+
+
+def test_the_cowl_check_sees_a_speed_controller_standing_out_of_it(g1_cowl):
+    """Not the motor alone: everything placed in the cowl. g1's speed controller as it was placed, 15.9 mm along the
+    pod, 31.8 across from 25 mm left of the middle, 47.7 high, stood out of the outline (some 55 mm from the middle
+    there, less the 3 mm of foam's lip)."""
+    from src.tools.aero_cad.placed import PlacedComponent  # noqa: PLC0415
+    from src.tools.fabrication.cowl_fit import cowl_fit  # noqa: PLC0415
+
+    layout, _, _ = g1_cowl
+    old = PlacedComponent("cruise_esc", "box", 0.029, (0.0159, 0.0318, 0.0477), (0.05205, -0.0409, -0.008), False)
+    said = cowl_fit(layout, (old,)).faults
+    assert any(f.startswith("the speed controller") and "outside the cowl's outline" in f for f in said), said
+
+
+def test_g1s_speed_controller_now_fits_its_cowl(g1_cowl, g1_kit):
+    """Turned, its 31.8 mm side along the pod ahead of the firewall, 15.9 across from 25 mm off the middle, 47.7 high:
+    inside the cowl with the foam's lip round it, clear of the motor's box."""
+    from src.tools.fabrication.cowl_fit import cowl_fit  # noqa: PLC0415
+
+    layout, bom, esc = g1_cowl
+    assert esc.size_m == pytest.approx((bom.cruise_esc.width_m, bom.cruise_esc.height_m, bom.cruise_esc.length_m))
+    assert esc.x_max == pytest.approx(layout.pod.nose_length_m)
+    assert esc.center_m[1] + 0.5 * esc.size_m[1] == pytest.approx(-0.025)
+    assert not [f for f in cowl_fit(layout, (esc,), g1_kit.parts, S).faults if "speed controller" in f]
+    assert not [f for f in g1_kit.nose.faults if "speed controller" in f or "cowl" in f]
+    assert g1_kit.side_plates is not None and g1_kit.side_plates.is_ready

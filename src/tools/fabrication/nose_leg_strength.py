@@ -65,6 +65,7 @@ BEND_WIRES: Final[float] = 2.0  # stand-in: the wire is bent round a radius of s
 COLLAR_M: Final[float] = 0.007  # the radius of the collar that carries the lower seat
 PIN_M: Final[float] = 0.002  # the steering pin
 PIN_AT_M: Final[float] = 0.008  # its middle from the wire's
+ROD_AT_M: Final[float] = 0.012  # the rod's hole in the steering arm, and in the servo's horn, from their shafts
 PIN_IN_CLAMP_M: Final[float] = 0.005
 PIN_END_M: Final[float] = 0.002  # it still stands out under the arm with the leg all the way in
 ARM_M: Final[tuple[float, float]] = (0.019, 0.023)  # the steering arm's slot, from the lower block's foot (Task 13f)

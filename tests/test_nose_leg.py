@@ -295,7 +295,7 @@ def test_the_sheet_gives_every_size_that_the_leg_is_drawn_with(case: str) -> Non
     """Enough to make it from the sheet alone: what is cut and drilled where, and what keeps the wheel on its axle."""
     said = _sheet(case)
     for words in ("round an inside radius of", "16 mm wide, 19 to 23 mm above its foot", "a hole of 22 mm through the belly",
-                  "NT-1a and NT-1b", "8 mm ahead of the wire's middle", "a 4 mm hole through the firewall",
+                  "NT-1a and NT-1b", "8 mm ahead of the wire's middle", "right through its right side",
                   "a 1 mm washer between the wheel and the bend", "a collar on its other side"):
         assert words in said, words
     assert "1 mm washer" in _bought(case)["nose wheel"].words and "1 collar" in _bought(case)["nose wheel"].words
@@ -435,7 +435,7 @@ def test_the_sheet_says_what_the_builder_must_not_do(case: str) -> None:
         assert words in said, words
     bought = _bought(case)
     assert "2 rings" in bought["spring rings"].words and "NR-1 and NR-2" in bought["spring rings"].words
-    assert "through a 4 mm hole in the firewall" in bought["nose steering"].words
+    assert "straight across to the servo" in bought["nose steering"].words  # task 17d: no hole in the firewall
 
 
 # ------------------------------------------------------------------------------------------------ a 7 mm wire ---

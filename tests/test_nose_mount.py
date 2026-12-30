@@ -225,7 +225,9 @@ def test_the_speed_controller_stands_in_the_air_beside_the_motors_box() -> None:
     esc, motor = p.part("cruise_esc"), p.part("cruise_motor")
     assert esc.mass_kg == p.bom.cruise_esc.mass_kg
     assert motor.mass_kg == pytest.approx(p.bom.cruise_motor.mass_kg + p.bom.cruise_propeller.mass_kg)
-    assert esc.x_max == pytest.approx(0.060) and esc.x_min > motor.x_max
+    # task 17d: turned, its width along the pod, it stands beside the motor as well as its box: clear of both across
+    inner = abs(esc.center_m[1]) - 0.5 * esc.size_m[1]
+    assert esc.x_max == pytest.approx(0.060) and inner > 0.5 * motor.size_m[1] and inner > 0.024  # MB-F's edge
     holes = [w.bounding_box() for w in p.ply("FW-1a").outline.inner_wires() if w.bounding_box().size.Y > 0.012]
     assert len(holes) == 2 and all(h.min.Y > esc.center_m[2] + 0.5 * esc.size_m[2] for h in holes)
 
@@ -351,7 +353,7 @@ def test_the_gps_mast_stands_just_behind_the_camera() -> None:
     p = packed("g1")
     mast, camera = p.part("gps_mast"), p.part("payload")
     assert camera.x_max < mast.x_min < camera.x_max + 0.060
-    assert mast.x_max < min(h.lid_m[0] for h in p.kit.hatches)
+    assert mast.x_max < min(h.lid_m[0] for h in p.kit.hatches if h.side > 0)  # the top's lids (task 17d: a belly one)
 
 
 # ------------------------------------------------------------------------------------------------- the loads ---
@@ -496,9 +498,9 @@ def test_the_glue_of_the_cheeks_tabs_by_hand(case: str) -> None:
     sides."""
     alone, slap = _slap_alone(case)
     pull = slap.along_n * abs(alone.leg.axle_z_m) / 2.0 / 0.040
-    # 13p: the lower tab ends a web below the servo shelf's tab where the shelf reaches the cheeks (11.5 mm here)
+    # task 17d: the servo's shelf left the firewall's front, so the tabs are as drawn (13p cut the lower one to 11.5)
     high = min(b - a for a, b in nose_checks.geometry_of(packed(case).kit.parts, packed(case).layout, S).tabs_m)
-    assert high == pytest.approx(0.0115, abs=1e-6)
+    assert high == pytest.approx(0.014, abs=1e-6)
     ratio = 1.5 * pull / (0.009 * (high + 2.0 * 0.006)) / min(S.epoxy_lap_shear_pa, 3.20e6)  # 6 mm thick (13p)
     found = _found(case, alone, has_camera=False)["glue of the cheeks' tabs in the firewall"]
     assert found.ratio == pytest.approx(ratio)

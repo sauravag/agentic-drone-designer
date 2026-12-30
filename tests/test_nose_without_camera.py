@@ -37,7 +37,13 @@ def test_g1_with_an_internal_window_payload_builds_a_kit_with_its_nose_checked(w
     placed = default_station_parts(sizing, bom, layout, S)
     kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, S)
     assert kit.nose is not None and kit.nose.checks
-    assert all(c.name != BUCKLED for c in kit.nose.checks)  # no camera, no free length beside it
+    assert all(c.name != BUCKLED for c in kit.nose.checks)  # no camera to buckle beside
+    # task 17d: the crutch starts behind the leg's room (129 mm), not at the firewall (69 mm) through the leg's spring;
+    # ahead of it the cheeks stand free, and their buckling row says what they stand beside
+    crutch = next(p for p in kit.parts if p.family == "crutch")
+    assert crutch.location.position.X + crutch.outline.bounding_box().min.X == pytest.approx(0.129, abs=1e-6)
+    buckled = next(c for c in kit.nose.checks if c.name == "the cheeks buckled beside the leg's room")
+    assert 0.0 < buckled.ratio <= 1.0
 
 
 def test_cheeks_held_by_the_crutch_from_the_firewall_on_have_nothing_to_buckle(g1_kit: Kit,

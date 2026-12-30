@@ -27,15 +27,16 @@ import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, SERVO_NAME, SERVO_SPARE_M
+from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, SERVO_NAME, SERVO_SPARE_M, steering, steering_servo
+from src.tools.aero_cad.servo_record import SG92R
 from src.tools.gear import blunt_firewall_back_m
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
 from src.tools.clearances import BLUNT_FIREWALL_SHEETS, COMPONENT_GAP_M, MIN_WEB_M
-from src.tools.fabrication.formers import Frame, overlaps, plane_location, station_location
+from src.tools.fabrication.formers import Frame, nose_crutch_start_m, overlaps, plane_location, station_location
 from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.rib_outline import Hole, drill, rect_face, single_face
 from src.tools.fabrication.skin import section_face
-from src.tools.fabrication.tubes import FIT_EPS_M, KitUnavailable, StationRefusal
+from src.tools.fabrication.tubes import FIT_EPS_M, StationRefusal
 from src.units import MM_PER_M
 
 SIDES: Final[dict[int, str]] = {1: "R", -1: "L"}
@@ -68,13 +69,17 @@ BOX_HALF_HEIGHT_M: Final[float] = 0.026
 BOX_TABS_Z_M: Final[tuple[tuple[float, float], ...]] = ((-0.020, -0.014), (0.014, 0.020))
 FORMER_LAP_M: Final[float] = 0.056  # the first former stands so far behind the start of the crutch.
 # 4 mm more and g1's cheeks reach the cover's doublers with the wing at DEFAULT_WING_STATION, where pods are searched.
-SHELF_TABS_Y_M: Final[tuple[tuple[float, float], ...]] = ((0.0225, 0.0260), (0.0500, 0.0525))  # beside the box's
-# outer face and round the servo (`nose_gear.SERVO_Y_M`), a sheet further out since the box's sides are two (Task 13p):
-# the shelf's own width and its tabs as drawn; in the firewall they move MIN_WEB_M clear of the box's tab slots and of
-# the firewall's edge (`shelf_tabs_y_m`, rb-faults (c): they left 0.71 and 1.0 mm on g1)
-SHELF_AHEAD_M: Final[float] = 0.020  # at most: behind the motor's box (`components.SHELF_ROOM_M`)
-SHELF_SPARE_M: Final[float] = SERVO_SPARE_M  # round the servo
-SHELF_UP_M: Final[float] = 0.016  # the servo's ears over its foot, stand-in
+TRAY_MARGIN_M: Final[float] = 0.003  # of the tray beyond the servo's ears, along the pod
+TRAY_SPARE_M: Final[float] = SERVO_SPARE_M  # round the servo's body in the tray's notch
+STOP_LABELS: Final[tuple[str, ...]] = ("NV-2a", "NV-2b", "NV-2c")  # from the cheek in
+TRAY_BASIS: Final[str] = (
+    "task 17d: the steering servo hangs by its ears under NV-1, a 3 mm plate lying flat over them, its screws up "
+    "through the ears into it from below (reached through the belly's hatch). NV-1 is glued on edge to the right "
+    "cheek's inner "
+    "sheet behind the corner strips, and its arm forward along the strips' inner face to the firewall's back face. Its "
+    "notch round the servo's body is open toward the pod's middle, where the spring's room leaves no wood. The stop "
+    "NV-2a to NV-2c, three sheets glued face to face and to the cheek, stands beside the servo's body under NV-1: the "
+    "rod pushing the horn outward bears the body on it, at the horn's end of the body")
 SIZES_BASIS: Final[str] = (
     "design choices, 2026-12-24, held by the checks of `nose_checks`: the cheeks 70 mm high and 3 mm thick as in the "
     "study of the pod's ends (option B), the strips, tabs, hangers and holes as small as they can be cut and glued")
@@ -143,10 +148,9 @@ def _flat(outline: bd.Face, label: str, foot_z_m: float) -> KitPart:
 
 def nose_former_m(layout: AircraftLayout, settings: FabricationSettings,
                   components: Sequence[PlacedComponent]) -> float:
-    """Where the first former stands: a lap behind the camera, or behind the firewall without one."""
-    back = blunt_firewall_back_m(layout.pod)
-    camera = camera_of(components)
-    return max([back, *([camera.x_max + 0.5 * COMPONENT_GAP_M] if camera is not None else [])]) + FORMER_LAP_M
+    """Where the first former stands: a lap behind where the crutch starts, behind a chin camera or, without one, the
+    nose leg's room and the steering servo (`formers.nose_crutch_start_m`, task 17d)."""
+    return nose_crutch_start_m(layout.pod, components, blunt_firewall_back_m(layout.pod)) + FORMER_LAP_M
 
 
 def _held(frame: Frame, name: str) -> Optional[PlacedComponent]:
@@ -155,35 +159,6 @@ def _held(frame: Frame, name: str) -> Optional[PlacedComponent]:
 
 def _nose_motor(frame: Frame) -> Optional[PlacedComponent]:
     return None if frame.layout.propeller.is_pusher else _held(frame, CRUISE_MOTOR_NAME)
-
-
-def _shelf_foot_m(servo: PlacedComponent) -> float:
-    return servo.center_m[2] - 0.5 * servo.size_m[2] + SHELF_UP_M
-
-
-def shelf_tabs_y_m(frame: Frame) -> tuple[Span, ...]:
-    """The steering servo shelf's tabs across the pod (the right side's), as cut in the shelf and the firewall: as drawn
-    (SHELF_TABS_Y_M) and as wide, but MIN_WEB_M clear of the motor box's tab slots in the firewall, whose sides end
-    beside the inner tab, and of the firewall's edge beyond the outer tab. Refused where the pod has no room for
-    both."""
-    (in0, in1), (out0, out1) = SHELF_TABS_Y_M
-    sheet = frame.settings.sheet_for(FAMILY).thickness_m
-    inner = in0 if _nose_motor(frame) is None else max(in0, BOX_INNER_Y_M + BOX_SIDE_SHEETS * sheet + MIN_WEB_M)
-    outer = min(out1, frame.inner_section(frame.stations[0]).half_width_m - MIN_WEB_M)
-    tabs = ((inner, inner + in1 - in0), (outer - (out1 - out0), outer))
-    servo = _held(frame, SERVO_NAME)
-    # The shelf's body keeps its drawn width (SHELF_TABS_Y_M) round the servo, whose place does not move with the pod;
-    # on a narrower pod only its tabs move in. Where the outer one would then stand wholly beside the servo's hole it
-    # is refused here; where it joins the shelf through less than MIN_WEB_M, `shelf_neck` checks the neck as cut.
-    if servo is not None and outer <= servo.center_m[1] + 0.5 * servo.size_m[1] + SHELF_SPARE_M + FIT_EPS_M:
-        # the tab would stand wholly beside the servo's hole, which reaches the firewall: joined to the shelf nowhere
-        raise KitUnavailable("the steering servo shelf's outer tab has no room in the firewall beside the servo: the "
-                             f"firewall's edge keeps it {MIN_WEB_M * MM_PER_M:.0f} mm inside, beside the servo's hole",
-                             grows="width")
-    if tabs[0][1] + MIN_WEB_M > tabs[1][0] + FIT_EPS_M:
-        raise KitUnavailable("the steering servo shelf's tabs have no room in the firewall beside the motor's box",
-                             grows="width")
-    return tabs
 
 
 def _firewall_cuts(frame: Frame) -> tuple[list[bd.Face], list[Hole]]:
@@ -195,10 +170,6 @@ def _firewall_cuts(frame: Frame) -> tuple[list[bd.Face], list[Hole]]:
                   for s in SIDES for z0, z1 in BOX_TABS_Z_M]
         y, z = COOLING_HOLE_YZ_M
         holes += [Hole(s * y, z, COOLING_HOLE_M) for s in SIDES]
-    servo = _held(frame, SERVO_NAME)
-    if servo is not None:
-        foot = _shelf_foot_m(servo)
-        slots += [rect_face(y0, foot, y1, foot + sheet) for y0, y1 in shelf_tabs_y_m(frame)]
     return slots, holes
 
 
@@ -221,38 +192,29 @@ def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
               for s, name in SIDES.items() for k in range(BOX_SIDE_SHEETS))]
 
 
-def _servo_shelf(frame: Frame, servo: PlacedComponent) -> KitPart:
-    wall, spare = frame.stations[0], SHELF_SPARE_M
-    (x, y, _), (deep, wide, _) = servo.center_m, servo.size_m
-    motor, sheet = _nose_motor(frame), frame.settings.sheet_for(FAMILY).thickness_m
-    front = wall - SHELF_AHEAD_M if motor is None else max(wall - SHELF_AHEAD_M, motor.x_max + 2.0 * sheet)
-    if x - 0.5 * deep - spare - front < MIN_WEB_M - FIT_EPS_M:  # `components.nose_motor_most_back_m` keeps it
-        raise KitUnavailable(f"the steering servo's shelf {SHELF} keeps less than {MIN_WEB_M * MM_PER_M:.0f} mm of wood "
-                             "ahead of the servo: the motor's plate MP-C and the box's front MB-F, "
-                             f"{2.0 * sheet * MM_PER_M:.0f} mm together, stand too far back for the room the servo "
-                             "takes on the firewall")
-    body = rect_face(front, SHELF_TABS_Y_M[0][0], wall, SHELF_TABS_Y_M[1][1])
-    tabs = [rect_face(wall, y0, wall + BLUNT_FIREWALL_SHEETS * frame.bulkhead_t_m, y1)
-            for y0, y1 in shelf_tabs_y_m(frame)]
-    hole = rect_face(x - 0.5 * deep - spare, y - 0.5 * wide - spare, wall, y + 0.5 * wide + spare)
-    return _flat(single_face(body.fuse(*tabs).clean().cut(hole), SHELF), SHELF, _shelf_foot_m(servo))
+def _steering_tray(frame: Frame, at: NosePlaces) -> list[KitPart]:
+    """NV-1 over the steering servo's ears and the stop beside its body (TRAY_BASIS), on the right."""
+    steer, servo = steering(frame.layout.pod), steering_servo(frame.layout.pod)
+    sheet = frame.settings.sheet_for(FAMILY).thickness_m
+    body_x = (servo.x_min, servo.x_min + SG92R.long_m)
+    body_y1 = servo.center_m[1] + 0.5 * SG92R.thick_m
+    top = servo.center_m[2] + 0.5 * SG92R.high_m  # its foot, as it hangs
+    ears_top = top - SG92R.ears_up_m
+    inner = steer.shaft_m[1] - 0.5 * SG92R.ear_width_m
+    x0, x1 = body_x[0] - SG92R.ear_m - TRAY_MARGIN_M, body_x[1] + SG92R.ear_m + TRAY_MARGIN_M
+    strips = at.y_m[0] - UPRIGHT_SHEETS * sheet  # the corner strips' inner face, behind the firewall
+    body = rect_face(x0, inner, x1, at.y_m[0]).fuse(rect_face(at.firewall_m[1], inner, x0, strips)).clean()
+    notch = rect_face(body_x[0] - TRAY_SPARE_M, inner - 0.001, body_x[1] + TRAY_SPARE_M, body_y1 + TRAY_SPARE_M)
+    tray = _flat(single_face(body.cut(notch), SHELF), SHELF, ears_top)
+    low = top - SG92R.high_m
+    stop = rect_face(body_x[0], low, body_x[1], ears_top)
+    return [tray, *(_on_edge(stop, label, 1, at.y_m[0] - k * sheet, sheet) for k, label in enumerate(STOP_LABELS))]
 
 
 def cheek_tabs_z_m(frame: Frame, at: NosePlaces) -> tuple[Span, ...]:
-    """The cheeks' tabs in the firewall (CHEEK_TABS_Z_M), each kept MIN_WEB_M clear of the steering servo shelf's tab
-    where the shelf's outer tab (SHELF_TABS_Y_M) comes within MIN_WEB_M of a cheek's inner face across the pod (Task
-    13p: on g1's 104 mm pod they met by 0.5 mm in the firewall). Both cheeks keep the same tabs."""
-    servo = _held(frame, SERVO_NAME)
-    if servo is None or shelf_tabs_y_m(frame)[-1][1] + MIN_WEB_M <= at.y_m[0] + FIT_EPS_M:
-        return CHEEK_TABS_Z_M
-    sheet = frame.settings.sheet_for(FAMILY).thickness_m
-    foot = _shelf_foot_m(servo)
-    low, high = foot - MIN_WEB_M, foot + sheet + MIN_WEB_M
-    kept = tuple((z0, min(z1, low)) if z0 < low else (max(z0, high), z1) for z0, z1 in CHEEK_TABS_Z_M)
-    if any(z1 - z0 < MIN_WEB_M for z0, z1 in kept):
-        raise KitUnavailable("the cheeks' tabs in the firewall have no room beside the steering servo's shelf",
-                             grows="width")
-    return kept
+    """The cheeks' tabs in the firewall (CHEEK_TABS_Z_M). The steering servo's shelf, whose tab once came near the right
+    cheek's (Task 13p), left the firewall's front with the servo (task 17d): nothing else comes near them there."""
+    return CHEEK_TABS_Z_M
 
 
 def firewall(frame: Frame) -> tuple[KitPart, ...]:
@@ -336,10 +298,10 @@ def nose_parts(frame: Frame) -> list[KitPart]:
              *(strip for side in SIDES for strip in _strips(frame, at, side))]
     motor, servo = _nose_motor(frame), _held(frame, SERVO_NAME)
     parts += [] if motor is None else _motor_box(frame, motor)
-    parts += [] if servo is None else [_servo_shelf(frame, servo)]
+    parts += [] if servo is None else _steering_tray(frame, at)
     return parts if at.camera is None else [*parts, *_camera_mount(frame, at, at.camera)]
 
 
 def nose_label(label: str) -> bool:
     """A part that this module cuts."""
-    return label.startswith((CHEEK_PREFIX, STRIP_PREFIX, "CM-", "MB-", SHELF)) or label in FIREWALL_LABELS
+    return label.startswith((CHEEK_PREFIX, STRIP_PREFIX, "CM-", "MB-", SHELF, *STOP_LABELS)) or label in FIREWALL_LABELS

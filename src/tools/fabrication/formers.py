@@ -27,6 +27,8 @@ import build123d as bd
 from src.schemas.fabrication import FabricationSettings
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.aero_cad.nose_gear import SEAT_M, steering_servo
+from src.tools.aero_cad.servo_record import SG92R
 from src.tools.aero_cad.placed import PAYLOAD_NAME
 from src.tools.clearances import FORMER_TAB_INSET_M, FORMER_TAB_WIDTH_M, TAB_ROOM_M  # noqa: F401  (re-exported)
 from src.tools.clearances import BLUNT_FIREWALL_SHEETS, PLAIN_FIREWALL_SHEETS
@@ -42,7 +44,8 @@ from src.tools.fabrication.rib_outline import (
 )
 from src.tools.fabrication.skin import FULL_TURN_DEG, section_face
 from src.tools.fabrication.tubes import AREA_EPS_M2, FIT_EPS_M, MIN_WEB_M, KitUnavailable
-from src.tools.sizing.pod_shape import PodSection
+from src.tools.gear import nose_leg_x_m
+from src.tools.sizing.pod_shape import PodSection, PodShape
 
 STRINGER_COUNT: Final[int] = 8
 STRINGER_START_DEG: Final[float] = FULL_TURN_DEG / STRINGER_COUNT / 2.0  # none on the crutch plane
@@ -153,11 +156,20 @@ class Frame:
         sheets = BLUNT_FIREWALL_SHEETS if self.layout.pod.has_blunt_nose else PLAIN_FIREWALL_SHEETS
         boom, start = self.layout.tail_boom, self.stations[0] + sheets * self.bulkhead_t_m
         if self.layout.pod.has_blunt_nose:  # the cheeks lead past the camera (`nose_mount`)
-            start = max([start, *(c.x_max + 0.5 * COMPONENT_GAP_M for c in self.components
-                                  if c.name == PAYLOAD_NAME and not c.is_internal)])
+            start = nose_crutch_start_m(self.layout.pod, self.components, start)
         if self.boom_crutch_end_m is not None:
             return start, self.boom_crutch_end_m
         return start, end if boom is None else min(end, boom.x_start_m)
+
+
+def nose_crutch_start_m(pod: PodShape, components: Sequence[PlacedComponent], start_m: float) -> float:
+    """Where the crutch starts on a blunt nose: half a gap behind a chin camera, and behind the nose leg's room (the
+    spring's, SEAT_M across the wire) and the steering servo with its ears (task 17d, the controller's ruling of
+    2026-12-30): drawn from the firewall it ran through the leg's spring, which no check saw."""
+    servo = steering_servo(pod)
+    room = max(nose_leg_x_m(pod) + 0.5 * SEAT_M, servo.x_max + SG92R.ear_m)
+    return max([start_m, room + 0.5 * COMPONENT_GAP_M, *(c.x_max + 0.5 * COMPONENT_GAP_M for c in components
+                                                          if c.name == PAYLOAD_NAME and not c.is_internal)])
 
 
 # ------------------------------------------------------------------------------------- geometry ---

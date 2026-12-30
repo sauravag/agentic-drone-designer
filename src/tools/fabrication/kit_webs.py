@@ -11,8 +11,8 @@ answers the loads in use, not that. A covered thin web is so told to the builder
 care until it is glued (the user's rule for minor issues: keep the calculation, inform), not passed as if 2 mm.
 
 Measured here: closed openings only (an outline's inner wires), each to the outline and to the others. Necks of an
-outline itself (two of its edges coming close) are not; the first checked is the steering servo shelf's tabs
-(`shelf_neck`). The rows looked in (`_rows`) are the reports that can cover a web; a foam aircraft's belly landing
+outline itself (two of its edges coming close) are not (the steering servo shelf's tabs were, until the shelf left
+with task 17d). The rows looked in (`_rows`) are the reports that can cover a web; a foam aircraft's belly landing
 (`kit.landing`) checks no cut sheet's web and is left out."""
 
 import dataclasses

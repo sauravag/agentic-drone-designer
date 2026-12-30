@@ -7,7 +7,10 @@ Refused (`CowlFit.faults`), each a fit the builder cannot make:
 - behind the opening, the motor across the pod (a round one as a circle, any other as its box), at its own place,
   with RING_M of air and COWL_LIP_M of foam round
   it, outside the cowl's section at any station;
-- the motor running into its plate MP-C, its box MB-*, the servo's shelf NV-* or the firewall FW-*;
+- the motor running into its plate MP-C, its box MB-* or the firewall FW-*;
+- every other part placed ahead of the firewall (the speed controller; task 17d, which found it 2 mm out of the cowl
+  and nothing looking): ahead of the opening, outside the section with COWL_LIP_M of foam round its box, or running
+  into the nose's parts;
 - the motor's front, where the spinner's back face stands, behind the cowl's front: the spinner turns against the foam;
 - the motor's front ahead of the pod's own front (x = 0): outside the aircraft's nose altogether;
 - the motor's back, where MP-C stands, ahead of the opening: its plate and box would stand outside the cowl.
@@ -22,7 +25,7 @@ from typing import Final, Optional, Sequence
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
 from src.tools.aero_cad.components import COWL_LIP_M, MOTOR_AHEAD_M, cowl_opening_m
 from src.tools.aero_cad.layout import AircraftLayout
-from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME
+from src.tools.aero_cad.nose_gear import CRUISE_MOTOR_NAME, WORDS
 from src.tools.aero_cad.placed import PlacedComponent
 from src.tools.fabrication.kit import KitPart, part_solid
 from src.tools.fabrication.nose_extras import RING_M
@@ -87,32 +90,52 @@ def _back_ahead_fault(motor: PlacedComponent, opening_m: float) -> list[str]:
             "opening: its plate and its box would stand outside the cowl"]
 
 
-def _outline_fault(motor: PlacedComponent, layout: AircraftLayout, opening_m: float) -> list[str]:
-    """The motor's box across the pod, with its air and the foam's lip round it, inside the section at its own place."""
+def _outline_fault(motor: PlacedComponent, layout: AircraftLayout, opening_m: float, air_m: float = RING_M,
+                   name: str = "motor") -> list[str]:
+    """The part's box across the pod, with its air (the motor's, RING_M) and the foam's lip round it, inside the section
+    at its own place."""
     start, end = max(opening_m, motor.x_min), min(motor.x_max, layout.pod.nose_length_m)
     if end <= start:
         return []
     (_, y, z), (_, wide, high) = motor.center_m, motor.size_m
-    half_y, half_z = 0.5 * wide + RING_M + COWL_LIP_M, 0.5 * high + RING_M + COWL_LIP_M
+    half_y, half_z = 0.5 * wide + air_m + COWL_LIP_M, 0.5 * high + air_m + COWL_LIP_M
     for x in (start + (end - start) * k / LOOKS for k in range(LOOKS + 1)):
         section = layout.pod.section_at(x)
         if _holds(section, y, z, half_y, half_z):
             continue
         out_m = max(abs(y) + half_y - section.half_width_m, abs(z) + half_z - section.half_height_m)
         how = f"by {out_m * MM_PER_M:.1f} mm" if out_m > 0.0 else "in its rounded corner"
-        return [f"the motor, {wide * MM_PER_M:.0f} x {high * MM_PER_M:.0f} mm across at {y * MM_PER_M:.0f} mm "
-                f"beside and {z * MM_PER_M:.0f} mm above the pod's axis, with {RING_M * MM_PER_M:.0f} mm of air and "
+        air = f"{air_m * MM_PER_M:.0f} mm of air and " if air_m > 0.0 else ""
+        return [f"the {name}, {wide * MM_PER_M:.0f} x {high * MM_PER_M:.0f} mm across at {y * MM_PER_M:.0f} mm "
+                f"beside and {z * MM_PER_M:.0f} mm above the pod's axis, with {air}"
                 f"{COWL_LIP_M * MM_PER_M:.0f} mm of foam round it, stands outside the cowl's outline {how}, "
                 f"{x * MM_PER_M:.0f} mm behind the pod's front"]
     return []
 
 
-def _parts_fault(motor: PlacedComponent, parts: Sequence[KitPart], settings: FabricationSettings) -> list[str]:
+def _parts_fault(motor: PlacedComponent, parts: Sequence[KitPart], settings: FabricationSettings,
+                 name: str = "motor") -> list[str]:
     solid, said = motor.solid(), []
     for part in (p for p in parts if p.label.startswith(NEIGHBOURS)):
         common = solid & part_solid(part, settings)
         if common.volume > OVERLAP_M3:
-            said += [f"the motor runs {common.bounding_box().size.X * MM_PER_M:.1f} mm into {part.label}"]
+            said += [f"the {name} runs {common.bounding_box().size.X * MM_PER_M:.1f} mm into {part.label}"]
+    return said
+
+
+def _fitting_faults(components: Sequence[PlacedComponent], layout: AircraftLayout, opening_m: float,
+                    parts: Sequence[KitPart], settings: FabricationSettings) -> list[str]:
+    """Every other part placed in the cowl (task 17d: the speed controller stood out of it, and nothing looked): ahead
+    of the firewall, behind the cowl's opening, its box with the foam's lip round it inside the outline, clear of the
+    nose's parts."""
+    said = []
+    for c in components:
+        if c.name == CRUISE_MOTOR_NAME or c.x_min >= layout.pod.nose_length_m - FIT_EPS_M:
+            continue
+        name = WORDS.get(c.name, c.name)
+        if c.x_min < opening_m - FIT_EPS_M:
+            said += [f"the {name} reaches {(opening_m - c.x_min) * MM_PER_M:.1f} mm ahead of the cowl's opening"]
+        said += [*_outline_fault(c, layout, opening_m, 0.0, name), *_parts_fault(c, parts, settings, name)]
     return said
 
 
@@ -124,13 +147,16 @@ class CowlFit:
 
 def cowl_fit(layout: AircraftLayout, components: Sequence[PlacedComponent], parts: Sequence[KitPart] = (),
              settings: FabricationSettings = DEFAULT_FABRICATION) -> CowlFit:
-    """Whether the motor fits its cowl; nothing to say without a motor in a blunt nose. `parts`: the kit's, which the
-    motor must not run into."""
+    """Whether the motor, and everything else placed in the cowl, fits it; nothing to say on any other nose. `parts`:
+    the kit's, which they must not run into."""
     motor = next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)
-    if motor is None or not layout.pod.has_blunt_nose or layout.propeller.is_pusher:
+    if not layout.pod.has_blunt_nose:
         return CowlFit((), None)
     opening = cowl_opening_m(layout.pod)
+    others = _fitting_faults(components, layout, opening, parts, settings)
+    if motor is None or layout.propeller.is_pusher:
+        return CowlFit(tuple(others), None)
     faults = (*_pod_front_fault(motor), *_back_ahead_fault(motor, opening), *_behind_fault(motor, opening),
               *_outline_fault(motor, layout, opening),
-              *_parts_fault(motor, parts, settings))
+              *_parts_fault(motor, parts, settings), *others)
     return CowlFit(faults, ahead_note(motor, opening))

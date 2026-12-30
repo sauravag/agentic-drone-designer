@@ -165,7 +165,7 @@ def _load_test_notes(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, geomet
                      loads: PlateLoads, settings: FabricationSettings,
                      components: Sequence[PlacedComponent] = ()) -> tuple[str, ...]:
     try:
-        held = stand(kit.parts, kit.hatches, kit.spar, layout, mount, loads.shear_n, chosen.weight_n, settings,
+        held = stand(kit.parts, top_hatches(kit), kit.spar, layout, mount, loads.shear_n, chosen.weight_n, settings,
                      components)
     except NoBlock as exc:
         return (no_load_test_note(exc),)
@@ -220,10 +220,10 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
     failing = [check for check in checks if not tabs.passes((check,))]
     mount = wing_box_mount(layout, kit.spar, settings, chosen.box)
     moves = joint_assembly.steps(kit.parts, kit.tubes, mount, kit.wing_bolt, layout.pod.height_m, settings,
-                                 [hatch.label for hatch in kit.hatches], [strap.label for strap in kit.straps])
+                                 [hatch.label for hatch in top_hatches(kit)], [strap.label for strap in kit.straps])
     scene = Scene(kit.parts, kit.tubes, kit.overwrap_halves(), kit.linear, settings)
     stuck = (*joint_assembly.blocked(moves, scene, kit.tubes, components),
-             *access_faults(scene, components, kit.hatches, kit.tubes, mount, kit.wing_bolt, kit.spar.bolt.size,
+             *access_faults(scene, components, top_hatches(kit), kit.tubes, mount, kit.wing_bolt, kit.spar.bolt.size,
                             layout.pod.height_m, (LID_PREFIX,)))
     faults = [*([_too_weak(failing, settings)] if failing else []),
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
@@ -261,3 +261,8 @@ def with_box_report(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, compone
     notes = (*first, _sheets_note(geometry, kit.parts, settings),
              *(note for note in how_to if note not in missing))
     return dataclasses.replace(kit, side_plates=report, tabs=geometry, notes=(*notes, *kit.notes))
+
+
+def top_hatches(kit: Kit) -> tuple:
+    """The hatches in the pod's flat top, the wing bolts' and the battery's (a belly hatch has nothing to do here)."""
+    return tuple(h for h in kit.hatches if h.side > 0)

@@ -74,7 +74,6 @@ from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication import belly_backing, epp_kit, tail_clash, tail_joint
 from src.tools.fabrication.kernel_errors import KERNEL_ERRORS, KernelRefusal
 from src.tools.fabrication.kit_webs import check_webs, with_deferred
-from src.tools.fabrication.shelf_neck import with_shelf_neck
 from src.tools.fabrication.boom_end import with_boom
 from src.tools.fabrication.boom_mounts import boom_places
 from src.tools.fabrication.belly_window import (
@@ -103,7 +102,7 @@ from src.tools.fabrication.flat_wing_box import choose_box, with_box_report
 from src.tools.fabrication.formers import STRINGER_COUNT, inner_section, seating_faces, stringer_points
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_mount
 from src.tools.fabrication.hatch import (cover_cuts, hatch_columns, hatch_notes, hatch_parts, hatches,
-                                         stringer_cuts)
+                                         steering_hatch, stringer_cuts)
 from src.tools.fabrication.kit import (
     BOOM_MOTOR_WIRING_NOTE,
     TAIL_CONE_SLOT_NOTE,
@@ -666,6 +665,8 @@ def _build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilSha
     ribs = surfaces.parts
     kit_components = (*kit_components, *hatch_columns(layout, spar, components, settings))  # the formers open upwards
     top = hatches(layout, spar, components, settings)
+    belly = steering_hatch(layout, components, len(top) + 1)  # task 17d: under the steering servo, behind the firewall
+    below = () if belly is None else (belly,)
     loads = plate_loads(sizing, settings)
     flat_box = choose_box(sizing, layout, spar, kit_components, settings, loads)
     box = flat_box.box
@@ -683,7 +684,8 @@ def _build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilSha
         tail_clash.check_tail_clear(layout, ribs, tail_tubes, settings)
     booms = (*booms, *blocks)
     motor = cruise_motor_plate(kit_components, layout, settings, at_boom_end=boom_end)
-    parts = _split_all((*ribs, *fuselage, *trays, *booms, *motor, *hatch_parts(top, layout.pod, settings)), settings)
+    lids = hatch_parts((*top, *below), layout.pod, settings)
+    parts = _split_all((*ribs, *fuselage, *trays, *booms, *motor, *lids), settings)
     tubes = (*spar_tubes(layout, spar, settings), *_socket_and_pins(layout, spar, fuselage, settings),
              *boom_tubes, *tail_tubes)
     stations = former_stations(layout, spar, settings, kit_components, box)
@@ -694,11 +696,12 @@ def _build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilSha
     next_former = min(x for x in stations if x > mount.body_x_m[0] - FIT_EPS_M)
     stringers = split_stringers(stopped_at_the_box(stringers, mount, next_former), stringer_cuts(top),
                                 settings.stringer_side_m, is_top=True)
-    linear = (*split_stringers(stringers, windows, settings.stringer_side_m), *surfaces.edges)
+    linear = (*split_stringers(stringers, (*windows, *stringer_cuts(below)), settings.stringer_side_m),
+              *surfaces.edges)
     assert_unique_labels(parts, tubes)
     notes = (*((BOOM_MOTOR_WIRING_NOTE,) if boom_end else ()),
              *((TAIL_CONE_SLOT_NOTE,) if in_pod else ()),
-             *hatch_notes(top, parts, layout.pod, settings, layout.propeller.is_pusher),
+             *hatch_notes(top, parts, layout.pod, settings, layout.propeller.is_pusher, below),
              *(window_note(w, crossing_stringers(stringers, w, settings.stringer_side_m)) for w in windows))
     backed = None
     if epp_kit.is_epp(sizing):
@@ -713,14 +716,13 @@ def _build_kit(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilSha
         bonding = epp_kit.insert_notes(spar, settings, insert_cut_lengths(spar, tubes))
     else:
         foam, bonding = (), insert_notes(spar, cut_lengths=insert_cut_lengths(spar, tubes))
-    covering = cover_with_windows(surfaces.covering, (*windows, *cover_cuts(top)))
+    covering = cover_with_windows(surfaces.covering, (*windows, *cover_cuts(top), *cover_cuts(below)))
     kit = Kit(parts=parts, tubes=tubes, linear=linear, covering=covering,
               spar=spar, joins=join_notes(parts), overwrap=overwrap,
               wing_bolt=_wing_bolt(layout, spar, fuselage, settings), notes=(*notes, *bonding), foam=foam,
-              spar_insert_notes=bonding, windows=windows, hatches=top,
+              spar_insert_notes=bonding, windows=windows, hatches=(*top, *below),
               structure=_structure(sizing, layout, airfoil, tail, spar, surfaces, settings))
     kit = with_nose(with_mounts(kit, sizing, layout, components, settings), sizing, layout, components, settings)
-    kit = with_shelf_neck(kit, settings)  # the steering servo shelf's tabs where they join it
     kit = with_tail(with_boom(kit, sizing, layout, components, settings), sizing, layout, components, settings)
     kit = with_main_legs(with_servos(kit, sizing, layout, settings), sizing, layout, components, settings)
     if foam and backed is not None:  # a kit without its foam is only looked at for its wing box

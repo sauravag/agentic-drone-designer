@@ -125,7 +125,7 @@ class _Section:
 
 
 def _opening_half_m(hatches: Sequence[Hatch], x_m: float) -> float:
-    return max((h.half_width_m for h in hatches if h.x0_m <= x_m <= h.x1_m), default=0.0)
+    return max((h.half_width_m for h in hatches if h.side > 0 and h.x0_m <= x_m <= h.x1_m), default=0.0)
 
 
 def _section(layout: AircraftLayout, hatches: Sequence[Hatch], backing: Backing, x_m: float,

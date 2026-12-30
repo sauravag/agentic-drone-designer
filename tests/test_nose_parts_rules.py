@@ -3,7 +3,6 @@
 cheeks' tabs beside the steering servo's shelf. The nose on a whole kit is `test_nose_mount.py`'s."""
 
 import copy
-import dataclasses
 
 import pytest
 
@@ -76,10 +75,11 @@ def test_the_motor_s_box_has_sides_of_two_sheets() -> None:
     frame = SimpleNamespace(settings=S, stations=(0.060,), bulkhead_t_m=0.003)
     parts = {p.label: p for p in nose_mount._motor_box(frame, motor)}
     assert set(parts) == {"MB-F", "MB-R", "MB-L", "MB-Rb", "MB-Lb"}
-    # what stands beside the box moved out by the sheet: the shelf's inner edge and the speed controller
+    # what stands beside the box moved out by the sheet: the speed controller (the steering servo's shelf left the
+    # firewall's front with the servo, task 17d)
     from src.tools.aero_cad import nose_gear
     outer = nose_mount.BOX_INNER_Y_M + 2.0 * sheet
-    assert nose_mount.SHELF_TABS_Y_M[0][0] - outer == pytest.approx(0.0005) and nose_gear.ESC_Y_M >= outer
+    assert nose_gear.ESC_Y_M >= outer
     assert parts["MB-R"].location.position.Y == pytest.approx(nose_mount.BOX_INNER_Y_M + sheet)
     assert parts["MB-Rb"].location.position.Y == pytest.approx(nose_mount.BOX_INNER_Y_M + 2.0 * sheet)
     assert nose_checks.box_side_m(parts, S) == pytest.approx(2.0 * sheet)
@@ -115,24 +115,16 @@ def _g1_nose(box_front_m: float, has_cover_sheet: bool = False) -> tuple[object,
     return frame, nose_mount.NosePlaces((0.060, 0.066), 0.256, 0.216, (0.0475, 0.0505), None)
 
 
-def test_the_cheeks_tabs_keep_clear_of_the_servo_shelf_s_tab() -> None:
-    """Task 13p: on g1's 104 mm pod the shelf NV-1's outer tab (y 47 to 49.5 mm, z -13.5 to -10.5) went through the
-    firewall into the right cheek's lower tab (z -27 to -13) by 0.5 mm: "NV-1 cannot get to its place: NC-R is in the
-    way". The cheeks' tab beside it ends a web below the shelf's tab; on a pod wide enough the tabs stay as drawn."""
-    from types import SimpleNamespace
+def test_the_cheeks_tabs_are_as_drawn_now_no_shelf_stands_beside_them() -> None:
+    """Task 13p cut the right cheek's lower tab short of the steering servo shelf's tab beside it in the firewall. The
+    shelf left the firewall's front with the servo (task 17d): the cheeks keep their tabs as drawn, read off the cheek
+    as cut."""
     frame, at = _g1_nose(0.256)
-    foot = -0.0135
-    assert nose_mount._shelf_foot_m(frame.components[0]) == pytest.approx(foot, abs=1e-12)
-    (low, high) = nose_mount.cheek_tabs_z_m(frame, at)
-    assert low == pytest.approx((-0.027, foot - nose_mount.MIN_WEB_M), abs=1e-12) and high == (0.013, 0.027)
-    wide = dataclasses.replace(at, y_m=(0.0545, 0.0575))  # the shelf's outer tab is cut to end at 51.5 mm (rb-faults)
-    assert nose_mount.cheek_tabs_z_m(frame, wide) == nose_mount.CHEEK_TABS_Z_M
-    no_servo = SimpleNamespace(**{**vars(frame), "components": ()})
-    assert nose_mount.cheek_tabs_z_m(no_servo, at) == nose_mount.CHEEK_TABS_Z_M
+    assert nose_mount.cheek_tabs_z_m(frame, at) == nose_mount.CHEEK_TABS_Z_M
     cheek = nose_mount._cheek(frame, at, 1)
-    # the checks of the tabs read them off the cheek as cut
     spans = [z for span in nose_checks.tab_spans_m(cheek, at.firewall_m) for z in span]
-    assert spans == pytest.approx([-0.027, foot - nose_mount.MIN_WEB_M, 0.013, 0.027], abs=1e-9)
+    assert spans == pytest.approx([z for span in nose_mount.CHEEK_TABS_Z_M for z in span], abs=1e-9)
+
 
 
 def test_a_blunt_nose_has_a_firewall_of_three_sheets_checked_as_a_9_mm_board() -> None:
