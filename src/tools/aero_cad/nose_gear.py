@@ -63,7 +63,10 @@ SERVO_BASIS: Final[str] = (
     f"{SG92R.basis}. Its mass is booked on top of the 3 % for servos and small parts (`mass_model.SYSTEMS_FRACTION`), "
     "which was made for four to six servos")
 SERVO_CLEAR_M: Final[float] = 0.001  # the steering servo off the spring's room (SEAT_M)
-HORN_TOP_M: Final[float] = 0.002  # stand-in: the horn's arm this far below its shaft's top
+HORN_TOP_M: Final[float] = 0.002  # HORN_TOP_BASIS
+HORN_TOP_BASIS: Final[str] = (
+    "stand-in, review-17d M8: the horn's arm 2 mm below its shaft's top, by the usual single arm of a 9 g servo; not "
+    "read at a source. A real horn's arm may sit at or beyond the spline's tip, so the rod may tilt a little")
 ROD_LONG_M: Final[float] = 0.5 * SEAT_M + SERVO_CLEAR_M + 0.5 * SG92R.thick_m  # between its holes: the shaft's offset
 HORN_UNDER_M: Final[float] = SG92R.shaft_top_m - SG92R.high_m - HORN_TOP_M  # the horn's arm below the case's face
 STEERING_BASIS: Final[str] = (

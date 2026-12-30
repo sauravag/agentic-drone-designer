@@ -136,3 +136,11 @@ def test_a_run_past_the_longest_lead_sold_takes_leads_joined_end_to_end():
     rows = [dataclasses.replace(run, to_part="vtail servo", connector=SERVO_PLUG)]
     priced = {ln.label: ln.quantity for ln in _extension_lines(rows, default_price_list(), ())}
     assert priced == {"Servo extension lead 300 mm": 1, "Servo extension lead 1200 mm": 1}
+
+
+def test_the_horns_level_and_the_ears_height_say_what_they_rest_on():
+    """review-17d M8: HORN_TOP_M was labelled in a comment only, and F read as the ears' underside was nowhere said."""
+    from src.tools.aero_cad.nose_gear import HORN_TOP_BASIS  # noqa: PLC0415
+
+    assert "stand-in" in HORN_TOP_BASIS and "2 mm" in HORN_TOP_BASIS
+    assert "F (16 mm) is read as the ears' underside" in SG92R.basis and "2.5 mm" in SG92R.basis

@@ -14,7 +14,7 @@ wheel's leg and the camera, and leads their loads into the pod past the camera, 
 - `MB-F`, `MB-R`, `MB-L`: the box that holds a motor in the nose ahead of the firewall: a front plate, on which `MP-C`
   is glued, and two sides on edge, tabbed into it and through the firewall. The motor's screw heads and its
   wires are between them; the nose wheel's leg stands behind the firewall (Task 13f).
-- `NV-1`: the shelf of the steering servo, tabbed through the firewall.
+- `NV-1`, `NV-1b`: the steering servo's tray behind the firewall, over its ears, doubled (task 17d, review-17d C1).
 - `CM-1`: the camera's plate, flat above it, on four hangers `CM-R1`, `CM-R2`, `CM-L1`, `CM-L2` glued on the cheeks,
   whose tabs go up through it. The camera is screwed on from above through holes in the cover.
 
@@ -61,7 +61,7 @@ HANGER_WIDTH_M: Final[float] = 0.026
 HANGER_TAB_M: Final[float] = 0.010
 HANGER_FROM_ENDS_M: Final[float] = 0.002  # from the camera's front and back
 COOLING_HOLE_M: Final[float] = 0.022  # two let out as much as comes in round a 40 mm spinner, 710 mm2
-COOLING_HOLE_YZ_M: Final[tuple[float, float]] = (0.0315, 0.032)  # above the speed controller and the servo
+COOLING_HOLE_YZ_M: Final[tuple[float, float]] = (0.0315, 0.032)  # above the speed controller
 BOX_INNER_Y_M: Final[float] = 0.016  # of the motor's box: 1 mm beside the leg's blocks
 BOX_SIDE_SHEETS: Final[int] = 2  # glued face to face: one sheet crushed the firewall 1.002 times on g1 (Task 13p)
 BOX_DOUBLER_LABELS: Final[tuple[str, str]] = ("MB-Rb", "MB-Lb")  # the sides' outer sheets

@@ -696,8 +696,8 @@ def _bought(layout: AircraftLayout, components: Sequence[PlacedComponent], loads
 
 def _around(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedComponent],
             settings: FabricationSettings) -> list[tuple[str, bd.Shape]]:
-    """What stands near the leg: the firewall, the motor's box, the servo's shelf, the pod's belly and what is packed in
-    the nose."""
+    """What stands near the leg: the firewall, the motor's box, the steering servo's tray, the pod's belly and what is
+    packed in the nose."""
     front, pod, cover = layout.pod.nose_length_m, layout.pod, settings.fuselage_cover_thickness_m
     around = [(p.label, part_solid(p, settings)) for p in kit.parts
               if p.label in (*nose.FIREWALL_LABELS, *nose.BOX_LABELS, nose.SHELF, *nose.STOP_LABELS, *nose_plate.LABELS)

@@ -49,7 +49,9 @@ STAND_INS: Final[str] = (
     "stand-ins, 2026-12-30: the shaft's middle 5.9 mm from one end of the body and the ears' holes 28.6 mm apart, "
     "scaled from the maker's drawing on its body (B = 22.8 mm), which is not to scale, so +/- 1 mm; the ears 2.5 mm "
     "thick, by the usual drawing of this size; the screw through each ear 2 mm across, the smallest a 9 g servo's ears "
-    "are commonly screwed with (the maker's page says only that screws come with it)")
+    "are commonly screwed with (the maker's page says only that screws come with it). The maker's F (16 mm) is read as "
+    "the ears' underside above the foot, an interpretation of the drawing (review-17d M8): were it their top face, "
+    "the ears and NV-1 would sit 2.5 mm lower, the horn's level with them")
 SG92R: Final[ServoRecord] = ServoRecord(
     name="Tower Pro SG92R", long_m=0.0228, thick_m=0.0122, high_m=0.0267, over_ears_m=0.0325, ears_up_m=0.016,
     ear_thick_m=0.0025, ear_width_m=0.0126, shaft_top_m=0.0345, shaft_from_end_m=0.0059, holes_apart_m=0.0286,
