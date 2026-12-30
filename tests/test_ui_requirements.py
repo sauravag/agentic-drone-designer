@@ -202,7 +202,12 @@ def test_wing_material_select_disabled_unless_hand_and_built_layout(tmp_path: Pa
     assert at.selectbox(key="wing_material").disabled  # a runway fixed-wing
     assert all(box.disabled for box in (at.number_input(key="hand_launch_max_mtow_kg"),
                                         at.number_input(key="hand_launch_max_stall_speed_ms")))
-    _set(at, "launch_method", "hand")  # as the G1 hand-launched reference (the selected preset) states it
+    at.selectbox(key="preset").set_value("G2 electric quadplane (reference)")  # leave the selected preset ...
+    at.run()
+    at.selectbox(key="preset").set_value("G1 hand-launched fixed-wing (reference)")  # ... and come back to it
+    at.run()
+    assert not at.exception
+    assert at.selectbox(key="launch_method").value == "hand"
     assert not at.selectbox(key="wing_material").disabled
     assert not at.number_input(key="hand_launch_max_mtow_kg").disabled
     _set(at, "wing_material", "epp")
