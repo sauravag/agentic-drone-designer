@@ -108,3 +108,31 @@ def test_the_extensions_are_bought_and_costed_in_sold_lengths():
     assert "Servo extension lead 600 mm" in lines
     assert not any(label.startswith("Wire") for label in lines)  # their wire is the leads', not bought by the metre
     assert not any(label.startswith("Connector servo-plug") for label in lines)
+
+
+def test_a_run_past_the_longest_lead_sold_takes_leads_joined_end_to_end():
+    """review-17d I6: past the longest sold (1200 mm) the shortfall was bought as one of 1200 mm, silently. Now the
+    longest ones and then the shortest that reaches, joined end to end, each with its two plugs, each bought."""
+    import dataclasses  # noqa: PLC0415
+
+    from src.tools.cost.wiring_pricing import _extension_lines  # noqa: PLC0415
+    from src.tools.cost.price_list import default_price_list  # noqa: PLC0415
+    from src.tools.electrical.run_set import WireRun  # noqa: PLC0415
+    from src.tools.electrical.wiring import extension_lines, sold_extensions_m, with_lead_notes  # noqa: PLC0415
+
+    assert sold_extensions_m(0.20) == () and sold_extensions_m(0.612) == (0.45,)
+    assert sold_extensions_m(1.75) == (1.2, 0.3) and sold_extensions_m(2.9) == (1.2, 1.2, 0.3)
+    run = WireRun("flight_controller", "vtail_servo", 5.0, None, None, 26, 1.75, "servo plug", 0.004, 3, "signal",
+                  None, "output 4", ())
+    (told,) = with_lead_notes((run,), ("vtail_servo",))
+    assert told.note == ("output 4; the kit's servo (Tower Pro SG92R) has a 250 mm lead: an extension of 1500 mm, "
+                         "longer than any sold: bought as leads of 1200 + 300 mm joined end to end")
+    assert told.mass_kg == pytest.approx(run.mass_kg + 4 * 0.001)  # two leads, two plugs each
+    buy = extension_lines((told,))
+    assert [ln.split(";")[0] for ln in buy] == ["Buy 1 servo extension lead of 300 mm (vtail_servo)",
+                                                "Buy 1 servo extension lead of 1200 mm (vtail_servo)"]
+    from src.tools.electrical.run_set import SERVO_PLUG  # noqa: PLC0415
+
+    rows = [dataclasses.replace(run, to_part="vtail servo", connector=SERVO_PLUG)]
+    priced = {ln.label: ln.quantity for ln in _extension_lines(rows, default_price_list(), ())}
+    assert priced == {"Servo extension lead 300 mm": 1, "Servo extension lead 1200 mm": 1}

@@ -204,6 +204,7 @@ EXTENSIONS_BASIS: Final[str] = (
     "BenchCraft's servo extension cables at Motion RC (motionrc.com/collections/servo-extensions, read 2026-12-30): "
     "150, 300, 450, 600, 900 and 1200 mm; the next one up is bought. Not priced: the page's prices read "
     "ambiguously (the 900 mm shown as $129, given as about $12.90 elsewhere)")
+LEAD_TOL_M: Final[float] = 1e-9  # float tolerance on a lead's length
 PLUG_KG: Final[float] = 0.001
 PLUG_BASIS: Final[str] = (
     "an upper bound, 2026-12-30: HobbyKing's 30 mm JR male-to-male 26 AWG servo lead weighs 2 g with its two plugs and "
@@ -211,17 +212,22 @@ PLUG_BASIS: Final[str] = (
 EXTENSION_NOT_PRICED: Final[str] = "not priced: " + EXTENSIONS_BASIS.split("Not priced: ")[1]
 
 
-def extension_m(run: WireRun, servos: Collection[str]) -> Optional[float]:
-    """The sold extension lead a run to a servo needs (EXTENSIONS_BASIS); None where the servo's own lead reaches."""
-    return sold_extension_m(run.length_m) if run.to_part in servos else None
+def extension_m(run: WireRun, servos: Collection[str]) -> tuple[float, ...]:
+    """The sold extension leads a run to a servo needs (EXTENSIONS_BASIS); none where the servo's own lead reaches."""
+    return sold_extensions_m(run.length_m) if run.to_part in servos else ()
 
 
-def sold_extension_m(run_m: float) -> Optional[float]:
-    """The sold extension lead a servo run `run_m` long needs; None where the servo's own lead reaches."""
-    if run_m <= SG92R.lead_m + 1e-9:
-        return None
-    return next((m for m in SOLD_EXTENSIONS_M if m >= run_m - SG92R.lead_m - 1e-9), SOLD_EXTENSIONS_M[-1])
-
+def sold_extensions_m(run_m: float) -> tuple[float, ...]:
+    """The sold extension leads a servo run `run_m` long needs, joined end to end: none where the servo's own lead
+    reaches; else the shortest sold that reaches, and past the longest sold as many of it as it takes and then the
+    shortest that reaches the rest (review-17d I6: it was bought as one of the longest, silently)."""
+    need, longest, leads = run_m - SG92R.lead_m, SOLD_EXTENSIONS_M[-1], []
+    if need <= LEAD_TOL_M:
+        return ()
+    while need > longest + LEAD_TOL_M:
+        leads.append(longest)
+        need -= longest
+    return (*leads, next(m for m in SOLD_EXTENSIONS_M if m >= need - LEAD_TOL_M))
 
 def with_lead_notes(runs: Sequence[WireRun], servos: Collection[str]) -> tuple[WireRun, ...]:
     """Each run to a servo longer than the servo's own lead (`servo_record.SG92R`, every servo of the kit's class) told
@@ -231,21 +237,32 @@ def with_lead_notes(runs: Sequence[WireRun], servos: Collection[str]) -> tuple[W
     out = []
     for r in runs:
         sold = extension_m(r, servos)
-        if sold is None:
+        if not sold:
             out.append(r)
             continue
+        bought = (f"bought as one of {sold[0] * MM_PER_M:.0f} mm" if len(sold) == 1 else
+                  "longer than any sold: bought as leads of " + " + ".join(f"{m * MM_PER_M:.0f}" for m in sold)
+                  + " mm joined end to end")
         note = (f"{r.note}; the kit's servo ({SG92R.name}) has a {lead_mm:.0f} mm lead: an extension of "
-                f"{(r.length_m - SG92R.lead_m) * MM_PER_M:.0f} mm, bought as one of {sold * MM_PER_M:.0f} mm")
-        out.append(dataclasses.replace(r, note=note, mass_kg=r.mass_kg + 2.0 * PLUG_KG))
+                f"{(r.length_m - SG92R.lead_m) * MM_PER_M:.0f} mm, {bought}")
+        out.append(dataclasses.replace(r, note=note, mass_kg=r.mass_kg + 2.0 * PLUG_KG * len(sold)))
     return tuple(out)
+
+
+def bought_mm(note: str) -> list[int]:
+    """The sold leads a run's note says it is bought as (`with_lead_notes`), in mm."""
+    if ", bought as one of " in note:
+        return [int(note.rsplit(", bought as one of ", 1)[1].split(" ")[0])]
+    if ": bought as leads of " in note:
+        return [int(mm) for mm in note.rsplit(": bought as leads of ", 1)[1].split(" mm")[0].split(" + ")]
+    return []
 
 
 def extension_lines(runs: Sequence[WireRun]) -> list[str]:
     """What to buy for them, by length: read back from the runs' notes."""
     by_length: dict[int, list[str]] = {}
     for r in runs:
-        if ", bought as one of " in r.note:
-            mm = int(r.note.rsplit(", bought as one of ", 1)[1].split(" ")[0])
+        for mm in bought_mm(r.note):
             by_length.setdefault(mm, []).append(r.to_part)
     return [f"Buy {len(parts)} servo extension lead{'s' if len(parts) > 1 else ''} of {mm} mm ({', '.join(parts)}); "
             f"{EXTENSION_NOT_PRICED}" for mm, parts in sorted(by_length.items())]
