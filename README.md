@@ -760,7 +760,7 @@ built when you download and exists only inside the zip.
 ```bash
 python3.11 -m venv .venv && .venv/bin/pip install -c requirements.lock -e '.[physics,agent,ui,dev,report,api]'   # everything but OpenVSP/ArduPilot, at the image's versions
 .venv/bin/python -m pytest -q                                                   # OpenVSP/SITL tests skip on the host
-docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider   # full suite
+docker run --rm --init -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider   # full suite
 ```
 
 On the host, `streamlit run src/ui/app.py` runs the web form with sizing and the parts list only; aerodynamics, CAD

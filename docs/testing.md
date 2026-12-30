@@ -71,8 +71,12 @@ imported before the digest ...)`). `.DS_Store` and sqlite `-journal`/`-wal`/`-sh
 The image gets pytest-xdist when it is next built (the `dev` extra lists it). Until then, install it at the start of
 the run, as the plan's `DOCKER` command installs fastapi and httpx:
 
+`--init` puts a small init process at PID 1 to reap orphaned processes. Without it pytest is PID 1, never reaps
+the workers of a pool whose parent was killed, and `tests/test_worker_pool.py`'s orphan test sees their zombies
+as alive.
+
 ```sh
-docker run --rm --user root -v "$PWD":/app -w /app isr-forge:latest sh -c \
+docker run --rm --init --user root -v "$PWD":/app -w /app isr-forge:latest sh -c \
   'pip install -q --root-user-action=ignore "pytest-xdist>=3.6" "fastapi>=0.115" "httpx>=0.27" && \
    runuser -u forge -- env PATH="$PATH" python -m pytest -q -p no:cacheprovider -n 4 --dist loadfile <files>'
 ```
