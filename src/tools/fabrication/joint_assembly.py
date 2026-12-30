@@ -150,7 +150,7 @@ def _nose(parts: Sequence[KitPart]) -> list[Move]:
     if plate:
         moves += [Move(f"glue {CAMERA_PLATE} from above onto the hangers' tabs", plate, (0.0, 0.0, 2.0 * CLEAR_M))]
     if box:  # last of the nose, where it is done: before the cowl, as the build sheet's nose words say
-        # (`nose_checks._motor_words`); its screws are turned through the box's open top and bottom
+        # (`nose_words._motor_words`); its screws are turned through the box's open top and bottom
         moves += [Move(f"screw the motor on {box[0]} from behind with its hexagon head screws, before the cowl goes "
                        "on", ())]
     return moves

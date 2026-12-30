@@ -1,5 +1,5 @@
 """Whether the motor in a blunt nose stands in its cowl (SI, aircraft frame), as the build sheet builds it
-(`nose_checks._motor_words`). The cowl opens where its outline is COWL_FRONT_M from the axis on its smaller side
+(`nose_words._motor_words`). The cowl opens where its outline is COWL_FRONT_M from the axis on its smaller side
 (`components.cowl_opening_m`), and the motor's front is drawn MOTOR_AHEAD_M ahead of that, where the spinner goes on
 with the cowl's outline.
 
