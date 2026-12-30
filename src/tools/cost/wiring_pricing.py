@@ -86,11 +86,15 @@ def _connector_lines(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[
     return [line(f"Connector {name}", f"connector:{name}", GROUP, pairs, "pair", _whole_unit_price(prices.exact(f"connector:{name}"), pairs), flags=flags) for name, pairs in _connector_counts(runs).items()]
 
 
+def _is_servo_run(run: RunRow) -> bool:
+    """A run to a servo's own plug: its wire is the servo's lead and any extension, not bought by the metre."""
+    return run.connector == SERVO_PLUG and SERVO_WORD in run.to_part
+
+
 def _extended(run: RunRow) -> tuple[float, ...]:
     """A servo's run longer than its own lead, or the steering servo's: the sold extension leads bought for it
     (`wiring.extensions_for`)."""
-    is_servo = run.connector == SERVO_PLUG and SERVO_WORD in run.to_part
-    return extensions_for(run.to_part, run.length_m) if is_servo else ()
+    return extensions_for(run.to_part, run.length_m) if _is_servo_run(run) else ()
 
 
 def _extension_lines(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[str]) -> list[CostLine]:
@@ -112,6 +116,6 @@ def wiring_lines(runs: Sequence[RunRow], prices: PriceList, routed: bool) -> tup
     """Wire, connector, extension and builder-supplied lines (group "wiring") of `runs`; `routed` False flags each line
     "estimate run set"."""
     flags: tuple[str, ...] = () if routed else (ESTIMATE_RUN_SET_FLAG,)
-    own = [run for run in runs if not _extended(run)]  # an extended run's wire and plugs are its leads'
+    own = [run for run in runs if not _is_servo_run(run)]  # a servo's run: its lead and any extension (M10)
     return (*_wire_lines(own, prices, flags), *_connector_lines(own, prices, flags),
             *_extension_lines(runs, prices, flags), *builder_supplied_lines(runs, prices, flags))
