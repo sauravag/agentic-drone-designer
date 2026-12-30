@@ -224,7 +224,9 @@ def test_the_speed_controller_stands_in_the_air_beside_the_motors_box() -> None:
     esc, motor = p.part("cruise_esc"), p.part("cruise_motor")
     assert esc.mass_kg == p.bom.cruise_esc.mass_kg
     assert motor.mass_kg == pytest.approx(p.bom.cruise_motor.mass_kg + p.bom.cruise_propeller.mass_kg)
-    assert esc.x_max == pytest.approx(0.060) and esc.x_min > motor.x_max
+    # task 17d: turned, its width along the pod, it stands beside the motor as well as its box: clear of both across
+    inner = abs(esc.center_m[1]) - 0.5 * esc.size_m[1]
+    assert esc.x_max == pytest.approx(0.060) and inner > 0.5 * motor.size_m[1] and inner > 0.024  # MB-F's edge
     holes = [w.bounding_box() for w in p.ply("FW-1a").outline.inner_wires() if w.bounding_box().size.Y > 0.012]
     assert len(holes) == 2 and all(h.min.Y > esc.center_m[2] + 0.5 * esc.size_m[2] for h in holes)
 

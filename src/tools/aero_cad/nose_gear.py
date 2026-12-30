@@ -76,6 +76,11 @@ STEERING_BASIS: Final[str] = (
     "Ahead of the firewall it had no room: its ears need 32.5 mm across where 31.5 were, its arm could not swing in "
     "the firewall, and its rod ran through the leg's block (`task-17d-nose-steering-study.md`)")
 ESC_Y_M: Final[float] = 0.025  # its inner edge, left of the motor's box (a sheet further out since Task 13p)
+ESC_BASIS: Final[str] = (
+    "task 17d, 2026-12-30: the speed controller stands on the firewall's front left of the motor's box, its width along "
+    "the pod and its thickness across it. Its width across, as it was, reached some 2 mm out of the cowl (`cowl_fit` "
+    "looked at the motor only); turned, with the foam's lip round it, it is inside, and its inner edge stays ESC_Y_M "
+    "off the middle, clear of the box's front plate MB-F")
 ESC_Z_M: Final[float] = -0.008  # its middle
 
 
@@ -170,7 +175,7 @@ def nose_fittings(bom: SelectedBOM, layout: AircraftLayout) -> tuple[PlacedCompo
     esc = bom.cruise_esc
     if esc is None:  # a blunt nose is a wheeled one, and a wheeled aircraft has its motor in the nose (Task 13g)
         return (servo,)
-    size = (esc.height_m, esc.width_m, esc.length_m)
+    size = (esc.width_m, esc.height_m, esc.length_m)  # its width along the pod (ESC_BASIS), its thickness across
     centre = (front - 0.5 * size[0], -ESC_Y_M - 0.5 * size[1], ESC_Z_M)
     return servo, PlacedComponent(CRUISE_ESC_NAME, "box", esc.mass_kg, size, centre, False)
 
