@@ -213,10 +213,11 @@ def _bolt_fault(pod: _Pod, side: int, tubes: Sequence[TubePart], mount: Mount, b
 
 def access_faults(scene: Scene, components: Sequence[PlacedComponent], openings: Sequence[Opening],
                   tubes: Sequence[TubePart], mount: Mount, bolt: WingBolt, size: BoltSize, pod_height_m: float,
-                  lids: Sequence[str] = ()) -> tuple[str, ...]:
+                  lids: Sequence[str] = (), extra: Sequence[tuple[str, bd.Shape]] = ()) -> tuple[str, ...]:
     """A sentence for each thing that cannot get in or out of the finished pod; none when all can. `lids`: what is taken
-    off first."""
+    off first; `extra`: more that stays in the pod (the lids' nuts, review-17d)."""
     pod = _Pod(scene, components, openings, pod_height_m, lids)
+    pod.items = [*pod.items, *((name, solid, solid.bounding_box()) for name, solid in extra)]
     batteries = [c for c in components if c.is_internal and c.name.startswith(BATTERY_NAME)]
     faults = [*(_lid_fault(pod, opening) for opening in openings),
               *(_battery_fault(pod, battery) for battery in batteries),

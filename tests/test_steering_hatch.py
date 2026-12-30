@@ -77,3 +77,22 @@ def test_the_pre_flight_line_counts_every_lids_bolts(g1_kit):
     assert lids == ["LID-1", "LID-2"]
     assert any(n.startswith("Before every flight check the 8 bolts (4 on each lid) and the tape of LID-1 and LID-2.")
                for n in g1_kit.notes)
+
+
+def test_every_lids_nuts_and_bolt_ends_are_drawn_under_their_strips(g1_kit):
+    """review-17d, the controller's ruling on I2: a reach row against a strip whose nuts are missing is not a check.
+    Each lid's four M3 nuts (DIN 934: 5.5 mm across flats, 2.4 mm high) are drawn under its strips at the hatch's own
+    bolt places, with the bolt's end standing through, for the top lid and the belly lid by one rule."""
+    from src.tools.fabrication.bolt_stock import M3  # noqa: PLC0415
+    from src.tools.fabrication.hatch import nut_solids  # noqa: PLC0415
+    from src.tools.fabrication.kit import part_solid  # noqa: PLC0415
+
+    nuts = nut_solids(g1_kit.hatches, g1_kit.parts, S)
+    assert len(nuts) == 4 * len(g1_kit.hatches) == 8
+    labels = {p.label: p for p in g1_kit.parts}
+    for name, solid in nuts:
+        strip = part_solid(labels[name.split(" under ")[1]], S).bounding_box()
+        box = solid.bounding_box()
+        assert strip.min.X <= box.center().X <= strip.max.X
+        assert box.size.X >= M3.nut_across_flats_m - 1e-6
+        assert box.max.Z <= strip.min.Z + 1e-6 or box.min.Z >= strip.max.Z - 1e-6  # on its inner face

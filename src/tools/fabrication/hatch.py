@@ -43,7 +43,7 @@ from src.tools.fabrication.flat_box_checks import FORMER_OPTIONS
 from src.tools.fabrication.formers import Mount, plane_location
 from src.tools.fabrication.fuselage_parts import former_stations, wing_box_mount
 from src.tools.fabrication.joint_access import HAND_M
-from src.tools.fabrication.kit import KitPart
+from src.tools.fabrication.kit import KitPart, part_solid
 from src.tools.fabrication.rib_outline import Hole, drill, rect_face
 from src.tools.fabrication.nose_leg_strength import BELLY_HOLE_M
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan
@@ -433,3 +433,31 @@ def hatch_notes(found: Sequence[Hatch], parts: Sequence[KitPart], pod: PodShape,
         "at the wrap's ends and in the formers' glue to the cover. Nothing in this joint is made to break first",
         "Wet the 1.5 mm balsa cover to bend it round the pod's corners "
         f"({corner:.0f} mm radius, 6 mm near the ends), or build them from strips")
+
+
+def nut_solids(found: Sequence[Hatch], parts: Sequence[KitPart],
+               settings: FabricationSettings) -> list[tuple[str, bd.Shape]]:
+    """Each lid's nuts, glued on its strips' inner faces at the bolt places (`_bolt_places`), and the bolt's end
+    standing through each (review-17d, the controller's ruling on I2): LID_BOLT's nut (DIN 934) as a cylinder round
+    its corners, the bolt's end as long as LID_BOLT_LENGTH_M leaves past the lid, the cover, the strip and the nut.
+    One rule for the top lids and the belly lid: inward from the strip, down in the top, up in the belly."""
+    by_label = {p.label: p for p in parts}
+    nut, t = LID_BOLT, settings.sheet_for(LID_FAMILY).thickness_m
+    corner = nut.nut_across_flats_m / math.cos(math.radians(30.0))
+    end_m = max(LID_BOLT_LENGTH_M - 2.0 * t - settings.fuselage_cover_thickness_m - nut.nut_height_m, 0.0)
+    out = []
+    for n, hatch in enumerate(found, start=1):
+        inward = -1.0 if hatch.side > 0 else 1.0
+        for end, (a, b) in zip("ab", hatch.strips_m):
+            label = f"{STRIP_PREFIX}{n}{end}"
+            if label not in by_label:
+                continue
+            box = part_solid(by_label[label], settings).bounding_box()
+            face = box.min.Z if inward < 0 else box.max.Z
+            for x, y in (place for place in _bolt_places(hatch) if a < place[0] < b):
+                z0, z1 = sorted((face, face + inward * (nut.nut_height_m + end_m)))
+                body = bd.Location((x, y, face + inward * 0.5 * nut.nut_height_m)) * bd.Cylinder(
+                    0.5 * corner, nut.nut_height_m)
+                bolt = bd.Location((x, y, 0.5 * (z0 + z1))) * bd.Cylinder(0.5 * nut.diameter_m, z1 - z0)
+                out.append((f"the nut at x {x * MM_PER_M:.0f} mm under {label}", body.fuse(bolt)))
+    return out

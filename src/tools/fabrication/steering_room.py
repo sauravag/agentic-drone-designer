@@ -19,6 +19,7 @@ from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import HORN_UNDER_M, NoseLeg, steering, steering_servo
 from src.tools.aero_cad.servo_record import SG92R
 from src.tools.fabrication.formers import inner_section
+from src.tools.fabrication.hatch import nut_solids
 from src.tools.fabrication.kit import Kit, part_solid
 from src.tools.fabrication.side_plate_tabs import TabCheck
 from src.units import MM_PER_M
@@ -103,6 +104,7 @@ def steering_faults(kit: Kit, layout: AircraftLayout, leg: NoseLeg, spring: LegS
     near = [(label, solid) for label, solid in near if _overlap_boxes(solid.bounding_box(), reach)]
     own = leg_solids(leg, spring, wire_m)
     near += [(f"the nose leg's {name}", own[name]) for name in LEG_PARTS if name in own]
+    near += nut_solids(kit.hatches, kit.parts, settings)  # the lids' nuts and bolt ends (review-17d)
     return faults(moving, near, layout, settings)
 
 
@@ -175,7 +177,8 @@ def reach_rows(kit: Kit, layout: AircraftLayout, settings: FabricationSettings) 
     body = _box_of(bd.Vector(servo.x_min, y - 0.5 * SG92R.thick_m, top - SG92R.high_m),
                    bd.Vector(servo.x_min + SG92R.long_m, y + 0.5 * SG92R.thick_m, top))
     rows = []
-    near = [part_solid(p, settings) for p in kit.parts if p.label != hatch.label]  # its lid is off
+    near = [*(part_solid(p, settings) for p in kit.parts if p.label != hatch.label),  # its lid is off: its bolts out
+            *(solid for _, solid in nut_solids(kit.hatches, kit.parts, settings))]  # the nuts stay, on their strips
     x_lo, x_hi = hatch.x0_m + r + REACH_SPARE_M, hatch.x1_m - r - REACH_SPARE_M
     ty = min(max(y, hatch.y_m - hatch.half_width_m + r + REACH_SPARE_M),
              hatch.y_m + hatch.half_width_m - r - REACH_SPARE_M)
