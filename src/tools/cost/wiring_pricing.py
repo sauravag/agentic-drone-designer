@@ -17,7 +17,7 @@ from src.tools.cost.rules import Priced, line
 from src.tools.cost.wiring_runs import RunRow, metres_by_gauge
 from src.tools.electrical.ampacity import awg_text
 from src.tools.electrical.run_set import JST_GH, PM_CABLE, SERVO_PLUG
-from src.tools.electrical.wiring import EXTENSION_NOT_PRICED, sold_extensions_m
+from src.tools.electrical.wiring import EXTENSION_NOT_PRICED, extensions_for
 from src.units import MM_PER_M
 
 __all__ = ["BUILDER_SUPPLIED_FLAG", "BULK_LISTING_FLAG", "ESTIMATE_RUN_SET_FLAG", "OVERSIZED_LISTING_FACTOR",
@@ -87,8 +87,10 @@ def _connector_lines(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[
 
 
 def _extended(run: RunRow) -> tuple[float, ...]:
-    """A servo's run longer than its own lead: the sold extension leads bought for it (`wiring.sold_extensions_m`)."""
-    return sold_extensions_m(run.length_m) if run.connector == SERVO_PLUG and SERVO_WORD in run.to_part else ()
+    """A servo's run longer than its own lead, or the steering servo's: the sold extension leads bought for it
+    (`wiring.extensions_for`)."""
+    is_servo = run.connector == SERVO_PLUG and SERVO_WORD in run.to_part
+    return extensions_for(run.to_part, run.length_m) if is_servo else ()
 
 
 def _extension_lines(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[str]) -> list[CostLine]:

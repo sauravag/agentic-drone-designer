@@ -214,14 +214,30 @@ EXTENSION_NOT_PRICED: Final[str] = "not priced: " + EXTENSIONS_BASIS.split("Not 
 
 def extension_m(run: WireRun, servos: Collection[str]) -> tuple[float, ...]:
     """The sold extension leads a run to a servo needs (EXTENSIONS_BASIS); none where the servo's own lead reaches."""
-    return sold_extensions_m(run.length_m) if run.to_part in servos else ()
+    return extensions_for(run.to_part, run.length_m) if run.to_part in servos else ()
+
+
+def is_hatch_servo(name: str) -> bool:
+    """The steering servo, changed through its belly hatch (review-17d I5): its lead plugs in at the hatch."""
+    return name.replace(" ", "_") == NOSE_SERVO_NAME
+
+
+def extensions_for(to_part: str, run_m: float) -> tuple[float, ...]:
+    """The steering servo's run, covered whole by an extension at its hatch, so that the servo comes out with its own
+    lead; any other servo's run, what its own lead falls short of (`sold_extensions_m`)."""
+    return _covering_m(run_m) if is_hatch_servo(to_part) else sold_extensions_m(run_m)
 
 
 def sold_extensions_m(run_m: float) -> tuple[float, ...]:
     """The sold extension leads a servo run `run_m` long needs, joined end to end: none where the servo's own lead
     reaches; else the shortest sold that reaches, and past the longest sold as many of it as it takes and then the
     shortest that reaches the rest (review-17d I6: it was bought as one of the longest, silently)."""
-    need, longest, leads = run_m - SG92R.lead_m, SOLD_EXTENSIONS_M[-1], []
+    return _covering_m(run_m - SG92R.lead_m)
+
+
+def _covering_m(need: float) -> tuple[float, ...]:
+    """Sold leads joined end to end that cover `need`: none for nothing."""
+    longest, leads = SOLD_EXTENSIONS_M[-1], []
     if need <= LEAD_TOL_M:
         return ()
     while need > longest + LEAD_TOL_M:
@@ -243,7 +259,9 @@ def with_lead_notes(runs: Sequence[WireRun], servos: Collection[str]) -> tuple[W
         bought = (f"bought as one of {sold[0] * MM_PER_M:.0f} mm" if len(sold) == 1 else
                   "longer than any sold: bought as leads of " + " + ".join(f"{m * MM_PER_M:.0f}" for m in sold)
                   + " mm joined end to end")
-        note = (f"{r.note}; the kit's servo ({SG92R.name}) has a {lead_mm:.0f} mm lead: an extension of "
+        note = (f"{r.note}; the steering servo's lead plugs into an extension at its hatch, {bought}, so that the "
+                "servo comes out with its own lead" if is_hatch_servo(r.to_part) else
+                f"{r.note}; the kit's servo ({SG92R.name}) has a {lead_mm:.0f} mm lead: an extension of "
                 f"{(r.length_m - SG92R.lead_m) * MM_PER_M:.0f} mm, {bought}")
         out.append(dataclasses.replace(r, note=note, mass_kg=r.mass_kg + 2.0 * PLUG_KG * len(sold)))
     return tuple(out)
