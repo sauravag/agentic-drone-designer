@@ -587,3 +587,20 @@ def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> N
     assert "GFM-0709-06" in thick["nose leg bushings"].words and drawn_m == pytest.approx(long_m, abs=0.001)
     extra_g = 1e3 * (thick["nose wheel"].mass_kg - thin["nose wheel"].mass_kg)
     assert extra_g == pytest.approx(wire, rel=0.03) and more_g > wire - 1.0
+
+
+def test_the_blocks_screws_into_the_firewall_have_a_place_under_the_pocket_in_whole_nylon(monkeypatch):
+    """review-17d M9: the block's two M3 screws had no stated place, and the rod's pocket now takes the block's
+    material 17.5 to 24.5 mm above its foot. They stand 8.5 mm above its foot, 8.5 mm either side of its middle, 12 mm
+    into it: wholly in nylon, clear of the pin's notch, the pocket and the bushings; the sheet says so, and a screw put
+    in the pocket's height is named."""
+    from src.tools.fabrication import nose_leg_parts as drawn
+    loads = _loads("g1")
+    assert drawn.leg_faults(loads.leg, loads.spring, loads.wire.wire_m, 0.25, []) == []
+    sheet = _sheet("g1")
+    assert ("with two M3 screws and 12 mm washers on the firewall's front, 8.5 mm above its foot and 8.5 mm either "
+            "side of its middle, 12 mm into it, under the arm's pocket") in sheet
+    monkeypatch.setattr(drawn, "LEG_SCREW_Z_M", 0.021)  # at the pocket's height,
+    monkeypatch.setattr(drawn, "LEG_SCREW_INTO_M", 0.016)  # and past the 13.5 mm the pocket starts behind the front
+    said = drawn.leg_faults(loads.leg, loads.spring, loads.wire.wire_m, 0.25, [])
+    assert any("screw" in s and "block" in s for s in said), said
