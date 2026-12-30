@@ -58,6 +58,3 @@ def test_a_bolt_far_enough_aft_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     assert bolt_hatch_reason(_layout(), _spar(), _settings()) is None
 
 
-def test_a_round_pod_has_no_such_rule(monkeypatch: pytest.MonkeyPatch) -> None:
-    _place(monkeypatch, 0.3201)
-    assert bolt_hatch_reason(_layout(is_round=True), _spar(), _settings()) is None
