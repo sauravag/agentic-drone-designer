@@ -271,6 +271,21 @@ def test_the_blocks_wall_beside_each_bushing_at_the_pins_notch_is_checked(case: 
         assert next(v for k, v in rows.items() if k.endswith("in bearing")) == pytest.approx(bearing, rel=1e-3)
     assert any("0.82 of the bushing's width" in k for k in _rows(case))
 
+
+def test_a_block_too_thin_beside_its_bushing_is_refused_with_what_would_cure_it() -> None:
+    """The controller's ruling: a wider block would not help (the wall is the bushing's bore to the pin's notch); the
+    refusal says what would, and what the user can change: the wire is the first of 5, 6, 7 mm that holds the slap."""
+    from src.tools.fabrication import nose_checks
+    from src.tools.fabrication.side_plate_tabs import TabCheck
+    wall = TabCheck("the nose leg's block's wall at the pin's notch (1.25 mm; the notch 0.64 of the bushing's width "
+                    "from the wire's middle) beside its lower bushing, bent", 1.96, "the nose slapping down", 375.0)
+    said = nose_checks._fault([wall])[0]
+    assert said.startswith("Do not build or fly this kit: its nose is too weak:") and "1.96 times its limit" in said
+    assert ("a sleeved bushing or a notch cut only at the pin's height would cure it, which this kit does not yet "
+            "make: a lighter aircraft keeps its nose leg on the 5 or 6 mm wire") in said
+    other = TabCheck("the firewall bent", 1.2, "the nose slapping down", 1.0)
+    assert "sleeved bushing" not in nose_checks._fault([other])[0]
+
 # ---------------------------------------------------------------------------------------- 4: the wheel and servo ---
 @pytest.mark.parametrize("case", CASES)
 def test_the_wheel_runs_under_the_wires_line(case: str) -> None:

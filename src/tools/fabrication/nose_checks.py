@@ -548,13 +548,19 @@ def _half_inside_m(at: NoseGeometry) -> float:
 
 
 # ------------------------------------------------------------------------------------------------ the report ---
+WALL_AT_NOTCH: Final[str] = "the nose leg's block's wall at the pin's notch"
+WALL_CURE: Final[str] = (  # the controller's ruling of 2026-12-31: a wider block would not help
+    "a sleeved bushing or a notch cut only at the pin's height would cure it, which this kit does not yet make: a "
+    "lighter aircraft keeps its nose leg on the 5 or 6 mm wire")
+
+
 def _block_wall_rows(loads: NoseLoads, settings: FabricationSettings) -> list[TabCheck]:
     """The nylon block beside each bushing, where the pin's notch thins it (`strength.block_wall_ratios`)."""
     wire_m, notch_m = loads.wire.wire_m, nose_leg_parts.NOTCH_M[0]
     across = strength.BUSHINGS[wire_m].across_m
     arm_z = loads.leg.foot_m + 0.5 * sum(ARM_M)
     pushes = strength.bushing_reactions_n(loads.leg, LANDING_DRAG * loads.wheel[-1].up_n, rod_force_n(), arm_z)
-    wall = (f"the nose leg's block's wall at the pin's notch ({(notch_m - 0.5 * across) * 1e3:.2f} mm; the notch "
+    wall = (f"{WALL_AT_NOTCH} ({(notch_m - 0.5 * across) * 1e3:.2f} mm; the notch "
             f"{notch_m / across:.2f} of the bushing's width from the wire's middle)")
     rows = []
     for name, push in zip(("lower", "upper"), pushes):
@@ -569,6 +575,8 @@ def _fault(failing: Sequence[TabCheck]) -> list[str]:
     said = "; ".join(
         f"{c.name}, {c.ratio:.2f} times its limit in {c.case}" if math.isfinite(c.ratio) else c.name
         for c in sorted(failing, key=lambda c: -c.ratio))
+    if any(WALL_AT_NOTCH in c.name for c in failing):
+        said += f"; {WALL_CURE}"
     return [f"Do not build or fly this kit: its nose is too weak: {said}"] if failing else []
 
 
