@@ -30,10 +30,10 @@ PIN_LENGTH_M: Final[float] = PIN_IN_CLAMP_M + NOSE_LEG_TRAVEL_M + LOWER_BLOCK_M 
 ARM_TIP_M: Final[float] = 0.0155
 ARM_HALF_M: Final[float] = 0.004
 FIT_M: Final[float] = 0.0001  # round what slides
-# for the pin: from the wire's middle forward; to either side. 6.0 since review-17d C1: the 2.5 mm pin at full turn
-# comes 8 cos 20 - 1.25 = 6.27 mm from the wire's middle (0.27 mm, the wire's play 0.1), and the 12 mm flanges of
-# the 5 and 6 mm wires' bushings stay whole
-NOTCH_M: Final[tuple[float, float]] = (0.006, 0.005)
+# for the pin: from the wire's middle forward; to either side. 5.75 since review-17d C1: the 2.5 mm pin at full turn
+# comes 8 cos 20 - 1.25 = 6.27 mm from the wire's middle; the block is cut by hand, so it keeps 0.52 mm, five times the
+# wire's play (0.1). The bushings' flanges are then cut flush with it (`is_flange_cut`)
+NOTCH_M: Final[tuple[float, float]] = (0.00575, 0.005)
 SLOT_M: Final[tuple[float, float]] = (0.007, 0.008)  # for the arm: behind the wire's middle; to either side
 SEAT_SLOT_M: Final[tuple[float, float]] = (0.0062, 0.0098)  # for the pin in the upper seat, ahead of the wire
 CLEVIS_M: Final[float] = 0.0015  # stand-in: a clevis's fork reaches this far above and below the arm it holds
@@ -47,7 +47,9 @@ POCKET_BASIS: Final[str] = (
 CLEAR_M: Final[float] = 0.0005  # of the wire in the blocks and the upper seat, to either side
 CAMERA_CLEAR_M: Final[float] = 0.003  # from spring and seats to the camera, at their worst
 CLAMP_M: Final[float] = 0.0065  # its radius
-LUG_M: Final[tuple[float, float]] = (0.0096, 0.003)  # the clamp's nose with the pin: how far out, half its width
+LUG_WALL_M: Final[float] = 0.002  # the steel the collar's nose keeps round the pin, as a cut sheet's MIN_WEB_M
+LUG_M: Final[tuple[float, float]] = (PIN_AT_M + 0.5 * PIN_M + LUG_WALL_M,  # the collar's nose: how far out,
+                                     0.5 * PIN_M + LUG_WALL_M)  # half its width
 STEP_M: Final[float] = 1e-5  # the coil is pressed so far into a seat to measure what it rests on
 LEAST_REST: Final[float] = 0.95  # of the coil's end
 CLASH_M3: Final[float] = 1e-12

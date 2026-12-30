@@ -20,12 +20,12 @@ from src.tools.aero_cad.servo_record import SG92R
 from src.tools.fabrication.kit import BoughtPart
 from src.tools.fabrication.motor_screws import motor_screws_part
 from src.tools.fabrication.tubes import KitUnavailable
-from src.tools.fabrication.nose_leg_parts import CLEAR_M, FIT_M, PIN_LENGTH_M, leg_solids
+from src.tools.fabrication.nose_leg_parts import CLEAR_M, FIT_M, LUG_M, PIN_LENGTH_M, leg_solids
 from src.tools.fabrication.nose_leg_strength import (NOSE_WHEEL_KG, NYLON_KG_M3, STEERING_KG,  # noqa: F401
                                                      BUSHINGS, COLLAR_M, RING_PREFIX, SEAT_KG_M3, STEEL_KG_M3,
                                                      LegSpring,
                                                      bend_radius_m)
-from src.tools.fabrication.nose_leg_strength import PIN_M
+from src.tools.fabrication.nose_leg_strength import PIN_AT_M, PIN_IN_CLAMP_M, PIN_M
 from src.tools.fabrication.steering_rows import ear_screw_m, load_torque_nm
 from src.tools.gear import NOSE_COLLAR_M
 
@@ -106,7 +106,9 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
                    f"2 flange bushings igus iglidur G {BUSHINGS[wire_m].name} for {wire_m * 1e3:.0f} mm wire"),
         _drawn("spring collar", solids["collar"], STEEL_KG_M3,
                f"1 steel collar {2e3 * COLLAR_M:.0f} mm across and {NOSE_COLLAR_M * 1e3:.0f} mm high for "
-               f"{wire_m * 1e3:.0f} mm wire, without a screw, with a nose drilled for the steering pin, and tin "
+               f"{wire_m * 1e3:.0f} mm wire, of AISI 1018 steel or stronger, without a screw, with a nose "
+               f"{2e3 * LUG_M[1]:.1f} mm wide reaching {LUG_M[0] * 1e3:.1f} mm from the wire's middle, drilled "
+               f"{PIN_M * 1e3:g} mm, {PIN_IN_CLAMP_M * 1e3:g} mm deep, {PIN_AT_M * 1e3:g} mm from it, and tin "
                "solder with 3.5 % silver and flux for steel"),
         BoughtPart("nose leg spring", spring.mass_kg,
                    (leg.x_m, 0.0, coil_z), (spring.coil_m, spring.coil_m, spring.free_m),
@@ -123,7 +125,7 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
         BoughtPart("nose steering", STEERING_KG, (leg.x_m - 0.006, 0.020, leg.foot_m + nose_gear.ARM_M[0]),
                    (0.012, 0.040, 0.010),
                    "1 steering set for the nose leg: a 12 mm arm, "
-                   f"a pin of {PIN_M * 1e3:g} mm music wire {PIN_LENGTH_M * 1e3:.0f} mm long, "
+                   f"a pin of {PIN_M * 1e3:g} mm music wire {PIN_LENGTH_M * 1e3:.1f} mm long, "
                    f"a 1.5 mm music wire rod with two clevises "
                    f"{nose_gear.ROD_LONG_M * 1e3:.0f} mm between their pins, straight across to the servo"),
         BoughtPart(SERVO_NAME.replace("_", " "), 0.0,

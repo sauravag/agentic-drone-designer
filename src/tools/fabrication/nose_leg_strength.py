@@ -66,7 +66,7 @@ COLLAR_M: Final[float] = 0.007  # the radius of the collar that carries the lowe
 PIN_M: Final[float] = 0.0025  # the steering pin: 2.5 mm since review-17d C1 (2 mm bent at the servo's load torque)
 PIN_AT_M: Final[float] = 0.008  # its middle from the wire's
 ROD_AT_M: Final[float] = 0.012  # the rod's hole in the steering arm, and in the servo's horn, from their shafts
-PIN_IN_CLAMP_M: Final[float] = 0.005
+PIN_IN_CLAMP_M: Final[float] = 0.0055  # in the collar's nose, 0.5 mm short of its top (C1: 5 bore 0.80)
 PIN_END_M: Final[float] = 0.002  # it still stands out under the arm with the leg all the way in
 ARM_M: Final[tuple[float, float]] = (0.019, 0.023)  # the steering arm's slot, from the lower block's foot (Task 13f)
 BELLY_HOLE_M: Final[float] = 0.022  # across the hole in the belly the wire and the swinging pin come out of
@@ -74,6 +74,10 @@ PIN_OUT_M: Final[float] = (NOSE_LEG_TRAVEL_M + PIN_END_M - ARM_M[0]
                            - DEFAULT_FABRICATION.fuselage_cover_thickness_m)  # the pin under the belly, the leg out
 PIN_WIRE_PA: Final[float] = 1680e6  # MUSIC_WIRE_BASIS: no 2.5 mm figure read; the 4.5 mm one counts for it
 SEAT_YIELD_PA: Final[float] = 130e6
+COLLAR_YIELD_PA: Final[float] = 240e6
+COLLAR_BASIS: Final[str] = (
+    "AISI 1018 hot rolled, yield 240 MPa (makeitfrom.com, Hot-Rolled-1018-Carbon-Steel, read 2026-12-30); cold drawn "
+    "is 370 (Elgin's data sheet for 1018): the lower counts. In shear its von Mises share, yield / sqrt 3")
 SEAT_KG_M3: Final[float] = 2670.0  # stand-in, a textbook figure
 SEAT_BASIS: Final[str] = (
     "EN AW-5754 H22 sheet, 0.2 % proof stress at least 130 MPa, a dealer's sheet that cites BS EN 485-2:2008 "
@@ -283,6 +287,17 @@ def pin_ratio(torque_nm: float, free_m: float, settings: FabricationSettings) ->
     """The steering pin, held in its clamp, under the servo's whole torque `free_m` further down."""
     moment = settings.safety_factor * torque_nm / PIN_AT_M * free_m
     return 32.0 * moment / (math.pi * PIN_M**3) / PIN_WIRE_PA
+
+
+def collar_nose_ratios(torque_nm: float, free_m: float, lug_half_m: float,
+                       settings: FabricationSettings) -> tuple[float, float]:
+    """(bearing, shear-out) of the collar's nose round the steering pin: the pin's couple, its force at PIN_AT_M times
+    `free_m`, bears on the socket PIN_IN_CLAMP_M deep linearly, 6 M / (d L^2) at its ends; each half's resultant,
+    1.5 M / L, shears the wall beside the pin out over two planes `lug_half_m` long, each over half the socket."""
+    moment = settings.safety_factor * torque_nm / PIN_AT_M * free_m
+    bearing = 6.0 * moment / (PIN_M * PIN_IN_CLAMP_M**2) / COLLAR_YIELD_PA
+    side = 1.5 * moment / PIN_IN_CLAMP_M / (2.0 * lug_half_m * 0.5 * PIN_IN_CLAMP_M)
+    return bearing, side / (COLLAR_YIELD_PA / math.sqrt(3.0))
 
 
 def friction_rise(leg: NoseLeg, drag_share: float) -> tuple[float, float]:

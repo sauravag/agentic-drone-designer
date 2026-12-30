@@ -453,7 +453,9 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
     seats = (UPPER_SEAT_M, LOWER_SEAT_M)
     upper, lower = strength.seat_ratios(loads.spring, BLOCK_AFT_M, seats, settings)
     solder = strength.solder_ratio(loads.spring, loads.wire.wire_m, settings)
-    pin = strength.pin_ratio(load_torque_nm(), loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1], settings)  # C1
+    free = loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1]
+    pin = strength.pin_ratio(load_torque_nm(), free, settings)  # C1
+    nose_bearing, nose_shear = strength.collar_nose_ratios(load_torque_nm(), free, nose_leg_parts.LUG_M[1], settings)
     peak = loads.spring.peak_n
     bushings = strength.bushing_ratio(loads.leg, loads.wire.wire_m, LANDING_DRAG * loads.wheel[-1].up_n, settings)
     fit, lip, glue, bearing = strength.ring_ratios(loads.spring, settings)
@@ -463,6 +465,10 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
             TabCheck("the solder of the spring's collar", solder, SLAP, peak),
             TabCheck("the steering pin bent", pin, "the servo pushing with all it has",
                      load_torque_nm() / strength.PIN_AT_M),
+            TabCheck("the collar's nose round the steering pin, in bearing", nose_bearing,
+                     "the servo pushing with all it has", load_torque_nm() / strength.PIN_AT_M),
+            TabCheck("the collar's nose sheared out beside the steering pin", nose_shear,
+                     "the servo pushing with all it has", load_torque_nm() / strength.PIN_AT_M),
             TabCheck("the nose leg's spring", loads.spring.ratio, SLAP, loads.spring.peak_n),
             TabCheck("the nose spring's rings fit inside the coil", fit, SLAP, peak),
             TabCheck("the nose spring's rings hold the coil's end", lip, SLAP, peak),

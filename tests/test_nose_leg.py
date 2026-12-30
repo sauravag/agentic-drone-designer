@@ -194,8 +194,8 @@ def test_the_pin_stays_in_the_arm_and_clear_of_all_else(case: str, up_m: float, 
 @pytest.mark.parametrize("case", CASES)
 def test_the_pin_is_ordered_as_long_as_drawn_and_holds_the_servos_turn(case: str) -> None:
     long = _parts(case)["pin"].bounding_box().size.Z
-    assert long == pytest.approx(0.053)  # 5 in the collar, the travel, from the block's top to the arm's foot, 2
-    assert "53 mm" in _bought(case)["nose steering"].words and "53 mm" in _sheet(case)
+    assert long == pytest.approx(0.0535)  # 5.5 in the collar, the travel, from the block's top to the arm's foot, 2
+    assert "53.5 mm" in _bought(case)["nose steering"].words and "53.5 mm" in _sheet(case)
     load_nm = 2.5 * 0.0980665 * 5.0 / 4.8  # review-17d C1: the higher stall, at the 5 V rail
     push, free = 1.5 * load_nm / 0.008, 0.042
     assert _check(case, "the steering pin bent") == pytest.approx(  # 2.5 mm, 4.5 mm wire's 1680 MPa counting for it
@@ -210,6 +210,31 @@ def test_the_thicker_pin_keeps_its_room_in_the_blocks_notch_at_full_turn(case: s
     for up_m in (0.0, _loads(case).leg.travel_m):
         parts = _parts(case, up_m, 20.0)
         assert parts["pin"].distance_to(parts["block"]) >= 0.00025
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_collars_nose_holds_the_pin_with_two_millimetres_of_steel_and_is_checked(case: str) -> None:
+    """review-17d C1 follow-up: the 2.5 mm pin in the steel collar's nose, 5.5 mm deep, 8 mm from the wire, the nose
+    keeping 2 mm round it. Its couple (31.9 N x 42 mm) bears on the socket linearly: 6M / (d L^2); each half's
+    resultant 1.5 M / L shears the side wall out over 2 x 3.25 x 2.75 mm^2. AISI 1018 hot rolled, yield 240 MPa."""
+    from src.tools.fabrication import nose_leg_parts as drawn
+    assert drawn.LUG_M == pytest.approx((0.01125, 0.00325)) and drawn.PIN_IN_CLAMP_M == pytest.approx(0.0055)
+    m = 2.5 * 0.0980665 * 5.0 / 4.8 / 0.008 * 0.042
+    bearing = 1.5 * 6.0 * m / (0.0025 * 0.0055**2) / 240e6
+    shear = 1.5 * 1.5 * m / 0.0055 / (2.0 * 0.00325 * 0.00275) / (240e6 / math.sqrt(3.0))
+    assert _check(case, "the collar's nose round the steering pin, in bearing") == pytest.approx(bearing, rel=1e-3)
+    assert _check(case, "the collar's nose sheared out beside the steering pin") == pytest.approx(shear, rel=1e-3)
+    assert "nose 6.5 mm wide reaching 11.2 mm from the wire's middle" in _bought(case)["spring collar"].words
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_notch_is_deep_enough_for_a_hand_cut_and_the_sheet_gives_its_depth(case: str) -> None:
+    """The nylon block is cut by hand: the turned pin passes 8 cos 20 - 1.25 - 5.75 = 0.52 mm from the notch's back,
+    five times the wire's play; the sheet gives the notch's depth to cut to."""
+    for up_m in (0.0, _loads(case).leg.travel_m):
+        parts = _parts(case, up_m, 20.0)
+        assert parts["pin"].distance_to(parts["block"]) >= 0.0005
+    assert "to 5.8 mm ahead of the wire's middle" in _sheet(case)
 
 # ---------------------------------------------------------------------------------------- 4: the wheel and servo ---
 @pytest.mark.parametrize("case", CASES)
@@ -493,7 +518,9 @@ def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> N
     leg = _longer_leg(loads.leg)
     said = nose_leg_words.leg_words(leg, loads.spring, THICK, 0.25)
     assert "GFM-0709-06" in said and "9 mm" in said and "15 mm" in said and "flanges off flush" in said
-    assert ("flanges off flush" in _sheet("g1")) is (loads.wire.wire_m == THICK)
+    # review-17d C1: the notch at 5.75 mm cuts the 12 mm flanges of the 5 and 6 mm wires' bushings too
+    assert ("flanges off flush" in _sheet("g1")) is drawn.is_flange_cut(loads.wire.wire_m)
+    assert drawn.is_flange_cut(0.005) and drawn.is_flange_cut(0.006)
     thick, thin = ({item.label: item for item in nose_extras._leg_parts(leg, loads.spring, d)}
                    for d in (THICK, 0.006))
     more_g = 1e3 * (sum(i.mass_kg for i in thick.values()) - sum(i.mass_kg for i in thin.values()))
