@@ -46,7 +46,7 @@ from src.tools.fabrication.wood_basis import (BALSA_CRUSH_PA, BALSA_ROLLING_SHEA
                                               BIRCH_PLY_PLANAR_SHEAR_PA)
 from src.tools.fabrication.nose_extras import COWL_KG_M3, extras
 from src.tools.fabrication.nose_leg_words import leg_words
-from src.tools.fabrication.steering_room import reach_rows, steering_faults
+from src.tools.fabrication.steering_room import DRIVER_M, REACH_ROW, reach_rows, steering_faults
 from src.tools.fabrication.steering_rows import load_torque_nm, rod_force_n, steering_rows
 from src.tools.gear import NOSE_COLLAR_M, nose_leg_x_m
 from src.units import G0, MM_PER_M
@@ -676,6 +676,17 @@ def _packing_words(packing_m: float) -> str:
             f"{nose.STOP_LABELS[-1]}'s inner face, so that the servo's body bears on the stop.")
 
 
+def _reach_words(found: Sequence[TabCheck]) -> str:
+    """How the aft ear screw is reached, and by how much (review-17d I2, the controller's ruling (a)): a scallop in
+    the nut strip cannot keep its web from the nuts, so the builder is told the figure and the driver it assumes."""
+    aft = next((c for c in found if c.name == REACH_ROW.format("aft")), None)
+    if aft is None:
+        return ""
+    return (" The steering servo's ears: the aft ear screw is reached through the hatch's aft end with a driver no "
+            f"thicker than {DRIVER_M * 1e3:.0f} mm (what the kit assumes), aimed forward: it clears the nut strip by "
+            f"{aft.load_n:.1f} mm.")
+
+
 def _not_checked(loads: NoseLoads, unchecked: Sequence[str] = ()) -> tuple[str, ...]:
     """NOT_CHECKED, and first, where the motor's moments are not known, they and the rows they load (`unchecked`)."""
     if loads.motor is None or loads.motor.has_torque:
@@ -814,7 +825,7 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
     said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m, unknown,
-                steering_clear=loads.leg is not None and not steer) + _packing_words(packing)
+                steering_clear=loads.leg is not None and not steer) + _packing_words(packing) + _reach_words(found)
     rings = () if loads.leg is None or loads.spring is None else ring_parts(loads.leg, loads.spring)
     return dataclasses.replace(kit, parts=(*kit.parts, *rings), nose=MountReport(found, tuple(faults)), extras=bought,
                                notes=(said, *(n for n in (cowl.note, access.note) if n), *kit.notes))

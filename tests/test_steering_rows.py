@@ -198,3 +198,13 @@ def test_the_ear_screws_have_pilot_holes_and_a_driver_reaches_each_through_the_h
     assert "take the horn off first" in sheet
     assert ("drill the two pilot holes up into NV-1 and NV-1b through the ears' holes, the servo held in NV-1's "
             "notch, before the belly's cover goes on") in sheet
+
+
+def test_the_sheet_says_how_the_aft_ear_screw_is_reached_and_by_how_much(g1_kit):
+    """The controller's ruling (a) on the aft ear screw: a scallop in HN-2b cannot keep 2.5 mm from its nuts (they
+    cover the strip's width but 0.2 mm). The row stays; the sheet tells the builder its figure and the driver the kit
+    assumes (a 3 mm shank, a stand-in)."""
+    row = next(r for r in g1_kit.nose.checks if r.name == "a 3 mm driver's reach to the aft ear screw through the hatch")
+    sheet = next(n for n in g1_kit.notes if n.startswith("The nose:"))
+    assert (f"the aft ear screw is reached through the hatch's aft end with a driver no thicker than 3 mm (what the "
+            f"kit assumes), aimed forward: it clears the nut strip by {row.load_n:.1f} mm") in sheet
