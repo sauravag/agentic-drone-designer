@@ -44,7 +44,7 @@
   "draw unpublished, left out of hotel power (never estimated): Holybro Kakute H7 Mini v1.5, Holybro Micro M10 GPS (w/o case), RadioMaster RP2 V2 ExpressLRS 2.4GHz Nano Receiver",
   "T/W: full throttle on the pack sagged to 3.5 V per cell (lipo end-of-reserve floor LOADED_MIN_V_CELL, the controller's call shared with fixed-wing), not the sag at the full-throttle draw; the pack current limit rests on the maker's published C rating",
   "full-throttle pack current 115.4 A against 156.0 A (continuous 120C; burst 240C unused: no published duration); hover 10.6 A on the sagged pack; each current is the worst of the take-off site air and sea-level ISA air (user decision 2026-12-05, review I-1), full throttle worst in sea-level ISA air",
-  "calibration applied (fitted, not sourced): HQProp 7X3.5X3V1S thrust factor 1.0574, power factor 1.10137; Hobbywing XRotor 2807 series resistance 0.0639393 ohm, throttle exponent 0.953336 (fitted to 48 maker thrust rows (EMAX E3 1507 2700KV + HQProp 4X4.3X3V1S @ 24 V; EMAX E3 1507 3600KV + HQProp 4X4.3X3V1S @ 16 V; Hobbywing XRotor 2807 1300KV + HQProp 7X3.5X3V1S @ 24 V; Hobbywing XRotor 2807 1300KV + HQProp 7X4X3 @ 24 V; Hobbywing XRotor 2807 1500KV + HQProp 7X3.5X3V1S @ 20 V; Hobbywing XRotor 2807 1500KV + HQProp 7X4X3 @ 20 V; Hobbywing XRotor 2807 1700KV + HQProp 7X3.5X3V1S @ 16 V; Hobbywing XRotor 2807 1700KV + HQProp 7X4X3 @ 16 V), 2026-12-29)",
+  "calibration applied (fitted, not sourced): HQProp 7X3.5X3V1S thrust factor 1.0574, power factor 1.10137; Hobbywing XRotor 2807 series resistance 0.0639393 ohm, throttle exponent 0.953336 (fitted to 48 maker thrust rows (EMAX E3 1507 2700KV + HQProp 4X4.3X3V1S @ 24 V; EMAX E3 1507 3600KV + HQProp 4X4.3X3V1S @ 16 V; Hobbywing XRotor 2807 1300KV + HQProp 7X3.5X3V1S @ 24 V; Hobbywing XRotor 2807 1300KV + HQProp 7X4X3 @ 24 V; Hobbywing XRotor 2807 1500KV + HQProp 7X3.5X3V1S @ 20 V; Hobbywing XRotor 2807 1500KV + HQProp 7X4X3 @ 20 V; Hobbywing XRotor 2807 1700KV + HQProp 7X3.5X3V1S @ 16 V; Hobbywing XRotor 2807 1700KV + HQProp 7X4X3 @ 16 V), 2026-12-30)",
   "take-off site: 0 m, ISA +0 C",
   "HQProp 3X3X4: FAIL - no maker thrust table",
   "HQ Durable Prop T3X2X3: FAIL - no maker thrust table",
@@ -63,7 +63,7 @@
   "HQProp 6X3.5X3: FAIL - no maker thrust table",
   "HQProp 6X4.3: FAIL - no maker thrust table",
   "HQProp 7X3.5X3V1S: pass - held-out worst thrust miss 10.6 %, worst power miss 8.1 %: within the 15 % gate over 21 rows from 3 motors; fit worst thrust 9.0 %, power 7.3 %; rpm (reported, not gated) held-out worst 6.0 %, fit worst 5.9 %; power checked on 21 of 21 rows",
-  "HQProp 7X4X3: pass - held-out worst thrust miss 13.0 %, worst power miss 5.3 %: within the 15 % gate over 20 rows from 3 motors; fit worst thrust 10.2 %, power 4.8 %; rpm (reported, not gated) held-out worst 6.5 %, fit worst 6.1 %; power checked on 20 of 20 rows; 1 not gated (no operating point)",
+  "HQProp 7X4X3: pass - held-out worst thrust miss 13.0 %, worst power miss 5.3 %: within the 15 % gate over 21 rows from 3 motors; fit worst thrust 10.2 %, power 4.8 %; rpm (reported, not gated) held-out worst 6.5 %, fit worst 6.1 %; power checked on 21 of 21 rows",
   "HQProp 7X4.5: FAIL - no maker thrust table",
   "HQProp 7X3.7X3: FAIL - no maker thrust table",
   "thrust-table gate 15 % (controller's call, spec \u00a710.3) on held-out rows: each propeller is calibrated on maker tables (user decision 2026-12-04, ruling FR-25) and each motor's rows are judged on the fit with that motor held out; tables compared at ISA sea level"

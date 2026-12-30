@@ -657,7 +657,7 @@
     "companion_computer": "Jetson companion computer"
   },
   "defaults": {
-    "mission_name": "G1 electric fixed-wing",
+    "mission_name": "G1 hand-launched fixed-wing",
     "group_constraint": "auto",
     "propulsion_type": "auto",
     "airframe_topology": "auto",
@@ -674,8 +674,8 @@
     "isa_temperature_offset_c": 0.0,
     "ground_antenna_height_m": 2.0,
     "airspeed_sensor_fitted": true,
-    "runway_available": true,
-    "launch_method": "auto",
+    "runway_available": false,
+    "launch_method": "hand",
     "wing_material": "built_up",
     "hand_launch_max_mtow_kg": 9.07,
     "hand_launch_max_stall_speed_ms": 8.333333333333334,
