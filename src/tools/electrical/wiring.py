@@ -195,15 +195,57 @@ def electrical_section(runs: Sequence[WireRun]) -> list[str]:
             "|---|---|---|---|---|---|---|"]
     rows = [f"| {r.from_part} | {r.to_part} | {r.voltage_v:.1f} | {_num(r.current_a, 1)} | {awg_text(r.gauge_awg)} "
             f"| {r.length_m:.2f} | {r.connector} |" for r in runs]
-    return [*head, *rows]
+    buy = extension_lines(runs)
+    return [*head, *rows, *(["", *buy] if buy else [])]
+
+
+SOLD_EXTENSIONS_M: Final[tuple[float, ...]] = (0.15, 0.30, 0.45, 0.60, 0.90, 1.20)
+EXTENSIONS_BASIS: Final[str] = (
+    "BenchCraft's servo extension cables at Motion RC (motionrc.com/collections/servo-extensions, read 2026-12-30): "
+    "150, 300, 450, 600, 900 and 1200 mm; the next one up is bought. Not priced: the page's prices read "
+    "ambiguously (the 900 mm shown as $129, given as about $12.90 elsewhere)")
+PLUG_KG: Final[float] = 0.001
+PLUG_BASIS: Final[str] = (
+    "an upper bound, 2026-12-30: HobbyKing's 30 mm JR male-to-male 26 AWG servo lead weighs 2 g with its two plugs and "
+    "its wire; no bare plug's mass is published. An extension adds its two plugs to a run whose wire is booked already")
+EXTENSION_NOT_PRICED: Final[str] = "not priced: " + EXTENSIONS_BASIS.split("Not priced: ")[1]
+
+
+def extension_m(run: WireRun, servos: Collection[str]) -> Optional[float]:
+    """The sold extension lead a run to a servo needs (EXTENSIONS_BASIS); None where the servo's own lead reaches."""
+    return sold_extension_m(run.length_m) if run.to_part in servos else None
+
+
+def sold_extension_m(run_m: float) -> Optional[float]:
+    """The sold extension lead a servo run `run_m` long needs; None where the servo's own lead reaches."""
+    if run_m <= SG92R.lead_m + 1e-9:
+        return None
+    return next((m for m in SOLD_EXTENSIONS_M if m >= run_m - SG92R.lead_m - 1e-9), SOLD_EXTENSIONS_M[-1])
 
 
 def with_lead_notes(runs: Sequence[WireRun], servos: Collection[str]) -> tuple[WireRun, ...]:
     """Each run to a servo longer than the servo's own lead (`servo_record.SG92R`, every servo of the kit's class) told
-    the extension it needs, as long as the lead falls short (task 17d: g1's steering servo's run was 264 mm, past its
-    25 cm lead, and nothing said so)."""
+    the extension it needs and the sold one bought, and its mass the extension's two plugs (PLUG_BASIS) (task 17d: g1's
+    steering servo's run was 264 mm, past its 25 cm lead, and nothing said so)."""
     lead_mm = SG92R.lead_m * MM_PER_M
-    return tuple(
-        dataclasses.replace(r, note=f"{r.note}; the kit's servo ({SG92R.name}) has a {lead_mm:.0f} mm lead: an "
-                                    f"extension of {(r.length_m - SG92R.lead_m) * MM_PER_M:.0f} mm")
-        if r.to_part in servos and r.length_m > SG92R.lead_m + 1e-9 else r for r in runs)
+    out = []
+    for r in runs:
+        sold = extension_m(r, servos)
+        if sold is None:
+            out.append(r)
+            continue
+        note = (f"{r.note}; the kit's servo ({SG92R.name}) has a {lead_mm:.0f} mm lead: an extension of "
+                f"{(r.length_m - SG92R.lead_m) * MM_PER_M:.0f} mm, bought as one of {sold * MM_PER_M:.0f} mm")
+        out.append(dataclasses.replace(r, note=note, mass_kg=r.mass_kg + 2.0 * PLUG_KG))
+    return tuple(out)
+
+
+def extension_lines(runs: Sequence[WireRun]) -> list[str]:
+    """What to buy for them, by length: read back from the runs' notes."""
+    by_length: dict[int, list[str]] = {}
+    for r in runs:
+        if ", bought as one of " in r.note:
+            mm = int(r.note.rsplit(", bought as one of ", 1)[1].split(" ")[0])
+            by_length.setdefault(mm, []).append(r.to_part)
+    return [f"Buy {len(parts)} servo extension lead{'s' if len(parts) > 1 else ''} of {mm} mm ({', '.join(parts)}); "
+            f"{EXTENSION_NOT_PRICED}" for mm, parts in sorted(by_length.items())]

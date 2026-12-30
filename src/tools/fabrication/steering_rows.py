@@ -21,13 +21,14 @@ from typing import Final
 import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings
-from src.tools.aero_cad.nose_gear import ARM_M, HORN_UNDER_M, NoseLeg
+from src.tools.aero_cad.nose_gear import ARM_M, HORN_UNDER_M, ROD_LONG_M, NoseLeg
 from src.tools.aero_cad.servo_record import SG92R
 from src.tools.fabrication.load_case_basis import PLY_TENSILE_ALLOW_PA
 from src.tools.fabrication.nose_leg_parts import STEER_DEG, leg_solids
-from src.tools.fabrication.nose_leg_strength import ROD_AT_M, LegSpring
+from src.tools.fabrication.nose_leg_strength import ROD_AT_M, STEEL_E_PA, LegSpring
 from src.tools.fabrication.nose_mount import FAMILY, SHELF, STOP_LABELS, TRAY_MARGIN_M, TRAY_SPARE_M
 from src.tools.fabrication.side_plate_tabs import TabCheck, ply_glue_pa
+from src.tools.fabrication.steering_room import ROD_M
 from src.tools.fabrication.wood_basis import BIRCH_FLAT_CRUSH_PA
 
 BEARING_SHARE: Final[float] = 2.0 / 3.0  # the triangle's resultant, from the ears
@@ -100,4 +101,12 @@ def steering_rows(leg: NoseLeg, spring: LegSpring, wire_m: float, bushing_n: flo
     area = block_section_m2(leg, spring, wire_m)
     block = TabCheck("the nose leg's block beside the steering rod's slot, in shear",
                      settings.safety_factor * bushing_n / area / NYLON_SHEAR_PA, case, bushing_n)
-    return [*_mount_rows(settings), block]
+    return [*_mount_rows(settings), block, _rod_row(settings)]
+
+
+def _rod_row(settings: FabricationSettings) -> TabCheck:
+    """The steering rod, music wire (`nose_extras`), pinned at its clevises ROD_LONG_M apart, pushed at the stall:
+    Euler's load, pi^2 E I / L^2."""
+    second = math.pi * ROD_M**4 / 64.0
+    critical = math.pi**2 * STEEL_E_PA * second / ROD_LONG_M**2
+    return TabCheck("the steering rod buckled", settings.safety_factor * rod_force_n() / critical, OUT, rod_force_n())

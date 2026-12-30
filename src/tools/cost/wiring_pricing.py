@@ -17,6 +17,8 @@ from src.tools.cost.rules import Priced, line
 from src.tools.cost.wiring_runs import RunRow, metres_by_gauge
 from src.tools.electrical.ampacity import awg_text
 from src.tools.electrical.run_set import JST_GH, PM_CABLE, SERVO_PLUG
+from src.tools.electrical.wiring import EXTENSION_NOT_PRICED, sold_extension_m
+from src.units import MM_PER_M
 
 __all__ = ["BUILDER_SUPPLIED_FLAG", "BULK_LISTING_FLAG", "ESTIMATE_RUN_SET_FLAG", "OVERSIZED_LISTING_FACTOR",
            "wiring_lines"]
@@ -31,6 +33,7 @@ BOUGHT_FLAG: Final[str] = "bought {bought:g} {unit} ({units} x {size:g}); need {
 OVERSIZED_LISTING_FACTOR: Final[float] = 10.0
 BULK_LISTING_FLAG: Final[str] = "bulk listing only: buys {ratio:.0f}x the need"
 WHOLE_UNIT_EPSILON: Final[float] = 1e-9  # a need that is an exact multiple of the listing size buys no extra unit
+SERVO_WORD: Final[str] = "servo"  # a run's far end that is a servo (`wiring.servo_stations`, the nose's steering one)
 
 
 def _purchases(rows: Sequence[PriceRow], need: float) -> tuple[list[tuple[PriceRow, int]], tuple[str, ...]]:
@@ -83,9 +86,31 @@ def _connector_lines(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[
     return [line(f"Connector {name}", f"connector:{name}", GROUP, pairs, "pair", _whole_unit_price(prices.exact(f"connector:{name}"), pairs), flags=flags) for name, pairs in _connector_counts(runs).items()]
 
 
+def _extended(run: RunRow) -> Optional[float]:
+    """A servo's run longer than its own lead: the sold extension lead bought for it (`wiring.sold_extension_m`)."""
+    return sold_extension_m(run.length_m) if run.connector == SERVO_PLUG and SERVO_WORD in run.to_part else None
+
+
+def _extension_lines(runs: Sequence[RunRow], prices: PriceList, flags: Sequence[str]) -> list[CostLine]:
+    """Task 17d: one line per sold length, counted; its run's wire and plugs are the lead's (not bought again)."""
+    counts: dict[int, int] = {}
+    for run in runs:
+        sold = _extended(run)
+        if sold is not None:
+            counts[round(sold * MM_PER_M)] = counts.get(round(sold * MM_PER_M), 0) + 1
+    out = []
+    for mm, count in sorted(counts.items()):
+        key = f"servo-extension:{mm}mm"
+        out.append(line(f"Servo extension lead {mm} mm", key, GROUP, count, "each",
+                        _whole_unit_price(prices.exact(key), count), flags=flags,
+                        no_estimate_reason=EXTENSION_NOT_PRICED))
+    return out
+
+
 def wiring_lines(runs: Sequence[RunRow], prices: PriceList, routed: bool) -> tuple[CostLine, ...]:
-    """Wire, connector and builder-supplied lines (group "wiring") of `runs`; `routed` False flags each line
+    """Wire, connector, extension and builder-supplied lines (group "wiring") of `runs`; `routed` False flags each line
     "estimate run set"."""
     flags: tuple[str, ...] = () if routed else (ESTIMATE_RUN_SET_FLAG,)
-    return (*_wire_lines(runs, prices, flags), *_connector_lines(runs, prices, flags),
-            *builder_supplied_lines(runs, prices, flags))
+    own = [run for run in runs if _extended(run) is None]  # an extended run's wire and plugs are its lead's
+    return (*_wire_lines(own, prices, flags), *_connector_lines(own, prices, flags),
+            *_extension_lines(runs, prices, flags), *builder_supplied_lines(runs, prices, flags))

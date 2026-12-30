@@ -59,7 +59,10 @@ def test_a_servo_run_longer_than_its_own_lead_is_told_its_extension():
     long = dataclasses.replace(run, to_part="htail_servo_right", length_m=0.612)
     near, far = with_lead_notes((run, long), ("nose_servo", "htail_servo_right"))
     assert near.note == "output 9"
-    assert far.note == "output 9; the kit's servo (Tower Pro SG92R) has a 250 mm lead: an extension of 362 mm"
+    assert far.note == ("output 9; the kit's servo (Tower Pro SG92R) has a 250 mm lead: an extension of 362 mm, "
+                        "bought as one of 450 mm")
+    assert far.mass_kg == pytest.approx(long.mass_kg + 0.002)  # its two plugs, 1 g each at most (PLUG_BASIS)
+    assert near.mass_kg == run.mass_kg
 
 
 def test_g1s_steering_servo_reaches_the_controller_on_its_own_lead():
@@ -70,3 +73,38 @@ def test_g1s_steering_servo_reaches_the_controller_on_its_own_lead():
     p = packed("g1")
     run = next(r for r in routed_wiring(p.sizing, p.bom, p.layout, p.result.components) if r.to_part == "nose_servo")
     assert run.length_m <= SG92R.lead_m and "extension" not in run.note
+
+
+def test_the_extensions_are_bought_and_costed_in_sold_lengths():
+    """Task 17d: an extension is a thing to buy, in a length that is sold (BenchCraft's range at Motion RC, read
+    2026-12-30: 150, 300, 450, 600, 900 and 1200 mm), the next one up; on the build sheet's electrical list, and in the
+    cost in place of that run's wire and plugs, "not priced" with its reason."""
+    import dataclasses  # noqa: PLC0415
+
+    from src.tools.cost.wiring_pricing import wiring_lines  # noqa: PLC0415
+    from src.tools.cost.wiring_runs import RunRow  # noqa: PLC0415
+    from src.tools.electrical.run_set import SERVO_PLUG, WireRun  # noqa: PLC0415
+    from src.tools.electrical.wiring import SOLD_EXTENSIONS_M, electrical_section, with_lead_notes  # noqa: PLC0415
+
+    assert SOLD_EXTENSIONS_M == (0.15, 0.30, 0.45, 0.60, 0.90, 1.20)
+    run = WireRun("flight_controller", "aileron_servo_right", 5.0, None, None, 26, 0.654, SERVO_PLUG, 0.004, 3,
+                  "signal", None, "output 1", ())
+    runs = with_lead_notes((run, dataclasses.replace(run, to_part="aileron_servo_left"),
+                            dataclasses.replace(run, to_part="htail_servo_left", length_m=0.785)),
+                           ("aileron_servo_right", "aileron_servo_left", "htail_servo_left"))
+    said = "\n".join(electrical_section(runs))
+    assert "Buy 2 servo extension leads of 450 mm (aileron_servo_right, aileron_servo_left)" in said
+    assert "Buy 1 servo extension lead of 600 mm (htail_servo_left)" in said
+
+    class _NoPrices:
+        def exact(self, key):
+            return []
+
+    rows = [RunRow(r.from_part, r.to_part, r.voltage_v, r.current_a, r.gauge_awg, r.length_m, r.connector,
+                   r.conductors, r.kind) for r in runs]
+    lines = {line.label: line for line in wiring_lines(rows, _NoPrices(), routed=True)}
+    lead = lines["Servo extension lead 450 mm"]
+    assert lead.quantity == 2 and "not priced" in (lead.no_estimate_reason or "")
+    assert "Servo extension lead 600 mm" in lines
+    assert not any(label.startswith("Wire") for label in lines)  # their wire is the leads', not bought by the metre
+    assert not any(label.startswith("Connector servo-plug") for label in lines)

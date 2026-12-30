@@ -21,6 +21,7 @@ from src.tools.electrical.wiring_estimate import estimated_wiring_kg  # noqa: E4
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.ui import design_archive  # noqa: E402
+from src.tools.electrical.wiring import PLUG_KG  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import CASES, DESIGN_KNOBS  # noqa: E402
 
@@ -238,7 +239,8 @@ def test_run_lengths_follow_routes(wired: dict[str, Design], packed: dict[str, c
         legs = sum(_route_m(a, b) for a, b in zip(run.path_m, run.path_m[1:]))
         assert run.length_m == pytest.approx(legs) == pytest.approx(_route_m(run.path_m[0], run.path_m[-1]))
         per_m = ampacity.GAUGE_BY_AWG[run.gauge_awg].mass_kg_per_m
-        assert run.mass_kg == pytest.approx(run.length_m * run.conductors * per_m + run.device_kg)  # F-1 rails
+        plugs = 2.0 * PLUG_KG if ", bought as one of " in run.note else 0.0  # task 17d: an extension's two plugs
+        assert run.mass_kg == pytest.approx(run.length_m * run.conductors * per_m + run.device_kg + plugs)  # F-1 rails
     cruise = next(r for r in runs if r.to_part == "cruise_motor" and r.kind == "power")
     assert cruise.from_part == "power_module"  # g2 is 12S: the module in-line at the battery is the node
     assert cruise.path_m[0] == pytest.approx(by_name["power_module"].center_m)

@@ -254,7 +254,9 @@ def test_zero_length_runs_and_module_cable_add_no_lines(designs):  # Review Focu
     assert all(ln.quantity > 0 for ln in lines)
     assert all(ln.cost_low_usd is None or ln.cost_low_usd > 0 for ln in lines)
     assert sum(r.length_m * r.conductors for r in rows if r.connector == PM_CABLE) > 0
-    expected_26 = sum(r.length_m * r.conductors for r in rows if r.gauge_awg == 26 and r.connector != PM_CABLE)
+    from src.tools.cost.wiring_pricing import _extended  # noqa: PLC0415  (task 17d: an extended run's wire: its lead)
+    expected_26 = sum(r.length_m * r.conductors for r in rows
+                      if r.gauge_awg == 26 and r.connector != PM_CABLE and _extended(r) is None)
     assert _by_item(lines)["wire:silicone:26"].quantity == pytest.approx(expected_26)
 
 

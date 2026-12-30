@@ -177,8 +177,11 @@ def test_not_priced_count_excludes_the_no_kit_line(designs, prices):
     est = _estimate(designs, "g3", prices)
     unpriced = [ln for ln in est.lines if not ln.is_priced]
     assert len([ln for ln in unpriced if NO_KIT_FLAG in ln.cost_flags]) == 1
-    assert est.totals.lines_not_priced == len(unpriced) - 1 == G3_LINES_NOT_PRICED
-    groups = [ln.group for ln in unpriced if NO_KIT_FLAG not in ln.cost_flags]
+    # task 17d: the servo extension leads to buy are lines of their own, not priced (their reason with them)
+    leads = [ln for ln in unpriced if ln.label.startswith("Servo extension lead")]
+    assert all((ln.no_estimate_reason or "").startswith("not priced") for ln in leads)
+    assert est.totals.lines_not_priced == len(unpriced) - 1 == G3_LINES_NOT_PRICED + len(leads)
+    groups = [ln.group for ln in unpriced if NO_KIT_FLAG not in ln.cost_flags and ln not in leads]
     assert (groups.count("wiring"), groups.count("ground")) == (10, 1)
 
 

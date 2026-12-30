@@ -85,3 +85,14 @@ def test_every_steering_row_is_at_most_point_eight_and_the_linkage_rows_hold(g1_
     assert names["the steering servo"] == pytest.approx(0.707, abs=0.002)
     assert names["the steering pin bent"] == pytest.approx(0.807, abs=0.002)
     assert S.safety_factor == SF
+
+
+def test_the_steering_rod_does_not_buckle(g1_kit):
+    """The rod, 1.5 mm music wire (as bought), pinned at its clevises 32.1 mm apart, under the stall's 13.92 N: Euler's
+    pi^2 E I / L^2 with E 203 GPa (`nose_leg_strength.STEEL_E_PA`), I = pi d^4 / 64: about 483 N."""
+    d, length = 0.0015, 0.026 + 0.5 * 0.0122
+    critical = math.pi**2 * 203e9 * math.pi * d**4 / 64.0 / length**2
+    row = _row(g1_kit, "the steering rod buckled", "")
+    assert row.ratio == pytest.approx(SF * F_N / critical, rel=1e-6) and row.ratio < 0.1
+    bought = next(b for b in g1_kit.extras if b.label == "nose steering")
+    assert "a 1.5 mm music wire rod" in bought.words

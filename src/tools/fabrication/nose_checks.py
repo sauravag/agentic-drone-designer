@@ -93,8 +93,7 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the nose wheel's axle and the solder of the steering pin in the collar",
     nose_plate.NOT_CHECKED,
     "the hole in the belly the leg comes out of",
-    "the steering servo's own arm and gears and the rod's clevises, which are bought, and the steering rod in "
-    "compression",
+    "the steering servo's own arm and gears and the rod's clevises, which are bought",
     "the spring and the wire when they are used often",
     "the screws of the camera, whose pattern its maker gives",
     "vibration, and a propeller out of balance",
