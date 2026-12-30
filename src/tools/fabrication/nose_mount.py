@@ -32,7 +32,7 @@ from src.tools.aero_cad.servo_record import SG92R
 from src.tools.gear import blunt_firewall_back_m
 from src.tools.aero_cad.placed import PAYLOAD_NAME, PlacedComponent
 from src.tools.clearances import BLUNT_FIREWALL_SHEETS, COMPONENT_GAP_M, MIN_WEB_M
-from src.tools.fabrication.formers import Frame, overlaps, plane_location, station_location
+from src.tools.fabrication.formers import Frame, nose_crutch_start_m, overlaps, plane_location, station_location
 from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.rib_outline import Hole, drill, rect_face, single_face
 from src.tools.fabrication.skin import section_face
@@ -148,10 +148,9 @@ def _flat(outline: bd.Face, label: str, foot_z_m: float) -> KitPart:
 
 def nose_former_m(layout: AircraftLayout, settings: FabricationSettings,
                   components: Sequence[PlacedComponent]) -> float:
-    """Where the first former stands: a lap behind the camera, or behind the firewall without one."""
-    back = blunt_firewall_back_m(layout.pod)
-    camera = camera_of(components)
-    return max([back, *([camera.x_max + 0.5 * COMPONENT_GAP_M] if camera is not None else [])]) + FORMER_LAP_M
+    """Where the first former stands: a lap behind where the crutch starts, behind a chin camera or, without one, the
+    nose leg's room and the steering servo (`formers.nose_crutch_start_m`, task 17d)."""
+    return nose_crutch_start_m(layout.pod, components, blunt_firewall_back_m(layout.pod)) + FORMER_LAP_M
 
 
 def _held(frame: Frame, name: str) -> Optional[PlacedComponent]:

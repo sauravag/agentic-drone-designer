@@ -247,11 +247,12 @@ def _cheek_rows(at: NoseGeometry, push: _Push, settings: FabricationSettings) ->
     load = max(push.up_n, push.along_n, push.across_n)
     rows = [("the cheeks NC-R and NC-L bent", bent / PLY_TENSILE_ALLOW_PA, push.case, load),
             ("the cheeks sheared", sheared / settings.ply_shear_allow_pa, push.case, load)]
-    free = at.crutch_m - x0  # beside a camera in the chin; none without one: the crutch starts at the firewall
+    free = at.crutch_m - x0  # ahead of the crutch: beside a camera in the chin, or the nose leg's room (task 17d)
     if free <= LOOK_M:
         return rows
     limit_n = math.pi**2 * BIRCH_PLY_STIFFNESS_PA * nose.CHEEK_HEIGHT_M * t**3 / 12.0 / free**2
-    return [*rows, ("the cheeks buckled beside the camera", push.along_n / CHEEKS / limit_n, push.case, push.along_n)]
+    beside = "the camera" if nose.CAMERA_PLATE in at.parts else "the leg's room"  # the crutch starts behind it
+    return [*rows, (f"the cheeks buckled beside {beside}", push.along_n / CHEEKS / limit_n, push.case, push.along_n)]
 
 
 def _open_shell_m3(cover_m: float, tall_m: float, wide_m: float) -> float:
@@ -608,7 +609,8 @@ def note(found: Sequence[TabCheck], layout: AircraftLayout, loads: NoseLoads, ca
             "length it is 21, 45, 67, 84 and 96 % as wide and high as the pod. A blunter one with an edge costs up "
             "to a fifth of the flight time. Lay the grain of the outer plies of the firewall and of CM-1 across the "
             f"pod and that of the cheeks and the box along it.{'.'.join(words for words in said if words)}."
-            f"{_camera_words(camera, free_m)}{STEERING_CLEAR if steering_clear else ''} Checked at {thrust}the limit load factor, the nose wheel's loads, the "
+            f"{_camera_words(camera, free_m)}{STEERING_CLEAR if steering_clear else ''} Checked at {thrust}the "
+            "limit load factor, the nose wheel's loads, the "
             "nose slapping down and running in nose first, both at 2.1 m/s: "
             f"{result}, the worst at {worst.ratio:.2f} of its limit ({worst.name}, "
             f"{worst.case}).{_crush_words(found, loads)} "
@@ -665,7 +667,8 @@ def _around(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedCompone
     the nose."""
     front, pod, cover = layout.pod.nose_length_m, layout.pod, settings.fuselage_cover_thickness_m
     around = [(p.label, part_solid(p, settings)) for p in kit.parts
-              if p.label in (*nose.FIREWALL_LABELS, *nose.BOX_LABELS, nose.SHELF, *nose_plate.LABELS)]
+              if p.label in (*nose.FIREWALL_LABELS, *nose.BOX_LABELS, nose.SHELF, *nose.STOP_LABELS, *nose_plate.LABELS)
+              or p.family == "crutch"]  # task 17d: a crutch in the leg's room is a clash, said by name
     belly = bd.Location((0.5 * (front + pod.length_m), 0.0, 0.5 * (cover - pod.height_m))) * bd.Box(
         pod.length_m - front, pod.width_m, cover)
     hole = bd.Location((nose_leg_x_m(pod), 0.0, -0.5 * pod.height_m)) * bd.Cylinder(0.5 * strength.BELLY_HOLE_M, 0.02)
