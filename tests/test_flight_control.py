@@ -175,7 +175,9 @@ def test_envelope_follows_the_srs_formulas(design: Any) -> None:
 
 def test_feed_forward_is_steady_state_deflection_per_rate_within_srs_clamp(design: Any) -> None:
     _, _, model = design
-    gains = pg.fixed_wing_gains(model)
+    # the uncut feed-forward: the written one is cut in 5 % steps by roll_step.ff_factor since Task 13p (item 10; g1 and
+    # g2 take 0.95), which this test's formula does not include (Task 17a)
+    gains = pg.fixed_wing_gains(model, roll_ff=1.0)
     a, v = model.aero, model.v_cruise_ms
     deflection_per_rate = -a.cl_p * model.wingspan_m / (2 * v * a.cl_delta_a)  # = -L_p / L_delta_a
     expected = deflection_per_rate * pg.AP_FULL_SCALE_DEG / 20.0  # 20 deg aileron throw

@@ -74,7 +74,8 @@ def test_g1_kit_lines_with_the_default_price_list(kit):
     # 11c: the 4 mm rod its outboard spar step, 0.3288 m x 4.31 on master) at root x1.06 under the gust and the flutter
     # tails: 0.503541 m x 4.31 USD/m (measured, merge-logs/batch2.log). Task 16 re-pin (flat kit): the flat g1's 4 mm
     # rod (its tail spars, the fin's joint and its outboard spar step) 2.170262 -> 2.073735 USD (measured 2026-12-29)
-    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(2.0737351239241733)
+    # Task 17a (the one regeneration, 2026-12-30; the tail's pin from the shared servo record): 2.073735 -> 2.061398
+    assert lines["Carbon rod 4 mm"].cost_low_usd == pytest.approx(2.0613984886920225)
     assert lines["Carbon rod 3 mm"].is_priced
     assert lines["Glue allowance"].cost_low_usd == pytest.approx(27.78)
 

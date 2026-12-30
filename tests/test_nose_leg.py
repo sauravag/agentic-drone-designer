@@ -437,7 +437,8 @@ def test_coil_and_disc_at_their_worst_stay_3_mm_off_the_camera(case: str, up_m: 
     from src.tools.fabrication import nose_leg_strength as strength
     p, loads = packed(case), _loads(case)
     camera = _box(p.part("payload"))
-    assert p.part("payload").x_min == pytest.approx(0.060 + 0.006 + 0.060)  # cowl, firewall, leg's bay
+    # cowl, firewall (three 3 mm sheets since 251c69ce; Task 17a re-pin: was two), leg's bay
+    assert p.part("payload").x_min == pytest.approx(0.060 + 0.009 + 0.060)
     shift = strength.seat_shift_m(loads.leg, loads.spring, loads.wire.wire_m, up_m, 0.25)
     held = _aside(case, up_m, (shift + _slack_m(case), 0.0), (shift, 0.0))
     for name in ("spring", "lower seat", "collar", "upper seat"):

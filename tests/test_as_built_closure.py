@@ -145,9 +145,11 @@ def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
     flat pod at the default knobs: the closure steps the root to x1.03 and settles on its ready kit in 5 passes,
     3.60696 kg on 21700 4S4P, pod 110.8 mm wide (Task 13e)."""
     assert g1_closed.built is not None and g1_closed.sizing.structure_source == "kit"
-    assert g1_closed.passes == 5 and g1_closed.sizing.root_thickness_scale == 1.03
-    assert g1_closed.sizing.mtow_kg == pytest.approx(3.60696, abs=5e-6)
-    assert g1_closed.built.pod.width_m == pytest.approx(0.1108, abs=5e-5)
+    # Task 17a (the one regeneration on the fix lanes' kit, 2026-12-30): 4 passes at the default root, 3.98593 kg on
+    # Samsung 50E 6S3P, pod 110.0 mm wide (it was 5 passes, root x1.03, 3.60696 kg on 21700 4S4P, 110.8 mm)
+    assert g1_closed.passes == 4 and g1_closed.sizing.root_thickness_scale == 1.0
+    assert g1_closed.sizing.mtow_kg == pytest.approx(3.98593, abs=5e-6)
+    assert g1_closed.built.pod.width_m == pytest.approx(0.1100, abs=5e-5)
     assert not any("cycle resolved" in note for note in g1_closed.notes)
 
 

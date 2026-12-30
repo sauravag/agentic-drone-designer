@@ -189,5 +189,6 @@ def test_a_crashed_check_keeps_the_flat_pods_wrap_order(monkeypatch: pytest.Monk
 def test_the_note_claims_no_more_than_was_checked() -> None:
     said = flat_kit("g1").kit.notes[0]
     assert "carries the wing" not in said
-    # Task 17b re-pin (closed design regenerated, 2026-12-29): 0.91 -> 0.90 (fore former bent along the pod)
-    assert "every check made here passes, the tightest at 0.90" in said
+    # Task 17b re-pin (closed design regenerated, 2026-12-29): 0.91 -> 0.90 (fore former bent along the pod); Task 17a
+    # (the one regeneration, 2026-12-30): 0.91
+    assert "every check made here passes, the tightest at 0.91" in said

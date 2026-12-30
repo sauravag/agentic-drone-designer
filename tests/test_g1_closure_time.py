@@ -23,7 +23,7 @@ CLOSURE_TARGET_S: Final[float] = 200.0  # the ledger's target for g1's default c
 BENCHMARK_ENV: Final[str] = "ISR_FORGE_BENCHMARK"
 # g1's default closure passes (Task 13r, 7a898c7a on rebuilt tables: 3.9780 kg, Samsung 50E 6S3P, 10x10 propeller;
 # its packs take turns and are pinned, then re-pinned). A design figure: the re-baseline restates it with the others.
-G1_CLOSURE_PASSES: Final[int] = 6
+G1_CLOSURE_PASSES: Final[int] = 4  # Task 17a (the one regeneration, 2026-12-30): 6 -> 4
 
 
 def test_g1s_default_closure_is_the_same_through_both_entry_points(tmp_path: Path) -> None:

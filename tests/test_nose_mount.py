@@ -156,7 +156,7 @@ def test_no_part_of_the_nose_shares_wood_or_room_with_anything(case: str) -> Non
     ours = [label for label in held if nose_mount.nose_label(label)]
     # Task 13p: 46 on g1, a third firewall sheet FW-1c, the cheeks' inner sheets NC-Rb / NC-Lb and the box's outer
     # sides MB-Rb / MB-Lb (41 before)
-    assert len(ours) == (46 if case == "g1" else 38)
+    assert len(ours) == (53 if case == "g1" else 38)  # nose steering redesign 17d (servo tray, stop, hatch): 46 -> 53
     for label in ours:
         clashes = [other for other in held if other != label and common_m3(held[label], held[other]) > CLASH_M3]
         clashes += [c.name for c in p.result.components if c.name not in ("gps_mast",)
