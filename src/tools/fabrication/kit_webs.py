@@ -10,10 +10,11 @@ What the exemption is and is not: the 2 mm rule guards wood that breaks out when
 answers the loads in use, not that. A covered thin web is so told to the builder in one line, to handle the part with
 care until it is glued (the user's rule for minor issues: keep the calculation, inform), not passed as if 2 mm.
 
-Measured here: closed openings only (an outline's inner wires), each to the outline and to the others. Necks of an
-outline itself (two of its edges coming close) are not (the steering servo shelf's tabs were, until the shelf left
-with task 17d). The rows looked in (`_rows`) are the reports that can cover a web; a foam aircraft's belly landing
-(`kit.landing`) checks no cut sheet's web and is left out."""
+Measured here: closed openings (an outline's inner wires), each to the outline and to the others. Necks of an
+outline itself, by which a sheet holds two of its regions together, are found by `outline_neck` (review-17d) and
+surveyed, not refused: on g1 the crutch's halves are tied by a hair between two touching component openings, whose
+cure (a real bar) is after the merge. The rows looked in (`_rows`) are the reports that can cover a web; a foam
+aircraft's belly landing (`kit.landing`) checks no cut sheet's web and is left out."""
 
 import dataclasses
 import itertools
@@ -43,6 +44,9 @@ class WebRefusal(KitUnavailable):
     """A web too thin in a cut sheet: no pod cures it (as `wing_parts.WingRibRefusal`)."""
 
     grows = None
+
+NECK_TOL_M: Final[float] = 1e-5  # for sheets whose webs are exactly MIN_WEB_M: 27 parts in the survey of review-17d
+NECK_AREA_M2: Final[float] = 1e-8  # a shrunk piece smaller than this is a speck, not a region
 
 
 @dataclass(frozen=True)
@@ -161,7 +165,9 @@ def with_deferred(kit: Kit) -> Kit:
 
 def check_webs(kit: Kit) -> None:
     """Refuses a kit with a thin web nothing covers, naming the part and both features; but for one in a tail whose
-    report already has a fault (`_deferred`)."""
+    report already has a fault (`_deferred`). Necks of an outline itself (`outline_neck`) are surveyed, not refused:
+    the crutch's touching component openings, the one known, have no cure in yet (the controller's ruling of
+    2026-12-31, after-merge)."""
     found = [web for web in uncovered(kit) if not _deferred(web, kit)]
     if found:
         said = "; ".join(f"{web.part}: {web.between[0]} and {web.between[1]} leave {web.web_m * MM_PER_M:.2f} mm of "
@@ -171,3 +177,23 @@ def check_webs(kit: Kit) -> None:
         if any(families.get(web.part) in POD_SIZED for web in found):  # a wider pod gives these parts more wood
             raise KitUnavailable(said, grows="width")
         raise WebRefusal(said)
+
+
+def outline_neck(part: KitPart) -> Optional[str]:
+    """In words, a neck narrower than MIN_WEB_M by which a sheet's own outline holds two of its regions together, or
+    None (review-17d, the controller's ruling of 2026-12-31: on g1 the crutch's two halves were tied by 0.01 mm
+    between two openings open to its rim, which no hole-to-edge web measures). The outline is shrunk by half of
+    MIN_WEB_M less NECK_TOL_M: a neck then parts it into more than one face, while a tab or a tip thinner than
+    MIN_WEB_M only vanishes, so topology tells a bridge from a tab. A shrink the geometry library cannot make is told
+    as a neck: the sheet cannot be offset there."""
+    try:
+        shrunk = bd.offset(part.outline, amount=-(0.5 * MIN_WEB_M - NECK_TOL_M))
+    except (RuntimeError, ValueError):
+        return (f"{part.label}: the sheet cannot be offset {0.5 * MIN_WEB_M * MM_PER_M:.0f} mm inward: somewhere it "
+                f"is thinner than {MIN_WEB_M * MM_PER_M:.0f} mm")
+    pieces = [f for f in shrunk.faces() if f.area > NECK_AREA_M2]
+    if len(pieces) <= 1:
+        return None
+    _, near, _ = pieces[0].distance_to_with_closest_points(pieces[1])
+    return (f"{part.label}: its outline narrows to under {MIN_WEB_M * MM_PER_M:.0f} mm, holding {len(pieces)} pieces "
+            f"of it together by a neck near ({near.X * MM_PER_M:.1f}, {near.Y * MM_PER_M:.1f}) mm")

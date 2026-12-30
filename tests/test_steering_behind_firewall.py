@@ -104,5 +104,52 @@ def test_the_sheet_says_how_the_servo_goes_in_and_what_of_it_is_not_checked(g1_k
     note = next(n for n in g1_kit.notes if n.startswith("The nose:"))
     assert "through the hatch in the belly under it" in note
     unchecked = note.split("Not checked:")[1]
-    assert "the steering servo's own arm and gears and the rod's clevises, which are bought" in unchecked
+    assert "the steering servo's own arm and gears and the rod's clevis, which are bought" in unchecked
     assert "the steering rod in compression" not in unchecked
+
+
+def test_the_rod_is_z_bent_at_the_arm_and_its_clevis_at_the_horn_can_be_opened_from_the_hatch(g1_kit_inputs):
+    """review-17d I1: a clevis at the leg's arm could be neither clipped on nor off where it sits. The rod's end is
+    Z-bent through the arm's hole, hooked in before the wire goes up into the block, and never undone; the servo is
+    changed by unclipping the clevis at the horn, whose fork opened and the pliers reaching it from the belly hatch
+    are in the sweep."""
+    from src.tools.fabrication.steering_room import OPEN_CLEVIS, PLIERS, steering_solids  # noqa: PLC0415
+
+    layout = g1_kit_inputs[0]
+    solids = steering_solids(layout)
+    assert {"rod", OPEN_CLEVIS, PLIERS} <= set(solids)
+    reach = solids[PLIERS].bounding_box()
+    assert reach.min.Z <= -0.5 * layout.pod.height_m + 0.0025  # down to the cover's inner face, in the hatch
+    assert 0.079 <= reach.min.X and reach.max.X <= 0.1155 and 0.0238 <= reach.min.Y and reach.max.Y <= 0.0404
+
+
+def test_the_sweeps_fire(g1_kit_inputs, monkeypatch):
+    """review-17d M5: each sweep is proven by a case that makes it fire. A block in the pliers' way is named; the leg's
+    block without its pocket stops the rod; the steering pin is among what the rod is held against (M4)."""
+    import build123d as bd  # noqa: PLC0415
+
+    from src.tools.fabrication import nose_leg_parts, steering_room  # noqa: PLC0415
+    from src.tools.fabrication.servo_room import faults  # noqa: PLC0415
+
+    layout = g1_kit_inputs[0]
+    moving = steering_room.steering_solids(layout)
+    reach = moving[steering_room.PLIERS].bounding_box()
+    block = bd.Location(tuple(reach.center())) * bd.Box(0.004, 0.004, 0.004)
+    said = faults({steering_room.PLIERS: moving[steering_room.PLIERS]}, [("a test block", block)], layout, S)
+    assert said and "a test block" in said[0]
+    assert "pin" in steering_room.LEG_PARTS
+    from tests.test_nose_mount import _loads  # noqa: PLC0415
+
+    loads = _loads("g1")
+    monkeypatch.setattr(nose_leg_parts, "POCKET_M", ((-0.0001, 0.0), (-0.0001, 0.0), (0.0, 0.0001)))
+    own = nose_leg_parts.leg_solids(loads.leg, loads.spring, loads.wire.wire_m)
+    hit = faults({"rod": moving["rod"]}, [("the nose leg's block", own["block"])], layout, S)
+    assert hit and "the nose leg's block" in hit[0]
+
+
+def test_the_list_and_the_sheet_say_how_the_rod_is_joined(g1_kit):
+    steering = next(b for b in g1_kit.extras if b.label == "nose steering")
+    assert "Z-bent at one end for the leg's arm, a clevis at the other for the servo's horn" in steering.words
+    sheet = next(n for n in g1_kit.notes if n.startswith("The nose:"))
+    assert "hook the rod's Z-bend into the arm's outer hole before the wire goes up into the block" in sheet
+    assert "to change the servo, unclip the rod's clevis from its horn through the hatch" in sheet

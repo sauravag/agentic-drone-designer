@@ -63,17 +63,21 @@ AXLE_END_M: Final[float] = WHEEL_HALF_M + 0.006  # past the wheel's middle, room
 AXLE_GAP_M: Final[float] = 0.001  # from the wheel to the bend of its axle
 BEND_WIRES: Final[float] = 2.0  # stand-in: the wire is bent round a radius of so many times its thickness
 COLLAR_M: Final[float] = 0.007  # the radius of the collar that carries the lower seat
-PIN_M: Final[float] = 0.002  # the steering pin
+PIN_M: Final[float] = 0.0025  # the steering pin: 2.5 mm since review-17d C1 (2 mm bent at the servo's load torque)
 PIN_AT_M: Final[float] = 0.008  # its middle from the wire's
 ROD_AT_M: Final[float] = 0.012  # the rod's hole in the steering arm, and in the servo's horn, from their shafts
-PIN_IN_CLAMP_M: Final[float] = 0.005
+PIN_IN_CLAMP_M: Final[float] = 0.0055  # in the collar's nose, 0.5 mm short of its top (C1: 5 bore 0.80)
 PIN_END_M: Final[float] = 0.002  # it still stands out under the arm with the leg all the way in
 ARM_M: Final[tuple[float, float]] = (0.019, 0.023)  # the steering arm's slot, from the lower block's foot (Task 13f)
 BELLY_HOLE_M: Final[float] = 0.022  # across the hole in the belly the wire and the swinging pin come out of
 PIN_OUT_M: Final[float] = (NOSE_LEG_TRAVEL_M + PIN_END_M - ARM_M[0]
                            - DEFAULT_FABRICATION.fuselage_cover_thickness_m)  # the pin under the belly, the leg out
-PIN_WIRE_PA: Final[float] = 1950e6  # MUSIC_WIRE_BASIS, 2.0 mm
+PIN_WIRE_PA: Final[float] = 1680e6  # MUSIC_WIRE_BASIS: no 2.5 mm figure read; the 4.5 mm one counts for it
 SEAT_YIELD_PA: Final[float] = 130e6
+COLLAR_YIELD_PA: Final[float] = 240e6
+COLLAR_BASIS: Final[str] = (
+    "AISI 1018 hot rolled, yield 240 MPa (makeitfrom.com, Hot-Rolled-1018-Carbon-Steel, read 2026-12-30); cold drawn "
+    "is 370 (Elgin's data sheet for 1018): the lower counts. In shear its von Mises share, yield / sqrt 3")
 SEAT_KG_M3: Final[float] = 2670.0  # stand-in, a textbook figure
 SEAT_BASIS: Final[str] = (
     "EN AW-5754 H22 sheet, 0.2 % proof stress at least 130 MPa, a dealer's sheet that cites BS EN 485-2:2008 "
@@ -100,6 +104,14 @@ FRICTION_BASIS: Final[str] = (
     "igus iglidur G dry against steel: 0.08 to 0.15, the highest counts; with grease 0.09; the maker's page "
     "igus.co.uk/info/plain-bearings-iglidur-g-material-data, read 2026-12-24. It asks for a shaft ground to Ra 0.8 and "
     "of 50 HRC; music wire is as hard but drawn, not ground")
+WALL_SAMPLES: Final[int] = 200  # points along the wall beside a bushing
+NYLON_TENSILE_PA: Final[float] = 10_000 * 6894.76  # 68.9 MPa
+NYLON_COMPRESSIVE_PA: Final[float] = 13_500 * 6894.76  # 93.1 MPa
+NYLON_SHEAR_PA: Final[float] = 69e6  # `steering_rows.NYLON_SHEAR_BASIS`
+NYLON_BASIS: Final[str] = (
+    "cast nylon 6, NYCAST 6PA Natural and Black: tensile 10,000 to 13,500 psi (ASTM D638), compressive 13,500 to "
+    "16,000 psi (D695), Curbell Plastics' copy of the Cast Nylons Ltd sheet 'NYCAST 6PA Standard Grades', read as a "
+    "search excerpt on 2026-12-30; the lowest is taken, dry as tested")
 BUSHING_PA: Final[float] = 60e6  # 'resistant to high loads (> 60 N/mm2)', the same page
 
 
@@ -285,6 +297,17 @@ def pin_ratio(torque_nm: float, free_m: float, settings: FabricationSettings) ->
     return 32.0 * moment / (math.pi * PIN_M**3) / PIN_WIRE_PA
 
 
+def collar_nose_ratios(torque_nm: float, free_m: float, lug_half_m: float,
+                       settings: FabricationSettings) -> tuple[float, float]:
+    """(bearing, shear-out) of the collar's nose round the steering pin: the pin's couple, its force at PIN_AT_M times
+    `free_m`, bears on the socket PIN_IN_CLAMP_M deep linearly, 6 M / (d L^2) at its ends; each half's resultant,
+    1.5 M / L, shears the wall beside the pin out over two planes `lug_half_m` long, each over half the socket."""
+    moment = settings.safety_factor * torque_nm / PIN_AT_M * free_m
+    bearing = 6.0 * moment / (PIN_M * PIN_IN_CLAMP_M**2) / COLLAR_YIELD_PA
+    side = 1.5 * moment / PIN_IN_CLAMP_M / (2.0 * lug_half_m * 0.5 * PIN_IN_CLAMP_M)
+    return bearing, side / (COLLAR_YIELD_PA / math.sqrt(3.0))
+
+
 def friction_rise(leg: NoseLeg, drag_share: float) -> tuple[float, float]:
     """(how much more than the spring's own the leg's peak push gets by FRICTION in its blocks, the friction at which
     it cannot slide). The drag presses the wire on both blocks, most with the leg out. Friction takes part of the push
@@ -295,10 +318,53 @@ def friction_rise(leg: NoseLeg, drag_share: float) -> tuple[float, float]:
     return (math.inf if held <= 0.0 else 1.0 / math.sqrt(held)), 1.0 / out
 
 
+def bushing_push_n(leg: NoseLeg, level_n: float) -> float:
+    """How hard the lower bushing is pushed by the drag `level_n` on the wheel, with the leg out."""
+    return level_n * ((leg.bearings_z_m[0] - leg.axle_z_m) / leg.bearing_m + 1.0)
+
+
 def bushing_ratio(leg: NoseLeg, wire_m: float, level_n: float, settings: FabricationSettings) -> float:
     """The lower bushing pressed by the drag on the wheel, with the leg out."""
-    pushed = level_n * ((leg.bearings_z_m[0] - leg.axle_z_m) / leg.bearing_m + 1.0)
-    return settings.safety_factor * pushed / (wire_m * BUSHINGS[wire_m].long_m) / BUSHING_PA
+    return settings.safety_factor * bushing_push_n(leg, level_n) / (wire_m * BUSHINGS[wire_m].long_m) / BUSHING_PA
+
+
+def bushing_reactions_n(leg: NoseLeg, level_n: float, rod_n: float, arm_z_m: float) -> tuple[float, float]:
+    """(lower, upper) bushing's push toward the pin's notch at worst: the wire a beam on its two bushings, the level
+    load `level_n` at the axle pointing whichever way pushes each there, and the steering rod's `rod_n` at the arm's
+    height `arm_z_m` shared by the two (review-17d C1, the controller's ruling of 2026-12-31)."""
+    z0, z1 = leg.bearings_z_m
+    lever, span = z0 - leg.axle_z_m, leg.bearing_m
+    return (level_n * (lever + span) / span + rod_n * (z1 - arm_z_m) / span,
+            level_n * lever / span + rod_n * (arm_z_m - z0) / span)
+
+
+def _ligament_bent(push_n: float, radius_m: float, notch_m: float, long_m: float) -> float:
+    """The most stress in the nylon left between a bushing's bore and the notch: a beam fixed where the bore stops
+    cutting it (2 r long), loaded evenly by the bushing, as deep at each point as the bore leaves it. Its depth grows
+    toward its ends, which draws moment to them, so its end moments lie between a uniform beam's (q L^2 / 12) and two
+    cantilevers' (q L^2 / 8); each point is taken at the worse of the two."""
+    span = 2.0 * radius_m
+    q = push_n / span
+    worst = 0.0
+    for k in range(WALL_SAMPLES + 1):
+        y = span * k / WALL_SAMPLES
+        depth = notch_m - math.sqrt(max(radius_m**2 - (y - radius_m) ** 2, 0.0))
+        simple = 0.5 * q * y * (span - y)
+        moment = max(abs(simple - q * span**2 / 12.0), abs(simple - q * span**2 / 8.0))
+        worst = max(worst, 6.0 * moment / (long_m * depth**2))
+    return worst
+
+
+def block_wall_ratios(push_n: float, wire_m: float, notch_m: float,
+                      settings: FabricationSettings) -> tuple[float, float, float]:
+    """(bearing, bent, sheared at its ends) of the nylon block beside a bushing pushed by `push_n` toward the pin's
+    notch `notch_m` from the wire's middle (NYLON_BASIS)."""
+    bushing, sf = BUSHINGS[wire_m], settings.safety_factor
+    radius = 0.5 * bushing.across_m
+    bearing = sf * push_n / (bushing.across_m * bushing.long_m) / NYLON_COMPRESSIVE_PA
+    bent = sf * _ligament_bent(push_n, radius, notch_m, bushing.long_m) / NYLON_TENSILE_PA
+    sheared = sf * 1.5 * 0.5 * push_n / (notch_m * bushing.long_m) / NYLON_SHEAR_PA
+    return bearing, bent, sheared
 
 
 def ring_slack_m(spring: LegSpring) -> float:
@@ -326,7 +392,7 @@ NOSE_WHEEL_BASIS: Final[str] = (
     "stand-in, 2026-12-25: a wheel of 40 x 7 mm sold for small robots weighs 4.3 g (Pololu, its listing at RobotShop); "
     "no maker's figure for a model aircraft's nose wheel of 40 mm was found")
 NYLON_KG_M3: Final[float] = 1150.0  # stand-in, a textbook figure
-STEERING_KG: Final[float] = 0.008  # stand-in: arm, pin, rod, two clevises
+STEERING_KG: Final[float] = 0.008  # stand-in: arm, pin, rod, a clevis (it held two)
 BLOCK_AFT_M: Final[float] = 0.010  # `aero_cad.nose_gear.BLOCK_AFT_M`
 BLOCK_WIDE_M: Final[float] = 0.030  # `aero_cad.nose_gear.BLOCK_WIDTH_M`
 

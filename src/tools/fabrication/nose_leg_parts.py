@@ -30,7 +30,10 @@ PIN_LENGTH_M: Final[float] = PIN_IN_CLAMP_M + NOSE_LEG_TRAVEL_M + LOWER_BLOCK_M 
 ARM_TIP_M: Final[float] = 0.0155
 ARM_HALF_M: Final[float] = 0.004
 FIT_M: Final[float] = 0.0001  # round what slides
-NOTCH_M: Final[tuple[float, float]] = (0.0062, 0.005)  # for the pin: from the wire's middle forward; to either side
+# for the pin: from the wire's middle forward; to either side. 5.75 since review-17d C1: the 2.5 mm pin at full turn
+# comes 8 cos 20 - 1.25 = 6.27 mm from the wire's middle; the block is cut by hand, so it keeps 0.52 mm, five times the
+# wire's play (0.1). The bushings' flanges are then cut flush with it (`is_flange_cut`)
+NOTCH_M: Final[tuple[float, float]] = (0.00575, 0.005)
 SLOT_M: Final[tuple[float, float]] = (0.007, 0.008)  # for the arm: behind the wire's middle; to either side
 SEAT_SLOT_M: Final[tuple[float, float]] = (0.0062, 0.0098)  # for the pin in the upper seat, ahead of the wire
 CLEVIS_M: Final[float] = 0.0015  # stand-in: a clevis's fork reaches this far above and below the arm it holds
@@ -44,7 +47,14 @@ POCKET_BASIS: Final[str] = (
 CLEAR_M: Final[float] = 0.0005  # of the wire in the blocks and the upper seat, to either side
 CAMERA_CLEAR_M: Final[float] = 0.003  # from spring and seats to the camera, at their worst
 CLAMP_M: Final[float] = 0.0065  # its radius
-LUG_M: Final[tuple[float, float]] = (0.0096, 0.003)  # the clamp's nose with the pin: how far out, half its width
+LEG_SCREW_M: Final[float] = 0.003  # the block's screws from the firewall, M3 (review-17d M9)
+LEG_SCREW_Z_M: Final[float] = 0.0085  # above the block's foot: halfway to the rod's pocket, 17.5 mm up
+LEG_SCREW_Y_M: Final[float] = 0.0085  # either side of its middle: 2 mm of nylon beside the pin's notch
+LEG_SCREW_INTO_M: Final[float] = 0.012  # into the block, design choice
+SCREW_OUT_M3: Final[float] = 1e-10  # a screw's volume outside the block's nylon that counts
+LUG_WALL_M: Final[float] = 0.002  # the steel the collar's nose keeps round the pin, as a cut sheet's MIN_WEB_M
+LUG_M: Final[tuple[float, float]] = (PIN_AT_M + 0.5 * PIN_M + LUG_WALL_M,  # the collar's nose: how far out,
+                                     0.5 * PIN_M + LUG_WALL_M)  # half its width
 STEP_M: Final[float] = 1e-5  # the coil is pressed so far into a seat to measure what it rests on
 LEAST_REST: Final[float] = 0.95  # of the coil's end
 CLASH_M3: Final[float] = 1e-12
@@ -215,10 +225,26 @@ def _worst_faults(parts: Mapping[str, bd.Shape], spring: LegSpring, shift_m: flo
     return said
 
 
+def block_screws(leg: NoseLeg) -> list[bd.Shape]:
+    """The block's two M3 screws from the firewall (review-17d M9), in the leg's own frame: LEG_SCREW_INTO_M into the
+    block's front face, LEG_SCREW_Z_M above its foot, LEG_SCREW_Y_M either side of its middle."""
+    back = leg.block_x_m[0] - leg.x_m
+    z = leg.foot_m + LEG_SCREW_Z_M
+    return [bd.Location((back + 0.5 * LEG_SCREW_INTO_M, side * LEG_SCREW_Y_M, z), (0.0, 90.0, 0.0))
+            * bd.Cylinder(0.5 * LEG_SCREW_M, LEG_SCREW_INTO_M) for side in (1.0, -1.0)]
+
+
+def _screw_faults(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[str]:
+    """Each block screw that leaves the block's nylon: its notch, the rod's pocket, a bushing or the block's edge."""
+    block = _fixed(leg, spring, wire_m)["block"]
+    return [f"the nose leg's block's screw {k} runs out of the block's nylon (into its notch, its pocket or a bushing)"
+            for k, screw in enumerate(block_screws(leg), start=1) if screw.cut(block).volume > SCREW_OUT_M3]
+
+
 def leg_faults(leg: NoseLeg, spring: LegSpring, wire_m: float, drag_share: float,
                around: Sequence[tuple[str, bd.Shape]]) -> list[str]:
     """What is wrong with the leg as drawn, over the whole travel, in words. `around`: what stands near it."""
-    said = []
+    said = _screw_faults(leg, spring, wire_m)
     below = leg.foot_m - leg.travel_m - (leg.ground_z_m + NOSE_WHEEL_DIAMETER_M + crank_m(wire_m))
     if below < -1e-9:
         said += [f"the nose wheel's leg has no room under the pod for a crank in {wire_m * 1e3:.0f} mm wire and its "

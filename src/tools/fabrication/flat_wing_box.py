@@ -26,7 +26,7 @@ from src.tools.fabrication.flat_box_checks import (DOWN, FORMER_OPTIONS, UP, Sle
 from src.tools.fabrication.flat_box_geometry import flat_geometry
 from src.tools.fabrication.formers import Mount
 from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, wing_box_mount
-from src.tools.fabrication.hatch import LID_PREFIX
+from src.tools.fabrication.hatch import nut_solids, LID_PREFIX
 from src.tools.fabrication.joint_access import access_faults
 from src.tools.fabrication.joint_scene import Scene
 from src.tools.fabrication.kit import Kit, KitPart
@@ -224,7 +224,7 @@ def _checked(kit: Kit, layout: AircraftLayout, chosen: ChosenBox, components: Se
     scene = Scene(kit.parts, kit.tubes, kit.overwrap_halves(), kit.linear, settings)
     stuck = (*joint_assembly.blocked(moves, scene, kit.tubes, components),
              *access_faults(scene, components, top_hatches(kit), kit.tubes, mount, kit.wing_bolt, kit.spar.bolt.size,
-                            layout.pod.height_m, (LID_PREFIX,)))
+                            layout.pod.height_m, (LID_PREFIX,), nut_solids(kit.hatches, kit.parts, settings)))
     faults = [*([_too_weak(failing, settings)] if failing else []),
               *([f"Do not build this kit as drawn: {'; '.join(stuck)}"] if stuck else [])]
     mounts = [mount_fault(kit.parts, settings, next((c for c in components if c.name == CRUISE_MOTOR_NAME), None)),

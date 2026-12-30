@@ -125,6 +125,9 @@ class _Section:
 
 
 def _opening_half_m(hatches: Sequence[Hatch], x_m: float) -> float:
+    """The top lids' openings only (review-17d M11): a belly hatch (the steering servo's) is not taken off the top, and
+    nor is it taken off the belly's section here: no kit has both a steering hatch and a belly landing's checks today
+    (a belly lander has no nose wheel)."""
     return max((h.half_width_m for h in hatches if h.side > 0 and h.x0_m <= x_m <= h.x1_m), default=0.0)
 
 

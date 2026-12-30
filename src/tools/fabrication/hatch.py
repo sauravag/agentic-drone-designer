@@ -43,7 +43,7 @@ from src.tools.fabrication.flat_box_checks import FORMER_OPTIONS
 from src.tools.fabrication.formers import Mount, plane_location
 from src.tools.fabrication.fuselage_parts import former_stations, wing_box_mount
 from src.tools.fabrication.joint_access import HAND_M
-from src.tools.fabrication.kit import KitPart
+from src.tools.fabrication.kit import KitPart, part_solid
 from src.tools.fabrication.rib_outline import Hole, drill, rect_face
 from src.tools.fabrication.nose_leg_strength import BELLY_HOLE_M
 from src.tools.fabrication.tubes import FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan
@@ -88,6 +88,7 @@ class Hatch:
     side: int = 1  # 1: in the pod's flat top; -1: in its belly (task 17d)
     y_m: float = 0.0  # the opening's and the lid's middle across the pod
     slide_m: float = 0.0  # how far what it lets out moves forward before it comes out (the steering servo)
+    lid_in_m: float = 0.0  # a belly lid's half-width toward the pod's middle, where it differs (review-17d M3)
 
     @property
     def lid_m(self) -> Span:
@@ -260,12 +261,13 @@ def steering_hatch(layout: AircraftLayout, components: Sequence[PlacedComponent]
     if y + half > flat + FIT_EPS_M:
         raise KitUnavailable(f"hatch: the opening under the steering servo reaches {_mm(y + half - flat)} past the "
                              "belly's flat", grows="width")
-    lid_half = min(half + BOLT_HATCH_SIDE_LAP_M, flat - y)
-    if y - lid_half < 0.5 * BELLY_HOLE_M + MIN_WEB_M - FIT_EPS_M:
+    lid_half = min(half + BOLT_HATCH_SIDE_LAP_M, flat - y)  # outboard: to the flat's end
+    lid_in = min(half + BOLT_HATCH_SIDE_LAP_M, y - 0.5 * BELLY_HOLE_M - MIN_WEB_M)  # inboard: the whole lap (M3)
+    if lid_in < half + FIT_EPS_M:
         raise KitUnavailable("hatch: the steering servo's lid comes within the cover's web of the nose leg's hole")
     strips = (max(wall, x0 - HATCH_LAP_M), x0), (x1, min(x1 + HATCH_LAP_M, aft))
     return Hatch(f"{LID_PREFIX}{number}", x0, x1, half, (STEERING,), strips, lid_half, side=-1, y_m=y,
-                 slide_m=max(ears[0] - HATCH_CLEARANCE_M - x0, 0.0))
+                 slide_m=max(ears[0] - HATCH_CLEARANCE_M - x0, 0.0), lid_in_m=lid_in)
 
 
 def steering_hatch_note(n: int, hatch: Hatch) -> str:
@@ -280,10 +282,12 @@ def steering_hatch_note(n: int, hatch: Hatch) -> str:
             f"{STRIP_PREFIX}{n}b behind the opening, an {LID_BOLT.name} nut over each hole. {hatch.label} lies under "
             "the cover, held by "
             f"{LID_BOLTS} nylon bolts {LID_BOLT.name} x {LID_BOLT_LENGTH_M * MM_PER_M:.0f} mm. To change the servo: "
-            "unclip the steering rod at both its ends (the leg's arm with long-nose pliers through the hatch) and take "
-            f"it out, unscrew the servo's ears from below,{slide}. Fly only with {hatch.label} on. Its long edges rest "
-            f"on only {_mm(hatch.lid_half_width_m - hatch.half_width_m)} of cover: tape them down. The cover round it "
-            "is not checked")
+            "unclip the rod's clevis from the horn with long-nose pliers through the hatch (its Z-bend stays in the "
+            "leg's arm), take the horn off, unscrew the servo's ears from below and unplug its lead from the "
+            f"extension at the hatch,{slide}. Fly only with {hatch.label} on. Its outboard edge rests on only "
+            f"{_mm(hatch.lid_half_width_m - hatch.half_width_m)} of cover, the belly's flat ending there: tape it "
+            f"down; inboard it laps {_mm((hatch.lid_in_m or hatch.lid_half_width_m) - hatch.half_width_m)}. The cover "
+            "round it is not checked")
 
 
 def hatch_columns(layout: AircraftLayout, spar: SparPlan, components: Sequence[PlacedComponent],
@@ -326,7 +330,7 @@ def _belly_parts(n: int, hatch: Hatch, pod: PodShape, settings: FabricationSetti
     x0, x1 = hatch.lid_m
     t = settings.sheet_for(LID_FAMILY).thickness_m
     holes = [Hole(x, y, LID_BOLT.clearance_hole_m) for x, y in _bolt_places(hatch)]
-    lid = rect_face(x0, hatch.y_m - hatch.lid_half_width_m, x1, hatch.y_m + hatch.lid_half_width_m)
+    lid = rect_face(x0, hatch.y_m - (hatch.lid_in_m or hatch.lid_half_width_m), x1, hatch.y_m + hatch.lid_half_width_m)
     parts = [KitPart(hatch.label, LID_FAMILY, drill(lid, holes, hatch.label),
                      bd.Location((0.0, 0.0, -pod.max_section(x0, x1).half_height_m - t)))]
     for end, (a, b) in zip("ab", hatch.strips_m):
@@ -386,6 +390,10 @@ def hatch_note(n: int, hatch: Hatch, cut: Sequence[str], pod: PodShape) -> str:
             f"Its long edges rest on only {rest} of cover: tape them down")
 
 
+def _bolts_text(lids: int) -> str:
+    """Every lid's bolts, counted (review-17d M2: two lids have 8, and the line said 4)."""
+    return f"{LID_BOLTS} bolts" if lids == 1 else f"{LID_BOLTS * lids} bolts ({LID_BOLTS} on each lid)"
+
 def _listed(words: Sequence[str]) -> str:
     return " and ".join(filter(None, (", ".join(words[:-1]), words[-1])))
 
@@ -416,8 +424,9 @@ def hatch_notes(found: Sequence[Hatch], parts: Sequence[KitPart], pod: PodShape,
     return (
         *(hatch_note(n, h, cut(h), pod) for n, h in enumerate(found, start=1)),
         *(steering_hatch_note(n, h) for n, h in enumerate(below, start=len(found) + 1)),
-        f"Before every flight check the {LID_BOLTS} bolts and the tape of {_listed(lids)}. A lid that comes off in "
-        f"flight can hit the tail{' or the propeller behind it' if is_pusher else ''}, and the aircraft may then be "
+        f"Before every flight check the {_bolts_text(len(lids))} and the tape of {_listed(lids)}. A lid that comes "
+        f"off in flight can hit the tail{' or the propeller behind it' if is_pusher else ''}, and the aircraft may "
+        "then be "
         "lost",
         f"Reach the wing bolts with an L-shaped key through {to_bolts.label}"
         f"{', the battery out' if BATTERY in to_bolts.over else ''}. The lids' bolts "
@@ -428,3 +437,31 @@ def hatch_notes(found: Sequence[Hatch], parts: Sequence[KitPart], pod: PodShape,
         "at the wrap's ends and in the formers' glue to the cover. Nothing in this joint is made to break first",
         "Wet the 1.5 mm balsa cover to bend it round the pod's corners "
         f"({corner:.0f} mm radius, 6 mm near the ends), or build them from strips")
+
+
+def nut_solids(found: Sequence[Hatch], parts: Sequence[KitPart],
+               settings: FabricationSettings) -> list[tuple[str, bd.Shape]]:
+    """Each lid's nuts, glued on its strips' inner faces at the bolt places (`_bolt_places`), and the bolt's end
+    standing through each (review-17d, the controller's ruling on I2): LID_BOLT's nut (DIN 934) as a cylinder round
+    its corners, the bolt's end as long as LID_BOLT_LENGTH_M leaves past the lid, the cover, the strip and the nut.
+    One rule for the top lids and the belly lid: inward from the strip, down in the top, up in the belly."""
+    by_label = {p.label: p for p in parts}
+    nut, t = LID_BOLT, settings.sheet_for(LID_FAMILY).thickness_m
+    corner = nut.nut_across_flats_m / math.cos(math.radians(30.0))
+    end_m = max(LID_BOLT_LENGTH_M - 2.0 * t - settings.fuselage_cover_thickness_m - nut.nut_height_m, 0.0)
+    out = []
+    for n, hatch in enumerate(found, start=1):
+        inward = -1.0 if hatch.side > 0 else 1.0
+        for end, (a, b) in zip("ab", hatch.strips_m):
+            label = f"{STRIP_PREFIX}{n}{end}"
+            if label not in by_label:
+                continue
+            box = part_solid(by_label[label], settings).bounding_box()
+            face = box.min.Z if inward < 0 else box.max.Z
+            for x, y in (place for place in _bolt_places(hatch) if a < place[0] < b):
+                z0, z1 = sorted((face, face + inward * (nut.nut_height_m + end_m)))
+                body = bd.Location((x, y, face + inward * 0.5 * nut.nut_height_m)) * bd.Cylinder(
+                    0.5 * corner, nut.nut_height_m)
+                bolt = bd.Location((x, y, 0.5 * (z0 + z1))) * bd.Cylinder(0.5 * nut.diameter_m, z1 - z0)
+                out.append((f"the nut at x {x * MM_PER_M:.0f} mm under {label}", body.fuse(bolt)))
+    return out

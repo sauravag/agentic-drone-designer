@@ -46,8 +46,8 @@ from src.tools.fabrication.wood_basis import (BALSA_CRUSH_PA, BALSA_ROLLING_SHEA
                                               BIRCH_PLY_PLANAR_SHEAR_PA)
 from src.tools.fabrication.nose_extras import COWL_KG_M3, extras
 from src.tools.fabrication.nose_leg_words import leg_words
-from src.tools.fabrication.steering_room import steering_faults
-from src.tools.fabrication.steering_rows import steering_rows
+from src.tools.fabrication.steering_room import DRIVER_M, REACH_ROW, reach_rows, steering_faults
+from src.tools.fabrication.steering_rows import load_torque_nm, rod_force_n, steering_rows
 from src.tools.gear import NOSE_COLLAR_M, nose_leg_x_m
 from src.units import G0, MM_PER_M
 
@@ -93,7 +93,9 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     "the nose wheel's axle and the solder of the steering pin in the collar",
     nose_plate.NOT_CHECKED,
     "the hole in the belly the leg comes out of",
-    "the steering servo's own arm and gears and the rod's clevises, which are bought",
+    "the steering servo's own arm and gears and the rod's clevis, which are bought",
+    "the glue of NV-1 on the stop NV-2 across its face (in peel): no flatwise-tension allowable of birch plywood or "
+    "its glue is read; the servo's couple on NV-1 is carried in bearing between the stop and the cap NV-3 instead",
     "the spring and the wire when they are used often",
     "the screws of the camera, whose pattern its maker gives",
     "vibration, and a propeller out of balance",
@@ -453,16 +455,23 @@ def _leg_checks(loads: NoseLoads, settings: FabricationSettings) -> list[TabChec
     seats = (UPPER_SEAT_M, LOWER_SEAT_M)
     upper, lower = strength.seat_ratios(loads.spring, BLOCK_AFT_M, seats, settings)
     solder = strength.solder_ratio(loads.spring, loads.wire.wire_m, settings)
-    pin = strength.pin_ratio(SERVO_TORQUE_NM, loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1], settings)
+    free = loads.leg.travel_m + LOWER_BLOCK_M - ARM_M[1]
+    pin = strength.pin_ratio(load_torque_nm(), free, settings)  # C1
+    nose_bearing, nose_shear = strength.collar_nose_ratios(load_torque_nm(), free, nose_leg_parts.LUG_M[1], settings)
     peak = loads.spring.peak_n
     bushings = strength.bushing_ratio(loads.leg, loads.wire.wire_m, LANDING_DRAG * loads.wheel[-1].up_n, settings)
     fit, lip, glue, bearing = strength.ring_ratios(loads.spring, settings)
     return [TabCheck("the bushings of the nose leg pressed", bushings, SLAP, peak),
+            *_block_wall_rows(loads, settings),
             TabCheck("the upper seat of the nose leg's spring bent", upper, SLAP, peak),
             TabCheck("the lower seat of the nose leg's spring bent", lower, SLAP, peak),
             TabCheck("the solder of the spring's collar", solder, SLAP, peak),
             TabCheck("the steering pin bent", pin, "the servo pushing with all it has",
-                     SERVO_TORQUE_NM / strength.PIN_AT_M),
+                     load_torque_nm() / strength.PIN_AT_M),
+            TabCheck("the collar's nose round the steering pin, in bearing", nose_bearing,
+                     "the servo pushing with all it has", load_torque_nm() / strength.PIN_AT_M),
+            TabCheck("the collar's nose sheared out beside the steering pin", nose_shear,
+                     "the servo pushing with all it has", load_torque_nm() / strength.PIN_AT_M),
             TabCheck("the nose leg's spring", loads.spring.ratio, SLAP, loads.spring.peak_n),
             TabCheck("the nose spring's rings fit inside the coil", fit, SLAP, peak),
             TabCheck("the nose spring's rings hold the coil's end", lip, SLAP, peak),
@@ -541,10 +550,35 @@ def _half_inside_m(at: NoseGeometry) -> float:
 
 
 # ------------------------------------------------------------------------------------------------ the report ---
+WALL_AT_NOTCH: Final[str] = "the nose leg's block's wall at the pin's notch"
+WALL_CURE: Final[str] = (  # the controller's ruling of 2026-12-31: a wider block would not help
+    "a sleeved bushing or a notch cut only at the pin's height would cure it, which this kit does not yet make: a "
+    "lighter aircraft keeps its nose leg on the 5 or 6 mm wire")
+
+
+def _block_wall_rows(loads: NoseLoads, settings: FabricationSettings) -> list[TabCheck]:
+    """The nylon block beside each bushing, where the pin's notch thins it (`strength.block_wall_ratios`)."""
+    wire_m, notch_m = loads.wire.wire_m, nose_leg_parts.NOTCH_M[0]
+    across = strength.BUSHINGS[wire_m].across_m
+    arm_z = loads.leg.foot_m + 0.5 * sum(ARM_M)
+    pushes = strength.bushing_reactions_n(loads.leg, LANDING_DRAG * loads.wheel[-1].up_n, rod_force_n(), arm_z)
+    wall = (f"{WALL_AT_NOTCH} ({(notch_m - 0.5 * across) * 1e3:.2f} mm; the notch "
+            f"{notch_m / across:.2f} of the bushing's width from the wire's middle)")
+    rows = []
+    for name, push in zip(("lower", "upper"), pushes):
+        bearing, bent, sheared = strength.block_wall_ratios(push, wire_m, notch_m, settings)
+        rows += [TabCheck(f"the nose leg's block beside its {name} bushing, in bearing", bearing, SLAP, push),
+                 TabCheck(f"{wall} beside its {name} bushing, bent", bent, SLAP, push),
+                 TabCheck(f"{wall} beside its {name} bushing, sheared", sheared, SLAP, push)]
+    return rows
+
+
 def _fault(failing: Sequence[TabCheck]) -> list[str]:
     said = "; ".join(
         f"{c.name}, {c.ratio:.2f} times its limit in {c.case}" if math.isfinite(c.ratio) else c.name
         for c in sorted(failing, key=lambda c: -c.ratio))
+    if any(WALL_AT_NOTCH in c.name for c in failing):
+        said += f"; {WALL_CURE}"
     return [f"Do not build or fly this kit: its nose is too weak: {said}"] if failing else []
 
 
@@ -626,12 +660,31 @@ def _steering_faults(kit: Kit, layout: AircraftLayout, loads: NoseLoads,
     return steering_faults(kit, layout, loads.leg, loads.spring, loads.wire.wire_m, settings)
 
 
-def _steering_mount(loads: NoseLoads, settings: FabricationSettings) -> list[TabCheck]:
+def _steering_mount(loads: NoseLoads, settings: FabricationSettings, packing_m: float = 0.0) -> list[TabCheck]:
     """The steering servo's tray, stop and ears' screws, and the leg's block beside the rod's slot (`steering_rows`)."""
     if loads.leg is None or loads.spring is None or loads.wire is None or not loads.wheel:
         return []
     push, worst = max((_bearing_n(loads, w), w.case) for w in loads.wheel)
-    return steering_rows(loads.leg, loads.spring, loads.wire.wire_m, push, worst, settings)
+    return steering_rows(loads.leg, loads.spring, loads.wire.wire_m, push, worst, settings, packing_m)
+
+
+def _packing_words(packing_m: float) -> str:
+    """The stop's packing to the steering servo's body, where the pod is wider than the stop (review-17d I3)."""
+    if packing_m <= nose.TRAY_SPARE_M:
+        return ""
+    return (f" The steering servo's stop: glue a packing strip {packing_m * 1e3:.1f} mm thick (veneer or card) on "
+            f"{nose.STOP_LABELS[-1]}'s inner face, so that the servo's body bears on the stop.")
+
+
+def _reach_words(found: Sequence[TabCheck]) -> str:
+    """How the aft ear screw is reached, and by how much (review-17d I2, the controller's ruling (a)): a scallop in
+    the nut strip cannot keep its web from the nuts, so the builder is told the figure and the driver it assumes."""
+    aft = next((c for c in found if c.name == REACH_ROW.format("aft")), None)
+    if aft is None:
+        return ""
+    return (" The steering servo's ears: the aft ear screw is reached through the hatch's aft end with a driver no "
+            f"thicker than {DRIVER_M * 1e3:.0f} mm (what the kit assumes), aimed forward: it clears the nut strip by "
+            f"{aft.load_n:.1f} mm.")
 
 
 def _not_checked(loads: NoseLoads, unchecked: Sequence[str] = ()) -> tuple[str, ...]:
@@ -664,11 +717,12 @@ def _bought(layout: AircraftLayout, components: Sequence[PlacedComponent], loads
 
 def _around(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedComponent],
             settings: FabricationSettings) -> list[tuple[str, bd.Shape]]:
-    """What stands near the leg: the firewall, the motor's box, the servo's shelf, the pod's belly and what is packed in
-    the nose."""
+    """What stands near the leg: the firewall, the motor's box, the steering servo's tray, the pod's belly and what is
+    packed in the nose."""
     front, pod, cover = layout.pod.nose_length_m, layout.pod, settings.fuselage_cover_thickness_m
     around = [(p.label, part_solid(p, settings)) for p in kit.parts
-              if p.label in (*nose.FIREWALL_LABELS, *nose.BOX_LABELS, nose.SHELF, *nose.STOP_LABELS, *nose_plate.LABELS)
+              if p.label in (*nose.FIREWALL_LABELS, *nose.BOX_LABELS, nose.SHELF, nose.DOUBLER, *nose.STOP_LABELS,
+                             *nose.CAP_LABELS, *nose_plate.LABELS)
               or p.family == "crutch"]  # task 17d: a crutch in the leg's room is a clash, said by name
     belly = bd.Location((0.5 * (front + pod.length_m), 0.0, 0.5 * (cover - pod.height_m))) * bd.Box(
         pod.length_m - front, pod.width_m, cover)
@@ -755,7 +809,10 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     unknown = () if loads.motor is None or loads.motor.has_torque else moment_rows(
         at, loads, camera, _plate_width_m(kit), settings)
     found = tuple(c for c in found if c.name not in unknown)  # not checked: never passed at no moment (review T5)
-    found = (*found, *_steering_mount(loads, settings))
+    packing = (nose.stop_packing_m(layout.pod, 0.5 * (at.apart_m - at.cheek_m), at.sheet_m)
+               if loads.leg is not None else 0.0)
+    found = (*found, *_steering_mount(loads, settings, packing),
+             *(reach_rows(kit, layout, settings) if loads.leg is not None else ()))
     faults = _fault([c for c in found if not tabs.passes((c,))])
     clashes = () if loads.leg is None else leg_clashes(loads.leg, layout, components)
     clashes = (*clashes, *_drawn_faults(kit, layout, components, loads, settings))
@@ -768,7 +825,7 @@ def with_nose(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, components
     faults += [low] if low is not None else []
     bought = _bought(layout, components, loads)
     said = note(found, layout, loads, camera, at.apart_m - 3.0 * at.sheet_m, unknown,
-                steering_clear=loads.leg is not None and not steer)
+                steering_clear=loads.leg is not None and not steer) + _packing_words(packing) + _reach_words(found)
     rings = () if loads.leg is None or loads.spring is None else ring_parts(loads.leg, loads.spring)
     return dataclasses.replace(kit, parts=(*kit.parts, *rings), nose=MountReport(found, tuple(faults)), extras=bought,
                                notes=(said, *(n for n in (cowl.note, access.note) if n), *kit.notes))

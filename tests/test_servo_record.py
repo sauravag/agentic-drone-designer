@@ -58,11 +58,12 @@ def test_a_servo_run_longer_than_its_own_lead_is_told_its_extension():
                   None, "output 9", ())
     long = dataclasses.replace(run, to_part="htail_servo_right", length_m=0.612)
     near, far = with_lead_notes((run, long), ("nose_servo", "htail_servo_right"))
-    assert near.note == "output 9"
+    assert near.note == ("output 9; the steering servo's lead plugs into an extension at its hatch, bought as one of "
+                         "300 mm, so that the servo comes out with its own lead")  # review-17d I5
     assert far.note == ("output 9; the kit's servo (Tower Pro SG92R) has a 250 mm lead: an extension of 362 mm, "
                         "bought as one of 450 mm")
     assert far.mass_kg == pytest.approx(long.mass_kg + 0.002)  # its two plugs, 1 g each at most (PLUG_BASIS)
-    assert near.mass_kg == run.mass_kg
+    assert near.mass_kg == pytest.approx(run.mass_kg + 0.002)  # the hatch extension's two plugs
 
 
 def test_g1s_steering_servo_reaches_the_controller_on_its_own_lead():
@@ -72,7 +73,7 @@ def test_g1s_steering_servo_reaches_the_controller_on_its_own_lead():
 
     p = packed("g1")
     run = next(r for r in routed_wiring(p.sizing, p.bom, p.layout, p.result.components) if r.to_part == "nose_servo")
-    assert run.length_m <= SG92R.lead_m and "extension" not in run.note
+    assert run.length_m <= SG92R.lead_m  # review-17d I5: it still takes an extension at its hatch, to come out by
 
 
 def test_the_extensions_are_bought_and_costed_in_sold_lengths():
@@ -108,3 +109,61 @@ def test_the_extensions_are_bought_and_costed_in_sold_lengths():
     assert "Servo extension lead 600 mm" in lines
     assert not any(label.startswith("Wire") for label in lines)  # their wire is the leads', not bought by the metre
     assert not any(label.startswith("Connector servo-plug") for label in lines)
+
+
+def test_a_run_past_the_longest_lead_sold_takes_leads_joined_end_to_end():
+    """review-17d I6: past the longest sold (1200 mm) the shortfall was bought as one of 1200 mm, silently. Now the
+    longest ones and then the shortest that reaches, joined end to end, each with its two plugs, each bought."""
+    import dataclasses  # noqa: PLC0415
+
+    from src.tools.cost.wiring_pricing import _extension_lines  # noqa: PLC0415
+    from src.tools.cost.price_list import default_price_list  # noqa: PLC0415
+    from src.tools.electrical.run_set import WireRun  # noqa: PLC0415
+    from src.tools.electrical.wiring import extension_lines, sold_extensions_m, with_lead_notes  # noqa: PLC0415
+
+    assert sold_extensions_m(0.20) == () and sold_extensions_m(0.612) == (0.45,)
+    assert sold_extensions_m(1.75) == (1.2, 0.3) and sold_extensions_m(2.9) == (1.2, 1.2, 0.3)
+    run = WireRun("flight_controller", "vtail_servo", 5.0, None, None, 26, 1.75, "servo plug", 0.004, 3, "signal",
+                  None, "output 4", ())
+    (told,) = with_lead_notes((run,), ("vtail_servo",))
+    assert told.note == ("output 4; the kit's servo (Tower Pro SG92R) has a 250 mm lead: an extension of 1500 mm, "
+                         "longer than any sold: bought as leads of 1200 + 300 mm joined end to end")
+    assert told.mass_kg == pytest.approx(run.mass_kg + 4 * 0.001)  # two leads, two plugs each
+    buy = extension_lines((told,))
+    assert [ln.split(";")[0] for ln in buy] == ["Buy 1 servo extension lead of 300 mm (vtail_servo)",
+                                                "Buy 1 servo extension lead of 1200 mm (vtail_servo)"]
+    from src.tools.electrical.run_set import SERVO_PLUG  # noqa: PLC0415
+
+    rows = [dataclasses.replace(run, to_part="vtail servo", connector=SERVO_PLUG)]
+    priced = {ln.label: ln.quantity for ln in _extension_lines(rows, default_price_list(), ())}
+    assert priced == {"Servo extension lead 300 mm": 1, "Servo extension lead 1200 mm": 1}
+
+
+def test_the_horns_level_and_the_ears_height_say_what_they_rest_on():
+    """review-17d M8: HORN_TOP_M was labelled in a comment only, and F read as the ears' underside was nowhere said."""
+    from src.tools.aero_cad.nose_gear import HORN_TOP_BASIS  # noqa: PLC0415
+
+    assert "stand-in" in HORN_TOP_BASIS and "2 mm" in HORN_TOP_BASIS
+    assert "F (16 mm) is read as the ears' underside" in SG92R.basis and "2.5 mm" in SG92R.basis
+
+
+def test_the_steering_servo_is_plugged_in_at_its_hatch_so_it_comes_out_with_its_own_lead():
+    """review-17d I5: the servo's lead ran to the flight controller under LID-1, about 250 mm aft, and changing the
+    servo meant drawing its plug forward through the formers, which nothing checked. Now its lead plugs into an
+    extension at the hatch, as long as the run (sold 300 mm for 209): bought, its plugs weighed, and said."""
+    import dataclasses  # noqa: PLC0415
+
+    from src.tools.cost.price_list import default_price_list  # noqa: PLC0415
+    from src.tools.cost.wiring_pricing import _extended  # noqa: PLC0415
+    from src.tools.electrical.run_set import SERVO_PLUG, WireRun  # noqa: PLC0415
+    from src.tools.electrical.wiring import extension_lines, with_lead_notes  # noqa: PLC0415
+
+    run = WireRun("flight_controller", "nose_servo", 5.0, None, None, 26, 0.209, SERVO_PLUG, 0.004, 3, "signal",
+                  None, "output 9", ())
+    (told,) = with_lead_notes((run,), ("nose_servo",))
+    assert told.note == ("output 9; the steering servo's lead plugs into an extension at its hatch, bought as one of "
+                         "300 mm, so that the servo comes out with its own lead")
+    assert told.mass_kg == pytest.approx(run.mass_kg + 0.002)
+    assert extension_lines((told,))[0].startswith("Buy 1 servo extension lead of 300 mm (nose_servo)")
+    assert _extended(dataclasses.replace(run, to_part="nose servo")) == (0.3,)
+    assert default_price_list() is not None

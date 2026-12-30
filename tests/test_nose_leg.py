@@ -29,6 +29,10 @@ def _parts(case: str, up_m: float = 0.0, turn_deg: float = 0.0) -> dict[str, bd.
     return leg_solids(loads.leg, loads.spring, loads.wire.wire_m, up_m, turn_deg)
 
 
+def _rows(case: str) -> dict[str, float]:
+    return {r.name: r.ratio for r in packed(case).kit.nose.checks}
+
+
 def _sheet(case: str) -> str:
     return next(n for n in packed(case).kit.notes if n.startswith("The nose:"))
 
@@ -194,12 +198,93 @@ def test_the_pin_stays_in_the_arm_and_clear_of_all_else(case: str, up_m: float, 
 @pytest.mark.parametrize("case", CASES)
 def test_the_pin_is_ordered_as_long_as_drawn_and_holds_the_servos_turn(case: str) -> None:
     long = _parts(case)["pin"].bounding_box().size.Z
-    assert long == pytest.approx(0.053)  # 5 in the collar, the travel, from the block's top to the arm's foot, 2
-    assert "53 mm" in _bought(case)["nose steering"].words and "53 mm" in _sheet(case)
-    push, free = 1.5 * 0.157 / 0.008, 0.042
-    assert _check(case, "the steering pin bent") == pytest.approx(
-        32.0 * push * free / (math.pi * 0.002**3) / 1950e6, rel=0.02)
+    assert long == pytest.approx(0.0535)  # 5.5 in the collar, the travel, from the block's top to the arm's foot, 2
+    assert "53.5 mm" in _bought(case)["nose steering"].words and "53.5 mm" in _sheet(case)
+    load_nm = 2.5 * 0.0980665 * 5.0 / 4.8  # review-17d C1: the higher stall, at the 5 V rail
+    push, free = 1.5 * load_nm / 0.008, 0.042
+    assert _check(case, "the steering pin bent") == pytest.approx(  # 2.5 mm, 4.5 mm wire's 1680 MPa counting for it
+        32.0 * push * free / (math.pi * 0.0025**3) / 1680e6, rel=0.02)
 
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_thicker_pin_keeps_its_room_in_the_blocks_notch_at_full_turn(case: str) -> None:
+    """review-17d C1: the 2.5 mm pin turned 20 degrees comes 8 cos 20 - 1.25 = 6.27 mm from the wire's middle; the
+    notch keeps more than twice the wire's play in its bushings (0.1 mm) off it."""
+    for up_m in (0.0, _loads(case).leg.travel_m):
+        parts = _parts(case, up_m, 20.0)
+        assert parts["pin"].distance_to(parts["block"]) >= 0.00025
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_collars_nose_holds_the_pin_with_two_millimetres_of_steel_and_is_checked(case: str) -> None:
+    """review-17d C1 follow-up: the 2.5 mm pin in the steel collar's nose, 5.5 mm deep, 8 mm from the wire, the nose
+    keeping 2 mm round it. Its couple (31.9 N x 42 mm) bears on the socket linearly: 6M / (d L^2); each half's
+    resultant 1.5 M / L shears the side wall out over 2 x 3.25 x 2.75 mm^2. AISI 1018 hot rolled, yield 240 MPa."""
+    from src.tools.fabrication import nose_leg_parts as drawn
+    assert drawn.LUG_M == pytest.approx((0.01125, 0.00325)) and drawn.PIN_IN_CLAMP_M == pytest.approx(0.0055)
+    m = 2.5 * 0.0980665 * 5.0 / 4.8 / 0.008 * 0.042
+    bearing = 1.5 * 6.0 * m / (0.0025 * 0.0055**2) / 240e6
+    shear = 1.5 * 1.5 * m / 0.0055 / (2.0 * 0.00325 * 0.00275) / (240e6 / math.sqrt(3.0))
+    assert _check(case, "the collar's nose round the steering pin, in bearing") == pytest.approx(bearing, rel=1e-3)
+    assert _check(case, "the collar's nose sheared out beside the steering pin") == pytest.approx(shear, rel=1e-3)
+    assert "nose 6.5 mm wide reaching 11.2 mm from the wire's middle" in _bought(case)["spring collar"].words
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_notch_is_deep_enough_for_a_hand_cut_and_the_sheet_gives_its_depth(case: str) -> None:
+    """The nylon block is cut by hand: the turned pin passes 8 cos 20 - 1.25 - 5.75 = 0.52 mm from the notch's back,
+    five times the wire's play; the sheet gives the notch's depth to cut to."""
+    for up_m in (0.0, _loads(case).leg.travel_m):
+        parts = _parts(case, up_m, 20.0)
+        assert parts["pin"].distance_to(parts["block"]) >= 0.0005
+    assert "to 5.8 mm ahead of the wire's middle" in _sheet(case)
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_blocks_wall_beside_each_bushing_at_the_pins_notch_is_checked(case: str) -> None:
+    """review-17d C1, the controller's ruling: the wire a beam on its two bushings, the slap's level load (the wire's
+    own case) at the axle pointing whichever way pushes each toward the notch, and the steering rod's stall force at
+    the arm shared by the two. The wall left between a bushing's bore (radius r) and the notch (c = 5.75 mm from the
+    wire's middle) is a beam fixed where the bore stops cutting it, 2r long, as deep as the bore leaves it; its
+    moments lie between those of a uniform beam fixed at both ends and of two cantilevers. Hand check at its thinnest,
+    the middle, 2.25 mm on a 5 mm wire's bushing: M = q (2r)^2 / 24."""
+    from src.tools.fabrication.nose_leg_strength import ARM_M, BUSHINGS
+    from src.tools.fabrication.nose_loads import LANDING_DRAG
+    loads = _loads(case)
+    leg, bushing = loads.leg, BUSHINGS[loads.wire.wire_m]
+    level = LANDING_DRAG * loads.wheel[-1].up_n
+    rod = 2.5 * 0.0980665 * 5.0 / 4.8 / (0.012 * math.cos(math.radians(20.0)))
+    z0, z1 = leg.bearings_z_m
+    lever, span, arm_z = z0 - leg.axle_z_m, leg.bearing_m, leg.foot_m + 0.5 * sum(ARM_M)
+    pushes = {"lower": level * (lever + span) / span + rod * (z1 - arm_z) / span,
+              "upper": level * lever / span + rod * (arm_z - z0) / span}
+    r, c, long_m = 0.5 * bushing.across_m, 0.00575, bushing.long_m
+    for name, push in pushes.items():
+        rows = {k: v for k, v in _rows(case).items() if f"beside its {name} bushing" in k}
+        middle = push / (2.0 * r) * (2.0 * r) ** 2 / 24.0
+        bent = 1.5 * 6.0 * middle / (long_m * (c - r) ** 2) / 68.9e6
+        sheared = 1.5 * 1.5 * (0.5 * push) / (c * long_m) / 69e6
+        bearing = 1.5 * push / (bushing.across_m * long_m) / 93.1e6
+        assert next(v for k, v in rows.items() if k.endswith("bent")) == pytest.approx(bent, rel=2e-3)
+        assert next(v for k, v in rows.items() if k.endswith("sheared")) == pytest.approx(sheared, rel=1e-3)
+        assert next(v for k, v in rows.items() if k.endswith("in bearing")) == pytest.approx(bearing, rel=1e-3)
+    assert any("0.82 of the bushing's width" in k for k in _rows(case))
+
+
+def test_a_block_too_thin_beside_its_bushing_is_refused_with_what_would_cure_it() -> None:
+    """The controller's ruling: a wider block would not help (the wall is the bushing's bore to the pin's notch); the
+    refusal says what would, and what the user can change: the wire is the first of 5, 6, 7 mm that holds the slap."""
+    from src.tools.fabrication import nose_checks
+    from src.tools.fabrication.side_plate_tabs import TabCheck
+    wall = TabCheck("the nose leg's block's wall at the pin's notch (1.25 mm; the notch 0.64 of the bushing's width "
+                    "from the wire's middle) beside its lower bushing, bent", 1.96, "the nose slapping down", 375.0)
+    said = nose_checks._fault([wall])[0]
+    assert said.startswith("Do not build or fly this kit: its nose is too weak:") and "1.96 times its limit" in said
+    assert ("a sleeved bushing or a notch cut only at the pin's height would cure it, which this kit does not yet "
+            "make: a lighter aircraft keeps its nose leg on the 5 or 6 mm wire") in said
+    other = TabCheck("the firewall bent", 1.2, "the nose slapping down", 1.0)
+    assert "sleeved bushing" not in nose_checks._fault([other])[0]
 
 # ---------------------------------------------------------------------------------------- 4: the wheel and servo ---
 @pytest.mark.parametrize("case", CASES)
@@ -431,7 +516,7 @@ def test_the_sheet_says_what_the_builder_must_not_do(case: str) -> None:
     assert "ends closed and ground flat" in spring
     for words in ("cold, in a bender, never heated", "no silver brazing", "keep the heat off the nylon",
                   "How the spring is changed in the finished pod is not worked out", "13.5 mm past the wheel's middle",
-                  "a clevis at each end", "grease it lightly", "rings"):
+                  "Z-bend into the arm's outer hole", "grease it lightly", "rings"):
         assert words in said, words
     bought = _bought(case)
     assert "2 rings" in bought["spring rings"].words and "NR-1 and NR-2" in bought["spring rings"].words
@@ -486,7 +571,9 @@ def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> N
     leg = _longer_leg(loads.leg)
     said = nose_leg_words.leg_words(leg, loads.spring, THICK, 0.25)
     assert "GFM-0709-06" in said and "9 mm" in said and "15 mm" in said and "flanges off flush" in said
-    assert ("flanges off flush" in _sheet("g1")) is (loads.wire.wire_m == THICK)
+    # review-17d C1: the notch at 5.75 mm cuts the 12 mm flanges of the 5 and 6 mm wires' bushings too
+    assert ("flanges off flush" in _sheet("g1")) is drawn.is_flange_cut(loads.wire.wire_m)
+    assert drawn.is_flange_cut(0.005) and drawn.is_flange_cut(0.006)
     thick, thin = ({item.label: item for item in nose_extras._leg_parts(leg, loads.spring, d)}
                    for d in (THICK, 0.006))
     more_g = 1e3 * (sum(i.mass_kg for i in thick.values()) - sum(i.mass_kg for i in thin.values()))
@@ -503,3 +590,20 @@ def test_the_sheet_and_the_list_name_the_thick_wire_s_bushing_and_its_cut() -> N
     assert "GFM-0709-06" in thick["nose leg bushings"].words and drawn_m == pytest.approx(long_m, abs=0.001)
     extra_g = 1e3 * (thick["nose wheel"].mass_kg - thin["nose wheel"].mass_kg)
     assert extra_g == pytest.approx(wire, rel=0.03) and more_g > wire - 1.0
+
+
+def test_the_blocks_screws_into_the_firewall_have_a_place_under_the_pocket_in_whole_nylon(monkeypatch):
+    """review-17d M9: the block's two M3 screws had no stated place, and the rod's pocket now takes the block's
+    material 17.5 to 24.5 mm above its foot. They stand 8.5 mm above its foot, 8.5 mm either side of its middle, 12 mm
+    into it: wholly in nylon, clear of the pin's notch, the pocket and the bushings; the sheet says so, and a screw put
+    in the pocket's height is named."""
+    from src.tools.fabrication import nose_leg_parts as drawn
+    loads = _loads("g1")
+    assert drawn.leg_faults(loads.leg, loads.spring, loads.wire.wire_m, 0.25, []) == []
+    sheet = _sheet("g1")
+    assert ("with two M3 screws and 12 mm washers on the firewall's front, 8.5 mm above its foot and 8.5 mm either "
+            "side of its middle, 12 mm into it, under the arm's pocket") in sheet
+    monkeypatch.setattr(drawn, "LEG_SCREW_Z_M", 0.021)  # at the pocket's height,
+    monkeypatch.setattr(drawn, "LEG_SCREW_INTO_M", 0.016)  # and past the 13.5 mm the pocket starts behind the front
+    said = drawn.leg_faults(loads.leg, loads.spring, loads.wire.wire_m, 0.25, [])
+    assert any("screw" in s and "block" in s for s in said), said

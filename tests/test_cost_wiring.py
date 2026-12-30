@@ -254,9 +254,9 @@ def test_zero_length_runs_and_module_cable_add_no_lines(designs):  # Review Focu
     assert all(ln.quantity > 0 for ln in lines)
     assert all(ln.cost_low_usd is None or ln.cost_low_usd > 0 for ln in lines)
     assert sum(r.length_m * r.conductors for r in rows if r.connector == PM_CABLE) > 0
-    from src.tools.cost.wiring_pricing import _extended  # noqa: PLC0415  (task 17d: an extended run's wire: its lead)
+    from src.tools.cost.wiring_pricing import _is_servo_run  # noqa: PLC0415  (review-17d M10: a servo run's wire: its lead)
     expected_26 = sum(r.length_m * r.conductors for r in rows
-                      if r.gauge_awg == 26 and r.connector != PM_CABLE and _extended(r) is None)
+                      if r.gauge_awg == 26 and r.connector != PM_CABLE and not _is_servo_run(r))
     assert _by_item(lines)["wire:silicone:26"].quantity == pytest.approx(expected_26)
 
 
@@ -374,3 +374,16 @@ def test_unknown_connector_text_is_a_counted_no_estimate_line():
     lines = wiring_lines(runs, PriceList(()), routed=True)
     connector = lines[-1]
     assert connector.item == "connector:Deans T-plug" and not connector.is_priced
+
+
+def test_a_servo_run_its_own_lead_covers_buys_no_wire_or_plugs():
+    """review-17d M10: a servo's run that needs no extension bought its wire by the metre, though the servo's own lead
+    covers it. A servo's run buys neither wire nor plugs of its own: its lead, and any extension, are its wire."""
+    from src.tools.cost.wiring_pricing import wiring_lines  # noqa: PLC0415
+    from src.tools.electrical.run_set import SERVO_PLUG  # noqa: PLC0415
+
+    servo = RunRow("flight_controller", "aileron servo left", 5.0, None, 26, 0.20, SERVO_PLUG, 3, "signal")
+    other = RunRow("flight_controller", "gps", 5.0, None, 26, 0.30, "JST-GH 6-pin", 6, "signal")
+    lines = {ln.item: ln for ln in wiring_lines([servo, other], default_price_list(), routed=True)}
+    assert lines["wire:silicone:26"].quantity == pytest.approx(0.30 * 6)
+    assert not any(SERVO_PLUG in key for key in lines)

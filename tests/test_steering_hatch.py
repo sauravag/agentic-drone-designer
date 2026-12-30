@@ -69,3 +69,48 @@ def test_the_hard_landing_line_names_only_the_lids_over_the_wing_joint(g1_kit):
     """The wing joint's inspection takes off the top's lids; the belly hatch is the steering servo's, nowhere near."""
     line = next(n for n in g1_kit.notes if n.startswith("After a hard landing"))
     assert line.startswith("After a hard landing take off LID-1 and the wings") and "LID-2" not in line
+
+
+def test_the_pre_flight_line_counts_every_lids_bolts(g1_kit):
+    """review-17d M2: with LID-1 and LID-2 there are 8 bolts, 4 on each lid; the line said 4."""
+    lids = [h.label for h in g1_kit.hatches]
+    assert lids == ["LID-1", "LID-2"]
+    assert any(n.startswith("Before every flight check the 8 bolts (4 on each lid) and the tape of LID-1 and LID-2.")
+               for n in g1_kit.notes)
+
+
+def test_every_lids_nuts_and_bolt_ends_are_drawn_under_their_strips(g1_kit):
+    """review-17d, the controller's ruling on I2: a reach row against a strip whose nuts are missing is not a check.
+    Each lid's four M3 nuts (DIN 934: 5.5 mm across flats, 2.4 mm high) are drawn under its strips at the hatch's own
+    bolt places, with the bolt's end standing through, for the top lid and the belly lid by one rule."""
+    from src.tools.fabrication.bolt_stock import M3  # noqa: PLC0415
+    from src.tools.fabrication.hatch import nut_solids  # noqa: PLC0415
+    from src.tools.fabrication.kit import part_solid  # noqa: PLC0415
+
+    nuts = nut_solids(g1_kit.hatches, g1_kit.parts, S)
+    assert len(nuts) == 4 * len(g1_kit.hatches) == 8
+    labels = {p.label: p for p in g1_kit.parts}
+    for name, solid in nuts:
+        strip = part_solid(labels[name.split(" under ")[1]], S).bounding_box()
+        box = solid.bounding_box()
+        assert strip.min.X <= box.center().X <= strip.max.X
+        assert box.size.X >= M3.nut_across_flats_m - 1e-6
+        assert box.max.Z <= strip.min.Z + 1e-6 or box.min.Z >= strip.max.Z - 1e-6  # on its inner face
+
+
+def test_the_belly_lid_laps_the_flat_belly_inboard_and_only_its_outboard_edge_is_short(g1_kit):
+    """review-17d M3: the lid was cut symmetric about its opening, so its inboard edge too rested on 0.85 mm of cover,
+    though the belly is flat there. Inboard it now takes the whole side lap, short of the cover's web round the nose
+    leg's hole; only the outboard edge, at the flat's end, is short, and the sheet says which."""
+    from src.tools.fabrication.hatch import BOLT_HATCH_SIDE_LAP_M  # noqa: PLC0415
+    from src.tools.fabrication.nose_leg_strength import BELLY_HOLE_M  # noqa: PLC0415
+    from src.tools.fabrication.tubes import MIN_WEB_M  # noqa: PLC0415
+
+    hatch = _belly(g1_kit)
+    lid = next(p for p in g1_kit.parts if p.label == hatch.label).outline.bounding_box()
+    inner = hatch.y_m - hatch.half_width_m
+    assert lid.min.Y == pytest.approx(max(inner - BOLT_HATCH_SIDE_LAP_M, 0.5 * BELLY_HOLE_M + MIN_WEB_M), abs=1e-6)
+    assert lid.max.Y == pytest.approx(hatch.y_m + hatch.lid_half_width_m, abs=1e-6)
+    note = next(n for n in g1_kit.notes if n.startswith(f"Hatch {hatch.label} in the belly"))
+    assert "Its outboard edge rests on only" in note
+    assert "unclip the steering rod at both its ends" not in note and "unclip the rod's clevis from the horn" in note

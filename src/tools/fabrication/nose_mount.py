@@ -14,7 +14,7 @@ wheel's leg and the camera, and leads their loads into the pod past the camera, 
 - `MB-F`, `MB-R`, `MB-L`: the box that holds a motor in the nose ahead of the firewall: a front plate, on which `MP-C`
   is glued, and two sides on edge, tabbed into it and through the firewall. The motor's screw heads and its
   wires are between them; the nose wheel's leg stands behind the firewall (Task 13f).
-- `NV-1`: the shelf of the steering servo, tabbed through the firewall.
+- `NV-1`, `NV-1b`: the steering servo's tray behind the firewall, over its ears, doubled (task 17d, review-17d C1).
 - `CM-1`: the camera's plate, flat above it, on four hangers `CM-R1`, `CM-R2`, `CM-L1`, `CM-L2` glued on the cheeks,
   whose tabs go up through it. The camera is screwed on from above through holes in the cover.
 
@@ -38,6 +38,8 @@ from src.tools.fabrication.rib_outline import Hole, drill, rect_face, single_fac
 from src.tools.fabrication.skin import section_face
 from src.tools.fabrication.tubes import FIT_EPS_M, StationRefusal
 from src.units import MM_PER_M
+from src.tools.fabrication.tubes import KitUnavailable
+from src.tools.sizing.pod_shape import PodShape
 
 SIDES: Final[dict[int, str]] = {1: "R", -1: "L"}
 CHEEK_PREFIX: Final[str] = "NC-"
@@ -61,7 +63,7 @@ HANGER_WIDTH_M: Final[float] = 0.026
 HANGER_TAB_M: Final[float] = 0.010
 HANGER_FROM_ENDS_M: Final[float] = 0.002  # from the camera's front and back
 COOLING_HOLE_M: Final[float] = 0.022  # two let out as much as comes in round a 40 mm spinner, 710 mm2
-COOLING_HOLE_YZ_M: Final[tuple[float, float]] = (0.0315, 0.032)  # above the speed controller and the servo
+COOLING_HOLE_YZ_M: Final[tuple[float, float]] = (0.0315, 0.032)  # above the speed controller
 BOX_INNER_Y_M: Final[float] = 0.016  # of the motor's box: 1 mm beside the leg's blocks
 BOX_SIDE_SHEETS: Final[int] = 2  # glued face to face: one sheet crushed the firewall 1.002 times on g1 (Task 13p)
 BOX_DOUBLER_LABELS: Final[tuple[str, str]] = ("MB-Rb", "MB-Lb")  # the sides' outer sheets
@@ -72,6 +74,10 @@ FORMER_LAP_M: Final[float] = 0.056  # the first former stands so far behind the 
 TRAY_MARGIN_M: Final[float] = 0.003  # of the tray beyond the servo's ears, along the pod
 TRAY_SPARE_M: Final[float] = SERVO_SPARE_M  # round the servo's body in the tray's notch
 STOP_LABELS: Final[tuple[str, ...]] = ("NV-2a", "NV-2b", "NV-2c")  # from the cheek in
+CAP_LABELS: Final[tuple[str, ...]] = ("NV-3a", "NV-3b", "NV-3c")  # the cap over the tray, from the cheek in
+CAP_HIGH_M: Final[float] = 0.006  # design choice (review-17d I4): its glue to the cheek in shear, 22.8 x 6 mm
+TRAY_SHEETS: Final[int] = 2  # NV-1 and NV-1b on it (review-17d C1: one sheet bent at the servo's load torque)
+DOUBLER: Final[str] = "NV-1b"
 TRAY_BASIS: Final[str] = (
     "task 17d: the steering servo hangs by its ears under NV-1, a 3 mm plate lying flat over them, its screws up "
     "through the ears into it from below (reached through the belly's hatch). NV-1 is glued on edge to the right "
@@ -192,6 +198,13 @@ def _motor_box(frame: Frame, motor: PlacedComponent) -> list[KitPart]:
               for s, name in SIDES.items() for k in range(BOX_SIDE_SHEETS))]
 
 
+def stop_packing_m(pod: PodShape, cheek_inner_m: float, sheet_m: float) -> float:
+    """What is left between the stop (STOP_LABELS on edge from the cheek's inner face `cheek_inner_m` inward) and the
+    steering servo's body, placed from the leg: packed by the builder (review-17d I3)."""
+    servo = steering_servo(pod)
+    return cheek_inner_m - len(STOP_LABELS) * sheet_m - (servo.center_m[1] + 0.5 * SG92R.thick_m)
+
+
 def _steering_tray(frame: Frame, at: NosePlaces) -> list[KitPart]:
     """NV-1 over the steering servo's ears and the stop beside its body (TRAY_BASIS), on the right."""
     steer, servo = steering(frame.layout.pod), steering_servo(frame.layout.pod)
@@ -206,9 +219,19 @@ def _steering_tray(frame: Frame, at: NosePlaces) -> list[KitPart]:
     body = rect_face(x0, inner, x1, at.y_m[0]).fuse(rect_face(at.firewall_m[1], inner, x0, strips)).clean()
     notch = rect_face(body_x[0] - TRAY_SPARE_M, inner - 0.001, body_x[1] + TRAY_SPARE_M, body_y1 + TRAY_SPARE_M)
     tray = _flat(single_face(body.cut(notch), SHELF), SHELF, ears_top)
+    main = rect_face(x0, inner, x1, at.y_m[0]).cut(notch)  # the doubler: the tray's body, not its arm forward
+    doubler = _flat(single_face(main, DOUBLER), DOUBLER, ears_top + sheet)
     low = top - SG92R.high_m
+    packing = stop_packing_m(frame.layout.pod, at.y_m[0], sheet)
+    if packing >= sheet:
+        raise KitUnavailable(f"the stop NV-2 stands {packing * 1e3:.1f} mm off the steering servo's body: a pod this "
+                             "wide needs a fourth sheet in it, which the kit does not cut")
     stop = rect_face(body_x[0], low, body_x[1], ears_top)
-    return [tray, *(_on_edge(stop, label, 1, at.y_m[0] - k * sheet, sheet) for k, label in enumerate(STOP_LABELS))]
+    over = ears_top + TRAY_SHEETS * sheet  # review-17d I4: the tray held between the stop and the cap, in bearing
+    cap = rect_face(body_x[0], over, body_x[1], over + CAP_HIGH_M)
+    return [tray, doubler,
+            *(_on_edge(stop, label, 1, at.y_m[0] - k * sheet, sheet) for k, label in enumerate(STOP_LABELS)),
+            *(_on_edge(cap, label, 1, at.y_m[0] - k * sheet, sheet) for k, label in enumerate(CAP_LABELS))]
 
 
 def cheek_tabs_z_m(frame: Frame, at: NosePlaces) -> tuple[Span, ...]:
@@ -304,4 +327,5 @@ def nose_parts(frame: Frame) -> list[KitPart]:
 
 def nose_label(label: str) -> bool:
     """A part that this module cuts."""
-    return label.startswith((CHEEK_PREFIX, STRIP_PREFIX, "CM-", "MB-", SHELF, *STOP_LABELS)) or label in FIREWALL_LABELS
+    return (label.startswith((CHEEK_PREFIX, STRIP_PREFIX, "CM-", "MB-", SHELF, *STOP_LABELS, *CAP_LABELS))
+            or label in FIREWALL_LABELS)
