@@ -94,6 +94,8 @@ NOT_CHECKED: Final[tuple[str, ...]] = (
     nose_plate.NOT_CHECKED,
     "the hole in the belly the leg comes out of",
     "the steering servo's own arm and gears and the rod's clevises, which are bought",
+    "the glue of NV-1 on the stop NV-2 across its face (in peel): no flatwise-tension allowable of birch plywood or "
+    "its glue is read; the servo's couple on NV-1 is carried in bearing between the stop and the cap NV-3 instead",
     "the spring and the wire when they are used often",
     "the screws of the camera, whose pattern its maker gives",
     "vibration, and a propeller out of balance",
@@ -700,7 +702,8 @@ def _around(kit: Kit, layout: AircraftLayout, components: Sequence[PlacedCompone
     packed in the nose."""
     front, pod, cover = layout.pod.nose_length_m, layout.pod, settings.fuselage_cover_thickness_m
     around = [(p.label, part_solid(p, settings)) for p in kit.parts
-              if p.label in (*nose.FIREWALL_LABELS, *nose.BOX_LABELS, nose.SHELF, *nose.STOP_LABELS, *nose_plate.LABELS)
+              if p.label in (*nose.FIREWALL_LABELS, *nose.BOX_LABELS, nose.SHELF, nose.DOUBLER, *nose.STOP_LABELS,
+                             *nose.CAP_LABELS, *nose_plate.LABELS)
               or p.family == "crutch"]  # task 17d: a crutch in the leg's room is a clash, said by name
     belly = bd.Location((0.5 * (front + pod.length_m), 0.0, 0.5 * (cover - pod.height_m))) * bd.Box(
         pod.length_m - front, pod.width_m, cover)

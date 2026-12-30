@@ -125,3 +125,35 @@ def test_the_sheet_and_the_list_name_the_pin_as_drawn(g1_kit):
     steering = next(b for b in g1_kit.extras if b.label == "nose steering")
     sheet = next(n for n in g1_kit.notes if n.startswith("The nose:"))
     assert "a pin of 2.5 mm music wire" in steering.words and "steering pin, 2.5 mm music wire" in sheet
+
+
+def test_the_tray_is_held_between_the_stop_and_a_cap_so_its_couple_bears_and_shears(g1_kit):
+    """review-17d I4: the tray-to-stop glue was checked in peel against a shear allowable, and no flatwise-tension
+    allowable is read. The couple is now carried in bearing: NV-1 lies between the stop below and the cap NV-3 above,
+    both 9 mm wide (three sheets on edge from the cheek), so the tray turning presses one edge down on the stop and the
+    other up into the cap: two triangles over 9 mm, their resultants 3 mm apart, F = M / 3 mm. The cap and the stop
+    hold to the cheek by their glue in shear."""
+    from src.schemas.fabrication import DEFAULT_FABRICATION as S  # noqa: PLC0415
+    from src.tools.fabrication.kit import part_solid  # noqa: PLC0415
+    from src.tools.fabrication.side_plate_tabs import ply_glue_pa  # noqa: PLC0415
+
+    labels = {p.label: p for p in g1_kit.parts}
+    assert {"NV-3a", "NV-3b", "NV-3c"} <= set(labels)
+    caps = [labels[f"NV-3{c}"] for c in "abc"]
+    stop = part_solid(labels["NV-2a"], S).bounding_box()
+    doubler = part_solid(labels["NV-1b"], S).bounding_box()
+    for cap in (part_solid(c, S).bounding_box() for c in caps):
+        assert (cap.min.X, cap.max.X) == pytest.approx((stop.min.X, stop.max.X), abs=1e-6)
+        assert cap.min.Z == pytest.approx(doubler.max.Z, abs=1e-6) and cap.size.Z == pytest.approx(0.006, abs=1e-6)
+    force = M_NMM / 3.0
+    bearing = _row(g1_kit, "NV-1 pressed on the stop NV-2 and into the cap NV-3", "")
+    assert bearing.load_n == pytest.approx(force, rel=1e-3)
+    assert bearing.ratio == pytest.approx(SF * 2.0 * force / (22.8 * 9.0) / 4.1, rel=1e-3)
+    cap_glue = _row(g1_kit, "the glue of the cap NV-3 to the cheek, in shear", "")
+    assert cap_glue.ratio == pytest.approx(SF * force / (22.8 * 6.0) / (ply_glue_pa(S) * 1e-6), rel=1e-3)
+    stop_glue = _row(g1_kit, "the glue of the stop NV-2 to the cheek, in shear", "")
+    assert stop_glue.ratio == pytest.approx(cap_glue.ratio * 6.0 / 10.7, rel=1e-3)
+    names = {r.name for r in g1_kit.nose.checks}
+    assert not any("glue of NV-1 and NV-2 to the cheek" in n for n in names)
+    sheet = next(n for n in g1_kit.notes if n.startswith("The nose:"))
+    assert "the glue of NV-1 on the stop NV-2 across its face (in peel)" in sheet

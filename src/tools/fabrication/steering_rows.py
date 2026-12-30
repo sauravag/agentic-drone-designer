@@ -27,7 +27,8 @@ from src.tools.fabrication.load_case_basis import PLY_TENSILE_ALLOW_PA
 from src.tools.fabrication.nose_leg_parts import STEER_DEG, leg_solids
 from src.tools.fabrication.nose_leg_strength import NYLON_SHEAR_PA, ROD_AT_M, STEEL_E_PA, LegSpring  # noqa: F401
 from src.tools.electrical.run_set import AVIONICS_RAIL_V
-from src.tools.fabrication.nose_mount import FAMILY, SHELF, STOP_LABELS, TRAY_MARGIN_M, TRAY_SHEETS, TRAY_SPARE_M
+from src.tools.fabrication.nose_mount import (CAP_HIGH_M, CAP_LABELS, FAMILY, SHELF, STOP_LABELS, TRAY_MARGIN_M,
+                                              TRAY_SHEETS, TRAY_SPARE_M)
 from src.tools.fabrication.side_plate_tabs import TabCheck, ply_glue_pa
 from src.tools.fabrication.steering_room import ROD_M
 from src.tools.fabrication.wood_basis import BIRCH_FLAT_CRUSH_PA
@@ -78,7 +79,7 @@ def _mount_rows(settings: FabricationSettings) -> list[TabCheck]:
     pad_m = SG92R.ear_m + TRAY_MARGIN_M - TRAY_SPARE_M  # NV-1 beside the notch, under one ear
     tray_m = SG92R.over_ears_m + 2.0 * TRAY_MARGIN_M
     stop_w = len(STOP_LABELS) * sheet
-    glued = 6.0 * couple_nm / (SG92R.long_m * stop_w**2) + force / (tray_m * sheet)
+    held_n = couple_nm / (stop_w / 3.0)  # review-17d I4: the tray between stop and cap, two triangles over stop_w
     out_q, in_q = share * abs(bearing - force) + held, share * force + held
     shanks = f"the steering servo's front ear screw in {SHELF}, on its shank"
     return [
@@ -90,8 +91,12 @@ def _mount_rows(settings: FabricationSettings) -> list[TabCheck]:
                  sf * pull / (math.pi * SG92R.screw_m * tray) / settings.ply_shear_allow_pa, IN, pull),
         TabCheck(f"{SHELF} bent under the servo's front ear", sf * 6.0 * share * couple_nm / (pad_m * tray**2)
                  / PLY_TENSILE_ALLOW_PA, IN, share * couple_nm),
-        TabCheck(f"the glue of {SHELF} and {STOP_LABELS[0][:4]} to the cheek", sf * glued / ply_glue_pa(settings), IN,
-                 force),
+        TabCheck(f"{SHELF} pressed on the stop {STOP_LABELS[0][:4]} and into the cap {CAP_LABELS[0][:4]}",
+                 sf * 2.0 * held_n / (SG92R.long_m * stop_w) / BIRCH_FLAT_CRUSH_PA, IN, held_n),
+        TabCheck(f"the glue of the cap {CAP_LABELS[0][:4]} to the cheek, in shear",
+                 sf * held_n / (SG92R.long_m * CAP_HIGH_M) / ply_glue_pa(settings), IN, held_n),
+        TabCheck(f"the glue of the stop {STOP_LABELS[0][:4]} to the cheek, in shear",
+                 sf * held_n / (SG92R.long_m * _stop_high_m()) / ply_glue_pa(settings), IN, held_n),
         TabCheck(f"{SHELF} bent where it meets the stop and the cheek",
                  sf * 6.0 * couple_nm / (tray_m * tray**2) / PLY_TENSILE_ALLOW_PA, IN, couple_nm)]
 

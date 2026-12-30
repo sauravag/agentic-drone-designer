@@ -72,6 +72,8 @@ FORMER_LAP_M: Final[float] = 0.056  # the first former stands so far behind the 
 TRAY_MARGIN_M: Final[float] = 0.003  # of the tray beyond the servo's ears, along the pod
 TRAY_SPARE_M: Final[float] = SERVO_SPARE_M  # round the servo's body in the tray's notch
 STOP_LABELS: Final[tuple[str, ...]] = ("NV-2a", "NV-2b", "NV-2c")  # from the cheek in
+CAP_LABELS: Final[tuple[str, ...]] = ("NV-3a", "NV-3b", "NV-3c")  # the cap over the tray, from the cheek in
+CAP_HIGH_M: Final[float] = 0.006  # design choice (review-17d I4): its glue to the cheek in shear, 22.8 x 6 mm
 TRAY_SHEETS: Final[int] = 2  # NV-1 and NV-1b on it (review-17d C1: one sheet bent at the servo's load torque)
 DOUBLER: Final[str] = "NV-1b"
 TRAY_BASIS: Final[str] = (
@@ -212,8 +214,11 @@ def _steering_tray(frame: Frame, at: NosePlaces) -> list[KitPart]:
     doubler = _flat(single_face(main, DOUBLER), DOUBLER, ears_top + sheet)
     low = top - SG92R.high_m
     stop = rect_face(body_x[0], low, body_x[1], ears_top)
+    over = ears_top + TRAY_SHEETS * sheet  # review-17d I4: the tray held between the stop and the cap, in bearing
+    cap = rect_face(body_x[0], over, body_x[1], over + CAP_HIGH_M)
     return [tray, doubler,
-            *(_on_edge(stop, label, 1, at.y_m[0] - k * sheet, sheet) for k, label in enumerate(STOP_LABELS))]
+            *(_on_edge(stop, label, 1, at.y_m[0] - k * sheet, sheet) for k, label in enumerate(STOP_LABELS)),
+            *(_on_edge(cap, label, 1, at.y_m[0] - k * sheet, sheet) for k, label in enumerate(CAP_LABELS))]
 
 
 def cheek_tabs_z_m(frame: Frame, at: NosePlaces) -> tuple[Span, ...]:
@@ -309,4 +314,5 @@ def nose_parts(frame: Frame) -> list[KitPart]:
 
 def nose_label(label: str) -> bool:
     """A part that this module cuts."""
-    return label.startswith((CHEEK_PREFIX, STRIP_PREFIX, "CM-", "MB-", SHELF, *STOP_LABELS)) or label in FIREWALL_LABELS
+    return (label.startswith((CHEEK_PREFIX, STRIP_PREFIX, "CM-", "MB-", SHELF, *STOP_LABELS, *CAP_LABELS))
+            or label in FIREWALL_LABELS)
