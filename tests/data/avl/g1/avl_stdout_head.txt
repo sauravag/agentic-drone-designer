@@ -53,26 +53,26 @@
 
  Mass distribution read ...
 
- Mass        =    4.019      Munit
- Mass        =    4.019      kg
+ Mass        =    4.038      Munit
+ Mass        =    4.038      kg
 
- Ref. x,y,z  =   0.3576       0.000       0.000      Lunit
- C.G. x,y,z  =   0.3576       0.000       0.000      Lunit
- C.G. x,y,z  =   0.3576       0.000       0.000      m
+ Ref. x,y,z  =   0.3542       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.3542       0.000       0.000      Lunit
+ C.G. x,y,z  =   0.3542       0.000       0.000      m
 
- Ixx -Ixy -Ixz   |   0.7765E-01  -0.000     -0.3273E-02  |
-      Iyy -Iyz = |               0.1863      -0.000      |  kg-m^2
-           Izz   |                           0.2508      |
+ Ixx -Ixy -Ixz   |   0.7844E-01  -0.000     -0.3259E-02  |
+      Iyy -Iyz = |               0.1834      -0.000      |  kg-m^2
+           Izz   |                           0.2487      |
  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  Apparent mass, inertia
 
  mxx  mxy  mxz   |    0.000       0.000       0.000      |
-      myy  myz = |               0.5984E-02 -0.1349E-18  |  kg
-           mzz   |                           0.5479E-01  |
+      myy  myz = |               0.6024E-02  0.5603E-18  |  kg
+           mzz   |                           0.5516E-01  |
 
- Ixx -Ixy -Ixz   |   0.1125E-01 -0.4558E-19 -0.9967E-03  |
-      Iyy -Iyz = |               0.1180E-01 -0.1006E-18  |  kg-m^2
-           Izz   |                           0.6270E-02  |
+ Ixx -Ixy -Ixz   |   0.1137E-01  0.6831E-18 -0.1001E-02  |
+      Iyy -Iyz = |               0.1173E-01 -0.4388E-19  |  kg-m^2
+           Izz   |                           0.6289E-02  |
 
  ---------------------------------------------------------------
  Trying to read file: design.run  ...

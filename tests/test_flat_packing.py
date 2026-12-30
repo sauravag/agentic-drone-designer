@@ -147,7 +147,9 @@ def test_a_camera_off_the_leg_or_on_an_aircraft_without_wheels_is_no_clash() -> 
 # and the lift slope per rad. OpenVSP 3.56 in the app's Docker image, run 2026-12-24 at stations 0.36 and 0.41 (the same
 # to three places): the sweep of `openvsp_builder` and the fit of `stability`. The test after the next runs it again
 # where OpenVSP is installed.
-VSPAERO_G1: Final[tuple[float, float]] = (0.2055, 5.70)
+# Task 17a (2026-12-30): re-run on the regenerated closed g1 in the image (scratchpad tools/vspaero_g1.py, the same
+# computation as test_the_stored_neutral_point_is_vspaeros): 0.2055 -> 0.2189
+VSPAERO_G1: Final[tuple[float, float]] = (0.2189, 5.70)
 
 
 def _reference(p_sizing: SizingOutput, layout: AircraftLayout) -> stability.ReferenceGeometry:

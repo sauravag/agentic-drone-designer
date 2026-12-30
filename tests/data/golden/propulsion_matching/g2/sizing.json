@@ -269,9 +269,11 @@
   "cruise_esc_kg": 0.0856,
   "cruise_motor": "Outrunner 5025-202KV",
   "cruise_motor_kg": 0.55,
+  "cruise_no_load_rpm": 10155.7185,
   "cruise_propeller": "Carbon cruise prop 18x12.6in",
   "cruise_propeller_diameter_m": 0.4572,
   "cruise_propeller_kg": 0.09,
+  "cruise_torque_bound_nm": 7.16948777,
   "efficiencies": {
    "Climb": 0.564777466,
    "Egress": 0.671336046,

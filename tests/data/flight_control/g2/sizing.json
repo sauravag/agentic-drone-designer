@@ -24,7 +24,7 @@
   "aspect_ratio": 12.0,
   "fuselage_length_m": 1.56078030826294,
   "fuselage_diameter_m": 0.22296861546613428,
-  "cruise_power_w": 488.7736009921171,
+  "cruise_power_w": 488.7736009921173,
   "hover_power_w": 4357.070661488739,
   "v_stall_ms": 16.000000005379164,
   "v_stall_takeoff_ms": 16.000000005379164,
@@ -71,7 +71,7 @@
       "is_symmetric": false
     }
   ],
-  "battery_energy_j": 7160853.862969214,
+  "battery_energy_j": 7160853.86296921,
   "battery_peak_power_w": 4357.070661488739,
   "battery_draw": {
     "segments": [
@@ -84,16 +84,16 @@
         296820.94923615793
       ],
       [
-        488.77360099211717,
-        222169.81863278063
+        488.7736009921173,
+        222169.81863278066
       ],
       [
-        433.67490089311286,
-        4683688.9296456175
+        433.6749008931127,
+        4683688.929645615
       ],
       [
-        488.77360099211717,
-        222169.81863278063
+        488.7736009921173,
+        222169.81863278066
       ],
       [
         2531.9464519002877,
@@ -128,25 +128,25 @@
     {
       "name": "Ingress",
       "duration_s": 454.54545454545456,
-      "propulsive_power_w": 449.67360099211703,
-      "total_power_w": 488.77360099211717,
-      "energy_j": 222169.81863278063,
+      "propulsive_power_w": 449.6736009921171,
+      "total_power_w": 488.7736009921173,
+      "energy_j": 222169.81863278066,
       "fuel_burned_kg": 0.0
     },
     {
       "name": "Loiter",
       "duration_s": 10800.0,
-      "propulsive_power_w": 394.5749008931127,
-      "total_power_w": 433.67490089311286,
-      "energy_j": 4683688.9296456175,
+      "propulsive_power_w": 394.57490089311244,
+      "total_power_w": 433.6749008931127,
+      "energy_j": 4683688.929645615,
       "fuel_burned_kg": 0.0
     },
     {
       "name": "Egress",
       "duration_s": 454.54545454545456,
-      "propulsive_power_w": 449.67360099211703,
-      "total_power_w": 488.77360099211717,
-      "energy_j": 222169.81863278063,
+      "propulsive_power_w": 449.6736009921171,
+      "total_power_w": 488.7736009921173,
+      "energy_j": 222169.81863278066,
       "fuel_burned_kg": 0.0
     },
     {
@@ -204,7 +204,7 @@
     "airspeed_allowance_kg": 0.0,
     "power_module": {
       "id": null,
-      "name": "CSKY GaN DroneCAN PMU (4S-14S)",
+      "name": "CSKY GaN DroneCAN PMU (10S-14S)",
       "mass_kg": 0.14,
       "vendor": "CSKY",
       "power_w": null,
@@ -213,7 +213,7 @@
       "height_m": 0.0171,
       "reference_price_usd": "$162.57 (CSKY, retrieved 2026-12-02)",
       "max_voltage_v": 58.800000000000004,
-      "min_voltage_v": 13.2,
+      "min_voltage_v": 29.5,
       "max_current_a": 200.0,
       "batt_monitor": 8,
       "volt_mult": null,
@@ -306,39 +306,39 @@
       {
         "flight_point": "Ingress",
         "propulsor": "cruise",
-        "rpm": 4508.596141704739,
-        "current_a": 17.596401301162473,
-        "throttle": 0.5619703374643805,
-        "prop_efficiency": 0.8207333143178719,
+        "rpm": 4508.59614170474,
+        "current_a": 17.59640130116249,
+        "throttle": 0.5619703374643806,
+        "prop_efficiency": 0.8207333143178716,
         "motor_efficiency": 0.861053761134079,
-        "tip_mach": 0.3189707441945883,
-        "electrical_power_w": 449.6736009921169,
+        "tip_mach": 0.3189707441945884,
+        "electrical_power_w": 449.67360099211743,
         "sagged": false,
         "duration_s": 454.54545454545456
       },
       {
         "flight_point": "Loiter",
         "propulsor": "cruise",
-        "rpm": 4195.439807185591,
-        "current_a": 16.576307025647285,
-        "throttle": 0.5234576274992163,
-        "prop_efficiency": 0.809021968377819,
-        "motor_efficiency": 0.8566122240824261,
-        "tip_mach": 0.2968157970821477,
-        "electrical_power_w": 394.574900893113,
+        "rpm": 4195.439807185589,
+        "current_a": 16.576307025647264,
+        "throttle": 0.5234576274992161,
+        "prop_efficiency": 0.80902196837782,
+        "motor_efficiency": 0.8566122240824259,
+        "tip_mach": 0.2968157970821476,
+        "electrical_power_w": 394.57490089311233,
         "sagged": false,
         "duration_s": 10800.0
       },
       {
         "flight_point": "Egress",
         "propulsor": "cruise",
-        "rpm": 4508.596141704739,
-        "current_a": 17.596401301162473,
-        "throttle": 0.5619703374643805,
-        "prop_efficiency": 0.8207333143178719,
+        "rpm": 4508.59614170474,
+        "current_a": 17.59640130116249,
+        "throttle": 0.5619703374643806,
+        "prop_efficiency": 0.8207333143178716,
         "motor_efficiency": 0.861053761134079,
-        "tip_mach": 0.3189707441945883,
-        "electrical_power_w": 449.6736009921169,
+        "tip_mach": 0.3189707441945884,
+        "electrical_power_w": 449.67360099211743,
         "sagged": false,
         "duration_s": 454.54545454545456
       },
@@ -397,9 +397,9 @@
     ],
     "efficiencies": {
       "Climb": 0.5653406368194727,
-      "Ingress": 0.6713607318223698,
-      "Loiter": 0.6583672022804824,
-      "Egress": 0.6713607318223698,
+      "Ingress": 0.6713607318223694,
+      "Loiter": 0.6583672022804831,
+      "Egress": 0.6713607318223694,
       "Hover": 0.6820901877317598,
       "Hover_Peak": 0.6875584864835529
     },
@@ -417,7 +417,9 @@
     "lift_esc_kg": 0.0478,
     "cruise_propeller_diameter_m": 0.4572,
     "lift_rotor_diameter_m": 0.7112,
-    "cell_chemistry": "li_ion"
+    "cell_chemistry": "li_ion",
+    "cruise_torque_bound_nm": 7.16948776979976,
+    "cruise_no_load_rpm": 10155.71854399038
   },
   "propulsion_choice": null,
   "battery_pack_name": "Molicel INR-21700-P50B 12S10P",

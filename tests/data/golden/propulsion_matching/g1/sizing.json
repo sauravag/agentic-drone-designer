@@ -1,10 +1,10 @@
 {
  "aero_check": {
-  "cd_asb_cruise": 0.0413012092,
-  "cd_asb_loiter": 0.051658919,
-  "cd_sizing_cruise": 0.0448048627,
-  "cd_sizing_loiter": 0.0548850306,
-  "cl_max_asb_wing": 1.27509173,
+  "cd_asb_cruise": 0.0412423526,
+  "cd_asb_loiter": 0.051597132,
+  "cd_sizing_cruise": 0.0447887922,
+  "cd_sizing_loiter": 0.0548689601,
+  "cl_max_asb_wing": 1.27512249,
   "cl_max_sizing": 1.20807731,
   "notes": []
  },
@@ -12,7 +12,7 @@
  "airframe_layout": "pod_boom_tractor",
  "airframe_topology": "fixed_wing",
  "aspect_ratio": 12.0,
- "assumed_ld_cruise": 14.7598819,
+ "assumed_ld_cruise": 14.7651778,
  "avionics_lanes": 1,
  "avionics_mass_kg": 0.1925,
  "avionics_power_w": 9.1,
@@ -67,7 +67,7 @@
    "mass_kg": 0.024,
    "max_current_a": 60.0,
    "max_voltage_v": 58.8,
-   "min_voltage_v": 6.6,
+   "min_voltage_v": 5.9,
    "name": "Holybro PM06 V2-14S power module",
    "power_w": null,
    "vendor": "Holybro",
@@ -112,20 +112,20 @@
   }
  },
  "balance": {
-  "alpha_deg": 3.86702343,
-  "cg_aft_of_wing_ac_mac": 0.117796559,
+  "alpha_deg": 3.86702785,
+  "cg_aft_of_wing_ac_mac": 0.118052437,
   "lattice_bias_basis": "a known bias, stated and not subtracted (ruling of 2026-12-29: unstable, median 0.035 +- 0.02 MAC; a constant would absorb the parts below, and the CAD packer re-balances on the packed CG, from which the kit's gear, the JSBSim contacts and the tail-touch note come): on the five references the lattice's neutral point (plus the pod term) stands 0.017-0.059 MAC aft of VSPAERO's with the same pod term, the packer's reference. That is not the whole gap to the post-CAD figure: the rest is the wing station (the CAD balanced g1_epp_hand at 0.50 where sizing uses 0.30, with no CAD re-run to learn it) and the pod the CAD grows from its components (g2, g2_vtail); and VSPAERO plus the pod term itself sits 0.008-0.031 MAC forward of AVL plus the pod term (reviews of Task 13r)",
   "lattice_bias_mac": [
    0.02,
    0.06
   ],
-  "np_aft_of_wing_ac_mac": 0.227764097,
-  "pod_cm_alpha_per_rad": 0.14370232,
+  "np_aft_of_wing_ac_mac": 0.228022019,
+  "pod_cm_alpha_per_rad": 0.142158949,
   "pod_width_m": 0.11,
-  "sized_on_np_aft_of_wing_ac_mac": 0.227796559,
+  "sized_on_np_aft_of_wing_ac_mac": 0.228052437,
   "source": "asb_vlm",
-  "static_margin": 0.109967538,
-  "surfaces_np_aft_of_wing_ac_mac": 0.254140031,
+  "static_margin": 0.109969582,
+  "surfaces_np_aft_of_wing_ac_mac": 0.254114688,
   "target_static_margin": 0.11,
   "wing_station": 0.3
  },
@@ -136,84 +136,84 @@
  ],
  "battery_cell_name": "Samsung INR21700-50E",
  "battery_draw": {
-  "peak_power_w": 264.056837,
+  "peak_power_w": 264.57204,
   "reserve": 0.2,
   "segments": [
    [
-    264.056837,
-    52811.3673
+    264.57204,
+    52914.408
    ],
    [
-    90.3257697,
-    75271.4747
+    90.4334592,
+    75361.216
    ],
    [
-    81.4315002,
-    586306.801
+    81.5317167,
+    587028.36
    ],
    [
-    90.3257697,
-    75271.4747
+    90.4334592,
+    75361.216
    ]
   ]
  },
- "battery_energy_j": 987076.398,
+ "battery_energy_j": 988331.5,
  "battery_mass_kg": 1.377,
  "battery_pack_name": "Samsung INR21700-50E 6S3P",
  "battery_parallel": 3,
- "battery_peak_power_w": 264.056837,
+ "battery_peak_power_w": 264.57204,
  "battery_series": 6,
- "built_mass_passes": 7,
+ "built_mass_passes": 4,
  "built_pod": {
   "corner_radius_m": 0.01375,
   "height_m": 0.112,
-  "length_m": 0.759,
+  "length_m": 0.75,
   "nose_length_m": 0.06,
   "width_m": 0.11
  },
  "built_pod_diameter_m": 0.124417337,
- "built_pod_length_m": 0.759,
- "cd0": 0.0283735728,
+ "built_pod_length_m": 0.75,
+ "cd0": 0.0283575023,
  "cl_cruise": 0.661314479,
  "cl_loiter": 0.840018803,
  "cl_max": 1.20807731,
  "contents_pod_width_m": 0.1006,
- "cruise_motor_power_w": 247.956837,
- "cruise_power_w": 90.3257697,
+ "cruise_motor_power_w": 248.47204,
+ "cruise_power_w": 90.4334592,
  "dod_group": 1,
  "empty_mass_breakdown": {
   "avionics": 0.1925,
   "cruise_propulsion": 0.1409,
   "fuel_system": 0.0,
-  "fuselage": 0.754056983,
+  "fuselage": 0.758739867,
   "generator": 0.0,
-  "glue_hardware": 0.0734359629,
-  "landing_gear": 0.203397876,
-  "systems": 0.119361862,
-  "tail": 0.0525954991,
-  "tail_boom": 0.0540795597,
+  "glue_hardware": 0.0736175643,
+  "landing_gear": 0.203508788,
+  "systems": 0.119577993,
+  "tail": 0.0533211082,
+  "tail_boom": 0.0547503941,
   "vtol_system": 0.0,
-  "wing": 0.218266637,
-  "wiring": 0.15313435
+  "wing": 0.218823802,
+  "wiring": 0.153193577
  },
- "empty_mass_kg": 1.96172873,
+ "empty_mass_kg": 1.96893309,
  "energy_reserve_fraction": 0.2,
  "epp_block_density_kg_m3": null,
  "epp_panel_density_kg_m3": null,
  "estimated_regulator_kg": 0.0275,
- "estimated_wiring_kg": 0.15313435,
+ "estimated_wiring_kg": 0.153193577,
  "fuel_mass_kg": 0.0,
- "fuselage_diameter_m": 0.119890591,
+ "fuselage_diameter_m": 0.120078204,
  "fuselage_length_m": 0.693454545,
  "gear_kind": "tricycle",
  "generator_power_w": 0.0,
  "hand_launch_throw_speed_ms": null,
- "horizontal_tail_area_m2": 0.039002082,
+ "horizontal_tail_area_m2": 0.0390727039,
  "hover_power_w": 0.0,
  "kit_pod_anchor_m": 0.0945290016,
  "launch_method": "runway",
- "mean_chord_m": 0.161249459,
- "mtow_kg": 3.97872873,
+ "mean_chord_m": 0.161395382,
+ "mtow_kg": 3.98593309,
  "oswald_e": 0.706013956,
  "pack_passes": 1,
  "payload_mass_kg": 0.64,
@@ -221,43 +221,43 @@
  "phases": [
   {
    "duration_s": 200.0,
-   "energy_j": 52811.3673,
+   "energy_j": 52914.408,
    "fuel_burned_kg": 0.0,
    "name": "Climb",
-   "propulsive_power_w": 247.956837,
-   "total_power_w": 264.056837
+   "propulsive_power_w": 248.47204,
+   "total_power_w": 264.57204
   },
   {
    "duration_s": 833.333333,
-   "energy_j": 75271.4747,
+   "energy_j": 75361.216,
    "fuel_burned_kg": 0.0,
    "name": "Ingress",
-   "propulsive_power_w": 74.2257697,
-   "total_power_w": 90.3257697
+   "propulsive_power_w": 74.3334592,
+   "total_power_w": 90.4334592
   },
   {
    "duration_s": 7200.0,
-   "energy_j": 586306.801,
+   "energy_j": 587028.36,
    "fuel_burned_kg": 0.0,
    "name": "Loiter",
-   "propulsive_power_w": 65.3315002,
-   "total_power_w": 81.4315002
+   "propulsive_power_w": 65.4317167,
+   "total_power_w": 81.5317167
   },
   {
    "duration_s": 833.333333,
-   "energy_j": 75271.4747,
+   "energy_j": 75361.216,
    "fuel_burned_kg": 0.0,
    "name": "Egress",
-   "propulsive_power_w": 74.2257697,
-   "total_power_w": 90.3257697
+   "propulsive_power_w": 74.3334592,
+   "total_power_w": 90.4334592
   }
  ],
  "pod": {
-  "corner_radius_m": 0.0127553364,
+  "corner_radius_m": 0.0127957907,
   "height_m": 0.112,
   "length_m": 0.693454545,
   "nose_length_m": 0.06,
-  "width_m": 0.102042692
+  "width_m": 0.102366326
  },
  "propulsion_match": {
   "cell_chemistry": "li_ion",
@@ -266,14 +266,16 @@
   "cruise_esc_kg": 0.0289,
   "cruise_motor": "QX-MOTOR QAA2814-600KV",
   "cruise_motor_kg": 0.092,
+  "cruise_no_load_rpm": 15092.028,
   "cruise_propeller": "Carbon cruise prop 10x10in",
   "cruise_propeller_diameter_m": 0.254,
   "cruise_propeller_kg": 0.02,
+  "cruise_torque_bound_nm": 1.17606182,
   "efficiencies": {
-   "Climb": 0.555623914,
-   "Egress": 0.641061831,
-   "Ingress": 0.641061831,
-   "Loiter": 0.623217006
+   "Climb": 0.55542834,
+   "Egress": 0.641062188,
+   "Ingress": 0.641062188,
+   "Loiter": 0.623206689
   },
   "lift_esc": null,
   "lift_esc_kg": null,
@@ -283,75 +285,76 @@
   "lift_rotor_diameter_m": null,
   "lift_rotor_kg": null,
   "notes": [
-   "objective: hardware + rounded pack 1.377 kg for 219.4 Wh of mission energy",
-   "pack estimate Samsung INR21700-50E 6S3P: 320 Wh, 1.377 kg, for 274.2 Wh delivered with the reserve",
-   "estimates: generic blade shape (real propellers of the same D x P differ by several %), motor Rm / I0 / max current, ESC efficiency and cell data"
+   "objective: hardware + rounded pack 1.377 kg for 219.6 Wh of mission energy",
+   "pack estimate Samsung INR21700-50E 6S3P: 320 Wh, 1.377 kg, for 274.5 Wh delivered with the reserve",
+   "estimates: generic blade shape (real propellers of the same D x P differ by several %), motor Rm / I0 / max current, ESC efficiency and cell data",
+   "the propulsion passes settled: the buses that could give a lighter aircraft were closed to their own take-off mass (6S QX-MOTOR QAA2814-600KV on Carbon cruise prop 10x10in (0.141 kg), Samsung INR21700-50E: 3.986 kg; 4S Outrunner 2212-961KV on Carbon cruise prop 10x7in (0.099 kg), Samsung INR21700-50E: 4.112 kg); using the lightest, 6S QX-MOTOR QAA2814-600KV on Carbon cruise prop 10x10in (0.141 kg) with Samsung INR21700-50E (3.986 kg)"
   ],
   "operating_points": [
    {
-    "current_a": 17.5241454,
+    "current_a": 17.5474995,
     "duration_s": 200.0,
-    "electrical_power_w": 247.956837,
+    "electrical_power_w": 248.47204,
     "flight_point": "Climb",
-    "motor_efficiency": 0.866207912,
-    "prop_efficiency": 0.675204266,
+    "motor_efficiency": 0.866188684,
+    "prop_efficiency": 0.674981585,
     "propulsor": "cruise",
-    "rpm": 7227.44933,
+    "rpm": 7232.33435,
     "sagged": false,
-    "throttle": 0.617170232,
-    "tip_mach": 0.283262543
+    "throttle": 0.617629479,
+    "tip_mach": 0.283453999
    },
    {
-    "current_a": 17.5241454,
+    "current_a": 17.5474995,
     "duration_s": 200.0,
-    "electrical_power_w": 247.956837,
+    "electrical_power_w": 248.47204,
     "flight_point": "Climb",
-    "motor_efficiency": 0.866207912,
-    "prop_efficiency": 0.675204266,
+    "motor_efficiency": 0.866188684,
+    "prop_efficiency": 0.674981585,
     "propulsor": "cruise",
-    "rpm": 7227.44933,
+    "rpm": 7232.33435,
     "sagged": true,
-    "throttle": 0.74677598,
-    "tip_mach": 0.283262543
+    "throttle": 0.74733167,
+    "tip_mach": 0.283453999
    },
    {
-    "current_a": 7.40026146,
+    "current_a": 7.40846006,
     "duration_s": 833.333333,
-    "electrical_power_w": 74.2257697,
+    "electrical_power_w": 74.3334592,
     "flight_point": "Ingress",
-    "motor_efficiency": 0.863945662,
-    "prop_efficiency": 0.781069872,
+    "motor_efficiency": 0.86398415,
+    "prop_efficiency": 0.781035512,
     "propulsor": "cruise",
-    "rpm": 5363.42331,
+    "rpm": 5364.98996,
     "sagged": false,
-    "throttle": 0.437495284,
-    "tip_mach": 0.210804116
+    "throttle": 0.437645159,
+    "tip_mach": 0.210865692
    },
    {
-    "current_a": 6.95084373,
+    "current_a": 6.95879072,
     "duration_s": 7200.0,
-    "electrical_power_w": 65.3315002,
+    "electrical_power_w": 65.4317167,
     "flight_point": "Loiter",
-    "motor_efficiency": 0.859017305,
-    "prop_efficiency": 0.763684151,
+    "motor_efficiency": 0.859064714,
+    "prop_efficiency": 0.763629364,
     "propulsor": "cruise",
-    "rpm": 5025.19173,
+    "rpm": 5026.90236,
     "sagged": false,
-    "throttle": 0.409968828,
-    "tip_mach": 0.197510254
+    "throttle": 0.410128801,
+    "tip_mach": 0.197577489
    },
    {
-    "current_a": 7.40026146,
+    "current_a": 7.40846006,
     "duration_s": 833.333333,
-    "electrical_power_w": 74.2257697,
+    "electrical_power_w": 74.3334592,
     "flight_point": "Egress",
-    "motor_efficiency": 0.863945662,
-    "prop_efficiency": 0.781069872,
+    "motor_efficiency": 0.86398415,
+    "prop_efficiency": 0.781035512,
     "propulsor": "cruise",
-    "rpm": 5363.42331,
+    "rpm": 5364.98996,
     "sagged": false,
-    "throttle": 0.437495284,
-    "tip_mach": 0.210804116
+    "throttle": 0.437645159,
+    "tip_mach": 0.210865692
    }
   ],
   "propulsion_mass_kg": 0.1409,
@@ -370,28 +373,28 @@
  ],
  "structure_source": "kit",
  "tail_arm_chords": 4.0,
- "tail_arm_m": 0.644997836,
+ "tail_arm_m": 0.645581527,
  "tail_boom_id_m": 0.023,
  "tail_boom_od_m": 0.025,
  "tail_surfaces": [
   {
-   "area_m2": 0.039002082,
-   "arm_m": 0.644997836,
+   "area_m2": 0.0390727039,
+   "arm_m": 0.645581527,
    "control": "elevator",
    "dihedral_deg": 0.0,
    "is_symmetric": true,
    "name": "htail",
-   "span_m": 0.394978896,
+   "span_m": 0.395336332,
    "taper_ratio": 0.6
   },
   {
-   "area_m2": 0.0374419987,
-   "arm_m": 0.644997836,
+   "area_m2": 0.0375097957,
+   "arm_m": 0.645581527,
    "control": "rudder",
    "dihedral_deg": 90.0,
    "is_symmetric": false,
    "name": "vtail",
-   "span_m": 0.236987337,
+   "span_m": 0.237201799,
    "taper_ratio": 0.6
   }
  ],
@@ -399,15 +402,15 @@
  "v_loiter_ms": 15.9709966,
  "v_stall_ms": 13.0,
  "v_stall_takeoff_ms": 13.0,
- "vertical_tail_area_m2": 0.0374419987,
+ "vertical_tail_area_m2": 0.0375097957,
  "vtol_thrust_per_motor_n": 0.0,
- "wing_area_m2": 0.312016656,
+ "wing_area_m2": 0.312581631,
  "wing_joint": {
   "boss_m": 0.003,
   "socket_od_m": 0.016,
-  "wood_over_m": 0.00906816022,
-  "wrap_length_m": 0.0820426916
+  "wood_over_m": 0.00910019314,
+  "wrap_length_m": 0.0823663257
  },
  "wing_material": "built_up",
- "wingspan_m": 1.93499351
+ "wingspan_m": 1.93674458
 }

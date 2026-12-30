@@ -44,7 +44,8 @@ from tests.reference_designs import G1_ELECTRIC_FW
 # plus the branch's keys); notes "Master merge", merge-logs/digest.log.
 # Boom fix (2026-12-23, Docker): g1 and g2 vsp_geometry.json only: OpenVSP builds each boom as a tube (a FUSELAGE, not a
 # POD, which came out twice as thick), and its built length and diameter are recorded.
-FIXED_WING_GOLDEN_DIGEST: Final[str] = "e220c7ce0c7e28c73ca5d3ddf16e418d72df368907f1450ce6fac2b6545223f1"
+# re-pinned 2026-12-30 (Task 17a): the goldens regenerated in the image on 01f87a0d (the fix lanes merged)
+FIXED_WING_GOLDEN_DIGEST: Final[str] = "5c016b041cc48f3437ff2d48363ae5ab6802d37aefb44dde8630ea23a7922cdc"
 PRE_FPV_TABLES: Final[frozenset[str]] = frozenset({
     "cruise_motors", "vtol_motors", "ice_generators", "cells", "propellers", "escs", "payloads",
     "gps_units", "airspeed_sensors", "power_modules", "rc_receivers", "telemetry_links"})

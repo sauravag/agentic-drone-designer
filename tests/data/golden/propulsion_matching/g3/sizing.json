@@ -254,9 +254,11 @@
   "cruise_esc_kg": 1.26,
   "cruise_motor": "Axial-flux AX-60-15KV",
   "cruise_motor_kg": 12.0,
+  "cruise_no_load_rpm": 3140.75999,
   "cruise_propeller": "Carbon cruise prop 60x48in",
   "cruise_propeller_diameter_m": 1.524,
   "cruise_propeller_kg": 2.2,
+  "cruise_torque_bound_nm": 340.744216,
   "efficiencies": {
    "Climb": 0.680621048,
    "Egress": 0.743817807,

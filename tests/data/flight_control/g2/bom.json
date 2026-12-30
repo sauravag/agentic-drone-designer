@@ -159,7 +159,7 @@
   },
   "power_module": {
     "id": 3,
-    "name": "CSKY GaN DroneCAN PMU (4S-14S)",
+    "name": "CSKY GaN DroneCAN PMU (10S-14S)",
     "mass_kg": 0.14,
     "vendor": "CSKY",
     "power_w": null,
@@ -168,7 +168,7 @@
     "height_m": 0.0171,
     "reference_price_usd": "$162.57 (CSKY, retrieved 2026-12-02)",
     "max_voltage_v": 58.800000000000004,
-    "min_voltage_v": 13.2,
+    "min_voltage_v": 29.5,
     "max_current_a": 200.0,
     "batt_monitor": 8,
     "volt_mult": null,
@@ -216,7 +216,7 @@
     "CubePilot Cube Orange+ (ADS-B carrier): 2.5 W (estimate \u2014 vendor gives no figure)",
     "CubePilot Here3: 1 W (estimate \u2014 vendor gives no figure)",
     "3DR CAN Airspeed DLVR: 0.1 W (estimate \u2014 vendor gives no figure)",
-    "CSKY GaN DroneCAN PMU (4S-14S): 0 W (estimate \u2014 vendor gives no figure)",
+    "CSKY GaN DroneCAN PMU (10S-14S): 0 W (estimate \u2014 vendor gives no figure)",
     "TBS Crossfire Nano RX: 0.5 W (estimate \u2014 vendor gives no figure)"
   ]
 }

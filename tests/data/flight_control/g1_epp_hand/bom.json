@@ -121,7 +121,7 @@
     "height_m": 0.005,
     "reference_price_usd": "$25.56 (ReadymadeRC, retrieved 2026-12-02)",
     "max_voltage_v": 58.800000000000004,
-    "min_voltage_v": 6.6,
+    "min_voltage_v": 5.9,
     "max_current_a": 60.0,
     "batt_monitor": 4,
     "volt_mult": 18.182,

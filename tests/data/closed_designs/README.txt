@@ -12,3 +12,9 @@ Regenerated 2026-12-29 (Task 17a, after Task 16 retired the round kit) in the im
 7 passes, on its flat kit (110.0 x 112.0 x 759 mm). The hand-launched records left this folder: the app builds those
 designs no kit, and the synthetic flat kits that test the flat kit's rules on them read their own pinned inputs
 (tests/data/flat_kit_inputs/README.txt).
+
+Regenerated 2026-12-30 (Task 17a, the one regeneration after the fix lanes) in the image on 01f87a0d, same script: g1 at
+the default knobs, 3.98593 kg in 4 passes, Samsung INR21700-50E 6S3P, 10 x 10 in propeller, on its flat kit (110.0 mm
+wide, lengthened 693 -> 750 mm); the record carries the saved cruise torque bound (1.176 N m) and no-load rpm. Since the
+user's decision of 2026-12-30 the wheeled g1 is no Group 1 product (Group 1 is built without landing gear); this record
+is kept as the input of the wheeled test kit (the flat-kit fixture the kit tests run on).
