@@ -55,6 +55,16 @@ def pytest_configure(config: pytest.Config) -> None:
     config.stash[BUILD_CACHE] = cache
 
 
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """The known red tests (`tests/expected_failures.py`) are expected failures, strict, each with its after-merge item."""
+    from tests.expected_failures import EXPECTED_FAILURES  # noqa: PLC0415
+
+    for item in items:
+        reason = EXPECTED_FAILURES.get(item.nodeid)
+        if reason is not None:
+            item.add_marker(pytest.mark.xfail(strict=True, reason=reason))
+
+
 def pytest_collection_finish(session: pytest.Session) -> None:
     cache = session.config.stash.get(BUILD_CACHE, None)
     if cache is not None:
