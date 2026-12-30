@@ -29,6 +29,7 @@ from src.tools.fabrication.joint_scene import CLASH_M3, Scene, common_m3, may_cl
 from src.tools.fabrication.kit import OVERWRAP_LABEL, KitPart, TubePart, Vec3, WingBolt
 from src.tools.fabrication.motor_mount import crutch_gap_m
 from src.tools.fabrication.nose_mount import (BOX_DOUBLER_LABELS, BOX_LABELS, CAMERA_PLATE, CHEEK_PREFIX, FIREWALL_LABELS, SHELF,
+                                               STOP_LABELS,
                                                STRIP_PREFIX, nose_label)
 from src.tools.fabrication.slider_mounts import RAIL_PREFIX, STOP_ENDS
 from src.tools.fabrication.tubes import FIT_EPS_M
@@ -129,9 +130,14 @@ def _nose(parts: Sequence[KitPart]) -> list[Move]:
     moves += [Move(f"glue {_and([c for c in corners if c.startswith(STRIP_PREFIX + name)])} in the corners behind the "
                    "firewall", tuple(c for c in corners if c.startswith(STRIP_PREFIX + name)),
                    (0.0, -side * 2.0 * CLEAR_M, 0.0)) for side, name in SIDE_NAMES.items()]
-    box, shelf = of(*BOX_LABELS, *BOX_DOUBLER_LABELS), of(SHELF)
-    if shelf:  # first: the box's front would stand in its way
-        moves += [Move(f"from ahead push {SHELF} through the firewall and glue it", shelf, (-2.0 * CLEAR_M, 0.0, 0.0))]
+    tray, stop = of(SHELF), of(*STOP_LABELS)
+    if tray:  # task 17d: the steering servo's tray behind the firewall, before the cover closes the nose
+        moves += [Move(f"from below glue {SHELF} on edge to the right cheek, to the corner strips' inner face and to "
+                       "the firewall's back face", tray, (0.0, 0.0, -2.0 * CLEAR_M))]
+    if stop:
+        moves += [Move(f"glue {_and(stop)} face to face, and from the pod's middle onto the right cheek under "
+                       f"{SHELF}", stop, (0.0, -2.0 * CLEAR_M, 0.0))]
+    box = of(*BOX_LABELS, *BOX_DOUBLER_LABELS)
     if box:
         moves += [Move(f"glue {_and(box[1:])} into {box[0]} on the bench, square, and from ahead push them through the "
                        "firewall and glue them", box, (-2.0 * CLEAR_M, 0.0, 0.0))]

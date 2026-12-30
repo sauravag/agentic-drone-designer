@@ -16,6 +16,7 @@ from src.tools.aero_cad.components import COWL_FRONT_M, cowl_opening_m
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.aero_cad.nose_gear import BLOCK_WIDTH_M, CRUISE_ESC_NAME, CRUISE_MOTOR_NAME, SERVO_NAME, NoseLeg
 from src.tools.aero_cad.placed import PlacedComponent
+from src.tools.aero_cad.servo_record import SG92R
 from src.tools.fabrication.kit import BoughtPart
 from src.tools.fabrication.motor_screws import motor_screws_part
 from src.tools.fabrication.tubes import KitUnavailable
@@ -119,9 +120,13 @@ def _leg_parts(leg: NoseLeg, spring: LegSpring, wire_m: float) -> list[BoughtPar
                    (0.012, 0.040, 0.010),
                    "1 steering set for the nose leg: a 12 mm arm, "
                    f"a pin of 2 mm music wire {PIN_LENGTH_M * 1e3:.0f} mm long, a 1.5 mm rod with two clevises "
-                   "through a 4 mm hole in the firewall"),
-        BoughtPart(SERVO_NAME.replace("_", " "), 0.0, (leg.x_m, 0.0350, 0.0), nose_gear.SERVO_SIZE_M,
-                   "1 micro servo for the nose leg, 23 × 12.2 × 27 mm, 1.6 kg cm or more, 9 g"),
+                   f"{nose_gear.ROD_LONG_M * 1e3:.0f} mm between their pins, straight across to the servo"),
+        BoughtPart(SERVO_NAME.replace("_", " "), 0.0,
+                   nose_gear.servo_at(nose_gear.steering_at(leg.x_m, leg.foot_m)).center_m, nose_gear.SERVO_SIZE_M,
+                   f"1 micro servo for the nose leg, {SG92R.name} or one of its size: {SG92R.long_m * 1e3:.1f} × "
+                   f"{SG92R.thick_m * 1e3:.1f} × {SG92R.high_m * 1e3:.1f} mm, {SG92R.over_ears_m * 1e3:.1f} mm over "
+                   f"its ears, {SG92R.torque_nm / 0.0980665:.1f} kg cm or more, {SG92R.mass_kg * 1e3:.0f} g, with "
+                   "its screws and a single arm"),
         BoughtPart("nose wheel", nose_wheel_kg(solids["wire"]), (leg.x_m, 0.0, leg.axle_z_m),
                    (0.040, 0.015, 0.040),
                    f"1 nose wheel 40 mm and {wire_m * 1e3:.0f} mm music wire (ASTM A228) for its leg, "

@@ -10,7 +10,7 @@ coil. Under the pod: the wire, the crank and the wheel. The crank leads the wire
 line, so that a drag on the wheel does not turn it."""
 
 import math
-from typing import Final, Mapping, Sequence
+from typing import Final, Mapping, Optional, Sequence
 
 import build123d as bd
 from OCP.Standard import Standard_Failure
@@ -18,7 +18,8 @@ from OCP.Standard import Standard_Failure
 from src.tools.aero_cad.nose_gear import ARM_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, UPPER_SEAT_M, NoseLeg
 from src.tools.fabrication.joint_scene import common_m3
 from src.tools.fabrication.nose_leg_strength import (AXLE_END_M, BUSHINGS, COLLAR_M, FLANGE_M, PIN_AT_M, PIN_END_M,
-                                                     PIN_IN_CLAMP_M, PIN_M, PRELOAD_M, WHEEL_HALF_M, LegSpring,
+                                                     PIN_IN_CLAMP_M, PIN_M, PRELOAD_M, ROD_AT_M, WHEEL_HALF_M,
+                                                     LegSpring,
                                                      bend_radius_m, ring_slack_m, seat_shift_m, wheel_beside_m)
 from src.tools.gear import NOSE_COLLAR_M, NOSE_CRANK_M, NOSE_LEG_TRAVEL_M, NOSE_WHEEL_DIAMETER_M
 
@@ -26,13 +27,20 @@ Aside = tuple[float, float]
 WAYS: Final[tuple[Aside, ...]] = ((1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0))
 STEER_DEG: Final[float] = 20.0
 PIN_LENGTH_M: Final[float] = PIN_IN_CLAMP_M + NOSE_LEG_TRAVEL_M + LOWER_BLOCK_M - ARM_M[0] + PIN_END_M  # in the collar
-ROD_AT_M: Final[float] = 0.012  # the rod's hole in the arm, from the wire's middle
 ARM_TIP_M: Final[float] = 0.0155
 ARM_HALF_M: Final[float] = 0.004
 FIT_M: Final[float] = 0.0001  # round what slides
 NOTCH_M: Final[tuple[float, float]] = (0.0062, 0.005)  # for the pin: from the wire's middle forward; to either side
 SLOT_M: Final[tuple[float, float]] = (0.007, 0.008)  # for the arm: behind the wire's middle; to either side
 SEAT_SLOT_M: Final[tuple[float, float]] = (0.0062, 0.0098)  # for the pin in the upper seat, ahead of the wire
+CLEVIS_M: Final[float] = 0.0015  # stand-in: a clevis's fork reaches this far above and below the arm it holds
+POCKET_M: Final[Optional[tuple[Aside, Aside, Aside]]] = (  # in the block, from the wire's middle and the block's foot
+    (-(ARM_TIP_M + 0.001), -NOTCH_M[0]), (-0.0101, 0.5 * BLOCK_WIDTH_M + 0.001),
+    (ARM_M[0] - CLEVIS_M, ARM_M[1] + CLEVIS_M))
+POCKET_BASIS: Final[str] = (
+    "task 17d: at the arm's height the block is cut away ahead of the wire, so that the arm turned STEER_DEG to either "
+    "side (its corner then 9.1 mm aside, where the pin's notch is 5) and its clevis clear it, and open through the "
+    "block's right wall, so that the rod runs straight across to the servo; CLEVIS_M above and below the arm")
 CLEAR_M: Final[float] = 0.0005  # of the wire in the blocks and the upper seat, to either side
 CAMERA_CLEAR_M: Final[float] = 0.003  # from spring and seats to the camera, at their worst
 CLAMP_M: Final[float] = 0.0065  # its radius
@@ -109,6 +117,9 @@ def _fixed(leg: NoseLeg, spring: LegSpring, wire_m: float) -> dict[str, bd.Shape
     block = _brick((back, aft), (-wide, wide), (foot, top)) - _bar(bore_m, foot - 0.01, top + 0.01)
     block -= _brick((back - 0.01, -NOTCH_M[0]), (-NOTCH_M[1], NOTCH_M[1]), (foot - 0.01, top + 0.01))
     block -= _brick((-0.01, aft + 0.01), (-SLOT_M[1], SLOT_M[1]), (foot + ARM_M[0] - FIT_M, foot + ARM_M[1] + FIT_M))
+    if POCKET_M is not None:
+        (x0, x1), (y0, y1), (z0, z1) = POCKET_M
+        block -= _brick((x0, x1), (y0, y1), (foot + z0, foot + z1))
     low, high = _bushing(wire_m, foot, 1.0), _bushing(wire_m, top, -1.0)
     plate = leg.plate_m(spring.free_m, PRELOAD_M)
     seat = _bar(0.5 * seat_m(spring), plate - UPPER_SEAT_M, plate) - _bar(bore_m, plate - 0.01, plate + 0.01)
@@ -218,6 +229,8 @@ def leg_faults(leg: NoseLeg, spring: LegSpring, wire_m: float, drag_share: float
             parts = leg_solids(leg, spring, wire_m, up_m, turn)
             if turn == 0.0:
                 said += _worst_faults(parts, spring, seat_shift_m(leg, spring, wire_m, up_m, drag_share), around)
+            if _touching(parts["arm"], parts["block"]):  # task 17d: the arm turned against its own block
+                said += ["the nose leg's arm touches its block"]
             pin, arm = parts["pin"].bounding_box(), parts["arm"].bounding_box()
             if pin.min.Z > arm.min.Z or pin.max.Z < arm.max.Z:
                 said += ["the nose leg's steering pin leaves its arm"]

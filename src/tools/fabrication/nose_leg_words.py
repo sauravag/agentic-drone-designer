@@ -3,8 +3,8 @@ drawn and checked with (`nose_leg_parts`, `nose_leg_strength`)."""
 
 import math
 
-from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, UPPER_SEAT_M,
-                                          NoseLeg)
+from src.tools.aero_cad.nose_gear import (ARM_M, BLOCK_WIDTH_M, LOWER_BLOCK_M, LOWER_SEAT_M, ROD_LONG_M,
+                                          UPPER_SEAT_M, NoseLeg)
 from src.tools.fabrication import nose_leg_parts as parts
 from src.tools.fabrication import nose_leg_strength as strength
 from src.tools.fabrication.nose_leg_strength import LegSpring
@@ -46,8 +46,11 @@ def _block(leg: NoseLeg, wire_m: float) -> str:
             f"above its foot, and in its front a notch {_mm(2.0 * parts.NOTCH_M[1])} mm wide for the pin over its "
             f"whole height.{cut} Drill a hole of {_mm(strength.BELLY_HOLE_M)} mm through the belly under the wire, "
             "for the wire and the swinging pin. Screw the block on the firewall's back face, standing on the belly, "
-            "with two M3 screws and 12 mm washers on the firewall's front, and drill a 4 mm hole through the firewall "
-            "for the steering rod")
+            "with two M3 screws and 12 mm washers on the firewall's front. At the arm's height cut the block away "
+            f"ahead of the wire, from {_mm(-parts.POCKET_M[0][1])} to {_mm(-parts.POCKET_M[0][0])} mm ahead of it and "
+            f"{_mm(-parts.POCKET_M[1][0])} mm to its left, and right through its right side, "
+            f"{_mm(parts.POCKET_M[2][0])} to {_mm(parts.POCKET_M[2][1])} mm above its foot: the arm swings there and "
+            "the steering rod comes in from the right")
 
 
 def _plate(leg: NoseLeg, spring: LegSpring, wire_m: float) -> str:
@@ -81,11 +84,12 @@ def _spring(leg: NoseLeg, spring: LegSpring, wire_m: float) -> str:
 
 def _steering() -> str:
     return ("(5) Look at the collar's solder and at the two centring rings before each flight. "
-            "A 1.5 mm rod with a clevis at each end joins the arm, through the firewall's hole, to the servo on "
-            f"NV-1: at the servo it goes in the hole {_mm(parts.ROD_AT_M)} mm from the middle of its shaft, with the "
-            "servo's arm at mid travel pointing back like the leg's. Set the servo to "
-            f"{parts.STEER_DEG:.0f} degrees each way. How the spring is changed in the finished pod is not worked "
-            "out: the kit has no hatch over the leg")
+            "The steering servo hangs under NV-1 beside the leg, its output down, its shaft level with the wire: its "
+            "ears are screwed up into NV-1 from below. Fit its arm pointing forward like the leg's, the rod's hole "
+            f"{_mm(parts.ROD_AT_M)} mm from the middle of its shaft, and join the two holes with a 1.5 mm rod, a "
+            f"clevis at each end, {_mm(ROD_LONG_M)} mm between their pins, straight across the pod: the leg then "
+            f"turns as the servo does. Set the servo to {parts.STEER_DEG:.0f} degrees each way. How the spring is "
+            "changed in the finished pod is not worked out: the kit has no hatch over the leg")
 
 
 def leg_words(leg: NoseLeg, spring: LegSpring, wire_m: float, drag_share: float) -> str:
