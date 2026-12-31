@@ -22,7 +22,7 @@ check", is binding and overrides §7 where the two differ. Read the spec alongsi
 
 ## Global Constraints
 
-- Worktree: `/Users/sauravagarwal/Engineering/agentic-drone-designer-fpv`. Implement on a branch
+- Worktree: `<repo>-fpv`. Implement on a branch
   `feat/fpv-quad-step1` cut from `docs/fpv-quad-design` (master b401505 plus the spec). Touch no other worktree.
 - **Rebase rule:** the parallel branch `feat/kit-fix` bumps `CATALOG_VERSION` to 13 and changes fixed-wing sizing
   (the pack loop and the K-38 match-at-own-mass rule). This plan bumps `CATALOG_VERSION` to 12, the next free number
@@ -34,8 +34,8 @@ check", is binding and overrides §7 where the two differ. Read the spec alongsi
   - Recompute `FIXED_WING_GOLDEN_DIGEST` (Task 1) from merged master's golden files, in the rebase commit only.
     Never change it to make a failing test pass.
 - Test commands:
-  - `$PY` = `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python`.
-  - `$PYTEST <paths>` = `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables
+  - `$PY` = `<repo>/.venv/bin/python`.
+  - `$PYTEST <paths>` = `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables
     $PY -m pytest -q -p no:cacheprovider <paths>`. The variable name is `prop_tables.CACHE_DIR_ENV`.
   - Run both from the worktree root.
 - Docker suite: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider`.

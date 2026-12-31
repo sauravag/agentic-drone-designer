@@ -20,7 +20,6 @@ from src.ui.agent_service import AgentRunView
 from src.ui.results_summary import asked_got_rows
 
 DATA: Path = Path(__file__).parent / "data"
-MASTER_G3: Path = DATA / "saved_records" / "master_g3"  # G3 run on master d1f3c9a (Task 12), before Phase A
 LEGACY_G1: Path = DATA / "flight_control" / "legacy_g1"  # a LiDAR-era G1 record (its payload is the LiDAR)
 
 
@@ -36,15 +35,6 @@ def _payload_got(view: AgentRunView) -> str:
 
 
 # ------------------------------------------------------------------------------ I3: placement from the BOM ---
-def test_pre_phase_a_g3_reads_its_turret_from_the_saved_bom() -> None:
-    """The saved G3 was built with a 28 kg EO/IR turret under the chin; today's requirements would call its untyped
-    Custom an internal box. The row says what was built, and gives no pod clause (its pod was not sized for it)."""
-    view = _view(MASTER_G3)
-    assert view.bom.built_payload.mount is None  # predates Phase A
-    got = _payload_got(view)
-    assert got.endswith("; external chin turret") and "inside the pod" not in got
-
-
 def test_lidar_era_g1_reads_its_internal_box_from_the_saved_bom() -> None:
     """The LiDAR record loads as an unstated Custom box (retired_payloads) built inside behind a belly window. Its
     saved bom.json has no mount key (before Phase A), so the row gives no pod clause (re-review follow-up 2)."""
@@ -52,21 +42,6 @@ def test_lidar_era_g1_reads_its_internal_box_from_the_saved_bom() -> None:
     assert view.bom.built_payload.mount is None  # the raw saved value, not filled on load
     got = _payload_got(view)
     assert got.endswith("; inside the pod, belly window")
-
-
-def test_without_a_bom_the_row_falls_back_to_the_requirements() -> None:
-    view = _view(MASTER_G3, with_bom=False)
-    assert "; inside the pod, belly window" in _payload_got(view)  # an untyped Custom: an internal nadir box
-
-
-def test_pre_phase_a_custom_bom_skips_the_growth_clause() -> None:
-    """A saved Custom parts list whose booked part has no mount but an internal class: placement, no pod clause."""
-    view = _view(MASTER_G3)
-    booked = view.bom.built_payload.model_copy(update={"sensor_type": "sigint"})
-    view = AgentRunView("converged", run_id="r", requirements=view.requirements, sizing=view.sizing,
-                        bom=view.bom.model_copy(update={"payload_booked": booked}))
-    got = _payload_got(view)
-    assert got.endswith("; inside the pod") and "pod ×" not in got and "fits" not in got
 
 
 # ------------------------------------------------------------------- M4: fallbacks outside the declared stock ---

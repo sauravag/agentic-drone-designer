@@ -53,6 +53,9 @@ from src.tools.fabrication.nesting import MM_PER_M, Placement, kerfed_part, nest
 from src.tools.fabrication.bolt_stock import BOLT_SIZES, FALLBACK_BOLT_SIZES, M2_5_SOURCES
 from src.tools.fabrication.pin_holes import PA_TO_MPA, bolt_shear_allow_pa, bolt_shear_basis, bolt_shear_pa
 from src.tools.fabrication.tubes import FIT_EPS_M
+from src.tools.fabrication.flat_box import FORE_SHEET_LABELS
+from src.tools.fabrication.hatch import lid_hardware
+from src.tools.fabrication.slider_mounts import strap_hardware
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS, PIN_BOSS_LABELS
 from src.tools.fabrication.wing_parts import ROOT_PIN_BOSS_LABEL
 from src.tools.fabrication.wing_stiffness import REVERSAL_MARGIN, TIP_DEFLECTION_LOAD_FACTOR
@@ -71,10 +74,18 @@ MM2_PER_M2: Final[float] = 1e6
 CSV_MASS_DECIMALS: Final[int] = 6  # grams: rounding stays far below the 1e-6 kg mass identity
 CSV_AREA_DECIMALS: Final[int] = 3
 SHEET_LIST_SEPARATOR: Final[str] = ";"
+NOT_READY_BANNER: Final[str] = ("> **Not ready to build. Do not cut or fly this kit as drawn:** the first note under "
+                                "Summary says why.")
 LAY_UP_STEPS: Final[tuple[str, ...]] = (
     "Insert the sockets through the side plates (`WM-R`, `WM-L`) so they meet at the centreline.",
     "Glue the mitre where the two sockets meet.",
     "Wrap between the plates: {layers} layers of cloth over the mitre, lapping {lap_mm:.1f} mm onto each socket.",
+)
+FLAT_LAY_UP_STEPS: Final[tuple[str, ...]] = (  # a flat pod: the side plates slide on over the sockets afterwards
+    "Glue the mitre where the two sockets meet, on a straight jig on the bench.",
+    "Wrap it: {layers} layers of cloth over the mitre, lapping {lap_mm:.1f} mm onto each socket, the edges of the "
+    "cloth parallel to the side plates.",
+    "Build the wing box round it. The order of assembly is in the notes under Summary.",
 )
 FORMER_TAB_GLUE_NOTE: Final[str] = (  # ruling K-53: the crutch rail minimum counts each slot closed by its tab
     "Glue every former tab into its crutch slot (`C-1`): the glued tab closes the slot, and the crutch side rails "
@@ -83,6 +94,8 @@ LEFT_ROOT_PIN_BOSS_LABEL: Final[str] = ROOT_PIN_BOSS_LABEL.replace("WR-", "WL-")
 BOSS_ROLES: Final[dict[str, str]] = {
     BOSS_LABELS[1]: "socket boss, inner face of `WM-R`",
     BOSS_LABELS[-1]: "socket boss, inner face of `WM-L`",
+    FORE_SHEET_LABELS[1]: "second sheet of the fore tab with the socket boss, inner face of `WM-R`",
+    FORE_SHEET_LABELS[-1]: "second sheet of the fore tab with the socket boss, inner face of `WM-L`",
     PIN_BOSS_LABELS[0]: "pin boss, inner face of `WM-R`",
     PIN_BOSS_LABELS[1]: "pin boss, inner face of `WM-L`",
     ROOT_PIN_BOSS_LABEL: "pin boss, outboard face of the right root rib",
@@ -256,7 +269,8 @@ def _mass_breakdown_kg(kit: Kit, items: Mapping[str, mp.MassItem]) -> list[tuple
     """The kit's mass items summed by kind; the rows add up to `kit_mass_kg`."""
     kinds = {**{p.label: "Sheet parts" for p in kit.parts}, **{t.label: "Tubes and rods" for t in kit.tubes},
              **{s.label: "Linear stock" for s in kit.linear}, **{c.label: "Covering" for c in kit.covering},
-             **{f.label: "Foam parts" for f in kit.foam},
+             **{f.label: "Foam parts" for f in kit.foam}, **{s.label: "Battery strap" for s in kit.straps},
+             **{e.label: "Nose: cowl, leg's spring and steering" for e in kit.extras},
              OVERWRAP_LABEL: "Centreline overwrap", GLUE_NAME: "Glue and hardware allowance"}
     totals: dict[str, float] = {}
     for item in items.values():
@@ -330,8 +344,9 @@ def _centreline_joint(kit: Kit, settings: FabricationSettings) -> list[str]:
     values = [("Cloth", f"{settings.overwrap_cloth_g_m2:g} g/m² carbon"), ("Layers", f"{wrap.layers} layers"),
               ("Layer thickness", f"{_to_mm(wrap.layer_thickness_m):.2f} mm"), ("Lap", f"{lap_mm:.1f} mm per side"),
               ("Wrapped OD", f"{_to_mm(wrap.od_m):.1f} mm"), ("Mass", f"{_g(wrap.mass_kg):.1f} g")]
-    steps = [f"{n}. {step.format(layers=wrap.layers, lap_mm=lap_mm)}" for n, step in enumerate(LAY_UP_STEPS, 1)]
     labels = {p.label for p in kit.parts}
+    lay_up = FLAT_LAY_UP_STEPS if FORE_SHEET_LABELS[1] in labels else LAY_UP_STEPS  # `kit.tabs` needs the check to run
+    steps = [f"{n}. {step.format(layers=wrap.layers, lap_mm=lap_mm)}" for n, step in enumerate(lay_up, 1)]
     bosses = [(label, role) for label, role in BOSS_ROLES.items() if label in labels]
     doublers = (_table(("Label", "Doubler"), bosses) if bosses
                 else ["No bosses: the plates and root ribs bear the socket and pin loads alone."])
@@ -408,7 +423,8 @@ def _hardware(kit: Kit, settings: FabricationSettings) -> list[str]:
     steps = [f"{n}. {step.format(size=bolt.size_name)}" for n, step in enumerate(RETENTION_STEPS, 1)]
     nuts = WING_NUTS.format(size=bolt.size_name)
     fallbacks = fallback_stock_lines(kit, settings)
-    return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS)), "", where, "", *steps, "",
+    lids = *lid_hardware(kit.hatches), *strap_hardware(kit.straps), *(extra.words for extra in kit.extras)
+    return [*(f"- {item}" for item in (bolts, nuts, pins, WING_CONNECTORS, *lids)), "", where, "", *steps, "",
             _bolt_strength(kit, settings), *(["", *fallbacks] if fallbacks else [])]
 
 
@@ -421,7 +437,8 @@ def build_sheet_text(kit: Kit, settings: FabricationSettings, placements: Mappin
     bodies = (_summary(kit, by_name, placements), _parts(kit, settings, by_name), _tubes(kit), _linear(kit, settings),
               _joins(kit), _centreline_joint(kit, settings), _covering(kit, settings),
               _wing_stiffness(kit, settings), _hardware(kit, settings))
-    lines = ["# Laser-cut kit build sheet", ""]
+    is_faulty: bool = kit.side_plates is not None and not kit.side_plates.is_ready
+    lines = ["# Laser-cut kit build sheet", "", *([NOT_READY_BANNER, ""] if is_faulty else [])]
     for heading, body in zip(BUILD_SHEET_SECTIONS, bodies, strict=True):
         lines += [f"## {heading}", "", *body, ""]
     for heading, body in foam_sections(kit, settings):

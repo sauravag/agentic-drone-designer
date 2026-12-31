@@ -34,21 +34,24 @@ from src.schemas.requirements import EPP_WING
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
-from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, WING_Z_FRACTION, AircraftLayout, fuselage_radius_at
+from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, AircraftLayout
 from src.tools.fabrication import foam_checks, spar_inserts
 from src.tools.fabrication.foam_parts import foam_blocks, foam_panels
 from src.tools.fabrication.kit import FoamPart, KitPart, TubePart
 from src.tools.fabrication.pin_station import place_pin
 from src.tools.fabrication.structure_checks import flutter_altitude_m
-from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment, joint_y_m
+from src.tools.fabrication.tubes import KitUnavailable, SparPlan, SparSegment
 from src.tools.fabrication.wing_parts import SERVO_PLATE_LABELS, socket_axis_m
-from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_sizes, sizing_pad_end_m,
-                                      tail_panel_inputs, wing_spar_inputs)
+from src.tools.sizing.epp_mass import (BlockSizes, EppFoam, airfoil_thickness_ratio, epp_block_mass_kg, epp_block_sizes,
+                                      sizing_pad_end_m, tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import TRACTOR_PROPELLER, layout_spec
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.wing_seat import wing_joint_y_m
+from src.tools.structures.foam_impact import flat_runner_length_m, runner_line
 from src.tools.structures.gust_loads import wing_gust_basis
-from src.tools.structures.spar_tube import (WingSparInputs, epp_tail_search_text, epp_tail_spar, epp_wing_spar,
-                                            spar_insert_notes, wing_spar_mass_kg)
+from src.tools.structures.spar_tube import (WingSpar, WingSparInputs, epp_tail_search_text, epp_tail_spar,
+                                            epp_wing_spar, spar_insert_notes, wing_spar_mass_kg)
 from src.units import MM_PER_M
 
 TailSparMembers = dict[str, tuple[SparSegment, ...]]  # each tail surface's panel spar members, by surface name
@@ -67,16 +70,27 @@ def kit_wing_spar_inputs(sizing: SizingOutput, settings: FabricationSettings) ->
     if sizing.v_cruise_ms is None:
         raise KitUnavailable(f"the design has no cruise speed (it predates the wing stiffness checks); {RERUN_HINT}")
     return wing_spar_inputs(sizing.mtow_kg, sizing.wing_area_m2, sizing.wingspan_m, sizing.aspect_ratio,
-                            sizing.fuselage_diameter_m, sizing.v_cruise_ms, sizing.airfoil,
+                            sized_pod(sizing), sizing.v_cruise_ms, sizing.airfoil,
                             v_stall_ms=sizing.v_stall_ms, v_loiter_ms=sizing.v_loiter_ms, settings=settings,
                             root_thickness_scale=sizing.root_thickness_scale, gust_rating_ms=sizing.gust_rating_ms,
                             altitude_m=flutter_altitude_m(sizing))
 
 
 def layout_joint_y_m(layout: AircraftLayout) -> float:
-    """Where the spar meets the skin at wing height in the layout (`build_kit.kit_spar_plan`'s joint)."""
-    radius = fuselage_radius_at(layout, socket_axis_m(layout, 0.0)[0])
-    return joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
+    """Where the spar leaves the pod in the layout (`wing_seat.wing_joint_y_m` at the socket's station): both kits'."""
+    return wing_joint_y_m(layout.pod.section_at(socket_axis_m(layout, 0.0)[0]), layout.pod)
+
+
+def layout_wing_spar(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings, *,
+                     require_flutter: bool = True) -> WingSpar:
+    """The EPP wing's spar at the layout's joint, before its pin has a station; it does not depend on the wing's
+    height in a flat pod."""
+    wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout),
+                               pod_width_m=layout.pod.width_m)
+    try:
+        return epp_wing_spar(wing, settings, insertion=True, require_flutter=require_flutter)
+    except SparTubeError as exc:
+        raise KitUnavailable(f"EPP wing: {exc}") from exc
 
 
 def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings, *,
@@ -86,12 +100,8 @@ def epp_spar_plan(sizing: SizingOutput, layout: AircraftLayout, settings: Fabric
     the first chord station the root rib takes (K-40), and the plywood root rib as the only rib station. Refused
     readably (`KitUnavailable`, naming the check) when no stock spar passes. `require_flutter`: as
     `structures.spar_tube.epp_wing_spar` (a gated flutter shortfall takes a stiffer root, else is reported)."""
-    wing = dataclasses.replace(kit_wing_spar_inputs(sizing, settings), joint_y_m=layout_joint_y_m(layout))
-    try:
-        spar = epp_wing_spar(wing, settings, insertion=True, require_flutter=require_flutter)
-    except SparTubeError as exc:
-        raise KitUnavailable(f"EPP wing: {exc}") from exc
-    plan = dataclasses.replace(spar.plan, rib_stations_m=(wing.joint_y_m,))
+    spar = layout_wing_spar(sizing, layout, settings, require_flutter=require_flutter)
+    plan = dataclasses.replace(spar.plan, rib_stations_m=(layout_joint_y_m(layout),))
     return place_pin(plan, spar.root_torque_nm, layout, load_airfoil(layout.airfoil), settings)  # K-40 station
 
 
@@ -155,12 +165,18 @@ def spar_note(sizing: SizingOutput, spar: SparPlan, settings: FabricationSetting
 def booked_block_sizes(sizing: SizingOutput) -> BlockSizes:
     """The belly pad and nose block sizing booked (its analytic pod, the default block settings)."""
     pad_end = sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m)
-    return epp_block_sizes(sizing.mtow_kg, sizing.fuselage_length_m, sizing.fuselage_diameter_m, pad_end,
+    return epp_block_sizes(sizing.mtow_kg, sized_pod(sizing), pad_end,
                            kit_epp_foam(sizing))
 
 
 def _block_settings(settings: FabricationSettings) -> tuple[float, float, float]:
     return settings.epp_belly_pad_thickness_m, settings.epp_nose_block_length_m, settings.epp_block_crush_allow_pa
+
+
+def booked_blocks_kg(sizing: SizingOutput) -> float:
+    """What sizing booked for the belly pad and the nose block."""
+    pad_end = sizing_pad_end_m(sizing.fuselage_length_m, sizing.wing_area_m2, sizing.wingspan_m)
+    return epp_block_mass_kg(sizing.mtow_kg, sized_pod(sizing), pad_end, kit_epp_foam(sizing))
 
 
 def block_note(sizing: SizingOutput, pad_m: float, nose_m: float, settings: FabricationSettings) -> tuple[str, ...]:
@@ -221,6 +237,13 @@ def root_rib_parts(wing_parts: Sequence[KitPart]) -> tuple[KitPart, ...]:
     return tuple(p for p in wing_parts if p.label not in SERVO_PLATE_LABELS)
 
 
+def runners_x_m(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> tuple[float, float]:
+    """Where a flat pod's runners stand along the pod."""
+    length = flat_runner_length_m(sizing.mtow_kg, settings.epp_block_crush_allow_pa)
+    (start, _), (end, _) = runner_line(layout.pod, length, settings.epp_belly_pad_thickness_m)
+    return start, end
+
+
 def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[AirfoilShape, AirfoilShape],
              spar: SparPlan, tail_members: Mapping[str, Sequence[SparSegment]], parts: Sequence[KitPart],
              tubes: Sequence[TubePart], components: Sequence[PlacedComponent],
@@ -234,11 +257,14 @@ def epp_foam(sizing: SizingOutput, layout: AircraftLayout, airfoils: tuple[Airfo
     belly-landing margin, `foam_checks.belly_margin_note`, and `block_note`)."""
     foam = kit_epp_foam(sizing)
     panels = foam_panels(layout, *airfoils, spar, tail_members, parts, tubes, foam.panel_density_kg_m3, settings)
-    thickness = foam_checks.pad_thickness_m(sizing, layout, components, settings)
+    hanging = foam_checks.hanging_behind(layout, parts, tubes, components, settings)
+    thickness = foam_checks.pad_thickness_m(sizing, layout, components, settings, hanging)
+    runners = runners_x_m(sizing, layout, settings)
     blocks = foam_blocks(layout, components, parts, tubes, foam.block_density_kg_m3, settings, thickness,
-                         foam_checks.nose_failure(sizing, settings))
+                         foam_checks.nose_failure(sizing, settings), runners)
     parts_out = (*panels, *blocks)
-    report = foam_checks.check_foam(sizing, layout, spar, tail_members, parts_out, components, thickness, settings)
+    report = foam_checks.check_foam(sizing, layout, spar, tail_members, parts_out, components, thickness, settings,
+                                   hanging)
     notes = (foam_checks.belly_margin_note(report),
              *block_note(sizing, report.pad_thickness_m, report.nose_length_m, settings))
     return parts_out, notes

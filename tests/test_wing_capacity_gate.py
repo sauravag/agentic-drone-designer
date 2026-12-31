@@ -312,8 +312,9 @@ def test_the_plain_epp_refusal_at_a_blended_root_names_the_station_that_binds() 
     with pytest.raises(SparTubeError) as refused:
         spar_tube.epp_wing_spar(wing, need)
     plain = str(refused.value).split("; with bonded inserts")[0]
-    assert plain == ("no telescoping stock spar steps down through the foam to the tip (the 20x16 mm root: no stock "
-                     "tube fits the wing at y = 0.246 m)")
+    # Task 17b re-pin (gust cap): the plain refusal now binds at the root itself (it was the step-down at y = 0.246 m)
+    assert plain == ("no stock tube carries the wing bending and torsion (R24/R25) within the 19.7 mm foam depth at the "
+                     "wing root")
     assert refused.value.joint_y_m == wing.joint_y_m and refused.value.cause == "bond_length"
 
 
@@ -436,12 +437,8 @@ def test_a_design_with_neither_growth_nor_refusal_logs_nothing(tmp_path, monkeyp
     assert state["critic_log"][0]["gates"][0]["status"] == "not gated"
 
 
-def test_a_sizing_failure_records_the_spar_refusal_and_the_pod_from_its_joint() -> None:
-    from src.tools.fabrication.tubes import joint_y_m
-    from src.tools.sizing.epp_mass import POD_WIDEST_RADIUS_FRACTION
-    from src.tools.sizing.layouts import WING_Z_FRACTION
-
-    spar = SparTubeError("no spar", cause="insertion", shortfall=84 / 61, joint_y_m=0.061)
+def test_a_sizing_failure_records_the_spar_refusal_and_its_pods_width() -> None:
+    spar = SparTubeError("no spar", cause="insertion", shortfall=84 / 61, joint_y_m=0.061, pod_width_m=0.1409)
     try:
         raise NeitherPowertrainError("neither closes") from spar
     except NeitherPowertrainError as exc:
@@ -449,9 +446,7 @@ def test_a_sizing_failure_records_the_spar_refusal_and_the_pod_from_its_joint() 
     assert failure["failure_kind"] == "wing_capacity"
     record = failure["wing_capacity"]
     assert (record["cause"], record["shortfall"], record["multiplier"]) == ("insertion", 84 / 61, None)
-    pod = 0.2
-    assert record["pod_m"] == pytest.approx(0.061 / joint_y_m(POD_WIDEST_RADIUS_FRACTION * pod, WING_Z_FRACTION * pod)
-                                            * pod)
+    assert record["pod_m"] == 0.1409
     assert "wing_capacity" not in nodes.stage_failure("sizing", NeitherPowertrainError("x"))
 
 
@@ -507,7 +502,8 @@ def test_a_plain_socket_refusal_is_a_capacity_refusal_with_no_multiplier() -> No
 def test_when_the_levers_run_out_the_stage_gate_says_where_they_ended() -> None:
     """EPP at the x1.425 stand-in (task6g-logs/lever-walk-g1_epp_hand.log): the closure spirals to 7.4 kg. At the
     levers' end the gate stays refused and names the root, the pod and the aspect ratio, not "neither powertrain"."""
-    spar = SparTubeError("at 7.4 kg no stock spar works", cause="socket", joint_y_m=0.07, mtow_kg=7.4)
+    spar = SparTubeError("at 7.4 kg no stock spar works", cause="socket", joint_y_m=0.07, mtow_kg=7.4,
+                         pod_width_m=0.1617)
     exc = _wrapped(spar, divergence=True)
     failure = nodes.stage_failure("sizing", exc)
     assert failure["failure_kind"] == "wing_capacity" and failure["wing_capacity"]["diverged"]
@@ -536,18 +532,16 @@ def _wrapped(spar: SparTubeError, divergence: bool = False) -> NeitherPowertrain
         return exc
 
 
-def test_the_kit_pod_search_forecasts_g1_hands_growth_unchanged_by_a_root_step() -> None:
-    """The real forecast (ruling on concern 1), saved g1_hand at the default loads: unchanged by a root step, so its
-    run takes no root step and converges at pass 0. Was 16.7 mm now and at x1.03 (task6g-logs/probe-forecast-g1_hand.log);
-    Task 6 (Task 17 re-pin): under the V_C gust the socket's overwrap grows, 59.7 mm now and at x1.03
-    (task17-logs/d/g1-hand-forecast-probe.log). Master merge: on the old saved g1_hand record (g1_hand_custom since
-    payload placement Task 11c) the forecast starts, like the search, from a pod that houses the payload: 31.0 mm now and
-    at x1.03 (234.0 - 203.0 mm, merge-logs/undriven-probe.log)."""
+def test_the_kit_pod_search_forecasts_g1s_growth_unchanged_by_a_root_step() -> None:
+    """The real forecast (ruling on concern 1): unchanged by a root step, so the run takes no root step. Task 16: on
+    g1's flat closed design (saved g1_hand's round record, 31.0 mm now and at x1.03, gets no kit and so no search):
+    its battery sets the pod's width, so the wrap drives no growth now or at x1.03."""
     from src.tools.as_built.pod_growth import forecast_overwrap_growth
+    from tests.pod_fixtures import closed_design
 
-    _, sizing, bom = saved_kit_design("g1_hand_custom")
+    sizing, bom = closed_design("g1")
     now, then = forecast_overwrap_growth(sizing, bom, DEFAULT_SETTINGS, 1.03)
-    assert now == pytest.approx(0.0310, abs=0.15e-3) and then == pytest.approx(now, abs=1e-6)
+    assert now == 0.0 and then == now
     assert not plan_capacity(CapacityReading(1.0, sizing.aspect_ratio, growth_m=now), [], (now, then)).blocks
 
 
@@ -605,12 +599,14 @@ def test_the_forecast_searches_from_the_closures_anchor(monkeypatch: pytest.Monk
     from src.tools.aero_cad import components
     from src.tools.as_built import pod_growth
     from src.tools.fabrication import kit_pod
+    from src.tools.sizing.pod_shape import PodShape
 
     seen: list[tuple[str, float, float]] = []
-    monkeypatch.setattr(kit_pod, "kit_fuselage_diameter_m", lambda sizing, bom, settings, anchor_m=None: (
-        seen.append(("built", sizing.root_thickness_scale, anchor_m)) or 0.170))
-    monkeypatch.setattr(kit_pod, "overwrap_free_pod_m", lambda sizing, bom, settings, built_m, anchor_m=None: (
-        seen.append(("free", sizing.root_thickness_scale, anchor_m)) or 0.160))
+    monkeypatch.setattr(kit_pod, "kit_pod", lambda sizing, bom, settings, anchor_m=None: (
+        seen.append(("built", sizing.root_thickness_scale, anchor_m))
+        or kit_pod.KitPod(PodShape.round_pod(0.170, 1.0))))
+    monkeypatch.setattr(kit_pod, "overwrap_free_pod", lambda sizing, bom, settings, built, anchor_m=None: (
+        seen.append(("free", sizing.root_thickness_scale, anchor_m)) or PodShape.round_pod(0.160, 1.0)))
     monkeypatch.setattr(components, "required_fuselage_diameter_m", lambda sizing, bom: 0.090)
     sizing = g1.model_copy(update={"kit_pod_anchor_m": anchor, "fuselage_diameter_m": 0.120})
     assert pod_growth.forecast_overwrap_growth(sizing, None, DEFAULT_SETTINGS, 1.03) == pytest.approx((0.010, 0.010))

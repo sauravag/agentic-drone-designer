@@ -7,7 +7,7 @@ from typing import Any, Final
 from src.api.rerun_service import DraftRequest, draft_json
 from src.schemas.requirements import OperationalRequirements
 from src.ui.agent_service import STATUS_CONVERGED, AgentRunView
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 
 RUN_ID: Final[str] = "20261218T090000Z-coast"  # COAST_ID in web/src/test/shellHarness.tsx
 MISSION_NAME: Final[str] = "Coast watch"

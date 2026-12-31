@@ -15,7 +15,7 @@ from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.kit_form import kit_form
 from src.ui.plain_labels import FIELD_LABELS
 from src.ui.presenters import form_defaults

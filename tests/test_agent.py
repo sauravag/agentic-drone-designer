@@ -25,7 +25,7 @@ from src.tools.aero_cad import stability
 from src.main import EXIT_CLARIFY, EXIT_CONVERGED, EXIT_ERROR, EXIT_NOT_CONVERGED, main
 from src.tools.sizing import layouts
 from src.tools.sizing.layouts import StaticMarginBand
-from src.tools.sizing.mission_solver import SizingDivergenceError, size_aircraft
+from src.tools.sizing.mission_solver import SizingDivergenceError
 from src.tools.sizing.topology import resolved_launch_method, select_airframe
 from tests.agent_fakes import (SRS_CLOSING_DRAFT, SRS_DRAFT, SRS_PROMPT, TAILED_BAND, TAILED_KNOB, ScriptedLLM,
                               agent_context, seeded_catalog)
@@ -170,15 +170,15 @@ def test_out_of_envelope_values_ask_for_revision(db: Path) -> None:
 
 # -------------------------------------------------------------------- critic ---
 def test_gates_on_a_balanced_design_pass() -> None:
-    # the matched G1 V-tail: balanced, kit built (the matched G2 fixture has no kit and is over Group 2)
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    # g1 as the app designs it (Task 17a: the hand-launched designs get no kit since Task 16, so g1, the one design
+    # with a kit, is the balanced design with every gate run): balanced, kit built, closure converged
+    req, sizing, bom, aero, cad = load_design("g1")
     gates = critic.evaluate_gates(req, sizing, bom, aero, cad)
-    # Task 16: the as-built agreement gate is the fifth gate (the saved record predates the closure: model estimate);
-    # Task 6g adds the wing-capacity gate (not gated: the kit is built and the record has no overwrap growth); gust-flutter
-    # Task 11 the flutter gate (not gated: the saved record predates `structure_checks`)
+    # the as-built agreement gate is the fifth; the wing-capacity gate is not gated (no overwrap growth), so it passes;
+    # the flutter gate (gust-flutter Task 11) is gated and passes
     assert [g.name for g in gates] == ["static_margin", "lift_to_drag", "collisions_and_group", "reserve",
                                        "as_built_agreement", "wing_capacity", "flutter"]
-    assert critic.gate_status(gates[-1]) == "not gated"
+    assert critic.gate_status(gates[-1]) == "pass"
     assert all(g.passed for g in gates), gates
 
 
@@ -582,15 +582,22 @@ def test_cli_validates_iterations_and_rejects_prompt_plus_spec(tmp_path: Path) -
 
 # ------------------------------------------------------------ design assumptions ---
 def test_run_uses_and_saves_the_designer_assumptions(tmp_path: Path, db: Path) -> None:
-    a = DesignAssumptions(liion_specific_energy_wh_kg=260)
+    a = DesignAssumptions(liion_power_cell_max_c_rate=5.0)
     state = run_agent(_ctx(tmp_path, db, None), requirements=G1_ELECTRIC_FW, design_assumptions=a)
     out = Path(state["out_dir"])
     assert DesignAssumptions.model_validate_json((out / "assumptions.json").read_text()) == a
-    assert state["sizing_results"].mtow_kg < size_aircraft(G1_ELECTRIC_FW).mtow_kg
+    # a higher ceiling: never heavier. Task 17a: the run's figure is g1's as-built closure, so it is compared with
+    # the default closure on the same catalogue (it was compared with the plain sizing, which a closure exceeds)
+    from src.pipeline import DEFAULT_FABRICATION  # noqa: PLC0415
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: PLC0415
+    from src.tools.as_built.closure import size_as_built  # noqa: PLC0415
+
+    default = size_as_built(G1_ELECTRIC_FW, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
+    assert state["sizing_results"].mtow_kg <= default.sizing.mtow_kg
     text = (out / "design_report.md").read_text()
-    assert "## Design assumptions" in text and "catalog battery packs are notional" in text
+    assert "## Design assumptions" in text and "## Battery" in text
     assert json.loads((out / "run_summary.json").read_text())["non_default_assumptions"] == {
-        "liion_specific_energy_wh_kg": [200.0, 260.0]}
+        "liion_power_cell_max_c_rate": [4.0, 5.0]}
 
 
 def test_default_assumptions_report_no_notional_battery_note(tmp_path: Path, db: Path) -> None:
@@ -616,10 +623,10 @@ def test_critic_may_still_raise_the_reserve_above_the_floor() -> None:
 
 def test_cli_spec_accepts_an_assumptions_block(tmp_path: Path, db: Path) -> None:
     spec = tmp_path / "spec.json"
-    spec.write_text(json.dumps({**G1_ELECTRIC_FW.model_dump(mode="json"), "assumptions": {"liion_max_c_rate": 6}}))
+    spec.write_text(json.dumps({**G1_ELECTRIC_FW.model_dump(mode="json"), "assumptions": {"liion_power_cell_max_c_rate": 3}}))
     assert main([f"--spec={spec}", f"--outputs={tmp_path / 'o'}", f"--db={db}", "--no-aero", "--quiet"]) == EXIT_CONVERGED
     (saved,) = (tmp_path / "o").glob("*/assumptions.json")
-    assert json.loads(saved.read_text())["liion_max_c_rate"] == 6
+    assert json.loads(saved.read_text())["liion_power_cell_max_c_rate"] == 3
 
 
 def test_cli_spec_rejects_unknown_assumption_fields(tmp_path: Path, db: Path) -> None:

@@ -5,6 +5,7 @@ import math
 from typing import Final, Optional
 
 from src.schemas.components import Battery, Cell
+from src.schemas.pack_draw import PackDraw
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch
 from src.tools.database.packs import lightest_pack
 from src.tools.propulsion.match_search import Option, ideal_power_w
@@ -66,16 +67,20 @@ def _mission_energy_j(context: MatchContext, options: tuple[Option, ...]) -> flo
     return sum(o.energy_j for o in options) + context.hotel_w * context.mission_duration_s
 
 
-def _pack_energy_j(context: MatchContext, options: tuple[Option, ...]) -> float:
-    """The capacity the pack must hold, with the reserve sizing keeps (ruling K-7). Electric: the mission energy with
-    the hotel load over (1 - SoC reserve). Hybrid buffer: the climb and hover (check_sagged) energy, or the mission
-    energy when those points have no duration, over (1 - HYBRID_BUFFER_SOC_FLOOR) (an estimate; sizing owns it)."""
-    total: float = _mission_energy_j(context, options)
-    if not context.is_hybrid:
-        return total / (1.0 - context.battery_reserve)
-    peaks: float = sum(o.electrical_w(i) * s.point.duration_s
-                       for o in options for i, s in enumerate(o.drive.shafts) if s.point.check_sagged)
-    return (peaks if peaks > 0.0 else total) / (1.0 - HYBRID_BUFFER_SOC_FLOOR)
+def pack_draw(context: MatchContext, options: tuple[Option, ...]) -> PackDraw:
+    """What the pack must give, with the reserve sizing keeps (ruling K-7). Electric: each flight point's electrical
+    power with the hotel load over its duration, the SoC reserve on what is delivered. Hybrid buffer: the climb and
+    hover (check_sagged) energy, or the mission energy when those points have no duration, at the peak, kept above
+    HYBRID_BUFFER_SOC_FLOOR (an estimate; sizing owns it)."""
+    peak: float = peak_power_w(context, options)
+    if context.is_hybrid:
+        peaks: float = sum(o.electrical_w(i) * s.point.duration_s
+                           for o in options for i, s in enumerate(o.drive.shafts) if s.point.check_sagged)
+        return PackDraw.single(peak, peaks if peaks > 0.0 else _mission_energy_j(context, options),
+                               HYBRID_BUFFER_SOC_FLOOR)
+    segments = tuple((o.electrical_w(i) + context.hotel_w, (o.electrical_w(i) + context.hotel_w) * s.point.duration_s)
+                     for o in options for i, s in enumerate(o.drive.shafts))
+    return PackDraw(segments=segments, reserve=context.battery_reserve, peak_power_w=peak)
 
 
 def peak_power_w(context: MatchContext, options: tuple[Option, ...]) -> float:
@@ -85,10 +90,9 @@ def peak_power_w(context: MatchContext, options: tuple[Option, ...]) -> float:
 
 def pack_estimate(context: MatchContext, options: tuple[Option, ...],
                   cells: tuple[Cell, ...]) -> tuple[Cell, Battery]:
-    """The cell of the bus's voltage class whose pack for this energy (with the reserve) and peak power is lightest
-    (then by name): the rounding sizing books, so the series ranking sees it too."""
-    return lightest_pack(cells, options[0].bus.series, _pack_energy_j(context, options),
-                         peak_power_w(context, options), context.assumptions)
+    """The cell of the bus's voltage class whose pack for this draw (with the reserve) is lightest (then by name): the
+    rounding sizing books, so the series ranking sees it too."""
+    return lightest_pack(cells, options[0].bus.series, pack_draw(context, options), context.assumptions)
 
 
 def _notes(context: MatchContext, options: tuple[Option, ...], hotel_kg: float, pack: Battery,
@@ -98,7 +102,7 @@ def _notes(context: MatchContext, options: tuple[Option, ...], hotel_kg: float, 
                     if context.is_hybrid else f"rounded pack {pack.mass_kg:.3f} kg")
     return (f"objective: hardware + {storage} for {energy_wh:.1f} Wh of mission energy",
             f"pack estimate {pack.name}: {pack.capacity_wh:.0f} Wh, {pack.mass_kg:.3f} kg, for "
-            f"{_pack_energy_j(context, options) / WH_TO_J:.1f} Wh with the reserve",
+            f"{pack_draw(context, options).delivered_wh:.1f} Wh delivered with the reserve",
             ESTIMATE_NOTE) + ((f"catalogue propellers skipped (their table cannot be built): {', '.join(skipped)}",)
                               if skipped else ())
 
@@ -118,7 +122,7 @@ def assemble_match(context: MatchContext, cruise: Option, lift: Optional[Option]
         lift_motor=lift.drive.motor.name if lift else None, lift_rotor=lift.drive.propeller.name if lift else None,
         lift_esc=lift.esc.name if lift else None, operating_points=ops, efficiencies=_efficiencies(options, ops),
         propulsion_mass_kg=hardware, notes=_notes(context, options, hotel_kg, pack, skipped),
-        **_part_records(cruise, lift), cell_chemistry=cell.chemistry,
+        **_part_records(cruise, lift), cell_chemistry=cell.chemistry, matched_draw=context.draw,
     )
 
 

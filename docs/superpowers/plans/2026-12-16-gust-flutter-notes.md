@@ -7,7 +7,7 @@
 Computed on branch `feat/gust-flutter` at `25843c4` (Tasks 1–4 complete) plus `01b7826` (this script, its test and
 these notes; no `src/` change), with `scripts/gust_flutter_margins.py`. Command:
 
-    PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables \
+    PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables \
       .venv/bin/python scripts/gust_flutter_margins.py
 
 Inputs: `tests.reference_designs.CASES[case]` sized through the kit/mass closure exactly as `tests/golden.py` does

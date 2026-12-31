@@ -15,7 +15,7 @@ from src.tools.as_built import closure
 from src.tools.as_built.agreement import as_built_agreement
 from src.tools.as_built.closure import AS_BUILT_LEDGER_SOURCE, CAD_CAP_FLAG, CYCLE_RESOLVED_KIT_SOURCE
 from src.tools.as_built.limits import as_built_limit_failures
-from src.tools.sizing import mission_solver
+from src.tools.sizing import mission_solver, spar_failure
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.topology import hand_launch_limits
 from src.ui.design_loop import NOT_CHECKED_TEXT, basis_suffix, checked_text
@@ -118,4 +118,4 @@ def test_the_hand_launch_excess_never_reads_over_by_zero(excess: float, text: st
         mission_solver._material_and_launch_fields(G1_HAND_LAUNCH, DEFAULT_ASSUMPTIONS, "hand", ceiling + excess)
     message = str(exc.value)
     assert text in message and "over by 0.00" not in message and f"{ceiling + excess:.3f} kg" in message
-    assert mission_solver.ceiling_excess_text(ceiling + excess, ceiling) == text
+    assert spar_failure.ceiling_excess_text(ceiling + excess, ceiling) == text

@@ -32,7 +32,7 @@ def load_airfoil(name: str) -> AirfoilShape:
     """Repanelled airfoil by UIUC/NACA name; raises ValueError for unknown names."""
     try:
         foil: asb.Airfoil = asb.Airfoil(name).repanel(n_points_per_side=POINTS_PER_SIDE)
-    except Exception as exc:  # AeroSandbox raises a variety of errors for unknown names
+    except ValueError as exc:  # an unknown name has no coordinates, which `repanel` refuses; other errors go up
         raise ValueError(f"unknown airfoil {name!r}") from exc
     if foil.coordinates is None:
         raise ValueError(f"unknown airfoil {name!r}")

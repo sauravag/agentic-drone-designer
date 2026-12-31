@@ -6,7 +6,8 @@ from typing import Final, Literal, Optional
 
 from src.schemas.state import TrippedLimit
 from src.schemas.requirements import (DEFAULT_HAND_LAUNCH_STALL_CAP_MS, HAND_LAUNCH_MTOW_CEILING_KG,
-                                      HAND_LAUNCH_STALL_MARGIN, HAND_LAUNCH_THROW_SPEED_MS, OperationalRequirements)
+                                      HAND_LAUNCH_STALL_MARGIN, HAND_LAUNCH_THROW_SPEED_MS, VTAIL_PUSHER_LAYOUT,
+                                      OperationalRequirements)
 
 Airframe = Literal["fixed_wing", "quadplane_vtol"]
 Propulsion = Literal["electric", "series_hybrid"]
@@ -69,11 +70,34 @@ def select_airframe(req: OperationalRequirements) -> Airframe:
     return "fixed_wing" if req.runway_available else "quadplane_vtol"
 
 
+# Task 13g fix round 1 (the ruling): `auto` throws a fixed-wing V-tail pusher, even beside a runway, and the run
+# says so.
+VTAIL_AUTO_HAND_NOTE: Final[str] = (
+    "Launch auto on a single-boom V-tail pusher: planned as a hand launch, since a V-tail pusher never takes off from "
+    "a runway; if it is too heavy to throw, choose VTOL or the tractor layout.")
+
+
+def throws_a_vtail_pusher(airframe_layout: str, launch_method: str) -> bool:
+    """`auto` on a V-tail pusher: a fixed-wing one is thrown (the form reads it as well as sizing)."""
+    return airframe_layout == VTAIL_PUSHER_LAYOUT and launch_method == "auto"
+
+
+def _throws_a_vtail_pusher(req: OperationalRequirements) -> bool:
+    return throws_a_vtail_pusher(req.airframe_layout, req.launch_method)
+
+
 def resolved_launch_method(req: OperationalRequirements) -> LaunchMethod:
-    """How the resolved aircraft launches: a quadplane vertically, a fixed-wing by hand or off a runway."""
+    """How the resolved aircraft launches: a quadplane vertically, a fixed-wing by hand or off a runway. On `auto` a
+    fixed-wing V-tail pusher is thrown (VTAIL_AUTO_HAND_NOTE); a stated runway launch is the requirements' to refuse."""
     if select_airframe(req) == "quadplane_vtol":
         return "vertical"
-    return "hand" if req.launch_method == "hand" else "runway"
+    return "hand" if req.launch_method == "hand" or _throws_a_vtail_pusher(req) else "runway"
+
+
+def launch_note(req: OperationalRequirements) -> Optional[str]:
+    """What the run says about how `auto` resolved the launch; None when it needs no word."""
+    is_thrown: bool = _throws_a_vtail_pusher(req) and select_airframe(req) == "fixed_wing"
+    return VTAIL_AUTO_HAND_NOTE if is_thrown else None
 
 
 def tripped_electric_limit(req: OperationalRequirements, estimated_mtow_kg: float) -> Optional[TrippedLimit]:

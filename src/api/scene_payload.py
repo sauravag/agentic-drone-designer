@@ -16,7 +16,7 @@ from src.api.results_rows import file_size_text
 from src.api.run_text import UNREADABLE, RunFileTooLarge, read_run_text, run_text_reader
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import run_depth_of
-from src.ui.presenters import cad_rows, sizing_summary
+from src.ui.presenters import POD_ROW, cad_rows, sizing_summary
 from src.viewer.build import (SITL_REPORT_FILE, TRACE_KEYS, VIEWER_MODEL_FILE, TextReader, check_model,
                               is_finite_number, load_trace)
 
@@ -112,7 +112,7 @@ def scene_description(view: AgentRunView, part_count: int) -> str:
     if view.sizing is None:
         return parts_text
     rows: dict[str, str] = dict(sizing_summary(view.sizing))
-    return f"{rows['Layout']}, wingspan {rows['Wingspan']}, fuselage {rows['Fuselage (L × D)']}; {parts_text}"
+    return f"{rows['Layout']}, wingspan {rows['Wingspan']}, pod {rows[POD_ROW]}; {parts_text}"
 
 
 def _chips(view: AgentRunView) -> list[dict[str, str]]:

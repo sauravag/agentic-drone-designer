@@ -17,12 +17,13 @@ from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import FCSArtifacts, PlantCaseResult
 from tests.reference_designs import G1_ELECTRIC_FW, REQ_FAILED
 from tests.ui_helpers import quick as _quick
+from tests.ui_helpers import shared_catalog
 
 APP_PATH = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
 
 
 def test_examples_are_valid_requirements() -> None:
-    assert "G1 electric fixed-wing (reference)" in EXAMPLE_MISSIONS
+    assert "G1 hand-launched fixed-wing (reference)" in EXAMPLE_MISSIONS
     assert all(req.mission_name for req in EXAMPLE_MISSIONS.values())
 
 
@@ -151,7 +152,12 @@ def test_app_runs_a_sizing_only_design_headlessly(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
     monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
-    at = AppTest.from_file(str(APP_PATH), default_timeout=120)
+    # The ONE UI test on the real default g1 run, cold (its own catalogue, so no closure cached by another test): the
+    # whole app from the form to the files. 300 s: g1's default closure (Task 13p: a ready kit in 2-3 passes, 146-232 s
+    # at loads of 8-21 on 1-8 workers; its own target, 200 s, is test_g1_closure_time's) and the report. Every other
+    # test that designs through the form shares one catalogue (`ui_helpers.shared_catalog`), so the closure of a
+    # mission another test has closed is served from the closure's cache.
+    at = AppTest.from_file(str(APP_PATH), default_timeout=300)
     at.run()
     assert not at.exception
     assert at.radio(key="run_depth").disabled == (not pipeline.aero_cad_available())
@@ -177,8 +183,9 @@ def test_app_designs_from_a_description_when_claude_is_configured(tmp_path: Path
     monkeypatch.setattr(agent_service, "llm_problem", lambda: None)
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM())
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
-    monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
-    at = AppTest.from_file(str(APP_PATH), default_timeout=180)
+    monkeypatch.setenv("ISR_FORGE_DB", str(shared_catalog()))
+    # a whole design run: about 160 s alone, more beside other work
+    at = AppTest.from_file(str(APP_PATH), default_timeout=600)
     at.run()
     _quick(at)
     at.text_area(key="prompt").set_value(SRS_PROMPT)
@@ -198,7 +205,7 @@ def _llm_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> object:
 
     monkeypatch.setattr(agent_service, "llm_problem", lambda: None)
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
-    monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
+    monkeypatch.setenv("ISR_FORGE_DB", str(shared_catalog()))
     at = AppTest.from_file(str(APP_PATH), default_timeout=60)
     at.run()
     return at
@@ -270,7 +277,7 @@ def test_app_shows_the_clarification_question(tmp_path: Path, monkeypatch: pytes
     monkeypatch.setattr(agent_service, "make_llm",
                         lambda: ScriptedLLM(draft=SRS_DRAFT.model_copy(update={"payload_mass": None})))
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
-    monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
+    monkeypatch.setenv("ISR_FORGE_DB", str(shared_catalog()))
     at = AppTest.from_file(str(APP_PATH), default_timeout=60)
     at.run()
     at.button(key="submit_prompt").click()
@@ -293,36 +300,41 @@ def test_app_shows_validation_errors_instead_of_running(tmp_path: Path, monkeypa
     assert not (tmp_path / "outputs").exists()
 
 
-# The description run of the closing SRS hybrid (agent_fakes): the same budget the 6 h prompt test gives its run.
-DESCRIPTION_RUN_TIMEOUT_S: Final[float] = 180
-
-
 def test_assumptions_panel_shows_defaults_and_applies_to_description_runs(tmp_path: Path,
                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
     import json
 
     from tests.agent_fakes import SRS_CLOSING_DRAFT, SRS_CLOSING_PROMPT, ScriptedLLM
 
+    from src.agent import nodes
+    from src.tools.sizing.errors import SizingDivergenceError
     from src.ui import agent_service
 
-    # The 6 h SRS mission has sized past the Group 2 line since Task 11 (26.54 kg after Task 13c), so a run of it fails
-    # and the closure explorer spends its 55 s budget, past AppTest's 60 s. This test is about the assumptions panel,
-    # so it runs the shared closing variant (agent_fakes.SRS_CLOSING_DRAFT, 2 h since payload placement's final review
-    # I1: 24.27 kg, and 24.38 kg once the critic raises the reserve to 15 %, 0.57 kg under the 24.95 kg line). The 4 h
-    # variant it used before sat only 39 g under the line at 15 % (24.911 kg). Its run now flies its genset's pod in
-    # pod-flight passes of its own and no longer fits AppTest's 60 s, so it gets DESCRIPTION_RUN_TIMEOUT_S, as
-    # test_app_designs_from_a_description_when_claude_is_configured does for the 6 h prompt.
+    # Review 13p-b, I3: this test is about the panel's values reaching the run, which sizing receives as the
+    # assumptions of its closure; the closure itself (a 24 kg hybrid's, 207-299 s under load, shared with no other test
+    # because the assumption changes its key) is not under test here. So the closure records what it was given and
+    # stops the run, as a sizing that does not close would.
+    received: list[float] = []
+
+    def closure_seen(req, overrides, assumptions, *rest):  # noqa: ANN001, ANN002, ANN202
+        received.append(assumptions.liion_power_cell_max_c_rate)
+        raise SizingDivergenceError("stopped by the test once the assumptions were seen")
+
+    monkeypatch.setattr(nodes, "size_as_built", closure_seen)
+    monkeypatch.setattr(nodes, "unchanged_closes", lambda *a, **k: False)  # the report's check would size again
+    monkeypatch.setattr(nodes, "explore_closure", lambda *a, **k: [])  # no closure search after the stopped run
     monkeypatch.setattr(agent_service, "make_llm", lambda: ScriptedLLM(draft=SRS_CLOSING_DRAFT))
     at = _llm_app(tmp_path, monkeypatch)
     _quick(at)
-    assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200
-    at.number_input(key="assume_liion_max_c_rate").set_value(6.0)
+    assert at.number_input(key="assume_liion_power_cell_max_c_rate").value == 4.0
+    at.number_input(key="assume_liion_power_cell_max_c_rate").set_value(3.0)
     at.text_area(key="prompt").set_value(SRS_CLOSING_PROMPT)
     at.button(key="submit_prompt").click()
-    at.run(timeout=DESCRIPTION_RUN_TIMEOUT_S)
+    at.run()
     assert not at.exception
     (saved,) = (tmp_path / "outputs").glob("*/assumptions.json")
-    assert json.loads(saved.read_text())["liion_max_c_rate"] == 6.0
+    assert json.loads(saved.read_text())["liion_power_cell_max_c_rate"] == 3.0
+    assert received and set(received) == {3.0}  # sizing was given the panel's value
 
 
 def test_reset_restores_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -353,7 +365,7 @@ def test_assumptions_apply_to_the_structured_form_too(tmp_path: Path, monkeypatc
 
 
 SELECT_FIELDS = ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type", "group_constraint",
-                 "wing_material", "payload_sensor_type")
+                 "wing_material", "payload_sensor_type", "battery_chemistry")  # Task 13p: the chemistry is a selectbox
 NO_LLM_PROBLEM = "no LLM in this test"
 
 
@@ -387,7 +399,7 @@ def _fill_form_widget(at: Any, key: str, value: object) -> None:
 
 
 # The canned two-closing-option view's cards (`_two_closing_options_view`): Li-ion first, the hybrid second.
-LIION_OPTION: Final[str] = "select_option_0"  # Li-ion specific energy
+LIION_OPTION: Final[str] = "select_option_0"  # Li-ion power-cell ceiling
 HYBRID_OPTION: Final[str] = "select_option_1"  # propulsion -> series hybrid (+ fuel reserve)
 # REQ_FAILED's one closing option on the real explorer: since payload placement's final review I1 its Li-ion option no
 # longer closes as built (no kit: sizing flies its parts' pod; tests/test_explorer.py), so the hybrid is the first card.
@@ -407,7 +419,7 @@ def _form_app_with(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, req: Operati
     monkeypatch.setattr(agent_service, "llm_problem", lambda: None if llm is not None else NO_LLM_PROBLEM)
     monkeypatch.setattr(agent_service, "make_llm", lambda: llm)
     monkeypatch.setenv("ISR_FORGE_OUTPUTS", str(tmp_path / "outputs"))
-    monkeypatch.setenv("ISR_FORGE_DB", str(tmp_path / "catalog.db"))
+    monkeypatch.setenv("ISR_FORGE_DB", str(shared_catalog()))
     at = AppTest.from_file(str(APP_PATH), default_timeout=300)
     at.run()
     _quick(at)
@@ -441,14 +453,14 @@ def test_failed_design_offers_cards_and_a_linked_rerun(tmp_path: Path, monkeypat
 def test_reopening_a_run_loads_its_own_assumptions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
     first = at.session_state[LAST_RUN_KEY].run_id
-    at.number_input(key="assume_liion_specific_energy_wh_kg").set_value(300.0)
+    at.number_input(key="assume_liion_power_cell_max_c_rate").set_value(3.0)
     at.button(key="submit").click()
     at.run()
     at.button(key=f"open_run_{first}").click()
     at.run()
     assert not at.exception
-    assert at.session_state[LAST_RUN_KEY].design_assumptions.liion_specific_energy_wh_kg == 200
-    assert at.number_input(key="assume_liion_specific_energy_wh_kg").value == 200  # Open loads the run's own
+    assert at.session_state[LAST_RUN_KEY].design_assumptions.liion_power_cell_max_c_rate == 4.0
+    assert at.number_input(key="assume_liion_power_cell_max_c_rate").value == 4.0  # Open loads the run's own
 
 
 def test_open_fills_the_form_and_the_depth_controls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -468,18 +480,18 @@ def test_open_fills_the_form_and_the_depth_controls(tmp_path: Path, monkeypatch:
 
 def test_a_finished_description_run_fills_the_form(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from src.ui import agent_service
-    from tests.reference_designs import G1_VTAIL_PUSHER_FW
+    from tests.reference_designs import G2_VTAIL_PUSHER_VTOL  # Task 13g: for the retired G1 V-tail
 
     view = agent_service.AgentRunView("converged", run_id="r1", out_dir=tmp_path,
-                                      requirements=G1_VTAIL_PUSHER_FW)
+                                      requirements=G2_VTAIL_PUSHER_VTOL)
     at = _llm_app(tmp_path, monkeypatch)
     depth_before = (at.radio(key="run_depth").value, at.checkbox(key="skip_flight").value)
     monkeypatch.setattr(agent_service, "run", lambda *a, **k: view)
     at.button(key="submit_prompt").click()
     at.run()
     assert not at.exception
-    assert at.selectbox(key="airframe_layout").value == G1_VTAIL_PUSHER_FW.airframe_layout
-    assert at.text_input(key="mission_name").value == G1_VTAIL_PUSHER_FW.mission_name
+    assert at.selectbox(key="airframe_layout").value == G2_VTAIL_PUSHER_VTOL.airframe_layout
+    assert at.text_input(key="mission_name").value == G2_VTAIL_PUSHER_VTOL.mission_name
     assert any(c.value == "Inputs of run #1" for c in at.caption)
     # a run that does not say its depth leaves the depth controls as they were
     assert (at.radio(key="run_depth").value, at.checkbox(key="skip_flight").value) == depth_before
@@ -672,15 +684,17 @@ def test_a_run_with_no_recorded_depth_reruns_with_the_controls_and_says_so(tmp_p
 
 def test_an_out_of_bounds_review_value_is_rejected_without_running(tmp_path: Path,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
-    at = _form_app_with(tmp_path, monkeypatch, REQ_FAILED)
-    at.button(key=REQ_FAILED_HYBRID_OPTION).click()
+    # On the canned options (review 13p-b, I3): which options the real explorer offers REQ_FAILED moves with the
+    # models (its hybrid option no longer carries a fuel reserve); the rejection of a value out of bounds does not.
+    at = _two_closing_options_app(tmp_path, monkeypatch)
+    at.button(key=HYBRID_OPTION).click()
     at.run()
     at.number_input(key="review_assumptions_fuel_reserve_fraction").set_value(5.0)
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
     assert any("fuel_reserve_fraction" in e.value for e in at.error)
-    assert len(list((tmp_path / "outputs").glob("*/run_summary.json"))) == 1
+    assert not list((tmp_path / "outputs").glob("*/run_summary.json"))  # nothing ran
     assert at.session_state["pending_change"] is not None  # the panel stays open to fix the value
 
 
@@ -697,8 +711,8 @@ def _two_closing_options_view(tmp_path: Path) -> Any:
                 "relative_change": 0.5, "closes": True, "mtow_saved_kg": None, "group_drop": False}
 
     options = (
-        option("liion_specific_energy", {"label": "Li-ion", "requirements": {}, "knobs": {},
-                                         "assumptions": {"liion_specific_energy_wh_kg": 350.0}}),
+        option("liion_power_cell_max_c_rate", {"label": "Li-ion", "requirements": {}, "knobs": {},
+                                         "assumptions": {"liion_power_cell_max_c_rate": 5.0}}),
         option("propulsion", {"label": "hybrid", "requirements": {"propulsion_type": "series_hybrid"}, "knobs": {},
                               "assumptions": {"fuel_reserve_fraction": 0.15}}),
     )
@@ -733,9 +747,9 @@ def test_selecting_another_option_reseeds_the_review_widgets(tmp_path: Path, mon
     at.button(key=LIION_OPTION).click()
     at.run()
     keys = {w.key for w in [*at.number_input, *at.selectbox] if (w.key or "").startswith("review_")}
-    assert keys == {"review_assumptions_liion_specific_energy_wh_kg"}
-    proposed = at.session_state["pending_change"][0].assumptions.liion_specific_energy_wh_kg
-    assert at.number_input(key="review_assumptions_liion_specific_energy_wh_kg").value == proposed
+    assert keys == {"review_assumptions_liion_power_cell_max_c_rate"}
+    proposed = at.session_state["pending_change"][0].assumptions.liion_power_cell_max_c_rate
+    assert at.number_input(key="review_assumptions_liion_power_cell_max_c_rate").value == proposed
     at.button(key="cancel_change").click()
     at.run()
     at.button(key=HYBRID_OPTION).click()
@@ -1348,6 +1362,25 @@ def test_not_checked_appears_once_per_option_not_once_per_row(tmp_path: Path,
     assert line.count(NOT_CHECKED_TEXT) == 1 and "Endurance" in line and "Cruise" in line
 
 
+def _stop_at_sizing(monkeypatch: pytest.MonkeyPatch) -> list[OperationalRequirements]:
+    """From here on a run's sizing records the requirements it was given and stops, as one that does not close would,
+    with no closure search after it (review 13p-b, I3: a round trip through the panel needs the re-run's inputs and
+    lineage, not its closure, which is a new one each time: 165 s at a load of 5, 580 s at 15). The requirements seen."""
+    from src.agent import nodes
+    from src.tools.sizing.errors import SizingDivergenceError
+
+    seen: list[OperationalRequirements] = []
+
+    def closure_seen(req, *rest):  # noqa: ANN001, ANN002, ANN202
+        seen.append(req)
+        raise SizingDivergenceError("stopped by the test once the requirements were seen")
+
+    monkeypatch.setattr(nodes, "size_as_built", closure_seen)
+    monkeypatch.setattr(nodes, "unchanged_closes", lambda *a, **k: False)  # the report's check would size again
+    monkeypatch.setattr(nodes, "explore_closure", lambda *a, **k: [])
+    return seen
+
+
 def test_edit_and_rerun_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
     at.button(key="edit_rerun").click()
@@ -1361,12 +1394,14 @@ def test_edit_and_rerun_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert any("at its depth (Quick)" in c.value and "with its kit settings" in c.value for c in at.caption)
     at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
     at.run()
+    seen = _stop_at_sizing(monkeypatch)
     at.button(key="rerun").click()
     at.run()
     assert not at.exception
     view = at.session_state[LAST_RUN_KEY]
     assert view.lineage.change_source == "manual" and view.requirements.endurance_hours == 1.5
     assert at.number_input(key="endurance_hours").value == 1.5  # the form follows (Task 11)
+    assert seen and {req.endurance_hours for req in seen} == {1.5}  # the re-run sized the edited mission
 
 
 def test_an_edit_that_changes_nothing_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1404,7 +1439,7 @@ def test_the_edit_button_opens_the_panel_for_the_run_on_screen(tmp_path: Path,
 def test_the_caption_says_edited_after_an_assumption_only_edit(tmp_path: Path,
                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
     at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
-    at.number_input(key="assume_liion_specific_energy_wh_kg").set_value(250.0)
+    at.number_input(key="assume_liion_power_cell_max_c_rate").set_value(3.0)
     at.run()
     assert any(c.value == "Edited since run #1" for c in at.caption)
 
@@ -1447,6 +1482,7 @@ def test_a_refused_edit_keeps_the_finish_line_and_a_new_run_replaces_it(tmp_path
     assert any(m.value.startswith("✓ Run #1") for m in at.markdown)  # drawn again after the refusal
     at.number_input(key="review_requirements_endurance_hours").set_value(1.5)
     at.run()
+    _stop_at_sizing(monkeypatch)  # the finish line is under test, not the 1.5 h closure (over 300 s under load)
     at.button(key="rerun").click()
     at.run()
     assert at.session_state["finished_status"].label.startswith("Run #2: ")
@@ -1473,7 +1509,11 @@ def test_edit_panel_choices_read_as_words(tmp_path: Path, monkeypatch: pytest.Mo
 
 
 def test_history_table_compares_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    at = _form_app_with(tmp_path, monkeypatch, G1_ELECTRIC_FW)
+    # the hand-launched G1 the form offers (a user cannot submit the wheeled test fixture's runway G1); its quick run
+    # closes on a round pod in seconds, where the wheeled g1's kit closure ran past AppTest's 300 s in the image
+    from src.ui.examples import G1_HAND_LAUNCH
+
+    at = _form_app_with(tmp_path, monkeypatch, G1_HAND_LAUNCH)
     at.number_input(key="endurance_hours").set_value(1.5)
     at.button(key="submit").click()
     at.run()

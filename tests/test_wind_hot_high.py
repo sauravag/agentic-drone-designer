@@ -80,7 +80,9 @@ def test_out_of_range_values_are_rejected(field: str, bad: float) -> None:
 def test_air_properties_apply_the_isa_temperature_offset() -> None:
     hot_rho, hot_mu = air_properties(2000.0, 20.0)
     std_rho, std_mu = air_properties(2000.0)
-    assert hot_rho == pytest.approx(0.9369, rel=1e-3)
+    # ISA at 2000 m: 79 495 Pa; at +20 C (295.15 K) the ideal gas gives 79 495 / (287.05 x 295.15) = 0.9383 kg/m3
+    # (re-pinned 2026-12-29, Task 17a: the old pin, 0.9369, was 0.14 % off the ideal gas)
+    assert hot_rho == pytest.approx(0.9383, rel=1e-3)
     assert hot_rho < std_rho and hot_mu > std_mu
 
 

@@ -28,6 +28,7 @@ from src.tools.fabrication.tubes import depth_limit_m, foam_channel_depth_m
 from src.tools.sizing.aero_model import (parasite_drag_coefficient, profile_drag_cd, section_cd_min,
                                          wing_profile_drag_delta)
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures.spar_tube import WingSparInputs, foam_depth_at, wing_foam_depth_at
 from src.ui.examples import G1_EPP_HAND
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
@@ -39,8 +40,10 @@ KIT_JOINT_M: Final[float] = 0.055  # Task 6c: g1_epp_hand's kit pod joint under 
 SLEEVE_OD_M: Final[float] = 0.018
 EPP_RATED: Final[dict[str, float]] = rated(G1_EPP_HAND_GUST_RATING_MS)  # Task 17: g1_epp_hand at 9.0 m/s
 # Task 6c: the foam admits 18 mm only to y = 154.8 mm at scale 1; Task 17 re-pin: 211.8 mm on g1_epp_hand at its
-# 9.0 m/s rating (the rated wing is larger and deeper; the same figure as group (c), task17-logs/c/epp6c-values.log)
-FOAM_REACH_AT_ONE_M: Final[float] = 0.2118
+# 9.0 m/s rating (the rated wing is larger and deeper; the same figure as group (c), task17-logs/c/epp6c-values.log);
+# re-pinned (environment: already red in this venv at its pinning commit 8b3be18c; then battery model, pack choice,
+# gust cap, balance estimate): 211.8 -> 71.5 mm, the reference wing is smaller (2.30 -> 2.21 kg), its root foam 18.2 mm
+FOAM_REACH_AT_ONE_M: Final[float] = 0.0715
 QUADRATURE_POINTS: Final[int] = 10_001
 
 
@@ -171,7 +174,7 @@ def test_the_thicker_section_drags_more_as_the_spec_probe_found() -> None:
 
 
 def test_parasite_drag_adds_the_wing_delta_inside_the_misc_factor() -> None:
-    args = (1.0, 0.2, 0.009, 1.2, 0.12, 2e6, (), 0, 0.0)
+    args = (1.0, 0.2, 0.009, PodShape.round_pod(0.12, 1.2), 2e6, (), 0, 0.0)
     plain = parasite_drag_coefficient(*args)
     assert parasite_drag_coefficient(*args, wing_profile_delta=0.0) == plain
     assert parasite_drag_coefficient(*args, wing_profile_delta=1e-4) == pytest.approx(plain + 1.15e-4, rel=1e-9)
@@ -279,7 +282,9 @@ def test_sizing_selects_the_epp_spar_on_the_blended_envelope_and_the_kit_selects
     monkeypatch.setattr(mass_model, "epp_wing_spar_mass_kg", spy)
     sized = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06})
     assert seen and all(wing.root_thickness_scale == 1.06 for wing, _ in seen)
-    last_wing, last_kg = seen[-1]
+    # rewritten (battery model): the pack loop closes several buses to their own masses and keeps the lightest, so
+    # sizing's last evaluation need not be the kept design's; its evaluation is the one at the sized MTOW
+    last_wing, last_kg = min(seen, key=lambda pair: abs(pair[0].mtow_kg - sized.mtow_kg))
     kit_wing = kit_wing_spar_inputs(sized, SETTINGS)
     assert kit_wing.root_thickness_scale == 1.06
     kit_spar = epp_wing_spar(kit_wing, SETTINGS)
@@ -318,9 +323,12 @@ def test_the_root_drag_enters_cd0_times_the_finish_and_misc_factors(monkeypatch:
     blended = size_aircraft(G1_EPP_HAND, {**EPP_RATED, ROOT_THICKNESS_SCALE_KEY: 1.06})
     # the same geometry (MTOW equal to ~1e-12 relative: the pack and every part are unchanged)
     assert blended.wing_area_m2 == pytest.approx(epp_sized.wing_area_m2, rel=1e-9)
-    assert raw[-1] > 0.0
-    assert blended.cd0 - epp_sized.cd0 == pytest.approx(MISC_DRAG_FACTOR * EPP_SURFACE_DRAG_FACTOR * raw[-1],
-                                                        rel=1e-6)
+    assert raw and all(delta > 0.0 for delta in raw)
+    # rewritten (pack choice, ea622e39 / 70024f9b): the pack loop evaluates several buses and keeps the lightest, so
+    # the kept design's drag term is one of the evaluations, not always the last
+    difference = blended.cd0 - epp_sized.cd0
+    assert any(difference == pytest.approx(MISC_DRAG_FACTOR * EPP_SURFACE_DRAG_FACTOR * delta, rel=1e-6)
+               for delta in raw), (difference, raw)
 
 
 def test_the_epp_foam_reach_of_the_18mm_sleeve_at_the_reference_scales(epp_wing: WingSparInputs) -> None:
@@ -329,8 +337,10 @@ def test_the_epp_foam_reach_of_the_18mm_sleeve_at_the_reference_scales(epp_wing:
         wing = dataclasses.replace(epp_wing, root_thickness_scale=scale)
         return depth_limit_m(wing_foam_depth_at(wing, SETTINGS), SLEEVE_OD_M, KIT_JOINT_M, wing.semi_span_m)
 
-    # Task 17 re-pin, g1_epp_hand at its 9.0 m/s rating (task17-logs/e/root-blend-1.log): was [154.8, 237.3, 300.2]
-    assert [round(reach(s) * 1e3, 1) for s in (1.0, 1.06, ROOT_THICKNESS_CAP)] == [211.8, 281.4, 335.1]
+    # Task 17 re-pin, g1_epp_hand at its 9.0 m/s rating (task17-logs/e/root-blend-1.log): was [154.8, 237.3, 300.2];
+    # re-pinned (environment: already red in this venv at its pinning commit 8b3be18c; then battery model, pack
+    # choice, gust cap, balance estimate): [211.8, 281.4, 335.1] -> [71.5, 173.7, 249.8] (the smaller reference wing)
+    assert [round(reach(s) * 1e3, 1) for s in (1.0, 1.06, ROOT_THICKNESS_CAP)] == [71.5, 173.7, 249.8]
 
 
 def test_one_root_scale_check_serves_the_blend_and_the_polar() -> None:

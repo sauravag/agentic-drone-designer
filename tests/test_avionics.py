@@ -7,7 +7,7 @@ from typing import Final
 import pytest
 
 from src.tools.sizing.mission_solver import size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL
+from tests.reference_designs import G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, G3_HYBRID_VTOL
 
 BASELINE_PATH: Final[Path] = Path(__file__).parent / "data" / "avionics_baseline.json"
 BASELINE_FIELDS: Final[tuple[str, ...]] = (
@@ -22,7 +22,7 @@ BASELINE_MISSIONS: Final[tuple] = (G1_ELECTRIC_FW, G2_ELECTRIC_VTOL, G3_HYBRID_V
 # (kit-fix spec §5.1: the rounded pack booked in sizing), scripts/regenerate_avionics_baseline.py): Cube Orange+
 # without a Jetson at default assumptions must size every reference design exactly as before.
 # (The baseline holds the designs that existed then; later examples have no "before".)
-@pytest.mark.parametrize("req", BASELINE_MISSIONS, ids=lambda r: r.mission_name)
+@pytest.mark.parametrize("req", BASELINE_MISSIONS, ids=lambda r: r.mission_name)  # re-recorded 2026-12-29 (Task 17a)
 def test_reference_designs_unchanged_without_jetson(req) -> None:
     expected: dict[str, float] = json.loads(BASELINE_PATH.read_text())[req.mission_name]
     sizing = size_aircraft(req)
@@ -36,7 +36,7 @@ from pydantic import ValidationError  # noqa: E402
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions  # noqa: E402
 from src.schemas.changes import AssumptionChanges, ChangeSet, KnobChanges, RequirementChanges, apply_changes  # noqa: E402
 from src.schemas.requirements import OperationalRequirements  # noqa: E402
-from src.ui.examples import G1_ELECTRIC_FW  # noqa: E402
+from tests.reference_designs import G1_ELECTRIC_FW  # noqa: E402
 
 LEGACY_REQUIREMENTS: Final[Path] = Path(__file__).parent / "data" / "flight_control" / "g1" / "requirements.json"
 MTOW_KG: Final[float] = 10.0

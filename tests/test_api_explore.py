@@ -19,7 +19,7 @@ from src.api.run_gate import RunGate
 from src.schemas.changes import ChangeSet
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.explore_store import EXPLORE_FILE, EXPLORE_MAX_BYTES
 from src.ui.option_guard import MAX_OPTIONS
 from src.ui.option_text import (ALTERNATIVES_HEADING, CLOSING_HEADING, EXPLORE_FAILURE, NO_ALTERNATIVES,

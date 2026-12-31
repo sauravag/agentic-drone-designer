@@ -4,6 +4,8 @@ import importlib.util
 import math
 import sys
 from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -13,19 +15,21 @@ from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.tools.fabrication.tubes import load_cases, tube_ratio, wing_gust_torques
 from src.tools.fabrication.wing_stiffness import wing_stiffness
 from src.tools.sizing import aero_model
-from src.tools.sizing.aero_model import (EPP_SURFACE_DRAG_FACTOR, MISC_DRAG_FACTOR, parasite_drag_coefficient,
-                                         surface_drag_factor, with_surface_drag_factor)
+from src.tools.sizing.aero_model import (EPP_SURFACE_DRAG_FACTOR, MISC_DRAG_FACTOR, corner_drag_factor,
+                                         parasite_drag_coefficient, surface_drag_factor, with_surface_drag_factor)
 from src.tools.sizing.epp_mass import (FOAM_VOLUME_FACTOR, EppFoam, airfoil_thickness_ratio, epp_block_mass_kg,
                                        epp_surface_mass_kg, epp_tail_spar_mass_kg, epp_wing_spar_mass_kg,
                                        tail_panel_inputs, wing_spar_inputs)
 from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.layouts import TAIL_AIRFOIL_NAME
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures.gust_loads import wing_gust_basis, wing_gust_cases
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import (SparTubeError, TailPanelInputs, epp_tail_spar, epp_wing_spar,
                                             spar_station_thickness_ratio, tail_flutter_panel, tail_spar_mass_kg)
-from src.ui.examples import G1_ELECTRIC_FW, G1_HAND_LAUNCH
+from tests.reference_designs import G1_ELECTRIC_FW, G1_HAND_LAUNCH
 
 SETTINGS = DEFAULT_FABRICATION
 # A hand-launched mission light enough for the foam wing to close (the reference G1 hand launch does not, below).
@@ -56,19 +60,20 @@ def test_epp_block_mass_is_pad_plus_nose_block() -> None:
     """The blocks are sized by the kit's impact rules (`foam_impact`) and massed at the block density; a heavier
     aircraft needs at least as much foam."""
     foam = EppFoam(45.0, 60.0, 0.09, 0.10, 18.0, 8.3, 12.0, wing_airfoil="sd7037", v_stall_takeoff_ms=8.3)
-    mass = epp_block_mass_kg(2.0, 0.8, 0.114, 0.55, foam)
+    mass = epp_block_mass_kg(2.0, PodShape.round_pod(0.114, 0.8), 0.55, foam)
     assert 0.0 < mass < 0.3
-    assert epp_block_mass_kg(2.0, 0.8, 0.114, 0.55, replace(foam, block_density_kg_m3=120.0)) == pytest.approx(
+    denser = replace(foam, block_density_kg_m3=120.0)
+    assert epp_block_mass_kg(2.0, PodShape.round_pod(0.114, 0.8), 0.55, denser) == pytest.approx(
         2.0 * mass)
-    assert epp_block_mass_kg(4.0, 0.8, 0.114, 0.55, foam) >= mass
+    assert epp_block_mass_kg(4.0, PodShape.round_pod(0.114, 0.8), 0.55, foam) >= mass
 
 
 def _wing_inputs(mtow: float = 7.1, span: float = 4.25, area: float = 1.5, v_cruise: float = 18.0,
                  airfoil: str = "naca4415"):
     """A G1-class wing; the 15 % section leaves room for a uniform tube to the tip (thin sections step down:
     tests/test_epp_stiffness.py)."""
-    return wing_spar_inputs(mtow, area, span, span * span / area, 0.114, v_cruise, airfoil, v_stall_ms=8.3,
-                            v_loiter_ms=12.0)
+    return wing_spar_inputs(mtow, area, span, span * span / area, PodShape.round_pod(0.114, 0.8), v_cruise, airfoil,
+                            v_stall_ms=8.3, v_loiter_ms=12.0)
 
 
 def test_wing_spar_is_the_smallest_stock_tube_passing_strength_and_stiffness() -> None:
@@ -86,9 +91,10 @@ def test_wing_spar_is_the_smallest_stock_tube_passing_strength_and_stiffness() -
         weak = tube_ratio(tube, load_cases(wing.mtow_kg, wing.semi_span_m, wing.joint_y_m, None, None, SETTINGS,
                                            gusts=gusts), SETTINGS) > 1.0
         assert weak or not report.passes  # every smaller tube fails strength or a stiffness check
-    # the reviewer's pick was 24x20; Task 6 (Task 17 re-pin): the V_C gust cases take it to 28x24
-    # (task17-logs/e/epp-sizing-probe.log)
-    assert (round(member.tube.od_m * 1e3), round(member.tube.id_m * 1e3)) == (28, 24)
+    # the reviewer's pick was 24x20; Task 6 (Task 17 re-pin): the V_C gust cases took it to 28x24
+    # (task17-logs/e/epp-sizing-probe.log); re-pinned (gust cap, cbee9ada: the up-gust capped by the wing's lift)
+    # 28x24 -> 24x20
+    assert (round(member.tube.od_m * 1e3), round(member.tube.id_m * 1e3)) == (24, 20)
 
 
 def test_wing_spar_mass_is_the_shared_selection_as_cut() -> None:
@@ -98,8 +104,9 @@ def test_wing_spar_mass_is_the_shared_selection_as_cut() -> None:
     (member,) = spar.plan.segments
     both = 2.0 * member.tube.area_m2 * wing.semi_span_m * SETTINGS.carbon_density_kg_m3  # centreline to tip
     # about 0.9 kg for the 7 kg, 4.25 m wing on the reviewer's 24x20 (0.91 kg); Task 6 (Task 17 re-pin): 1.111 kg on
-    # the gust-sized 28x24 (task17-logs/e/epp-sizing-probe.log)
-    assert both == pytest.approx(1.1108671623, rel=1e-6)
+    # the gust-sized 28x24 (task17-logs/e/epp-sizing-probe.log); re-pinned (gust cap, cbee9ada) 1.1109 -> 0.9400 kg on
+    # the 24x20 the capped gust leaves
+    assert both == pytest.approx(0.939964521954066, rel=1e-6)
     assert spar.mass_kg(SETTINGS) > both  # plus the sockets
 
 
@@ -128,7 +135,7 @@ def test_epp_sizing_books_foam_wing_and_tail_with_their_spars(epp: Any) -> None:
     wing_t = airfoil_thickness_ratio(epp.airfoil)
     foam = FOAM_VOLUME_FACTOR * wing_t * epp.mean_chord_m * epp.wing_area_m2 * epp.epp_panel_density_kg_m3
     spar = epp_wing_spar_mass_kg(wing_spar_inputs(epp.mtow_kg, epp.wing_area_m2, epp.wingspan_m, epp.aspect_ratio,
-                                                  epp.fuselage_diameter_m, epp.v_cruise_ms, epp.airfoil,
+                                                  sized_pod(epp), epp.v_cruise_ms, epp.airfoil,
                                                   v_stall_ms=epp.v_stall_ms, v_loiter_ms=epp.v_loiter_ms), SETTINGS)
     assert breakdown["wing"] == pytest.approx(foam + spar, rel=1e-6)
     tail_t = airfoil_thickness_ratio(TAIL_AIRFOIL_NAME)
@@ -177,7 +184,7 @@ def test_reference_hand_launch_with_a_foam_wing_does_not_close_and_says_why() ->
 
 def test_drag_factor_multiplies_wing_and_tail_profile_drag_in_sizing(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[float] = []
-    real = aero_model.parasite_drag_coefficient
+    real = aero_model.parasite_drag_terms
 
     def spy(wing_area_m2, tail_area_m2, profile_cd, *rest, **kwargs):  # noqa: ANN001, ANN002, ANN003, ANN202
         seen.append(profile_cd)
@@ -191,7 +198,7 @@ def test_drag_factor_multiplies_wing_and_tail_profile_drag_in_sizing(monkeypatch
         raw.append(real_profile(*args))
         return raw[-1]
 
-    monkeypatch.setattr(mission_solver, "parasite_drag_coefficient", spy)
+    monkeypatch.setattr(mission_solver, "parasite_drag_terms", spy)  # Task 13r: the terms, then their sum
     monkeypatch.setattr(mission_solver, "profile_drag_cd", raw_spy)
     size_aircraft(_req("built_up", **LIGHT))
     assert seen[-1] == pytest.approx(raw[-1])  # built-up: the profile drag as computed
@@ -212,8 +219,9 @@ def test_sizing_cd0_delta_is_the_factor_on_the_lifting_surface_profile_term() ->
     """cd0 = MISC x (profile_cd x (S + S_tail) / S + fuselage + booms + rotors): the 1.15 changes only the first
     term, by 0.15 x profile_cd x (S + S_tail) / S x MISC, and leaves the pod and booms alone."""
     profile, wing, tail = 0.0085, 1.5, 0.5
-    base = parasite_drag_coefficient(wing, tail, profile, 0.9, 0.114, 1.0e6, [], 0, 0.0)
-    foam = parasite_drag_coefficient(wing, tail, profile * surface_drag_factor(EPP_WING), 0.9, 0.114, 1.0e6, [], 0, 0.0)
+    pod = PodShape.round_pod(0.114, 0.9)
+    base = parasite_drag_coefficient(wing, tail, profile, pod, 1.0e6, [], 0, 0.0)
+    foam = parasite_drag_coefficient(wing, tail, profile * surface_drag_factor(EPP_WING), pod, 1.0e6, [], 0, 0.0)
     assert foam - base == pytest.approx(MISC_DRAG_FACTOR * 0.15 * profile * (wing + tail) / wing)
 
 
@@ -264,7 +272,7 @@ def _builder(monkeypatch: pytest.MonkeyPatch, fake: _FakeVsp):
 
     monkeypatch.setattr(builder, "vsp", fake)
     model = builder.VspModel(wing="W1", tail_controls=(("elevator", "HTail"), ("rudder", "VTail")),
-                             tail_ids=("H1", "V1"))
+                             tail_ids=("H1", "V1"), fuselage="F1")
     return builder, model, builder.FlightCondition(0.0, 20.0, 1.2, 0.06, 5e5, 0.0, 0.0)
 
 
@@ -275,6 +283,42 @@ def test_drag_factor_applied_in_vspaero_parasite_build_up(monkeypatch: pytest.Mo
     assert base == pytest.approx(0.0206)
     # the wing and both tails get the same 1.15 (rows matched by geom ID); the pod and boom are untouched
     assert foam - base == pytest.approx(0.15 * (0.0121 + 0.0020 + 0.0018))
+
+
+def test_parasite_drag_carries_the_corner_factor_on_the_fuselage_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    builder, model, cond = _builder(monkeypatch, _FakeVsp())
+    base = builder.parasite_cd0(model, cond)
+    assert builder.parasite_cd0(model, cond, pod_factor=1.0) == base  # a round pod: to the last bit
+    assert builder.parasite_cd0(model, cond, pod_factor=1.04) - base == pytest.approx(0.04 * 0.0042)
+    both = builder.parasite_cd0(model, cond, EPP_WING, pod_factor=1.04)
+    assert both - base == pytest.approx(0.15 * (0.0121 + 0.0020 + 0.0018) + 0.04 * 0.0042)
+
+
+def test_a_corner_factor_without_a_fuselage_row_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    builder, model, cond = _builder(monkeypatch, _FakeVsp())
+    with pytest.raises(builder.AeroAnalysisError, match="no CD0 row"):
+        builder.parasite_cd0(replace(model, fuselage="F9"), cond, pod_factor=1.04)
+
+
+@pytest.mark.parametrize("pod", [PodShape.round_pod(0.12, 0.68), PodShape.flat(0.116, 0.097, 0.68)])
+def test_the_analysis_gives_the_openvsp_drag_the_pods_own_corner_factor(
+        pod: PodShape, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The factor sizing uses (`corner_drag_factor`), so the L/D gate compares like with like."""
+    builder, model, cond = _builder(monkeypatch, _FakeVsp())
+    given: list[float] = []
+    monkeypatch.setattr(builder, "build_model", lambda *_: model)
+    monkeypatch.setattr(builder, "export_oml", lambda *_: (Path("oml.vsp3"), Path("oml.step")))
+    monkeypatch.setattr(builder, "flight_condition", lambda *_: cond)
+    monkeypatch.setattr(builder, "run_vspaero", lambda *_: (None, None))
+    monkeypatch.setattr(builder, "ensure_whole_oml", lambda *_: "")
+    monkeypatch.setattr(builder, "derive_stability", lambda *_: None)
+    monkeypatch.setattr(builder, "parasite_cd0", lambda *_, pod_factor: given.append(pod_factor) or 0.02)
+    # the landing gear's drag, counted since ef32340c, reads the whole layout: stubbed as the other collaborators are
+    monkeypatch.setattr(builder, "layout_gear_drag_m2", lambda *_: 0.0)
+    layout = SimpleNamespace(pod=pod, wing_station=0.3)
+    sizing = SimpleNamespace(launch_method="runway", wing_material=EPP_WING, cl_cruise=0.5, wing_area_m2=0.5)
+    builder.analyse_layout(layout, sizing, 0.0, tmp_path)
+    assert given == [corner_drag_factor(pod)]
 
 
 def test_vspaero_parasite_refuses_a_result_without_the_wing_row(monkeypatch: pytest.MonkeyPatch) -> None:

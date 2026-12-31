@@ -23,7 +23,7 @@ from src.tools.flight_control import sitl_validator as sv
 from src.tools.structures.gust_basis import AEP83_EDITION as ED
 from src.ui import gate_text, presenters
 from src.ui.agent_service import AgentRunView
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.results_summary import checks_line
 from tests.gate_fixtures import cad_artifacts
 from tests.test_flight_control import load_design
@@ -88,7 +88,8 @@ def test_structure_rows_cite_the_sources_and_mark_advisory_surfaces() -> None:
     assert all(list(r) == ["Check", "Result", "Limit", "Status"] for r in rows)
     assert _row(rows, "Wing gust load factor at V_C ") == {
         "Check": f"Wing gust load factor at V_C (U 15.2 m/s, {ED} UL5.3)",
-        "Result": "n 4.60 at 18.0 m/s EAS (K_g 0.71, CS-VLA 341)", "Limit": "n_limit 4", "Status": "sizes the spar"}
+        "Result": "n 4.60 at 18.0 m/s EAS (K_g 0.71; CS-VLA 341); down gust n -2.60", "Limit": "n_limit 4",
+        "Status": "sizes the spar"}  # a record without the down gust's own figures: 2 - n (fix round 1 of 13k)
     assert _row(rows, "Wing gust load factor at V_Cmax")["Status"] == "within n_limit"
     assert _row(rows, "htail gust panel load") == {
         "Check": "htail gust panel load vs R35 (governing)", "Result": "gust 31.5 N (no balancing load)",

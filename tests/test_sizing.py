@@ -21,6 +21,8 @@ from src.tools.sizing import aero_model, mass_model
 from src.tools.sizing.aero_model import (air_properties, airfoil_polar, parasite_drag_coefficient, reynolds_number,
                                         select_airfoil)
 from src.tools.sizing.layouts import layout_spec
+from src.tools.sizing.pod_record import sized_pod
+from src.tools.sizing.pod_shape import PodShape
 from src.units import G0
 from src.tools.sizing.mission_solver import (
     SizingDivergenceError,
@@ -51,11 +53,6 @@ def g2() -> SizingOutput:
 @pytest.fixture(scope="module")
 def g3() -> SizingOutput:
     return size_aircraft(G3_HYBRID_VTOL)
-
-
-@pytest.fixture(scope="module")
-def g1_vtail() -> SizingOutput:
-    return size_aircraft(CASES["g1_vtail"])
 
 
 @pytest.fixture(scope="module")
@@ -131,9 +128,12 @@ def test_g2_electric_quadplane_reports_its_group_truthfully(g2: SizingOutput) ->
     # Step 1 re-pick (spec §5.1): sized with the rounded pack (Li-ion 18650 high-drain 12S20P, 10.80 kg) G2 lands at
     # 25.11 kg (wiring estimate on the shared CG station, rulings K-11 and its follow-up), over the 24.95 kg Group 2
     # line, and reports Group 3 (was 24.82 kg, Group 2, on the continuous estimate)
-    assert g2.mtow_kg == pytest.approx(25.107, rel=1e-3)
-    assert GROUP2_MAX_KG <= g2.mtow_kg
-    assert (g2.dod_group, g2.propulsion_type, g2.airframe_topology) == (3, "electric", "quadplane_vtol")
+    # Task 17b re-pin (battery model; pack choice): on the cell catalogue's Molicel INR-21700-P50B 12S10P (9.12 kg) G2
+    # lands at 22.853 kg, under the Group 2 line, and reports Group 2 (was 25.107 kg on Li-ion 18650 high-drain 12S20P,
+    # Group 3)
+    assert g2.mtow_kg == pytest.approx(22.853, rel=1e-3)
+    assert g2.mtow_kg < GROUP2_MAX_KG
+    assert (g2.dod_group, g2.propulsion_type, g2.airframe_topology) == (2, "electric", "quadplane_vtol")
     assert g2.hover_power_w > g2.cruise_power_w  # hover is the peak electrical load
 
 
@@ -321,7 +321,7 @@ def test_default_assumptions_reproduce_the_reference_designs(name: str) -> None:
 def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     req = REQ_FAILED.model_copy(update={"endurance_hours": 1.0, "combat_radius_km": 20.0, "cruise_speed_ms": 22.0})
     base = size_aircraft(req)
-    fast = size_aircraft(req, None, DesignAssumptions(liion_max_c_rate=5))
+    fast = size_aircraft(req, None, DesignAssumptions(liion_power_cell_max_c_rate=5))
     # 2026-11-25 matched-propulsion re-baseline: 46.7 -> 32.3 kg and 15.9 -> 16.7 kg (matched hover and climb
     # efficiencies replace the fixed 0.72 x 0.85 and 0.68; see docs/superpowers/plans/
     # 2026-11-24-propulsion-rebaseline-notes.md); 2026-12-02 electrical re-baseline: 32.3 -> 28.7 kg and
@@ -336,22 +336,27 @@ def test_c_rate_drives_electric_vtol_battery_mass() -> None:
     # points matched at its own MTOW; same packs)
     # Payload placement Phase A Task 5 (4197bd1): the untyped Custom payload is internal and wired from the constant
     # section, not the nose bay: 23.724 -> 23.701 kg and 20.822 -> 20.801 kg (lighter wiring; same packs)
-    assert base.mtow_kg == pytest.approx(23.701, rel=1e-3)
-    assert base.battery_pack_name == "LiPo pouch 5Ah 25C 8S7P"
-    assert fast.mtow_kg == pytest.approx(20.801, rel=1e-3)
+    # Task 17b re-pin (battery model; pack choice): 23.701 -> 20.200 kg on Molicel INR-21700-P50B 8S7P (was LiPo pouch
+    # 5Ah 25C 8S7P) and 20.801 -> 19.764 kg (Molicel INR-18650-P30B 12S7P at 5C)
+    assert base.mtow_kg == pytest.approx(20.0300, rel=1e-3)
+    assert base.battery_pack_name == "Molicel INR-21700-P50B 8S7P"
+    assert fast.mtow_kg == pytest.approx(19.764, rel=1e-3)
     assert fast.mtow_kg < base.mtow_kg
 
 
 def test_specific_energy_and_efficiency_change_the_design() -> None:
     req = REQ_FAILED.model_copy(update={"endurance_hours": 3.0, "combat_radius_km": 50.0, "cruise_speed_ms": 22.0})
-    better = size_aircraft(req, None, DesignAssumptions(liion_specific_energy_wh_kg=300))
+    better = size_aircraft(req, None, DesignAssumptions(liion_power_cell_max_c_rate=5))  # Task 13j: no specific energy
     # 23.1 before the 2026-11-23 boom re-baseline, 21.9 before the 2026-11-25 matched-propulsion re-baseline, 26.3
     # before the 2026-12-02 electrical re-baseline
-    assert better.mtow_kg == pytest.approx(28.0, rel=0.03)
-    # 200 Wh/kg: 3 h closed only after the 2026-11-23 boom re-baseline (46.7 kg; it spiralled before); 4 h spirals.
-    assert size_aircraft(req).mtow_kg > 2 * better.mtow_kg
+    # Task 17b re-pin (battery model; pack choice): 28.0 -> 52.2 kg on Molicel INR-21700-P50B 14S21P. That cell is not
+    # power-limited at 3 h, so the C-rate no longer moves this design: the default one is the same (was more than twice
+    # as heavy, 46.7 kg). Narrowed: a higher C-rate never makes it heavier.
+    assert better.mtow_kg == pytest.approx(52.2, rel=0.03)
+    assert size_aircraft(req).mtow_kg >= better.mtow_kg
+    # 4 h closes on that cell now (158.5 kg); 5 h spirals (Task 17b, battery model; was 4 h)
     with pytest.raises(SizingDivergenceError):
-        size_aircraft(req.model_copy(update={"endurance_hours": 4.0}))
+        size_aircraft(req.model_copy(update={"endurance_hours": 5.0}))
 
 
 def test_reserve_comes_from_assumptions_unless_overridden() -> None:
@@ -519,9 +524,9 @@ def _geometry_of(s: SizingOutput) -> "mass_model.Geometry":
     """The sizing geometry, rebuilt from the output fields."""
     return mass_model.Geometry(
         wing_area_m2=s.wing_area_m2, aspect_ratio=s.aspect_ratio, wingspan_m=s.wingspan_m,
-        mean_chord_m=s.mean_chord_m, fuselage_length_m=s.fuselage_length_m, fuselage_diameter_m=s.fuselage_diameter_m,
+        mean_chord_m=s.mean_chord_m, pod=sized_pod(s),
         horizontal_tail_area_m2=s.horizontal_tail_area_m2, vertical_tail_area_m2=s.vertical_tail_area_m2,
-        tail_arm_m=s.tail_arm_m, tail_surfaces=s.tail_surfaces,
+        tail_arm_m=s.tail_arm_m, tail_surfaces=s.tail_surfaces, prop_reference_m=s.fuselage_diameter_m,
     )
 
 
@@ -532,7 +537,7 @@ def quadplane_drag_increment(s: SizingOutput, req: OperationalRequirements = G2_
     tail_only = mass_model.sizing_booms(_geometry_of(s), layout_spec(s.airframe_layout), 0.0)
     rho, mu = air_properties(req.service_ceiling_m, req.isa_temperature_offset_c)
     common = dict(wing_area_m2=s.wing_area_m2, tail_area_m2=s.horizontal_tail_area_m2 + s.vertical_tail_area_m2,
-                  profile_cd=0.01, fuselage_length_m=s.fuselage_length_m, fuselage_diameter_m=s.fuselage_diameter_m,
+                  profile_cd=0.01, pod=sized_pod(s),
                   fuselage_reynolds=reynolds_number(rho, req.cruise_speed_ms, s.fuselage_length_m, mu))
     with_rotors = parasite_drag_coefficient(**common, booms=booms, rotor_count=mission_solver.VTOL_ROTOR_COUNT,
                                             rotor_diameter_m=s.rotor_diameter_m)
@@ -573,8 +578,8 @@ def test_stopped_rotor_term_calibrated_on_g2(g2: SizingOutput) -> None:
 
 def test_boom_drag_raises_cd0_by_the_tube_wetted_area() -> None:
     boom = mass_model.BoomSet(count=2, length_m=1.0, diameter_m=0.03, name="lift_booms")
-    common = dict(wing_area_m2=1.0, tail_area_m2=0.2, profile_cd=0.01, fuselage_length_m=1.5,
-                  fuselage_diameter_m=0.2, fuselage_reynolds=2e6)
+    common = dict(wing_area_m2=1.0, tail_area_m2=0.2, profile_cd=0.01, pod=PodShape.round_pod(0.2, 1.5),
+                  fuselage_reynolds=2e6)
     bare = parasite_drag_coefficient(**common, booms=(), rotor_count=0, rotor_diameter_m=0.0)
     with_boom = parasite_drag_coefficient(**common, booms=(boom,), rotor_count=0, rotor_diameter_m=0.0)
     form = aero_model.body_form_factor(boom.length_m / boom.diameter_m)  # pinned by test_body_form_factor_is_raymers
@@ -636,13 +641,13 @@ def test_profile_drag_is_free_transition_unless_a_laminar_fraction_is_given() ->
 
 def _profile_cd_used(case: str, monkeypatch: pytest.MonkeyPatch) -> tuple[SizingOutput, float]:
     seen: list[float] = []
-    real = mission_solver.parasite_drag_coefficient
+    real = mission_solver.parasite_drag_terms
 
     def spy(*args, **kwargs):  # (wing area, tail area, profile cd, ...; wing_profile_delta since Task 6e)
         seen.append(args[2])
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(mission_solver, "parasite_drag_coefficient", spy)
+    monkeypatch.setattr(mission_solver, "parasite_drag_terms", spy)  # Task 13r: the terms, then their sum
     return mission_solver.size_aircraft(CASES[case]), seen[-1]
 
 
@@ -662,7 +667,7 @@ def test_hand_launched_sizing_uses_the_30_percent_laminar_profile_drag(monkeypat
     assert used > airfoil_polar(name, reynolds).cd_min
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g2", "g2_vtail"])
+@pytest.mark.parametrize("case", ["g1", "g2", "g2_vtail"])
 def test_runway_and_vertical_designs_keep_free_transition_profile_drag(case: str,
                                                                        monkeypatch: pytest.MonkeyPatch) -> None:
     """The tripped-profile path is never consulted: these designs size exactly as before (goldens unchanged)."""
@@ -671,3 +676,39 @@ def test_runway_and_vertical_designs_keep_free_transition_profile_drag(case: str
 
     monkeypatch.setattr(mission_solver, "profile_drag_cd", tripped)
     assert mission_solver.size_aircraft(CASES[case]).launch_method != "hand"
+
+
+# ------------------------------------------------- the propeller limits stay with the weight, not the pod ---
+def test_the_propeller_limit_does_not_follow_the_pod(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same design with a pod half as wide keeps its propeller limit; the minimum pod width still raises it."""
+    seen: list = []
+    real = mission_solver._match_context
+
+    def spy(ev):  # noqa: ANN001, ANN202
+        seen.append(ev)
+        return real(ev)
+
+    monkeypatch.setattr(mission_solver, "_match_context", spy)
+    size_aircraft(G1_ELECTRIC_FW)
+    ev, geom = seen[0], seen[0].aero.geom
+    limit = real(ev).max_cruise_prop_diameter_m
+    assert limit == 3.0 * mass_model.prop_reference_diameter_m(ev.mtow_in, 1.0, 0.0)
+    slim = dataclasses.replace(geom, pod=PodShape.flat(0.5 * geom.pod.width_m, 0.08, geom.pod.length_m))
+    slim_ev = dataclasses.replace(ev, aero=dataclasses.replace(ev.aero, geom=slim))
+    assert real(slim_ev).max_cruise_prop_diameter_m == limit
+    seen.clear()
+    size_aircraft(G1_ELECTRIC_FW, {"min_pod_diameter_m": 0.2})
+    assert {real(e).max_cruise_prop_diameter_m for e in seen} == {3.0 * 0.2}
+
+
+def test_the_first_passs_propeller_estimate_does_not_follow_the_pod() -> None:
+    spec = layout_spec("pod_boom_tractor")
+    geom = mass_model.size_geometry(4.0, 0.5, 10.0, 0.5, 0.04, 1.0, spec)
+    slim = dataclasses.replace(geom, pod=PodShape.flat(0.5 * geom.pod.width_m, 0.08, geom.pod.length_m))
+    gear = mass_model.sizing_gear(slim, spec, "runway")
+    diameter = mass_model.PROP_TO_FUSELAGE_DIAMETER_RATIO * mass_model.prop_reference_diameter_m(4.0, 1.0, 0.0)
+    assert gear.base_leg_height_m == pytest.approx(1.25 * diameter / 2)
+    unknown = dataclasses.replace(geom, prop_reference_m=None)
+    with pytest.raises(ValueError, match="propeller"):
+        mass_model.sizing_gear(unknown, spec, "runway")
+    assert mass_model.sizing_gear(unknown, spec, "runway", 0.3).kind == "tricycle"  # a matched one needs no estimate

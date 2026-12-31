@@ -10,7 +10,7 @@ from src.api.rule_words import worded_rule
 from src.api.run_service import RunRequest, build_spec
 from src.schemas.requirements import REQUIREMENT_RULES, FieldRule
 from src.ui import form_choices
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.plain_labels import FIELD_LABELS
 from src.ui.presenters import form_defaults
 
@@ -21,7 +21,8 @@ LAYOUTS: Final[tuple[str, ...]] = ("pod_boom_tractor", "single_boom_vtail_pusher
                                    "flying_wing")
 CHOICES: Final[dict[str, tuple[Any, ...]]] = {
     "airframe_topology": tuple(form_choices.AIRFRAMES), "launch_method": tuple(form_choices.LAUNCHES),
-    "runway_available": (True, False), "wing_material": ("built_up", "epp"), "airframe_layout": LAYOUTS}
+    "runway_available": (True, False), "wing_material": ("built_up", "epp"), "airframe_layout": LAYOUTS,
+    "group_constraint": ("auto", 1)}
 
 
 def _web_rules() -> list[tuple[str, str]]:

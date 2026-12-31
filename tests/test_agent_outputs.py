@@ -50,6 +50,20 @@ def test_compile_report_builds_the_viewer_from_the_exported_model(tmp_path: Path
     assert (out / "viewer.html").is_file() and update["viewer_error"] is None
 
 
+def test_the_run_summary_marks_a_kit_that_must_not_be_built(tmp_path: Path, db: Path) -> None:
+    """The history rows read only this file, so the mark has to be in it (pod-boom plan, Task 7b)."""
+    ctx = _ctx(tmp_path, db, ScriptedLLM())
+    state = run_agent(ctx, requirements=G1_ELECTRIC_FW)
+
+    def marked(**fields: Any) -> bool:
+        cad = _cad_with_model(None).model_copy(update=fields)
+        nodes.compile_report({**state, "cad_artifacts": cad}, ctx)
+        return json.loads((Path(state["out_dir"]) / "run_summary.json").read_text())["kit_not_ready"]
+    assert marked(kit_mass_kg=0.9, side_plates_checked=True, side_plate_fault="Do not build this kit") is True
+    assert marked(kit_mass_kg=0.9, side_plates_checked=True) is False
+    assert marked() is False  # no kit
+
+
 @pytest.mark.parametrize("cad", [None, _cad_with_model(None)], ids=["no_cad", "no_mesh_path"])
 def test_a_stale_viewer_model_never_becomes_the_viewer(tmp_path: Path, db: Path, cad: Optional[CADArtifacts]) -> None:
     ctx = _ctx(tmp_path, db, ScriptedLLM())

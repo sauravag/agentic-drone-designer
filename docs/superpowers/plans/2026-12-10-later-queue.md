@@ -25,7 +25,7 @@ the host, in Docker and through Docker `--spec` with SITL.
 - No secrets in code, data, docs or commits.
 - Every golden, pinned value or reference figure that moves gets a recorded reason in `docs/superpowers/plans/2026-12-10-later-queue-rebaseline-notes.md`. The task that moves it creates the file if it is missing and appends one line per move.
 - Goldens are regenerated only with `scripts/regenerate_layout_golden.py`. Whenever a golden file changes, the task updates `FIXED_WING_GOLDEN_DIGEST` in `tests/test_fpv_isolation.py`, and the comment there names this branch and the reason.
-- `HOST` below means: `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pytest -q -p no:cacheprovider`, run from `/Users/sauravagarwal/Engineering/agentic-drone-designer-lq`. Per-task runs use focused files; the full host suite (about 85 min) runs only in Task 15.
+- `HOST` below means: `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables <repo>/.venv/bin/python -m pytest -q -p no:cacheprovider`, run from `<repo>-lq`. Per-task runs use focused files; the full host suite (about 85 min) runs only in Task 15.
 - `DOCKER` below means: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider` (full suite, about 2.7 h; Task 15 only).
 - Commit messages are `<type>: <description>` and end with the attribution lines the executor's session gives. Do not push.
 - Ordering: E, G, F, D, then C (research → rows → genset), then A (model → swap → closure check), then the re-baseline.
@@ -180,7 +180,7 @@ def test_choose_power_module_reports_the_hv_bus_gap():           # bus above eve
 
 - [ ] **Step 2: Run them and see them fail**: `HOST tests/test_avionics_report.py tests/test_avionics_set.py -k "gap or dc_dc_line or choose_power"`. Expected: FAIL.
 - [ ] **Step 3: Implement** as in Interfaces. Update the existing `avionics_note_lines` call sites in `tests/test_avionics_report.py` that expect a DC-DC or current-sensor line so they pass `power_module_gap=power_module_gap_of(sizing)`.
-- [ ] **Step 4: Regenerate the sizing goldens** with `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python scripts/regenerate_layout_golden.py`. `git diff --stat tests/data/golden` must show only `sizing.json` files, each with one added `power_module_gap` line. Update `FIXED_WING_GOLDEN_DIGEST` and append a note line: "G3: sizing goldens gain `power_module_gap` (structured field, no value moved)".
+- [ ] **Step 4: Regenerate the sizing goldens** with `<repo>/.venv/bin/python scripts/regenerate_layout_golden.py`. `git diff --stat tests/data/golden` must show only `sizing.json` files, each with one added `power_module_gap` line. Update `FIXED_WING_GOLDEN_DIGEST` and append a note line: "G3: sizing goldens gain `power_module_gap` (structured field, no value moved)".
 - [ ] **Step 5: Run** `HOST tests/test_avionics_report.py tests/test_avionics_set.py tests/test_power_module_interface.py tests/test_power_module_min_voltage.py tests/test_layout_golden.py tests/test_fpv_isolation.py tests/test_supply_rails.py tests/test_final_review_minors.py`. Expected: PASS.
 - [ ] **Step 6: Commit** `refactor: the power-module gap is a structured AvionicsSet field`.
 
@@ -376,7 +376,7 @@ def test_sized_genset_mass_tracks_the_matched_genset(tmp_path):       # g3: |siz
   - `kit_structure_items(geom: Geometry, booms: Sequence[BoomSet], wing_kg: float, tail_kg: float, glued_wing_kg: float, glued_tail_kg: float, kit: KitStructure) -> dict[str, float]`. Its keys are `fuselage` (density × wetted area at the kit pod), `tail_boom` (R13 tube: `boom_tube(tail_boom_diameter_m(pod), settings).area_m2` × length × `carbon_density_kg_m3`; absent when there is no tail boom) and `glue_hardware` (`glue_fraction` × [(density − `fuselage_cover_kg_m2`) × wetted area + tail_boom + glued_wing + glued_tail]). `glued_wing`/`glued_tail` are the spar masses for EPP, or for built-up the item less `2 × film_kg_m2 × area`. Lift booms are untouched.
 - `closure._pass`: when `sized_on is None` and the plain state is `kit_eligible`, it computes `pod = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=anchor)`, re-sizes with `KitStructure(inputs.settings, pod)`, and re-selects the BOM. If that sizing is `kit_eligible`, the pass continues on it (the anchor stays the plain state's); otherwise the plain state stands. The structure note gains "first pass sized on the kit-structure model (pod X mm)".
 
-- [ ] **Step 1: Write the derivation script and run it on this commit**: `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python scripts/derive_kit_pod_density.py`. It prints the per-reference values and their mean for g1, g1_vtail, g1_hand and g1_epp_hand. Expected: about 1.5 kg/m² (the investigation measured 1.51 on g1_epp_hand). Put the printed mean into the constant.
+- [ ] **Step 1: Write the derivation script and run it on this commit**: `<repo>/.venv/bin/python scripts/derive_kit_pod_density.py`. It prints the per-reference values and their mean for g1, g1_vtail, g1_hand and g1_epp_hand. Expected: about 1.5 kg/m² (the investigation measured 1.51 on g1_epp_hand). Put the printed mean into the constant.
 - [ ] **Step 2: Write the failing tests**
 
 ```python

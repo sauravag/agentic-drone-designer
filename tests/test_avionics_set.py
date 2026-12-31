@@ -22,7 +22,7 @@ from src.tools.electrical.wiring_estimate import WiringGeometry, estimated_wirin
 from src.tools.database.seed_data import catalog_rows
 from src.tools.sizing.mission_profile import hotel_power_w
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 
 RETIRED_ALLOWANCE_KEYS: Final[dict[str, float]] = {
     "avionics_base_mass_kg": 0.227, "avionics_mass_per_mtow": 0.01,
@@ -282,7 +282,7 @@ def test_hover_peak_over_the_module_rating_is_noted_not_refused() -> None:
     aset = select_avionics(_req(), DEFAULT_ASSUMPTIONS, 50.4, 150.0, instant_peak_a=230.0)
     assert aset.power_module == _module("CSKY")
     assert aset.notes == ("the 230 A installed-peak hover current briefly exceeds the CSKY GaN DroneCAN PMU "
-                          "(4S-14S) continuous rating (200 A); the module is rated for the continuous flight points",)
+                          "(10S-14S) continuous rating (200 A); the module is rated for the continuous flight points",)
     assert select_avionics(_req(), DEFAULT_ASSUMPTIONS, 50.4, 150.0, instant_peak_a=190.0).notes == ()
     hv = select_avionics(_req(), DEFAULT_ASSUMPTIONS, HV_BUS_V, 150.0, instant_peak_a=900.0)
     assert len(hv.notes) == 1 and "210 V bus" in hv.notes[0]  # the HV note already says the builder senses it
@@ -365,6 +365,18 @@ def test_link_pricing_equals_the_continuous_storage_mass_per_watt(case: str, pro
     # ruling L-17: a matched hybrid pass books the BOM's catalogue genset, so a watt prices its fuel side only
     generator_w = ev.generator_power_w if propulsion == "series_hybrid" else None
     price = hotel_energy_kg_per_w(req, airframe, propulsion, reserve, DEFAULT_ASSUMPTIONS, chemistry, generator_w)
+    if propulsion == "electric":
+        # Rebaseline fixes 2 (h): with a set matched, the electric pack is booked in whole strings (a 10 W draw moves
+        # g1's 4S4P to 4S5P, +0.312 kg), so the price is compared with the matched class's UNROUNDED pack's growth,
+        # and it is the price sizing hands the avionics choice (`hotel_price`: that pack per delivered joule)
+        from src.tools.database.packs import class_cells, continuous_pack_mass_kg
+        from src.tools.sizing.hotel_price import hotel_price_kg_per_w
+        cells = class_cells(ev.design.match.cell_name, DEFAULT_ASSUMPTIONS)
+        draws = (ms._evaluate(ev.mtow_in, design).storage.draw, ms._evaluate(ev.mtow_in, base).storage.draw)
+        delta = (continuous_pack_mass_kg(cells, draws[0], DEFAULT_ASSUMPTIONS)
+                 - continuous_pack_mass_kg(cells, draws[1], DEFAULT_ASSUMPTIONS))
+        price = hotel_price_kg_per_w(req, airframe, propulsion, reserve, DEFAULT_ASSUMPTIONS, chemistry, generator_w,
+                                     ev.design.match)
     assert price * EXTRA_DRAW_W == pytest.approx(delta, rel=ENERGY_MASS_REL_TOL[propulsion])
     assert price * EXTRA_DRAW_W >= delta * (1.0 - 1e-9)  # first order never under-prices a draw
 
@@ -388,17 +400,16 @@ def test_wiring_refuses_only_on_the_settled_set(g1: SizingOutput) -> None:
         estimated_wiring_kg(geometry, huge, g1.avionics_set)
 
 
-def test_the_li_ion_option_closes_with_a_current_note_on_the_settled_set() -> None:
+def test_the_li_ion_option_does_not_close_and_says_why() -> None:
+    # Rebaseline fixes 2 (i): under the datasheet battery model REQ_FAILED's Li-ion option does not close at the 5 C
+    # ceiling with the tentative cells: each kilogram assumed adds about 1.2 kg and the pack is sized by its energy (the
+    # ceiling does not bind). The module notes this test once covered are pinned by the module-choice tests.
+    from src.tools.sizing.errors import MassSpiralError
     from tests.reference_designs import REQ_FAILED
-    sizing = size_aircraft(REQ_FAILED, None, DesignAssumptions(liion_specific_energy_wh_kg=500.0))
-    assert sizing.avionics_set is not None and sizing.propulsion_type == "electric"
-    module = sizing.avionics_set.power_module
-    # Task 5 (T5-1): with the routed run set in sizing (bundle-derated, peak-checked high-current leads) the settled
-    # set moved from a 14S bus over every module's current to a 26S bus over every module's voltage; either way the
-    # settled set closes with ruling R2/T3-8's readable module note (the over-current note is pinned at line ~128).
-    assert any(n.startswith(("no catalogue power module carries", "no COTS power module covers"))
-               for n in sizing.avionics_set.notes)
-    assert module == _module("CSKY")  # the highest-rated module (voltage and current)
+    with pytest.raises(MassSpiralError, match="found no take-off mass that carries this mission") as refused:
+        size_aircraft(REQ_FAILED, None, DesignAssumptions(liion_power_cell_max_c_rate=5.0,
+                                                          allow_tentative_or_unconfirmed_cells=1.0))
+    assert "sized by the energy it delivers" in str(refused.value)
 
 
 def test_bus_current_needs_an_operating_point() -> None:

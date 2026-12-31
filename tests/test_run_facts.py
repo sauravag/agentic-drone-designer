@@ -154,9 +154,16 @@ def test_an_undelivered_kit_gate_is_flagged_warned() -> None:
 def test_a_runaway_mass_search_raises_the_typed_mass_spiral(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
-    monkeypatch.setattr(mission_solver, "_evaluate", lambda mtow, design: SimpleNamespace(mtow_out=float("inf")))
+    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: PLC0415
+
+    # the error names what the mass went into since the sizing fix lane (spiral_reason): the stub carries those parts
+    storage = SimpleNamespace(battery_mass_kg=1.0, fuel_mass_kg=0.5, draw=None)
+    runaway = SimpleNamespace(mtow_out=float("inf"), storage=storage, empty_breakdown={"wing": 1.0})
+    monkeypatch.setattr(mission_solver, "_evaluate", lambda mtow, design: runaway)
+    design = SimpleNamespace(propulsion="series_hybrid", airframe="fixed_wing", match=None, assumptions=DEFAULT_ASSUMPTIONS,
+                             req=SimpleNamespace(payload_mass_kg=1.0, pack_chemistry="li_ion"))
     with pytest.raises(MassSpiralError):
-        mission_solver._checked_eval(1.0, SimpleNamespace(propulsion="electric", airframe="fixed_wing"))  # type: ignore[arg-type]
+        mission_solver._checked_eval(1.0, design)  # type: ignore[arg-type]
 
 
 def test_a_plain_neither_powertrain_error_gets_its_kind_from_a_real_closure(monkeypatch: pytest.MonkeyPatch,

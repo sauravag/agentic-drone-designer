@@ -46,10 +46,13 @@ from src.schemas.components import SelectedBOM
 from src.schemas.state import SizingOutput
 from src.tools.database.packs import loaded_min_voltage_v
 from src.tools.flight_control.avionics_params import avionics_comments, avionics_params, sitl_avionics_overrides
-from src.tools.flight_control.control_channels import (ELEVATOR_SURFACE, LIFT_MOTOR_SERVOS, RUDDERVATOR_SURFACES,
-                                                       THROTTLE_SERVO, THROTTLE_SERVO_FUNCTION, ControlChannel)
+from src.tools.flight_control.control_channels import (ELEVATOR_SURFACE, LIFT_MOTOR_SERVOS, MIXING_GAIN,  # noqa: F401
+                                                       RUDDERVATOR_SURFACES,
+                                                       STEERING_SURFACE, THROTTLE_SERVO, THROTTLE_SERVO_FUNCTION,
+                                                       ControlChannel, servo_outputs)
 from src.tools.flight_control.flight_model import (ROTOR_TORQUE_PER_THRUST_DIAMETER, SERVO_TIME_CONSTANT_S,
                                                    FlightModel, transition_time_s)
+from src.tools.flight_control import roll_step
 from src.tools.flight_control.propulsion_plant import charged_cell_voltage_v, pack_series
 
 ParamSet = dict[str, float]
@@ -99,7 +102,6 @@ QUAD_SERVO_NUMBERS: Final[tuple[int, ...]] = LIFT_MOTOR_SERVOS  # outputs reserv
 QUAD_MOTOR_FIRST_FUNCTION: Final[int] = 33
 QUAD_SERVO_FUNCTIONS: Final[dict[str, int]] = {
     f"SERVO{servo}_FUNCTION": QUAD_MOTOR_FIRST_FUNCTION + i for i, servo in enumerate(QUAD_SERVO_NUMBERS)}
-MIXING_GAIN: Final[float] = 0.5  # ArduPilot's default V-tail/elevon mix, written explicitly
 
 
 class ParamGenerationError(ValueError):
@@ -150,10 +152,18 @@ def pitch_effector(model: FlightModel) -> tuple[float, float]:
             min(left.max_deflection_rad, right.max_deflection_rad))
 
 
-def fixed_wing_gains(model: FlightModel, gain_scale: float = 1.0) -> ParamSet:
+def roll_ff_factor(model: FlightModel, gain_scale: float = 1.0) -> float:
+    """The cut the written RLL_RATE_FF takes (`roll_step.ff_factor`), at this gain scale."""
+    full = fixed_wing_gains(model, gain_scale, roll_ff=1.0)
+    gains = roll_step.RollGains(full["RLL_RATE_FF"], full["RLL_RATE_P"], full["RLL_RATE_I"])
+    return roll_step.ff_factor(model, gains, AP_FULL_SCALE_DEG)
+
+
+def fixed_wing_gains(model: FlightModel, gain_scale: float = 1.0, roll_ff: Optional[float] = None) -> ParamSet:
+    """The rate gains of both axes; RLL_RATE_FF cut by `roll_ff`, by default `roll_ff_factor`'s."""
     a, v = model.aero, model.v_cruise_ms
     qs: float = model.dynamic_pressure(v) * model.wing_area_m2
-    b, c = model.wingspan_m, model.mean_chord_m
+    b, c = model.wingspan_m, model.reference_chord_m  # the MAC (`aero_coefficients.REFERENCE_CHORD_BASIS`)
     max_defl: dict[str, float] = {c.surface: c.max_deflection_rad for c in model.channels}  # the JSBSim limits
     if "aileron" not in max_defl:
         raise ParamGenerationError("roll rate gains need an aileron channel")
@@ -167,7 +177,10 @@ def fixed_wing_gains(model: FlightModel, gain_scale: float = 1.0) -> ParamSet:
     gains: ParamSet = {"RLL2SRV_TCONST": ANGLE_TIME_CONSTANT_S, "PTCH2SRV_TCONST": ANGLE_TIME_CONSTANT_S}
     gains |= _rate_gains("RLL_RATE", -l_p / l_da, l_p, l_da, max_defl["aileron"], gain_scale)
     gains |= _rate_gains("PTCH_RATE", ff_pitch, m_q, m_de, max_pitch_defl, gain_scale)
-    return gains
+    if roll_ff is None:
+        roll_ff = roll_step.ff_factor(model, roll_step.RollGains(gains["RLL_RATE_FF"], gains["RLL_RATE_P"],
+                                                                 gains["RLL_RATE_I"]), AP_FULL_SCALE_DEG)
+    return gains | {"RLL_RATE_FF": roll_ff * gains["RLL_RATE_FF"]}
 
 
 def ruddervator_params(model: FlightModel) -> ParamSet:
@@ -284,6 +297,9 @@ def fw_servo_functions(model: FlightModel) -> ParamSet:
     if clashes:
         raise ValueError(f"servo output(s) {clashes} are assigned to more than one function")
     functions: dict[int, int] = {c.servo: c.servo_function for c in model.channels}
+    if not model.pod.is_round:  # each moving half has its own servo there, and each servo its own output
+        surfaces = [c.surface for c in model.channels if c.surface != STEERING_SURFACE]
+        functions |= dict(servo_outputs(surfaces, model.is_quadplane, model.gear.kind != "none").values())
     functions[THROTTLE_SERVO] = THROTTLE_SERVO_FUNCTION
     return {f"SERVO{servo}_FUNCTION": functions[servo] for servo in sorted(functions)}
 

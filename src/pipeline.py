@@ -41,6 +41,7 @@ from src.tools.as_built.closure import (CAD_CAP_FLAG, CAD_FAILED_FLAG, CAD_KEPT_
                                        size_from_cad)
 from src.tools.cost.snapshot import price_run
 from src.tools.fabrication.kit import FOLDING_PROP_NOTE
+from src.schemas.kit_readiness import NOT_READY_LABEL, kit_fault, trim_fault
 from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, UNVERIFIED_BOND_WARNING
 from src.tools.sizing import layouts
 from src.tools.aero_cad.stability import LD_DEVIATION_TOLERANCE, AeroAnalysisError, ld_deviations
@@ -51,13 +52,17 @@ from src.tools.database.seed_data import DEFAULT_DB_PATH, ensure_catalog
 from src.tools.sizing.genset_mass import is_estimate_genset
 from src.tools.flight_control.flight_model import FlightModelError
 from src.tools.flight_control.param_generator import ParamGenerationError
+from src.tools.flight_control.stability_notes import roll_sensitivity_warning
 from src.tools.flight_control.runtime import (MAX_OVERSHOOT, MAX_SETTLING_S, MAX_STEADY_STATE_ERROR,
                                               MAX_TRANSITION_ALT_LOSS_M,
                                               SitlValidationError, sitl_available)
 from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
 from src.tools.sizing.mission_solver import SizingDivergenceError
-from src.tools.sizing.topology import GroupClassificationError
+from src.tools.sizing.pod_contents import NoPackArrangementError
+from src.tools.sizing.pod_record import cad_pod
+from src.tools.sizing.pod_shape import PodShape
+from src.tools.sizing.topology import GroupClassificationError, launch_note
 from src.tools.structures.gust_basis import AEP83_EDITION
 from src.tools.structures.gust_loads import rating_warning
 from src.viewer.build import viewer_warning
@@ -94,7 +99,7 @@ CAD_RESIZE_MESSAGE: Final[str] = ("The kit or pod at the balanced wing station d
 SITL_MESSAGE: Final[str] = "Generating ArduPilot parameters and flying the SITL take-off and doublet test"
 RunT = TypeVar("RunT")
 # Re-sizes on a CAD ledger and pod (`closure.size_from_cad` with the run's inputs bound)
-Resize = Callable[[Mapping[str, float], tuple[float, float]], ClosedDesign]
+Resize = Callable[[Mapping[str, float], PodShape, Optional[float]], ClosedDesign]  # the ledger, pod, wing station
 AeroCad = tuple[ClosedDesign, Optional[AeroStabilityOutput], Optional[CADArtifacts]]
 FIRST_CAD_SUFFIX: Final[str] = ".first-cad"  # the run folder's copy while a CAD re-run might be discarded (K-60)
 DISCARDED_CAD_SUFFIX: Final[str] = ".discarded-cad"  # the re-run's folder while the first CAD's is swapped back in
@@ -111,6 +116,7 @@ DESIGN_ERRORS: Final[tuple[type[Exception], ...]] = (
     CADPackingError, AeroAnalysisError, FlightModelError, ParamGenerationError, SitlValidationError,
     IncompleteAvionicsError,  # a partial bom.json (final review M11)
     GensetBookingMismatchError,  # the BOM's genset is not the one sizing booked (L-17; later-queue final review M2)
+    NoPackArrangementError,  # the battery's cells fit in no box of its volume, so no flat pod can hold it
 )
 
 
@@ -217,6 +223,8 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                      f"{MAX_TRANSITION_ALT_LOSS_M:g} m).")
     if aero is not None:
         notes.extend(_ld_notes(sizing, aero))
+    if fcs is not None and fcs.roll_sensitivity is not None and not fcs.roll_sensitivity.passed:
+        notes.append(roll_sensitivity_warning(fcs.roll_sensitivity))
     if cad is not None:
         agreement = as_built_agreement(sizing, cad, req, bom)
         if agreement.warning or (agreement.blocks and show_blocking):  # the pipeline has no critic to show it
@@ -229,8 +237,15 @@ def design_warnings(sizing: SizingOutput, aero: Optional[AeroStabilityOutput],
                          f"enlarged pod differ from the sizing estimate).")
         if cad.stations_without_oml:
             notes.append(f"{stations_without_oml_text(cad.stations_without_oml)}.")
+        if cad.pod_length_note:
+            notes.append(f"Pod length: {cad.pod_length_note}")
         if cad.kit_warning:
             notes.append(f"Laser-cut kit: {cad.kit_warning}")
+        fault = kit_fault(cad)
+        if fault is not None:
+            notes.append(f"{NOT_READY_LABEL}: {fault}.")
+        elif trim_fault(cad) is not None:  # Task 13m: a design without a kit is told too
+            notes.append(f"{trim_fault(cad)}.")
         if _spar_insert_warns(cad.spar_insert_note):
             notes.append(f"{SPAR_INSERT_WARNING_PREFIX}{cad.spar_insert_note}")
         if cad.cad_rerun_flag:
@@ -268,6 +283,12 @@ def _pod_growth_warnings(req: OperationalRequirements, bom: SelectedBOM, sizing:
     if growth is None or not growth.past_cap:
         return []
     return [growth_text(growth, sizing)]
+
+
+def launch_warnings(req: OperationalRequirements) -> tuple[str, ...]:
+    """How `auto` resolved the launch, where the run should say so (`topology.launch_note`)."""
+    note = launch_note(req)
+    return () if note is None else (note,)
 
 
 def payload_warnings(req: OperationalRequirements, bom: Optional[SelectedBOM], *,
@@ -344,11 +365,12 @@ def _discard_backup(out_dir: Path) -> None:
     shutil.rmtree(_backup_path(out_dir), ignore_errors=True)
 
 
-def _cad_seed(cad: Optional[CADArtifacts]) -> tuple[Mapping[str, float], tuple[float, float]]:
+def _cad_seed(cad: Optional[CADArtifacts]) -> tuple[Mapping[str, float], PodShape]:
     """The CAD ledger and pod a re-run re-sizes on (`closure.cad_moved` only lets a CAD with both through)."""
-    if cad is None or cad.as_built_ledger is None or cad.built_pod_m is None:
+    pod = None if cad is None or cad.built_pod_m is None else cad_pod(cad)
+    if cad is None or cad.as_built_ledger is None or pod is None:
         raise ValueError("CAD re-run: the first CAD has no as-built ledger or pod to re-size on")
-    return cad.as_built_ledger, cad.built_pod_m
+    return cad.as_built_ledger, pod
 
 
 def _restored(out_dir: Path) -> Optional[str]:
@@ -392,7 +414,7 @@ def _rerun(req: OperationalRequirements, first: AeroCad, out_dir: Path, progress
     progress(CAD_RESIZE_MESSAGE)
     snapshot = False
     try:
-        resized = resize(ledger, pod)
+        resized = resize(ledger, pod, first[2].wing_station if first[2] is not None else None)
         _snapshot(out_dir)
         snapshot = True
         aero, rerun = run_aero_cad(resized.sizing, resized.bom, req, out_dir, progress, settings)
@@ -423,6 +445,7 @@ def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir:
     outcome: AeroCad = (closed, aero, cad)
     reruns, flag = 0, None
     unjudged: set[float] = set() if cad is None else set(cad.stations_without_oml)
+    lengthened: Optional[str] = None if cad is None else cad.pod_length_note  # the re-run starts on that pod
     while reruns < MAX_CAD_RERUNS and flag is None and cad_moved(outcome[0], outcome[2]):
         if rerun_skipped(outcome[0]):
             flag = CYCLE_SKIP_FLAG
@@ -433,6 +456,7 @@ def closed_aero_cad(req: OperationalRequirements, closed: ClosedDesign, out_dir:
     update = {"cad_reruns": reruns, "cad_rerun_flag": flag}
     if cad is not None:  # the first CAD's unjudged stations shaped the re-run's sizing too
         update["stations_without_oml"] = tuple(sorted(unjudged | set(cad.stations_without_oml)))
+        update["pod_length_note"] = cad.pod_length_note or lengthened
     return closed, aero, None if cad is None else cad.model_copy(update=update)
 
 
@@ -488,7 +512,7 @@ def _execute(req: OperationalRequirements, run_id: str, out_dir: Path, db_path: 
     progress("Estimating the BOM cost from the price list")
     cost, cost_warning = price_run(out_dir, req, sizing, bom, cad)  # last: after CAD wrote the kit and wiring table
     warnings = design_warnings(sizing, aero, cad, fcs, closed.warning_notes, req=req, bom=bom)
-    warnings = warnings + payload_warnings(req, bom, sizing=sizing)
+    warnings = warnings + payload_warnings(req, bom, sizing=sizing) + launch_warnings(req)
     warnings = warnings + ((cost_warning,) if cost_warning else ())
     viewer_error: Optional[str] = (viewer_warning(out_dir)
                                    if cad is not None and cad.viewer_model_path is not None else None)

@@ -15,8 +15,9 @@ bears (R27/R32) and the anti-rotation pin that reacts the spar's root torque (R3
 the tail-boom check (R26) are in `tail_boom`. All values SI. Must not import from the schemas' consumers.
 
 Limitations:
-- R30: flight loads use q at max(V_A, the loiter speed). The wing's high-speed torsion is covered by the gust cases
-  (at V_C and V_Cmax); the tail loads (`tail_boom`) still use that max.
+- R30: flight loads use q at max(V_A, the loiter speed), V_A not above V_C and the speed not above V_D
+  (`manoeuvre_speed`, Task 13k). The wing's high-speed torsion is covered by the gust cases (at V_C and V_Cmax); the
+  tail loads (`tail_boom`) use the same flight pressure.
 """
 
 import math
@@ -27,19 +28,22 @@ import numpy as np
 
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD
+from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, QUARTER_CHORD, Boom
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION
+from src.tools.clearances import MIN_WEB_M  # noqa: F401  (re-exported: its old home)
 from src.tools.fabrication.bolt_stock import DEFAULT_BOLT, BoltPlan
 from src.tools.fabrication.limit_text import limit_texts
+from src.tools.fabrication.manoeuvre_speed import (  # noqa: F401  (re-exported: their old home)
+    DYNAMIC_PRESSURE_FACTOR, SEA_LEVEL_DENSITY_KG_M3, AileronLoad, flight_dynamic_pressure_pa,
+    manoeuvre_dynamic_pressure_pa, manoeuvre_speed_ms, torsion_speed_ms)
+from src.tools.fabrication.refusals import KitUnavailable, PodSide, rollup_state  # noqa: F401  (re-exported)
 from src.tools.fabrication.spar_inserts import SparInsert, tube_size_label
-from src.tools.sizing.aero_model import air_properties
 from src.tools.structures.gust_loads import WingGustCase, wing_gust_basis, wing_gust_cases
 from src.units import G0
 
 if TYPE_CHECKING:  # wing_stiffness imports this module
     from src.tools.fabrication.wing_stiffness import WingStiffness
 
-MIN_WEB_M: Final[float] = 0.002  # wood left above and below the spar tube
 # EPP left above and below a foam core's spar channel (estimate, flagged: the wood web's 2 mm; the foam faces are
 # taped over, and no bending or torsion is credited to the foam either way).
 FOAM_CHANNEL_WALL_M: Final[float] = 0.002
@@ -57,28 +61,22 @@ HOVER_SHARE: Final[float] = 0.25  # each motor carries a quarter of the weight
 ROOT_SPAN_M: Final[float] = 0.0
 BOOM_DEFLECTION_FRACTION: Final[float] = 0.01  # R22: lift-boom tip deflection limit, fraction of its arm
 CANTILEVER_DEFLECTION_FACTOR: Final[float] = 3.0  # tip load: delta = P L^3 / (3 E I)
-DYNAMIC_PRESSURE_FACTOR: Final[float] = 0.5  # q = rho V^2 / 2
-SEA_LEVEL_DENSITY_KG_M3: Final[float] = air_properties(0.0)[0]  # SizingOutput.v_stall_ms is a sea-level speed
 AIRFOIL_CM0_DEFAULT: Final[float] = -0.10  # no airfoil Cm0 in SizingOutput: conservative for cambered UAV sections
 AC_CHORD_FRACTION: Final[float] = QUARTER_CHORD  # aerodynamic centre of the section
 TORQUE_INTEGRATION_STEPS: Final[int] = 400  # midpoint rule, tip to station
 WRAP_LAP_DIAMETERS: Final[float] = 2.0  # the overwrap laps at least 2 socket OD onto each side
+# Review 13q, I3: the 2 OD minimum sets g1_hand's 88 mm wrap (2 sides x 2 x 22 mm). Searched for a source on
+# 2026-12-29 (docs/research, the laser-cut airframe spec and plan): none found. It is the external review's rule as the
+# spec writes it (docs/superpowers/specs/2026-11-19-laser-cut-airframe-design.md, "Centreline joint": L = max(2 OD,
+# sigma n t FS / lap shear), added 2026-11-20, user-approved with rulings R24-R28); only the shear term is sourced
+# (docs/research/2026-12-16-epoxy-lap-shear-sources.md, DP460 composite row). Not changed: labelled as a stand-in.
+WRAP_LAP_DIAMETERS_BASIS: Final[str] = (
+    "stand-in: the overwrap's minimum lap of 2 socket diameters a side is the external review's rule (laser-cut "
+    "airframe spec, 2026-11-20, user-approved); no test or datasheet source was found for it")
 WRAP_SIDES: Final[int] = 2  # the wrap laps both socket tubes
 NOMINAL_PIN_ROD_M: Final[float] = 0.004  # geometry-only callers' pin (no torsion: NOMINAL_PIN); not the ladder's start
 PIN_CHORD_FRACTION: Final[float] = 0.70  # the pin's first (aftmost) chord station; `pin_station` may step it forward
 BOSS_THICKNESS_FACTOR: Final[float] = 2.0  # a boss doubler doubles the bearing thickness
-
-
-class KitUnavailable(Exception):
-    """The airframe cannot be built from stock; the message is user-facing."""
-
-
-def rollup_state(refusal: KitUnavailable) -> Optional[dict[str, tuple]]:
-    """The state `all_refused` adds to a refusal (each other root's cause, `root_causes`), for the custom
-    `__reduce__` of a refusal with keyword-only attributes: pickle and copy restore it (Task 6g ruling); None
-    without."""
-    causes = getattr(refusal, "root_causes", None)
-    return None if causes is None else {"root_causes": causes}
 
 
 class InsertionRefusal(KitUnavailable):
@@ -295,31 +293,19 @@ def _passes(tube: TubeStock, cases: tuple[LoadCase, ...], settings: FabricationS
 
 
 # -------------------------------------------------------------------------------- flight torque ---
-def manoeuvre_dynamic_pressure_pa(v_stall_ms: float, settings: FabricationSettings) -> float:
-    """q_max at the manoeuvre speed V_A = V_stall sqrt(n_limit), the full-deflection-at-CL_max case (R30)."""
-    v_a = v_stall_ms * math.sqrt(settings.n_limit)
-    return DYNAMIC_PRESSURE_FACTOR * SEA_LEVEL_DENSITY_KG_M3 * v_a**2
-
-
-def flight_dynamic_pressure_pa(sizing: SizingOutput, settings: FabricationSettings) -> float:
-    """q_max for flight torsion and tail loads: at V_A (R30), or at the loiter speed if that is faster (module
-    docstring: SizingOutput has no cruise or dash speed)."""
-    loiter = DYNAMIC_PRESSURE_FACTOR * SEA_LEVEL_DENSITY_KG_M3 * sizing.v_loiter_ms**2
-    return max(manoeuvre_dynamic_pressure_pa(sizing.v_stall_ms, settings), loiter)
-
-
 ChordsAt = Callable[[np.ndarray], np.ndarray]  # a planform's chord at an array of span stations
 
 
 def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float], float], q_pa: float, y_m: float,
                    settings: FabricationSettings, cm0: float = AIRFOIL_CM0_DEFAULT,
                    spar_fraction: float = SPAR_CHORD_STATION, chords_at: Optional[ChordsAt] = None,
-                   load_factor: Optional[float] = None) -> float:
+                   load_factor: Optional[float] = None, aileron: Optional[AileronLoad] = None) -> float:
     """Wing torque about the spar at station y, integrated from the tip inboard: q c^2 |Cm0| per unit span plus the
     lift's offset from the spar, n L'(s) |x_spar - x_ac| c (elliptic L'), n the `load_factor` (None: the limit load
-    factor, settings.n_limit). The two are added as magnitudes (conservative: their signs depend on the section and
-    the spar station). `chords_at`, when given, is `chord_at` over an array of stations (the same values, evaluated
-    at once: sizing calls this inside its MTOW loop)."""
+    factor, settings.n_limit). The two are added as magnitudes (conservative: their signs depend on the section and the
+    spar station). `chords_at`, when given, is `chord_at` over an array of stations (the same values, evaluated at once:
+    sizing calls this inside its MTOW loop). `aileron` adds its pitching-moment increment over its span (Task 13k fix
+    round 2, `aileron_load`)."""
     if y_m >= semi_span_m:
         return 0.0
     n = settings.n_limit if load_factor is None else load_factor
@@ -328,17 +314,21 @@ def aero_torque_nm(mtow_kg: float, semi_span_m: float, chord_at: Callable[[float
     s = y_m + (np.arange(TORQUE_INTEGRATION_STEPS) + 0.5) * step  # midpoint strips, station to tip
     c = chords_at(s) if chords_at is not None else np.fromiter(map(chord_at, s.tolist()), float, s.size)
     lift = ELLIPTIC_LIFT_FACTOR * half_lift / semi_span_m * np.sqrt(np.maximum(1.0 - (s / semi_span_m) ** 2, 0.0))
-    return float(np.sum((q_pa * c * c * abs(cm0) + lift * offset * c) * step))
+    moment = q_pa * c * c * abs(cm0)
+    if aileron is not None:
+        moment = moment + aileron.q_pa * c * c * aileron.coefficient * ((s >= aileron.start_m) & (s <= aileron.end_m))
+    return float(np.sum((moment + lift * offset * c) * step))
 
 
 def wing_gust_torques(cases: Iterable[WingGustCase], mtow_kg: float, semi_span_m: float,
                       chord_at: Callable[[float], float], settings: FabricationSettings,
                       chords_at: Optional[ChordsAt] = None) -> tuple[GustTorque, ...]:
-    """Each gust case with its wing torque: `aero_torque_nm` at the case's q with its load factor's lift."""
+    """Each gust case with its wing torque: `aero_torque_nm` at the case's q with its bending load factor's lift
+    (`WingGustCase.bending_load_factor`: the up or the down gust, the larger magnitude)."""
     def gust_torque(case: WingGustCase) -> GustTorque:
         def torque_at(y_m: float) -> float:
             return aero_torque_nm(mtow_kg, semi_span_m, chord_at, case.q_pa, y_m, settings, chords_at=chords_at,
-                                  load_factor=case.load_factor)
+                                  load_factor=case.bending_load_factor)
         return GustTorque(case, torque_at)
     return tuple(gust_torque(case) for case in cases)
 
@@ -352,9 +342,10 @@ def design_gust_cases(sizing: SizingOutput) -> tuple[WingGustCase, ...]:
 
 
 def gust_load_case(mtow_kg: float, semi_span_m: float, y_m: float, gust: GustTorque) -> LoadCase:
-    """(moment, torque) at station y under a wing gust: the elliptic moment of n_gust W / 2 and the gust's torque.
-    The up gust governs the bending magnitude: n > |2 - n| for every n > 1."""
-    return elliptic_moment_nm(mtow_kg, gust.case.load_factor, semi_span_m, y_m), gust.torque_at(y_m)
+    """(moment, torque) at station y under a wing gust: the elliptic moment of n_gust W / 2 and the gust's torque,
+    n_gust the larger magnitude of the up and the down gust (`WingGustCase.bending_load_factor`: both capped by the
+    wing's lift, Task 13k and its fix round 1; the down gust governs only on a wing whose CL_max is below |CL_min|)."""
+    return elliptic_moment_nm(mtow_kg, gust.case.bending_load_factor, semi_span_m, y_m), gust.torque_at(y_m)
 
 
 def spar_gusts(torsion: Optional[SparTorsion]) -> tuple[GustTorque, ...]:
@@ -381,11 +372,6 @@ def load_cases(mtow_kg: float, semi_span_m: float, y_m: float, boom_y_m: Optiona
 
 
 # ---------------------------------------------------------------------------------------- booms ---
-def joint_y_m(fuselage_radius_m: float, wing_z_m: float) -> float:
-    """Span station where the wing spar meets the fuselage skin."""
-    return math.sqrt(max(fuselage_radius_m**2 - wing_z_m**2, 0.0))
-
-
 def boom_tube(diameter_m: float, settings: FabricationSettings) -> TubeStock:
     """Stock tube for a boom of layout `diameter_m`: the largest tube of at least MIN_BOOM_DIAMETER_M that is no
     wider than the layout boom, or, when the layout boom is thinner than that floor, the smallest floor tube."""
@@ -397,6 +383,16 @@ def boom_tube(diameter_m: float, settings: FabricationSettings) -> TubeStock:
     if floor is None:
         raise KitUnavailable(f"no stock tube for a {diameter_m * 1e3:.0f} mm boom")
     return floor
+
+
+def tail_boom_tube(boom: Boom, settings: FabricationSettings) -> TubeStock:
+    """The stock tube of the centre tail boom: the one the design chose (`boom_choice`), else by its diameter."""
+    if boom.bore_m is None:
+        return boom_tube(boom.diameter_m, settings)
+    for tube in settings.tubes:
+        if abs(tube.od_m - boom.diameter_m) <= FIT_EPS_M and abs(tube.id_m - boom.bore_m) <= FIT_EPS_M:
+            return tube
+    raise KitUnavailable(f"the design's {boom.diameter_m * 1e3:g}x{boom.bore_m * 1e3:g} mm tail boom is not in stock")
 
 
 def cantilever_deflection_m(tube: TubeStock, load_n: float, arm_m: float, settings: FabricationSettings) -> float:
@@ -553,9 +549,12 @@ def foam_channel_depth_m(local_thickness_m: float, settings: FabricationSettings
     return local_thickness_m - 2.0 * FOAM_CHANNEL_WALL_M - settings.fit_clearance_m
 
 
+NO_WING_TUBE: Final[str] = "no stock tube fits the wing"  # the closure steps the root on it (`as_built.root_step`)
+
+
 def unavailable_at(y_m: float) -> KitUnavailable:
     """The refusal when no stock tube fits (and carries) the wing at station y."""
-    return KitUnavailable(f"no stock tube fits the wing at y = {y_m:.3f} m")
+    return KitUnavailable(f"{NO_WING_TUBE} at y = {y_m:.3f} m")
 
 
 def root_candidates(depth_m: float, cases: tuple[LoadCase, ...],
@@ -627,6 +626,7 @@ def all_refused(refusals: Sequence[tuple[TubeStock, KitUnavailable]]) -> KitUnav
     # each other root's cause (review M-4, 6f2): an overwrap gap behind a plain lead still reaches Task 6g's critic
     # (`spar_insert_plan.refusal_capacity`); read in process, right after the kit is refused
     combined.root_causes = tuple(getattr(exc, "cause", None) for _, exc in others)
+    combined.grows = first.grows
     return combined
 
 

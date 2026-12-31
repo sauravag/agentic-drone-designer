@@ -10,6 +10,8 @@ each rail that is under the minimum:
 - an end inside the crutch (the rail runs on past it) is met by shortening the opening, at most by the half
   component gap, so the component itself still fits through it;
 - otherwise (or when the rail never reaches the minimum) the kit refuses, naming the component and the rail width.
+  A flat pod's crutch may start behind an opening at its front end instead (`may_start_behind`): beside a camera in the
+  nose the rails widen to the minimum only over their last millimetres, so a pod widened for them carries no more load.
 """
 
 from dataclasses import dataclass
@@ -82,7 +84,8 @@ def _trim(side: int, edge_m: float, xa_m: float, xb_m: float) -> Box2:
     return (xa_m, edge_m, xb_m, SPAN_REACH_M) if side > 0 else (xa_m, -SPAN_REACH_M, xb_m, -edge_m)
 
 
-def plan_rails(name: str, opening: Box2, outline: Outline, least_m: float, allowance_m: float) -> RailPlan:
+def plan_rails(name: str, opening: Box2, outline: Outline, least_m: float, allowance_m: float, *,
+               may_start_behind: bool = False) -> RailPlan:
     """How the opening for `name` meets R28 along the whole of both its rails (module docstring); raises
     KitUnavailable naming the component and its rail when it cannot."""
     x0, y0, x1, y1 = opening
@@ -93,6 +96,9 @@ def plan_rails(name: str, opening: Box2, outline: Outline, least_m: float, allow
         if widest <= RAIL_TOL_M:
             continue  # the opening spans the crutch on this side all along: no rail
         if widest < least_m - RAIL_TOL_M:
+            if may_start_behind and points[0][1] <= RAIL_TOL_M:  # nothing of the crutch is left ahead of the opening
+                trims.append(_trim(side, edge, x0, x1))
+                continue
             raise rail_refusal(name, widest, least_m)
         for end, walk in ((0, points), (1, points[::-1])):
             tip_x, tip_w = walk[0]

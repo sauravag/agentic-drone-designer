@@ -180,27 +180,31 @@ def cruise_frame_rating(max_w: float, rm_ohm: float, i0_a: float, nominal_v: flo
     return FrameRating(kv, imax, None, prop.name, rpm, point.shaft_power_w)
 
 
-def _print_table() -> None:
+def table_lines() -> list[str]:
+    """The entries of `seed_data.DERIVED_MOTOR_RATINGS` as this model derives them on today's propeller tables, one
+    line per frame (scripts/regenerate_motor_ratings.py writes them into seed_data)."""
     from src.tools.database.catalog_variants import VTOL_CONTINUOUS_FRACTION, motor_constants
     from src.tools.database.seed_data import CRUISE_MOTORS, VTOL_MOTORS, base_propellers
 
-    print("[Tool] motor_ratings: frame -> (kv, max_current_a, max_thrust_n or None)")
+    lines: list[str] = []
     rotors, props = base_propellers("vtol"), base_propellers("cruise")
     for name, _mass, thrust, max_w, volts, *_ in VTOL_MOTORS:
         c = motor_constants(max_w * VTOL_CONTINUOUS_FRACTION, max_w, volts)
         r = lift_frame_rating(thrust, max_w, c["rm_ohm"], c["i0_a"], nominal_voltage_v(volts), rotors)
-        print(f"    {frame_key(name)!r}: ({r.kv:g}, {r.max_current_a:.1f}, {r.max_thrust_n:g}),"
-              f"  # {r.propeller} {r.rpm:.0f} rpm {r.shaft_power_w:.0f} W")
+        lines.append(f"    {frame_key(name)!r}: ({r.kv:g}, {r.max_current_a:.1f}, {r.max_thrust_n:g}),"
+                     f"  # {r.propeller} {r.rpm:.0f} rpm {r.shaft_power_w:.0f} W")
     for name, _mass, max_w, cont_w, _kv, volts, *_ in CRUISE_MOTORS:
         c = motor_constants(cont_w, max_w, volts)
         try:
             r = cruise_frame_rating(max_w, c["rm_ohm"], c["i0_a"], nominal_voltage_v(volts), props)
         except RatingError as exc:
-            print(f"    # {frame_key(name)!r}: listed values kept ({exc})")
+            lines.append(f"    # {frame_key(name)!r}: listed values kept ({exc})")
             continue
-        print(f"    {frame_key(name)!r}: ({r.kv:g}, {r.max_current_a:.1f}, None),"
-              f"  # {r.propeller} {r.rpm:.0f} rpm {r.shaft_power_w:.0f} W")
+        lines.append(f"    {frame_key(name)!r}: ({r.kv:g}, {r.max_current_a:.1f}, None),"
+                     f"  # {r.propeller} {r.rpm:.0f} rpm {r.shaft_power_w:.0f} W")
+    return lines
 
 
 if __name__ == "__main__":
-    _print_table()
+    print("[Tool] motor_ratings: frame -> (kv, max_current_a, max_thrust_n or None)")
+    print("\n".join(table_lines()))

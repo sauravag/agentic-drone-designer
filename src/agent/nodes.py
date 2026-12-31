@@ -44,13 +44,13 @@ from src.tools.as_built.pod_growth import forecast_overwrap_gap, forecast_overwr
 from src.tools.database.matcher import ComponentNotFoundError, select_bom
 from src.tools.database.seed_data import DEFAULT_DB_PATH
 from src.tools.electrical.ampacity import WiringError
+from src.schemas.kit_readiness import KIT_NOT_READY_KEY, kit_fault
 from src.tools.electrical.avionics_set import PowerModuleError
 from src.tools.electrical.links import LinkError
 from src.tools.electrical.placement import IncompleteAvionicsError
 from src.tools.propulsion.match_types import PropulsionMatchError
 from src.tools.fabrication.overwrap import OVERWRAP_GAP_CAUSE
 from src.tools.fabrication.spar_insert_plan import CAPACITY_CAUSES
-from src.tools.sizing.epp_mass import pod_diameter_for_joint_m
 from src.tools.sizing.errors import (BeyondGroup3Error, MassSpiralError, NeitherPowertrainError, SizingDivergenceError,
                                      SparTubeError)
 from src.tools.sizing.topology import GroupClassificationError
@@ -204,8 +204,7 @@ def stage_failure(stage: str, exc: Exception) -> StageError:
     if spar is not None:
         failure["wing_capacity"] = WingCapacityFailure(
             cause=spar.cause, multiplier=spar.bending_multiplier, shortfall=spar.shortfall,
-            pod_m=None if spar.joint_y_m is None else pod_diameter_for_joint_m(spar.joint_y_m),
-            refused_at_kg=spar.mtow_kg, diverged=_diverged(exc))
+            pod_m=spar.pod_width_m, refused_at_kg=spar.mtow_kg, diverged=_diverged(exc))
     return failure
 
 
@@ -518,7 +517,7 @@ def run_warnings(state: DesignState, include_non_convergence: bool = True) -> li
     warnings: list[str] = (list(pipeline.design_warnings(sizing, aero, cad, fcs, notes, req=req, bom=bom,
                                                          show_blocking=False)) if sizing else [])
     if req is not None:
-        warnings += pipeline.payload_warnings(req, bom, sizing=sizing)
+        warnings += pipeline.payload_warnings(req, bom, sizing=sizing) + pipeline.launch_warnings(req)
     warnings += _earlier_oml_warnings(state) + _correction_warnings(state)
     # AEP-83 UL2.3: a warning only, never a gate, since the user sets the factor (gust-flutter spec, Task 11)
     fos = fos_warning((state.get("fabrication") or DEFAULT_FABRICATION).safety_factor)
@@ -675,6 +674,7 @@ def compile_report(state: DesignState, ctx: AgentContext) -> Update:
         "explorer_mode": mode, "options_explanation": options_explanation,  # reread on Open (web UI)
         "warnings": run_warnings(state, include_non_convergence=False), "non_convergence": non_convergence_note(state),
         "validation_errors": state.get("validation_errors", []), "assumption_notes": state.get("assumptions", []),
+        KIT_NOT_READY_KEY: kit_fault(inputs.cad) is not None,  # the history rows' label
         "used_llm": ctx.llm is not None})
     return {"final_report_path": str(path), "viewer_error": state.get("viewer_error"),
             "cost_estimate": state.get("cost_estimate"), "cost_error": state.get("cost_error"),

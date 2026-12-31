@@ -34,7 +34,7 @@ from src.tools.as_built.closure import ClosedDesign, size_as_built  # noqa: E402
 from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.fabrication import epp_kit  # noqa: E402
 from src.tools.fabrication.kit_gate import default_station_layout  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.fabrication.spar_choice import kit_spar_torsion, wing_spar_choice  # noqa: E402
 from src.tools.fabrication.structure_checks import (  # noqa: E402
     WING_SURFACE, SparEndsInboard, tail_flutter, tail_gust_records, tail_members_from_tubes, tail_panel_geometry,
@@ -44,7 +44,7 @@ from src.tools.fabrication.tubes import (  # noqa: E402
     KitUnavailable, SparPlan, SparSegment, gust_load_case, load_cases, member_at, tube_ratio,
 )
 from src.tools.fabrication.tail_spars import tail_spar_tubes  # noqa: E402
-from src.tools.fabrication.wing_parts import panel_start_m  # noqa: E402
+from src.tools.fabrication.tail_parts import panel_start_m  # noqa: E402
 from src.tools.sizing.errors import SizingDivergenceError  # noqa: E402
 from src.tools.structures.flutter import FlutterEstimate, required_flutter_speed_ms  # noqa: E402
 from src.tools.structures.gust_basis import (  # noqa: E402
@@ -53,7 +53,7 @@ from src.tools.structures.gust_basis import (  # noqa: E402
 from src.tools.structures.gust_loads import gust_mass_ratio, wing_gust_basis, wing_gust_cases  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
-REFERENCE_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail", "g2_vtail", "g3", "g1_epp_hand")
+REFERENCE_CASES: Final[tuple[str, ...]] = ("g1", "g2_vtail", "g3", "g1_epp_hand")
 # Carbon shear moduli for the sensitivity column (sources note, see the module docstring).
 G_LOW_PA: Final[float] = 4.0e9
 G_CLT_PA: Final[float] = 5.5e9
@@ -112,8 +112,8 @@ def kit_layout(closed: ClosedDesign, settings: FabricationSettings) -> AircraftL
     sizing, bom = closed.sizing, closed.bom
     if closed.built is None:
         return layout_from_sizing(sizing)
-    diameter = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=closed.built.pod_anchor_m)
-    return default_station_layout(sizing, bom, diameter)
+    pod = kit_pod(sizing, bom, settings, anchor_m=closed.built.pod_anchor_m).pod
+    return default_station_layout(sizing, bom, pod, settings)
 
 
 def reference_kit(closed: ClosedDesign, layout: AircraftLayout, airfoil: AirfoilShape,

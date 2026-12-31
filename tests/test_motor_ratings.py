@@ -14,7 +14,6 @@ from src.tools.propulsion.motor import motor_point
 from src.tools.propulsion.prop_tables import propeller_table
 
 LIMIT_RTOL = 1e-3  # rounding of the stored KV / current (whole rpm/V, 0.1 A)
-UNDERIVABLE = {"Axial-flux AX-90"}
 
 
 def _frames(table: str) -> list:
@@ -39,7 +38,7 @@ def test_every_lift_frame_reaches_its_rated_thrust_on_its_paired_rotor(motor: Vt
     _check(motor, *point)
 
 
-@pytest.mark.parametrize("motor", [m for m in _frames("cruise_motors") if m.name not in UNDERIVABLE],
+@pytest.mark.parametrize("motor", _frames("cruise_motors"),
                          ids=lambda m: m.name)
 def test_every_cruise_frame_reaches_its_max_power_on_its_paired_propeller(motor: CruiseMotor) -> None:
     prop = mr.cruise_propeller_for(motor.max_power_w, base_propellers("cruise"))
@@ -57,7 +56,7 @@ def test_every_stored_lift_rating_is_what_the_model_derives(row: tuple) -> None:
     assert DERIVED_MOTOR_RATINGS[mr.frame_key(name)] == (rating.kv, rating.max_current_a, rating.max_thrust_n)
 
 
-@pytest.mark.parametrize("row", [r for r in CRUISE_MOTORS if r[0] not in UNDERIVABLE], ids=lambda r: r[0])
+@pytest.mark.parametrize("row", list(CRUISE_MOTORS), ids=lambda r: r[0])
 def test_every_stored_cruise_rating_is_what_the_model_derives(row: tuple) -> None:
     from src.tools.database.catalog_variants import motor_constants
 
@@ -68,10 +67,12 @@ def test_every_stored_cruise_rating_is_what_the_model_derives(row: tuple) -> Non
     assert DERIVED_MOTOR_RATINGS[mr.frame_key(name)] == (rating.kv, rating.max_current_a, None)
 
 
-def test_ax90_keeps_its_listed_values_because_no_propeller_absorbs_it() -> None:
-    assert "Axial-flux AX-90" not in DERIVED_MOTOR_RATINGS
-    with pytest.raises(mr.RatingError, match="90000"):
-        mr.cruise_propeller_for(90_000.0, base_propellers("cruise"))
+def test_ax90_is_derived_on_the_66_inch_propeller() -> None:
+    # On the propeller tables of the pinned environment (1cf9d0c1) the 66x32 in propeller absorbs 90 kW static below
+    # tip Mach 0.80, so the AX-90 is rated like every other frame (Task 17a; it kept its listed values before)
+    prop = mr.cruise_propeller_for(90_000.0, base_propellers("cruise"))
+    assert prop.name == "Carbon cruise prop 66x32in"
+    assert DERIVED_MOTOR_RATINGS["Axial-flux AX-90"] == (11, 327.0, None)
 
 
 def test_kv_solution_sits_on_the_low_current_branch() -> None:

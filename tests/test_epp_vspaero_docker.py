@@ -9,7 +9,7 @@ import pytest
 from src.schemas.requirements import EPP_WING
 from src.tools.aero_cad.layout import layout_from_sizing
 from src.tools.sizing.mission_solver import size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 
 pytest.importorskip("openvsp")
 from src.tools.aero_cad import openvsp_builder as ob  # noqa: E402  (imports openvsp: only after the skip check)

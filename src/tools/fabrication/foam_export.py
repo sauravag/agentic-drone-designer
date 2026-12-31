@@ -23,10 +23,11 @@ from ezdxf import colors
 from src.schemas.fabrication import FabricationSettings
 from src.schemas.kit_files import FOAM_SUBDIR
 from src.tools.fabrication.foam_assumptions import epp_estimates
-from src.tools.fabrication.foam_parts import BELLY_LABEL, HINGE_BEVEL_DEG
+from src.tools.fabrication.foam_parts import BELLY_LABEL, HINGE_BEVEL_DEG, RUNNER_LABELS
 from src.tools.fabrication.belly_window import BellyWindow
 from src.tools.fabrication.kit import FoamPart, Kit, KitUnavailable
 from src.tools.fabrication.kit_dxf import LAYER_CUT_INNER, LAYER_CUT_OUTER, add_wire, new_cut_document
+from src.tools.fabrication.wing_load_test import STAND_TITLE
 from src.units import MM_PER_M
 
 __all__ = ["FOAM_SECTIONS", "foam_sections", "remove_foam_files", "write_foam_files"]
@@ -52,8 +53,8 @@ ASSEMBLY_STEPS: Final[tuple[str, ...]] = (
     "Hinge each control surface (`FC-...`) to its panel on top with tape along the hinge line; the lower edges are "
     "bevelled {bevel:g}° so the surface can move.",
     "Fit each aileron servo in its pocket in the wing half.",
-    "Glue the belly pad `FB-BELLY`{pad_pieces} and the nose block `FB-NOSE` to the fuselage pod, at the positions "
-    "shown in the 3D viewer.",
+    "Glue the belly pad `FB-BELLY`{pad_pieces} and the nose block `FB-NOSE` to the fuselage pod{after_test}, at the "
+    "positions shown in the 3D viewer.",
 )
 SERVO_STEP_INDEX: Final[int] = 4  # the servo step in ASSEMBLY_STEPS, left out when no wing half has a servo pocket
 AILERON_LABEL_PREFIX: Final[str] = "FC-W"  # a wing control surface: its half carries the servo pocket
@@ -172,18 +173,24 @@ def _foam_table(foam: Sequence[FoamPart], windows: Sequence[BellyWindow]) -> lis
 def _pad_pieces_text(foam: Sequence[FoamPart], windows: Sequence[BellyWindow]) -> str:
     pad = next((p for p in foam if p.label == BELLY_LABEL), None)
     pieces = _pieces(pad) if pad is not None else []
+    runners = [f"`{p.label}`" for p in foam if p.label in RUNNER_LABELS.values()]
+    behind = f", behind it the runners {' and '.join(runners)}," if runners else ""
     if len(pieces) < 2:
-        return ""
+        return behind
     between = ", ".join(_windows_between(pieces, windows)) or "its cuts"
-    return f" ({len(pieces)} pieces, fore and aft of {between})"
+    return f" ({len(pieces)} pieces, fore and aft of {between}){behind}"
 
 
-def _assembly(foam: Sequence[FoamPart], windows: Sequence[BellyWindow]) -> list[str]:
-    """The numbered steps; the servo step only when the wing has ailerons (the servo pocket goes with them)."""
+def _assembly(kit: Kit) -> list[str]:
+    """The numbered steps; the servo step only when the wing has ailerons (the servo pocket goes with them). The blocks
+    go on after the sandbag test, when the sheet has one."""
+    foam = kit.foam
     has_servo = any(p.label.startswith(AILERON_LABEL_PREFIX) for p in foam)
     steps = [s for i, s in enumerate(ASSEMBLY_STEPS) if has_servo or i != SERVO_STEP_INDEX]
-    pad = _pad_pieces_text(foam, windows)
-    return [f"{n}. {step.format(bevel=HINGE_BEVEL_DEG, pad_pieces=pad)}" for n, step in enumerate(steps, 1)]
+    pad = _pad_pieces_text(foam, kit.windows)
+    after = " after the sandbag test" if any(note.startswith(STAND_TITLE) for note in kit.notes) else ""
+    return [f"{n}. {step.format(bevel=HINGE_BEVEL_DEG, pad_pieces=pad, after_test=after)}"
+            for n, step in enumerate(steps, 1)]
 
 
 def _density(foam: Sequence[FoamPart], kinds: Sequence[str]) -> Optional[float]:
@@ -200,5 +207,5 @@ def foam_sections(kit: Kit, settings: FabricationSettings) -> list[tuple[str, li
     """The extra build-sheet sections of an EPP kit, (heading, body lines) in FOAM_SECTIONS order; none otherwise."""
     if not kit.foam:
         return []
-    bodies = (_foam_table(kit.foam, kit.windows), _assembly(kit.foam, kit.windows), _assumptions(kit.foam, settings))
+    bodies = (_foam_table(kit.foam, kit.windows), _assembly(kit), _assumptions(kit.foam, settings))
     return list(zip(FOAM_SECTIONS, bodies, strict=True))

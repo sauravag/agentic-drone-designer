@@ -5,7 +5,7 @@ from typing import Final, get_args
 
 from src.api.jobs import Job
 from src.api.stage_cards import CardTone, StageCard
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.presenters import form_defaults
 from tests.api_helpers import api_client, api_settings, job_events
 

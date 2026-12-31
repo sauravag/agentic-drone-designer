@@ -21,11 +21,12 @@ from src.tools.sizing.mission_profile import (FORWARD_PHASES, SEED_FORWARD_EFFIC
                                               AeroState, PhaseSpec, PropulsionEfficiencies, seed_efficiencies,
                                               simulate)
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from src.units import G0
 from tests.reference_designs import G1_CUSTOM_PAYLOAD, G1_ELECTRIC_FW, G2_ELECTRIC_VTOL
 
 TRACTOR = layout_spec("pod_boom_tractor")
-CELL = "Li-ion 21700 energy 5.0Ah"
+CELL = "Molicel INR-21700-M65A"
 PUSHER = layout_spec("single_boom_vtail_pusher")
 
 
@@ -35,8 +36,8 @@ PUSHER = layout_spec("single_boom_vtail_pusher")
 def _geometry() -> Geometry:
     span: float = math.sqrt(6.0)
     return Geometry(wing_area_m2=0.6, aspect_ratio=10.0, wingspan_m=span, mean_chord_m=0.6 / span,
-                    fuselage_length_m=0.9, fuselage_diameter_m=0.13, horizontal_tail_area_m2=0.08,
-                    vertical_tail_area_m2=0.04, tail_arm_m=0.7)
+                    pod=PodShape.round_pod(0.13, 0.9), horizontal_tail_area_m2=0.08,
+                    vertical_tail_area_m2=0.04, tail_arm_m=0.7, prop_reference_m=0.13)
 
 
 def _aero(disk_area_m2: float = 0.0) -> AeroState:
@@ -183,7 +184,7 @@ def test_hover_flight_points_are_per_rotor_at_one_and_peak_thrust_to_weight() ->
 def test_context_builder_maps_the_design_rulings() -> None:
     points = loop.flight_points(_plan(), _phase_results(_plan(), {}), _efficiencies(), 4.0, 0, 0.0)
     context = loop.match_context(points, is_hybrid=True, lift_rotor_count=0, rotor_diameter_m=0.0,
-                                 fuselage_diameter_m=0.12, is_hand_launch=True, spec=PUSHER, hotel_w=20.0,
+                                 prop_reference_m=0.12, is_hand_launch=True, spec=PUSHER, hotel_w=20.0,
                                  assumptions=DEFAULT_ASSUMPTIONS)
     assert isinstance(context, MatchContext)
     assert context.chemistry == "lipo" and context.is_hybrid and context.require_folding_prop
@@ -191,12 +192,12 @@ def test_context_builder_maps_the_design_rulings() -> None:
     assert loop.PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO == 3.0
     assert context.pusher_factor == pytest.approx(0.95)
     with_gen = loop.match_context(points, is_hybrid=True, lift_rotor_count=0, rotor_diameter_m=0.0,
-                                  fuselage_diameter_m=0.12, is_hand_launch=False, spec=PUSHER, hotel_w=20.0,
+                                  prop_reference_m=0.12, is_hand_launch=False, spec=PUSHER, hotel_w=20.0,
                                   assumptions=DEFAULT_ASSUMPTIONS, generator_w=900.0)
     assert with_gen.generator_w == 900.0
 
     tractor = loop.match_context(points, is_hybrid=False, lift_rotor_count=0, rotor_diameter_m=0.0,
-                                 fuselage_diameter_m=0.12, is_hand_launch=False, spec=TRACTOR, hotel_w=20.0,
+                                 prop_reference_m=0.12, is_hand_launch=False, spec=TRACTOR, hotel_w=20.0,
                                  assumptions=DEFAULT_ASSUMPTIONS)
     assert tractor.chemistry is None and tractor.pusher_factor == 1.0 and not tractor.require_folding_prop
 
@@ -408,12 +409,15 @@ def test_matched_hardware_prefers_the_masses_stored_on_the_match() -> None:
 
 
 def test_electric_storage_uses_the_matched_cell_chemistry() -> None:
+    from src.tools.database.packs import planning_mass_kg
     from src.tools.sizing.mission_profile import electric_storage
 
     trace = simulate(_plan(), 4.0, _aero(), 15.0, 0.0, 0.0, _efficiencies())
     li_ion = electric_storage(trace, 0.2, DEFAULT_ASSUMPTIONS)
     lipo = electric_storage(trace, 0.2, DEFAULT_ASSUMPTIONS, "lipo")
-    assert lipo.battery_mass_kg == pytest.approx(li_ion.battery_mass_kg * 200.0 / 155.0)
+    for storage, chemistry in ((li_ion, "li_ion"), (lipo, "lipo")):  # each the catalogue's lightest of its chemistry
+        assert storage.battery_mass_kg == pytest.approx(planning_mass_kg(storage.draw, DEFAULT_ASSUMPTIONS, chemistry))
+    assert lipo.battery_mass_kg > li_ion.battery_mass_kg
 
 
 def test_the_sized_record_stores_part_masses_and_chemistry(g1: SizingOutput) -> None:

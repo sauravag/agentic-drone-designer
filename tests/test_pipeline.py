@@ -96,7 +96,8 @@ def _cad(as_built: float, sm: float = 0.11, collisions: int = 0) -> CADArtifacts
 def test_ld_warning_names_each_point_outside_the_band() -> None:
     _, sizing, _, aero, cad = load_design("g2")
     assert not any("L/D" in w for w in pipeline.design_warnings(sizing, aero, cad))
-    lossy = aero.model_copy(update={"induced_drag_factor": 1.5 * aero.induced_drag_factor})  # only the high-CL point
+    # only the high-CL point: 1.7 x on the regenerated g2 (Task 17a; 1.5 x flagged it on the older record)
+    lossy = aero.model_copy(update={"induced_drag_factor": 1.7 * aero.induced_drag_factor})
     notes = [w for w in pipeline.design_warnings(sizing, lossy, cad) if "L/D" in w]
     assert len(notes) == 1 and "VSPAERO loiter L/D" in notes[0] and f"CL {sizing.cl_loiter:.2f}" in notes[0]
     old = sizing.model_copy(update={"cl_cruise": None})
@@ -112,9 +113,10 @@ def test_warnings_flag_mass_growth_margin_and_collisions(sizing_only_run: pipeli
     # cannot be cleared at the as-built mass (final review I1), and the line still shows it
     # Later-queue Task 7 (K-36, L-2/L-8): g1 now settles on its kit (structure "kit", not cycle-resolved), so the
     # agreement line reads "As-built agreement: structure: kit; ... +27.0 % (tolerance ±3 %)"
-    # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 builds no kit at the default knobs (model estimate,
-    # 4.278 kg), so its mass growth is the generic line for a design without a kit
-    assert "As-built mass" in text and "+27% vs sized MTOW" in text and "As-built agreement" not in text
+    # Gust-flutter Task 17: under the V_C wing gust (Task 6) g1 built no kit at the default knobs. Task 13e: on its flat
+    # pod the closure steps the root to x1.03 and settles on its kit, so the growth is the agreement gate's line again
+    assert "As-built agreement: structure: kit" in text and "+27.0 % (tolerance ±3 %)" in text
+    assert "As-built mass" not in text
     assert "static margin" in text and "2 interference" in text
 
 

@@ -96,7 +96,7 @@ def test_a_later_run_with_no_record_says_so(run_view: AgentRunView) -> None:
 
 
 def test_no_change_needs_every_input_to_match(run_view: AgentRunView) -> None:
-    other = run_view.design_assumptions.model_copy(update={"liion_specific_energy_wh_kg": 300.0})
+    other = run_view.design_assumptions.model_copy(update={"liion_power_cell_max_c_rate": 3.0})
     second = replace(run_view, run_id="b", design_assumptions=other)
     rows = history_rows([run_view, second], {"b": RunOrigin("form", "r1")})
     assert rows[1]["Change (from run)"] == "form: design assumptions changed (from #1)"

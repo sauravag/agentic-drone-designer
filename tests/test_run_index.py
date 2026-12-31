@@ -10,7 +10,7 @@ from src import pipeline
 import pytest
 
 from src.ui.agent_service import AgentRunView
-from src.ui.examples import FPV7_SCOUT, G1_ELECTRIC_FW
+from tests.reference_designs import FPV7_SCOUT, G1_ELECTRIC_FW
 from src.ui.presenters import form_defaults
 from src.ui.run_index import list_runs
 from src.ui.run_lineage import FORM_FROM_RUN

@@ -16,11 +16,14 @@ use total_range when the user gives a round-trip or total distance. "Runway-inde
 "VTOL", ship or field operations mean runway_available=false. Set launch_method=hand \
 for "hand-launched", "hand launch" or "thrown" (a hand launch needs no runway or VTOL), runway for a stated runway \
 launch, otherwise leave it null. Set airframe_layout only when the user names a layout: "V-tail" or "V tail" \
-with "pusher" is single_boom_vtail_pusher; a twin-boom H-tail pusher, twin-boom inverted-V pusher or flying wing \
-is its own id; a conventional pod-and-boom is pod_boom_tractor. \
+with "pusher" is single_boom_vtail_pusher (it is launched by hand or vertically, never from a runway: \
+if the user asks for a V-tail pusher off a runway, list that in ambiguities); a twin-boom H-tail pusher, \
+twin-boom inverted-V pusher or flying wing is its own id; a conventional pod-and-boom is pod_boom_tractor. \
 Set wing_material=epp for an "EPP wing", "foam wing" or a foam-core wing, \
 otherwise leave it null. \
-Only set dod_group if the user names a group. \
+Only set dod_group if the user names a group. Group 1 is hand-launched and lands on its belly, with no landing \
+gear, never from a runway: if the user asks for a Group 1 aircraft off a runway or on wheels, list that in \
+ambiguities. \
 Set flight_controller to ark_jetson_pab when the user names ARK, PAB or a Jetson carrier with an autopilot, \
 to cube_orange_plus when they name a Cube, otherwise leave it null. Set companion_computer=true \
 for autonomous operation, onboard AI or a named Jetson / companion computer, false only if the user \

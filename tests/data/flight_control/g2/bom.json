@@ -1,17 +1,17 @@
 {
   "cruise_motor": {
     "id": 29,
-    "name": "Outrunner 5025-203KV",
+    "name": "Outrunner 5025-202KV",
     "mass_kg": 0.55,
     "max_power_w": 3000.0,
     "continuous_power_w": 2200.0,
-    "kv": 203.0,
+    "kv": 202.0,
     "voltage_v": 67.2,
     "diameter_m": 0.059,
     "length_m": 0.05,
-    "rm_ohm": 0.111786,
-    "i0_a": 1.113494,
-    "max_current_a": 72.21107
+    "rm_ohm": 0.111235,
+    "i0_a": 1.116246,
+    "max_current_a": 72.314498
   },
   "cruise_propeller": {
     "id": 59,
@@ -25,26 +25,27 @@
   },
   "battery": {
     "id": null,
-    "name": "Li-ion 18650 high-drain 2.5Ah 12S20P",
-    "mass_kg": 10.801,
+    "name": "Molicel INR-21700-P50B 12S10P",
+    "mass_kg": 9.117,
     "chemistry": "li_ion",
     "capacity_wh": 2160.0,
-    "max_c_rate": 3.0,
+    "max_c_rate": 4.0,
     "voltage_v": 43.2,
-    "length_m": 0.3729,
-    "width_m": 0.1864,
-    "height_m": 0.1243,
-    "cell_name": "Li-ion 18650 high-drain 2.5Ah",
+    "length_m": 0.2946,
+    "width_m": 0.1473,
+    "height_m": 0.0982,
+    "cell_name": "Molicel INR-21700-P50B",
     "series": 12,
-    "parallel": 20
+    "parallel": 10
   },
   "payload": {
     "supply_min_v": null,
     "supply_max_v": null,
-    "id": 29,
+    "id": 28,
     "name": "Hyperspectral imager",
     "mass_kg": 3.0,
     "sensor_type": "hyperspectral",
+    "mount": null,
     "power_w": 45.0,
     "length_m": 0.25,
     "width_m": 0.15,
@@ -55,10 +56,11 @@
   "payload_booked": {
     "supply_min_v": null,
     "supply_max_v": null,
-    "id": 29,
+    "id": 28,
     "name": "Hyperspectral imager",
     "mass_kg": 3.0,
-    "sensor_type": "hyperspectral",
+    "sensor_type": null,
+    "mount": "internal_window",
     "power_w": 30.0,
     "length_m": 0.25,
     "width_m": 0.15,
@@ -90,7 +92,7 @@
     "kv": 111.0,
     "rm_ohm": 0.10952,
     "i0_a": 0.851351,
-    "max_current_a": 46.8
+    "max_current_a": 46.9
   },
   "vtol_propeller": {
     "id": 24,
@@ -157,7 +159,7 @@
   },
   "power_module": {
     "id": 3,
-    "name": "CSKY GaN DroneCAN PMU (4S-14S)",
+    "name": "CSKY GaN DroneCAN PMU (10S-14S)",
     "mass_kg": 0.14,
     "vendor": "CSKY",
     "power_w": null,
@@ -166,7 +168,7 @@
     "height_m": 0.0171,
     "reference_price_usd": "$162.57 (CSKY, retrieved 2026-12-02)",
     "max_voltage_v": 58.800000000000004,
-    "min_voltage_v": 13.2,
+    "min_voltage_v": 29.5,
     "max_current_a": 200.0,
     "batt_monitor": 8,
     "volt_mult": null,
@@ -214,7 +216,7 @@
     "CubePilot Cube Orange+ (ADS-B carrier): 2.5 W (estimate \u2014 vendor gives no figure)",
     "CubePilot Here3: 1 W (estimate \u2014 vendor gives no figure)",
     "3DR CAN Airspeed DLVR: 0.1 W (estimate \u2014 vendor gives no figure)",
-    "CSKY GaN DroneCAN PMU (4S-14S): 0 W (estimate \u2014 vendor gives no figure)",
+    "CSKY GaN DroneCAN PMU (10S-14S): 0 W (estimate \u2014 vendor gives no figure)",
     "TBS Crossfire Nano RX: 0.5 W (estimate \u2014 vendor gives no figure)"
   ]
 }

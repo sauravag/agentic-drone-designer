@@ -7,25 +7,17 @@ import math
 import build123d as bd
 import pytest
 
-from src.schemas.fabrication import TubeStock
+from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad.airfoil_geometry import camber_at, load_airfoil
 from src.tools.aero_cad.layout import AILERON_ETA, TAIL_AIRFOIL_NAME, TAIL_CONTROL_ETA
 from src.tools.aero_cad.structure import RIB_PITCH_M
 from src.tools.fabrication.kit import KitPart, KitUnavailable
 from src.tools.fabrication.rib_outline import notched_profile
-from src.tools.fabrication.skin import max_skin_radius_m
 from src.tools.fabrication.surface_holes import line_lean
 from src.tools.fabrication.tubes import MIN_WEB_M, SparPlan, SparSegment, plan_spar, spar_member_at
 from src.tools.fabrication.tail_spars import tail_spar_tubes
-from src.tools.fabrication.wing_parts import (
-    AILERON_HINGE_FRACTION,
-    TAIL_HINGE_FRACTION,
-    socket_axis_m,
-    spar_depth_at,
-    tail_ribs,
-    tail_root_radius_m,
-    wing_ribs,
-)
+from src.tools.fabrication.tail_parts import TAIL_HINGE_FRACTION, tail_ribs
+from src.tools.fabrication.wing_parts import AILERON_HINGE_FRACTION, socket_axis_m, spar_depth_at, wing_ribs
 from src.tools.fabrication.wing_stiffness import dbox_web_x_m
 from tests.cad_helpers import hole_centre, hole_diameters, part_solid, ribs_by_label
 
@@ -82,8 +74,9 @@ def test_rib_hole_matches_the_tube_through_it(g1_kit_inputs, ribs):
     assert hole_diameters(outer.outline)[0] == pytest.approx(expected, abs=1e-6)
 
 
-# Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
-@pytest.mark.parametrize("inputs", ["g1_kit_inputs", "g1_hand_kit_inputs"])
+# Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01). Task 16: g1's flat kit alone (saved g1_hand's
+# round kit no longer builds)
+@pytest.mark.parametrize("inputs", ["g1_kit_inputs"])
 def test_every_wing_rib_hole_is_its_spar_member_plus_clearance(inputs, request):
     """The socket stays inside the fuselage, so no rib carries a socket hole (R11)."""
     kit_inputs = request.getfixturevalue(inputs)
@@ -197,9 +190,11 @@ def test_every_rib_keeps_a_minimum_web(ribs, tails):
     _assert_minimum_webs([*ribs, *tails])
 
 
-def test_dbox_wing_ribs_keep_a_minimum_web(g1_hand_kit_inputs):
-    # Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01)
-    ribs = wing_ribs(*g1_hand_kit_inputs)
+def test_dbox_wing_ribs_keep_a_minimum_web(dbox_stand_in_kit_inputs):
+    # Task 7: on saved g1_hand's D-box wing (saved g2's kit refuses at WR-01). Task 16: on the D-box stand-in on g1's flat
+    # kit (cad_helpers.DBOX_STAND_IN_SETTINGS; saved g1_hand's round kit no longer builds)
+    assert dbox_stand_in_kit_inputs[2].dbox
+    ribs = wing_ribs(*dbox_stand_in_kit_inputs)
     assert len(ribs) > 0
     _assert_minimum_webs(ribs)
 
@@ -214,9 +209,10 @@ def test_root_rib_is_a_3mm_doubler_with_pin_hole(g1_kit_inputs, ribs):
     chord = layout.wing.chord_at(_station(root, settings))
     # Task 7: g1's pin is the 3 mm rod (K-42) at its chosen station, 45 % chord (K-41/K-45), not 4 mm at 70 %.
     # Task 11c: saved g1 on the Raptor has a root too shallow for it at e/d 2.5: the 2 mm fallback rod at 50 % chord.
-    # Master merge: at root x1.06 under the gust (conftest `kit_designs`), at 60 % (merge-logs/g1-kits-probe.log)
+    # Master merge: at root x1.06 under the gust (conftest `kit_designs`), at 60 % (merge-logs/g1-kits-probe.log).
+    # Task 16 re-pin (flat kit): the flat g1 as closed takes the 3 mm stock rod at 40 % (was the 2 mm rod at 60 %)
     station = spar.pin.chord_fraction
-    assert (station, spar.pin.rod_m) == pytest.approx((0.60, 0.002))
+    assert (station, spar.pin.rod_m) == pytest.approx((0.40, 0.003))
     pin = next(w for w in root.outline.inner_wires()
                if hole_centre(w).X == pytest.approx(station * chord, abs=1e-3))  # R19: at mid-slab (exact check below)
     assert hole_centre(pin).Y == pytest.approx(camber_at(airfoil, station) * chord, abs=1e-3)
@@ -300,19 +296,9 @@ def test_fin_sits_on_a_mount_saddle_on_the_boom_where_the_boom_is_the_limit(g1_k
     assert part_solid(by["V-01"], settings).bounding_box().min.Z == pytest.approx(r_boom + t_plate, abs=1e-9)
 
 
-def test_tail_roots_start_outside_the_fuselage_skin(g1_kit_inputs, tails):
-    """R20: on g1 the tail roots lie over the tail cone, so HR-01/HL-01 and V-01 start on the skin; no TM-1."""
-    layout, _, _, settings = g1_kit_inputs
-    by = ribs_by_label(tails)
-    ht, vt, boom = layout.htail, layout.vtail, layout.tail_boom
-    root_y = max(boom.diameter_m / 2, max_skin_radius_m(layout, ht.x_le_root_m, ht.x_le_root_m + ht.root_chord_m))
-    assert root_y > boom.diameter_m / 2  # the skin is the limit on g1
-    assert part_solid(by["HR-01"], settings).bounding_box().min.Y == pytest.approx(root_y, abs=1e-9)
-    assert part_solid(by["HL-01"], settings).bounding_box().max.Y == pytest.approx(-root_y, abs=1e-9)
-    skin = max_skin_radius_m(layout, vt.x_le_root_m, vt.x_le_root_m + vt.root_chord_m)
-    fin_z = max(boom.z_m + boom.diameter_m / 2, skin)
-    assert part_solid(by["V-01"], settings).bounding_box().min.Z == pytest.approx(fin_z, abs=1e-9)
-    assert "TM-1" not in by
+# Task 16: `test_tail_roots_start_outside_the_fuselage_skin` stood the round g1's tail roots on its tail cone's skin;
+# the flat g1's start at the boom and the flat pod's own side and top:
+# test_flat_pod_kit.py::test_tail_roots_start_at_the_flat_pods_own_side_and_top
 
 
 def _wing_lean(layout, fraction: float) -> float:
@@ -393,17 +379,22 @@ def test_a_hole_at_exactly_the_minimum_web_keeps_it():
 STEP_PROBE_M = 0.001  # distance either side of the D-box step at which the rib thickness is probed
 
 
+# The probe strip's width. Task 16: 1 um strips near x = 12 mm (the flat g1's tail root at 0.10 c) are refused by the
+# kernel as not closed; 10 um ones are drawn (the outline's height changes by well under 1e-5 m across them)
+STRIP_M = 1e-5
+
+
 def _thickness_at(face: bd.Face, x_m: float) -> float:
     """Vertical extent of the (hole-free) outline along the line local x = x_m."""
     strip = face.intersect(bd.Face(bd.Wire.make_polygon(
-        [(x_m, -1.0, 0.0), (x_m, 1.0, 0.0), (x_m + 1e-6, 1.0, 0.0), (x_m + 1e-6, -1.0, 0.0)], close=True)))
+        [(x_m, -1.0, 0.0), (x_m, 1.0, 0.0), (x_m + STRIP_M, 1.0, 0.0), (x_m + STRIP_M, -1.0, 0.0)], close=True)))
     box = bd.Compound(list(strip)).bounding_box()
     return box.max.Y - box.min.Y
 
 
-def test_inset_rib_shrinks_only_ahead_of_the_web(g2_kit_inputs):
-    # Arrange
-    _, _, _, settings = g2_kit_inputs
+def test_inset_rib_shrinks_only_ahead_of_the_web():
+    # Arrange. Task 16: the default settings (they were read from saved g2's kit inputs, which no longer build)
+    settings = DEFAULT_FABRICATION
     airfoil, chord, inset, end = load_airfoil("naca2412"), 0.25, 0.0015, 0.06
     plain = notched_profile(airfoil, chord, settings)
     # Act
@@ -439,15 +430,20 @@ def test_dbox_ribs_are_smaller_than_the_plain_ones(dbox_stand_in_kit_inputs):
     assert sum(p.area_m2 * p.quantity for p in boxed) < sum(p.area_m2 * p.quantity for p in plain)
 
 
-def test_tail_ribs_are_not_inset(g2_kit_inputs, kit_designs):
-    # Arrange: a wing with a D-box; the tail must stay plain
-    layout, _, spar, settings = g2_kit_inputs
+def test_tail_ribs_are_not_inset(dbox_stand_in_kit_inputs, dbox_stand_in_designs):
+    # Arrange: a wing with a D-box; the tail must stay plain. Task 16: the D-box stand-in on g1's flat kit, its HR-01 as
+    # the kit cuts it (a flat tail's ribs come from `tail_joint`; was saved g2's round kit and `tail_ribs`)
+    from src.tools.fabrication.build_kit import build_kit  # noqa: PLC0415
+    from tests.cad_helpers import _placed  # noqa: PLC0415
+
+    layout, airfoil, spar, settings = dbox_stand_in_kit_inputs
     assert spar.dbox
+    design = dbox_stand_in_designs
+    kit = build_kit(design["g1"][0], layout, airfoil, _placed(design, "g1", layout), settings)
     tail_airfoil = load_airfoil(TAIL_AIRFOIL_NAME)
-    spars = tail_spar_tubes(kit_designs["g2"][0], layout, tail_airfoil, settings)
     # Act
-    root = next(p for p in tail_ribs(layout, tail_airfoil, spars, settings) if p.label == "HR-01")
-    chord = layout.htail.chord_at(tail_root_radius_m(layout))
+    root = ribs_by_label(kit.parts)["HR-01"]
+    chord = layout.htail.chord_at(_station(root, settings))
     plain = notched_profile(tail_airfoil, chord, settings)
     # Assert: an inset rib would be about 2 x the sheet thickness thinner near 0.10 c
     assert _thickness_at(root.outline, 0.10 * chord) == pytest.approx(_thickness_at(plain, 0.10 * chord), abs=1e-5)
@@ -472,19 +468,20 @@ def test_a_real_wing_rib_steps_at_the_dbox_web(dbox_stand_in_kit_inputs):
 
 # --------------------------------------------------------------------------------------- V-tail (Task 8) ---
 @pytest.fixture(scope="module")
-def vtail_layout(vtail_g1):
+def vtail_layout(vtail_g2):
+    """The built-up V-tail of saved g2_vtail at its balanced station (Task 13g: the built-up g1_vtail is retired)."""
     from tests.cad_helpers import _fitted_layout
 
-    return _fitted_layout(*vtail_g1, station=0.45, with_propeller=True)
+    return _fitted_layout(*vtail_g2, station=0.35, with_propeller=True)
 
 
-def test_vtail_panel_ribs_carry_their_panel_spar(vtail_g1, vtail_layout):
+def test_vtail_panel_ribs_carry_their_panel_spar(vtail_g2, vtail_layout):
     """Each V-tail panel has its own rib set (`VR-…` right, `VL-…` left, as the H-tail's `H{n}`), and its root rib is
     drilled for the panel's own strength-sized spar (R19)."""
     from src.schemas.fabrication import DEFAULT_FABRICATION as settings
 
     tail = load_airfoil(TAIL_AIRFOIL_NAME)
-    spars = tail_spar_tubes(vtail_g1[0], vtail_layout, tail, settings)
+    spars = tail_spar_tubes(vtail_g2[0], vtail_layout, tail, settings)
     assert set(spars) == {"vtail_pair"}
     by = ribs_by_label(tail_ribs(vtail_layout, tail, spars, settings))
     right = sorted(label for label in by if label.startswith("VR-") and label[3:].isdigit())
@@ -495,3 +492,18 @@ def test_vtail_panel_ribs_carry_their_panel_spar(vtail_g1, vtail_layout):
         hole = hole_diameters(by[label].outline)[0]
         assert tube.od_m + settings.fit_clearance_m <= hole <= tube.od_m + 0.001, label
     assert not any(label.startswith(("HR-", "HL-", "V-", "TM-")) for label in by)
+
+
+@pytest.mark.parametrize(("chord", "web"), [(0.11374087753992365, 0.022835219384980912),
+                                           (0.154151175893852, 0.031937793973463)])  # both seen on g1 at 1.5 h
+def test_an_inset_rib_whose_nose_offset_fails_at_one_cut_is_still_drawn(chord, web):
+    """Review 13p-b, I3: g1 re-run at 1.5 h endurance stopped on `2D offset failed with distance -0.0015` at this rib
+    (SD7037, the D-box's 1.5 mm sheet): at 113.7 mm the kernel's rounded-corner offset failed, at 154.2 mm both kinds.
+    The outline is drawn (corners meeting as lines, else the nose eroded) and the inset stays where it was asked."""
+    from src.tools.fabrication.rib_outline import inset_airfoil_face
+
+    airfoil, inset = load_airfoil("sd7037"), 0.0015
+    face = inset_airfoil_face(airfoil, chord, inset, web)
+    box = face.bounding_box()
+    # the nose stands at least the inset back, and less than one inset more where the offset's corners meet as lines
+    assert inset - 1e-6 <= box.min.X < 2.0 * inset and box.max.X == pytest.approx(chord, abs=1e-3)  # TE as drawn

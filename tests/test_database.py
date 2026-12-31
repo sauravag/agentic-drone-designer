@@ -7,6 +7,7 @@ import pytest
 
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.components import ComponentNeeds
+from src.schemas.pack_draw import PackDraw
 from src.schemas.price_list import DEFAULT_PRICE_DIR
 from src.tools.cost.price_list import load_price_list
 from src.tools.database.matcher import (
@@ -89,8 +90,8 @@ def test_fixed_battery_table_is_gone(db_path: Path) -> None:
 
 def test_cell_built_packs_are_physical(db_path: Path) -> None:
     for cell in load_catalog(db_path, "cells"):
-        pack = match_battery(db_path, cell.name, 6, 300.0 * WH_TO_J, 900.0)
-        assert 100.0 <= pack.specific_energy_wh_kg <= 300.0, cell.name
+        pack = match_battery(db_path, cell.name, 6, PackDraw.single(900.0, 300.0 * WH_TO_J, 0.2))
+        assert 120.0 <= pack.specific_energy_wh_kg <= 360.0, cell.name
         assert pack.capacity_j == pytest.approx(pack.capacity_wh * 3600.0)
 
 
@@ -114,7 +115,7 @@ def test_catalog_spans_group1_to_group3_scales(db_path: Path) -> None:
     # 500 kg quadplane at T/W 1.45 needs ~1780 N per rotor
     assert max(m.max_thrust_n for m in vtol) >= 1_800.0
     assert max(g.continuous_power_w for g in gens) >= 50_000.0
-    assert {c.chemistry for c in load_catalog(db_path, "cells")} == {"li_ion", "lipo"}
+    assert {c.chemistry for c in load_catalog(db_path, "cells")} == {"li_ion", "lipo", "lipo_hv", "semi_solid"}
 
 
 @pytest.mark.parametrize(("motor_table", "application"), [("cruise_motors", "cruise"), ("vtol_motors", "vtol")])
@@ -136,17 +137,17 @@ def test_ice_generator_meets_power_margin(db_path: Path, required_w: float) -> N
 def test_battery_is_built_from_the_matched_cell_and_series(db_path: Path) -> None:
     energy_j: float = 500.0 * 3600.0
     peak_w: float = 6_000.0
-    battery = match_battery(db_path, "Li-ion 21700 power 4.2Ah", 12, energy_j, peak_w)
-    assert (battery.cell_name, battery.series) == ("Li-ion 21700 power 4.2Ah", 12)
+    battery = match_battery(db_path, "Molicel INR-21700-P42A", 12, PackDraw.single(peak_w, energy_j, 0.0))
+    assert (battery.cell_name, battery.series) == ("Molicel INR-21700-P42A", 12)
     assert battery.capacity_j >= energy_j
     assert battery.max_power_w >= peak_w
-    fewer = match_battery(db_path, "Li-ion 21700 power 4.2Ah", 12, energy_j / 2, peak_w / 2)
+    fewer = match_battery(db_path, "Molicel INR-21700-P42A", 12, PackDraw.single(peak_w / 2, energy_j / 2, 0.0))
     assert fewer.parallel is not None and battery.parallel is not None and fewer.parallel < battery.parallel
 
 
 def test_battery_names_an_unknown_cell(db_path: Path) -> None:
     with pytest.raises(ComponentNotFoundError, match="cells"):
-        match_battery(db_path, "no such cell", 4, 100.0 * 3600.0, 1_000.0)
+        match_battery(db_path, "no such cell", 4, PackDraw.single(1_000.0, 100.0 * 3600.0, 0.0))
 
 
 def test_payload_match_picks_closest_mass(db_path: Path) -> None:
@@ -195,7 +196,8 @@ def _matched_needs(**changes: object) -> ComponentNeeds:
         cruise_power_w=400.0, battery_energy_j=300.0 * 3600.0, battery_peak_power_w=900.0, payload_mass_kg=1.0,
         cruise_motor_name=catalog_rows("cruise_motors")[0].name,
         cruise_propeller_name=_part("propellers", "cruise").name, cruise_esc_name=catalog_rows("escs")[0].name,
-        cell_name="Li-ion 21700 energy 5.0Ah", battery_series=4,
+        cell_name="Molicel INR-21700-M65A", battery_series=4,
+        battery_draw=PackDraw.single(900.0, 300.0 * 3600.0, 0.2),
     )
     return ComponentNeeds(**{**base, **changes})
 
@@ -227,7 +229,8 @@ def test_hybrid_quadplane_bom_includes_generator_and_four_rotors(db_path: Path) 
     needs = _matched_needs(
         cruise_power_w=4_000.0, battery_energy_j=800.0 * 3600.0, battery_peak_power_w=20_000.0,
         payload_mass_kg=20.0, vtol_thrust_per_motor_n=300.0, generator_power_w=5_000.0,
-        battery_chemistry="lipo", cell_name="LiPo pouch 22Ah 25C", battery_series=12,
+        battery_draw=PackDraw.single(20_000.0, 800.0 * 3600.0 * 0.8, 0.2),
+        battery_chemistry="lipo", cell_name="Tattu Plus 22000mAh 6S 25C cell", battery_series=12,
         vtol_motor_name=lift_motor.name, vtol_propeller_name=_part("propellers", "vtol").name,
         vtol_esc_name=catalog_rows("escs")[1].name,
     )
@@ -261,18 +264,20 @@ def test_mtow_convergence_rejects_non_positive() -> None:
 # ------------------------------------------------- assumption-driven packs ---
 
 
-def test_higher_specific_energy_makes_the_same_pack_lighter(db_path: Path) -> None:
-    base = match_battery(db_path, "Li-ion 21700 energy 5.0Ah", 6, 300 * WH_TO_J, 900.0)
-    light = match_battery(db_path, "Li-ion 21700 energy 5.0Ah", 6, 300 * WH_TO_J, 900.0,
-                          DesignAssumptions(liion_specific_energy_wh_kg=300))
-    assert light.mass_kg == pytest.approx(base.capacity_wh / 300, rel=1e-3)
-    assert light.capacity_wh == base.capacity_wh
+def test_a_lower_current_ceiling_adds_strings_to_the_same_pack(db_path: Path) -> None:
+    draw = PackDraw.single(900.0, 300 * WH_TO_J, 0.0)
+    base = match_battery(db_path, "Molicel INR-21700-M65A", 6, draw)
+    slow = match_battery(db_path, "Molicel INR-21700-M65A", 6, draw,
+                         DesignAssumptions(liion_energy_cell_max_c_rate=0.5))
+    assert slow.parallel > base.parallel and slow.max_c_rate == pytest.approx(0.5)
 
 
 def test_peak_power_sets_the_parallel_count(db_path: Path) -> None:
-    # 500 Wh at 12S of 10 A cells: energy alone needs a few strings, 60 kW needs far more.
-    by_energy = match_battery(db_path, "Li-ion 21700 energy 5.0Ah", 12, 500 * WH_TO_J, 1_000.0)
-    by_power = match_battery(db_path, "Li-ion 21700 energy 5.0Ah", 12, 500 * WH_TO_J, 60_000.0)
+    # 500 Wh at 12S of 13 A cells (M65A at 2C): energy alone needs a few strings, 60 kW needs far more.
+    by_energy = match_battery(db_path, "Molicel INR-21700-M65A", 12,
+                              PackDraw(segments=((1_000.0, 500 * WH_TO_J),), reserve=0.0, peak_power_w=1_000.0))
+    by_power = match_battery(db_path, "Molicel INR-21700-M65A", 12,
+                             PackDraw(segments=((1_000.0, 500 * WH_TO_J),), reserve=0.0, peak_power_w=60_000.0))
     assert by_power.parallel is not None and by_energy.parallel is not None
     assert by_power.parallel > by_energy.parallel
     assert by_power.max_power_w >= 60_000.0  # the cells' continuous current covers the peak

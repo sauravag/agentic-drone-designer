@@ -28,7 +28,7 @@
 - Accessibility basics: every input has a `<label>`; every control is a native button, input, select or `<details>`, reachable by Tab; `:focus-visible` shows a 2 px `var(--focus)` ring in both themes; origin is spelled out in words, never shown by colour alone; the thread is `role="log"` with `aria-live="polite"`.
 - Every file under `web/src` stays under 800 lines (enforced by Task 3's guard test), and so does every Python file this plan touches.
 - Phase 1 contract notes: a run status can be `"error"` (the history rail renders it; any unknown status renders neutral, with the API's `status_label` as its text). A gate verdict kind can be `"ok"`; verdicts are first consumed in Phase 4.
-- Python tests: `pytest` means `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`, run from the worktree root.
+- Python tests: `pytest` means `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables <repo>/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`, run from the worktree root.
 - Every commit message ends with:
   ```
   Co-Authored-By: WOZCODE <contact@withwoz.com>
@@ -356,7 +356,7 @@ Expected: `Test Files  3 passed (3)`; `tsc` prints nothing; `vite build` ends wi
 
 - [ ] **Step 6: Smoke the proxy against the real API** (two terminals, worktree root and `web/`)
 
-Run: `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m src.api.server` and `npm run dev`, then
+Run: `<repo>/.venv/bin/python -m src.api.server` and `npm run dev`, then
 `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:5173/api/parse -H 'Origin: http://127.0.0.1:5173' -H 'Content-Type: application/json' -d '{"text":"a mapping drone"}'`
 Expected: `409` on a host without an LLM key, or `200`/`502` with one. Never `403`, which would mean the Origin and Host do not match. Stop both servers.
 

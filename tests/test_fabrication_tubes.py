@@ -4,7 +4,7 @@ import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
-from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, WING_Z_FRACTION, layout_from_sizing
+from src.tools.aero_cad.layout import MIN_BOOM_DIAMETER_M, layout_from_sizing
 from src.tools.fabrication.tubes import (
     BOOM_DEFLECTION_FRACTION,
     MIN_WEB_M,
@@ -13,7 +13,6 @@ from src.tools.fabrication.tubes import (
     boom_tube,
     elliptic_moment_nm,
     hover_moment_nm,
-    joint_y_m,
     lift_boom_tube,
     load_cases,
     plan_spar,
@@ -21,6 +20,8 @@ from src.tools.fabrication.tubes import (
     usable_depth_m,
 )
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_shape import PodSection, PodShape
+from src.tools.sizing.wing_seat import wing_joint_y_m
 from tests.reference_designs import CASES
 
 
@@ -97,7 +98,8 @@ def test_too_thin_wing_is_unavailable():
 
 
 def test_joint_is_on_the_skin():
-    assert joint_y_m(0.10, 0.06) == pytest.approx(0.08)
+    pod = PodShape.round_pod(0.24, 1.0)  # its wing stands 0.06 m above the axis
+    assert wing_joint_y_m(PodSection(0.10, 0.10, 0.10), pod) == pytest.approx(0.08)
 
 
 def test_insertion_runs_from_the_skin_to_the_centreline():
@@ -180,12 +182,11 @@ def test_a_rod_can_be_the_tip_member():
 
 def _wing_depth(case: str):
     sizing = size_aircraft(CASES[case])
-    layout = layout_from_sizing(sizing, 0.30, sizing.fuselage_diameter_m, sizing.fuselage_length_m)
+    layout = layout_from_sizing(sizing, 0.30, PodShape.round_pod(sizing.fuselage_diameter_m, sizing.fuselage_length_m))
     foil = load_airfoil(layout.airfoil).to_asb()
     ratio = float(foil.local_thickness(0.25))
-    diameter = layout.fuselage_diameter_m
     depth = lambda y: usable_depth_m(ratio * layout.wing.chord_at(y), DEFAULT_FABRICATION)
-    joint = joint_y_m(diameter / 2.0, WING_Z_FRACTION * diameter)
+    joint = wing_joint_y_m(layout.pod.full_section, layout.pod)
     boom_y = max(abs(b.y_m) for b in layout.vtol_booms) if layout.vtol_booms else None
     return sizing, layout, depth, joint, boom_y
 

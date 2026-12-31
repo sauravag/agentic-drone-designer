@@ -25,13 +25,16 @@ from src.schemas.fabrication import (DEFAULT_EPP_BELLY_PAD_THICKNESS_M, DEFAULT_
 from src.schemas.state import TailSurface
 from src.tools.aero_cad.root_blend import blend_volume_weight, check_root_scale
 from src.tools.sizing.errors import SparTubeError
-from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, WING_TAPER_RATIO, WING_Z_FRACTION,
+from src.tools.sizing.layouts import (DEFAULT_WING_STATION, TAIL_AIRFOIL_NAME, WING_TAPER_RATIO,
                                       trapezoid_root_chord_m)
-from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, BLOCK_WIDTH_FRACTION, nose_frontal_area_m2,
-                                              nose_speed_ms, sizing_nose_length_m, sizing_pad_thickness_m)
+from src.tools.sizing.pod_shape import PodShape
+from src.tools.sizing.wing_seat import wing_joint_y_m
+from src.tools.structures.foam_impact import (BELLY_PAD_LENGTH_FRACTION, flat_pad_volume_m3, flat_runner_length_m,
+                                              nose_frontal_area_m2, nose_reach_m, nose_speed_ms, pad_width_m,
+                                              sizing_nose_length_m, sizing_pad_thickness_m)
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.gust_loads import (WingGustBasis, WingGustCase, panel_count, tail_surface_panel_gust_n,
-                                             wing_gust_cases)
+                                             stall_cl_max, wing_gust_cases)
 
 if TYPE_CHECKING:  # the spar selection imports the kit's tube checks (and so the CAD stack): loaded lazily below
     from src.tools.structures.spar_tube import TailPanelInputs, WingSparInputs
@@ -40,11 +43,10 @@ FOAM_VOLUME_FACTOR: Final[float] = 0.68  # airfoil section area / (t x c)
 
 # Block minimums and allowable, the fabrication defaults (sizing cannot see FabricationSettings): pad 15 mm, nose
 # 40 mm, block crush 0.30 MPa. The pad runs under the pod to the wing root's trailing edge (estimated at the default
-# wing station) for about half the pod, BLOCK_WIDTH_FRACTION of its diameter wide.
+# wing station) for about half the pod, `foam_impact.pad_width_m` wide.
 BELLY_PAD_MIN_THICKNESS_M: Final[float] = DEFAULT_EPP_BELLY_PAD_THICKNESS_M
 NOSE_BLOCK_MIN_LENGTH_M: Final[float] = DEFAULT_EPP_NOSE_BLOCK_LENGTH_M
 BLOCK_CRUSH_ALLOW_PA: Final[float] = DEFAULT_EPP_BLOCK_CRUSH_ALLOW_PA
-POD_WIDEST_RADIUS_FRACTION: Final[float] = 0.5  # the wing station sits on the pod's constant section: r = D / 2
 
 
 @dataclass(frozen=True)
@@ -106,58 +108,53 @@ def sizing_pad_end_m(fuselage_length_m: float, wing_area_m2: float, wingspan_m: 
                                                                              WING_TAPER_RATIO)
 
 
-def epp_block_sizes(mtow_kg: float, fuselage_length_m: float, fuselage_diameter_m: float, pad_end_m: float,
-                    foam: EppFoam) -> BlockSizes:
-    """Belly pad thickness, then nose block length (it reaches down to the pad line), by the kit's impact rules."""
-    thickness = sizing_pad_thickness_m(mtow_kg, fuselage_length_m, fuselage_diameter_m, pad_end_m,
-                                       BELLY_PAD_MIN_THICKNESS_M, BLOCK_CRUSH_ALLOW_PA)
+def epp_block_sizes(mtow_kg: float, pod: PodShape, pad_end_m: float, foam: EppFoam) -> BlockSizes:
+    """Belly pad thickness, then nose block length (it reaches down to the pad line), by the kit's impact
+    rules, on the pod's own shape."""
+    thickness = sizing_pad_thickness_m(mtow_kg, pod, pad_end_m, BELLY_PAD_MIN_THICKNESS_M, BLOCK_CRUSH_ALLOW_PA)
     speed = nose_speed_ms(foam.v_stall_takeoff_ms, foam.v_stall_ms)
-    nose = sizing_nose_length_m(mtow_kg, speed, fuselage_diameter_m, thickness, foam.is_pusher,
-                                NOSE_BLOCK_MIN_LENGTH_M, BLOCK_CRUSH_ALLOW_PA)
+    reach = nose_reach_m(pod, thickness, BELLY_PAD_MIN_THICKNESS_M)
+    nose = sizing_nose_length_m(mtow_kg, speed, pod, reach, foam.is_pusher, NOSE_BLOCK_MIN_LENGTH_M,
+                                BLOCK_CRUSH_ALLOW_PA)
     return BlockSizes(thickness, nose)
 
 
-def epp_block_mass_kg(mtow_kg: float, fuselage_length_m: float, fuselage_diameter_m: float, pad_end_m: float,
-                      foam: EppFoam) -> float:
+def epp_block_mass_kg(mtow_kg: float, pod: PodShape, pad_end_m: float, foam: EppFoam) -> float:
     """Belly pad plus nose block mass [kg] on a pod of this size, the blocks sized by `epp_block_sizes`."""
-    sizes = epp_block_sizes(mtow_kg, fuselage_length_m, fuselage_diameter_m, pad_end_m, foam)
-    pad: float = (BELLY_PAD_LENGTH_FRACTION * fuselage_length_m * BLOCK_WIDTH_FRACTION * fuselage_diameter_m
-                  * sizes.pad_thickness_m)
-    nose: float = (nose_frontal_area_m2(fuselage_diameter_m, sizes.pad_thickness_m, foam.is_pusher)
-                   * sizes.nose_length_m)
+    sizes = epp_block_sizes(mtow_kg, pod, pad_end_m, foam)
+    pad_length: float = BELLY_PAD_LENGTH_FRACTION * pod.length_m
+    pad: float = pad_length * pad_width_m(pod) * sizes.pad_thickness_m
+    if not pod.is_round:
+        pad = flat_pad_volume_m3(pod, pad_length, flat_runner_length_m(mtow_kg, BLOCK_CRUSH_ALLOW_PA),
+                                 sizes.pad_thickness_m)
+    reach = nose_reach_m(pod, sizes.pad_thickness_m, BELLY_PAD_MIN_THICKNESS_M)
+    nose: float = nose_frontal_area_m2(pod, reach, foam.is_pusher) * sizes.nose_length_m
     return (pad + nose) * foam.block_density_kg_m3
 
 
 def wing_spar_inputs(mtow_kg: float, wing_area_m2: float, wingspan_m: float, aspect_ratio: float,
-                     fuselage_diameter_m: float, v_cruise_ms: float, airfoil_name: str, *, v_stall_ms: float,
+                     pod: PodShape, v_cruise_ms: float, airfoil_name: str, *, v_stall_ms: float,
                      v_loiter_ms: float, settings: FabricationSettings = DEFAULT_FABRICATION,
                      root_thickness_scale: float = 1.0, gust_rating_ms: Optional[float] = None,
                      altitude_m: float = default_service_ceiling_m()) -> "WingSparInputs":
     """The wing's spar-selection inputs from sizing geometry: the CAD wing's taper and root chord, the joint where the
-    spar meets a pod of this diameter at wing height (`tubes.joint_y_m`), the airfoil's thickness at the spar station
+    spar leaves this pod (`wing_seat.wing_joint_y_m`, on its constant section, where the wing stands) with the pod's
+    width, which a refusal carries (`SparTubeError.pod_width_m`), the airfoil's thickness at the spar station
     (the foam depth bound, blended by `root_thickness_scale`), the R30 dynamic pressure of the aerodynamic torque, and
     the airfoil and `altitude_m` (the service ceiling) of the TN 4197 flutter estimate. Sizing and the kit both build
     the inputs here, so they select the same spar."""
-    from src.tools.fabrication.tubes import joint_y_m  # noqa: PLC0415 (lazy: the CAD stack is optional for sizing)
-    from src.tools.structures.spar_tube import (  # noqa: PLC0415
+    from src.tools.structures.spar_tube import (  # noqa: PLC0415 (lazy: the CAD stack is optional for sizing)
         WingSparInputs, flight_q_pa, spar_station_thickness_ratio)
 
-    radius = POD_WIDEST_RADIUS_FRACTION * fuselage_diameter_m
     return WingSparInputs(
         mtow_kg=mtow_kg, semi_span_m=wingspan_m / 2.0,
-        joint_y_m=joint_y_m(radius, WING_Z_FRACTION * fuselage_diameter_m),
+        joint_y_m=wing_joint_y_m(pod.full_section, pod), pod_width_m=pod.width_m,
         root_chord_m=trapezoid_root_chord_m(wing_area_m2, wingspan_m, WING_TAPER_RATIO), aspect_ratio=aspect_ratio,
         v_cruise_ms=v_cruise_ms, spar_thickness_ratio=spar_station_thickness_ratio(airfoil_name),
-        flight_q_pa=flight_q_pa(v_stall_ms, v_loiter_ms, settings), root_thickness_scale=root_thickness_scale,
-        gust_rating_ms=gust_rating_ms, airfoil_name=airfoil_name, altitude_m=altitude_m)
-
-
-def pod_diameter_for_joint_m(joint_m: float) -> float:
-    """The pod whose spar joint (`wing_spar_inputs`, linear in the diameter) is `joint_m`: Task 6g's critic reads the
-    pod an EPP spar refusal was selected at from the refusal's joint."""
-    from src.tools.fabrication.tubes import joint_y_m  # noqa: PLC0415 (lazy, as `wing_spar_inputs`)
-
-    return joint_m / joint_y_m(POD_WIDEST_RADIUS_FRACTION, WING_Z_FRACTION)
+        flight_q_pa=flight_q_pa(v_stall_ms, v_loiter_ms, settings, v_cruise_ms),
+        root_thickness_scale=root_thickness_scale,
+        gust_rating_ms=gust_rating_ms, airfoil_name=airfoil_name, altitude_m=altitude_m,
+        cl_max=stall_cl_max(mtow_kg, wing_area_m2, v_stall_ms))
 
 
 def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings = DEFAULT_FABRICATION, *,
@@ -170,14 +167,15 @@ def epp_wing_spar_mass_kg(wing: "WingSparInputs", settings: FabricationSettings 
 
 
 def tail_panel_case_loads(surface: TailSurface, cases: Sequence[WingGustCase], v_stall_ms: float, v_loiter_ms: float,
-                          settings: FabricationSettings = DEFAULT_FABRICATION
+                          settings: FabricationSettings = DEFAULT_FABRICATION, v_cruise_ms: Optional[float] = None
                           ) -> tuple[tuple[Optional[WingGustCase], float], ...]:
     """One panel's candidate design loads (N, normal to it): (None, its R35 load, q_max S_panel CL_max), then
     (case, its CS-VLA 425/443 gust load) per wing gust case in `cases`, K_gt at its upper bound. The EPP tail spar
     (`tail_panel_inputs`) takes the largest; the foam checks take it too, with the case that sets it."""
     from src.tools.structures.spar_tube import tail_panel_load_n  # noqa: PLC0415 (lazy)
 
-    r35 = tail_panel_load_n(surface.area_m2 / panel_count(surface.is_symmetric), v_stall_ms, v_loiter_ms, settings)
+    r35 = tail_panel_load_n(surface.area_m2 / panel_count(surface.is_symmetric), v_stall_ms, v_loiter_ms, settings,
+                            v_cruise_ms=v_cruise_ms)
     gusts = tuple((case, tail_surface_panel_gust_n((case,), surface.dihedral_deg, surface.area_m2, surface.span_m,
                                                    surface.is_symmetric)) for case in cases)
     return ((None, r35), *gusts)
@@ -196,7 +194,8 @@ def tail_panel_inputs(surface: TailSurface, foam: EppFoam, wing: WingGustBasis,
         TailPanelInputs, spar_station_thickness_ratio, tail_flutter_panel)
 
     panels = panel_count(surface.is_symmetric)
-    loads = tail_panel_case_loads(surface, wing_gust_cases(wing), foam.v_stall_ms, foam.v_loiter_ms, settings)
+    loads = tail_panel_case_loads(surface, wing_gust_cases(wing), foam.v_stall_ms, foam.v_loiter_ms, settings,
+                                  foam.v_cruise_ms)
     semi_span_m = surface.span_m / panels
     root_chord_m = trapezoid_root_chord_m(surface.area_m2, surface.span_m, surface.taper_ratio)
     return TailPanelInputs(

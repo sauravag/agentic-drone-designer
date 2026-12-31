@@ -6,9 +6,20 @@
 ARG OPENVSP_TAG=OpenVSP_3.56.0
 ARG ARDUPILOT_TAG=Plane-4.7.2
 ARG JSBSIM_TAG=v1.3.3
+# AVL (Athena Vortex Lattice, Drela and Youngren, MIT; GNU GPL v2 or later), pinned by version and by the SHA-256 of
+# the source tarball as downloaded on 2026-12-28 (Last-Modified 3 Sep 2025).
+ARG AVL_VERSION=3.52
+ARG AVL_SHA256=0b588ecea9222f5b625d0af0c87ae31daf3cdba1532cf0bbb36f93d6e854849b
+# GPL v2 section 1: the licence's full text ships beside AVL (its tarball holds only a 941-byte notice). Taken from the
+# base image's Ubuntu 22.04 `base-files` package (/usr/share/common-licenses/GPL-2, the FSF's text), pinned by SHA-256.
+ARG GPL2_SHA256=8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643
 
 # ---------------------------------------------------------------- base ---
-FROM ubuntu:22.04 AS base
+# The base pinned by digest (review 13p-b, M3): the multi-arch index of ubuntu:22.04 read 2026-12-29, whose arm64
+# image's first layer (sha256:a087c017...) is the one isr-forge:lock-13p was built on. python3.11 comes from the
+# deadsnakes PPA, which keeps only its newest build of each minor release, so its patch release cannot be pinned here
+# (an apt pin would fail the build once the PPA moves); the lock and tests/test_pinned_environment.py pin the packages.
+FROM ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f AS base
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends software-properties-common ca-certificates gnupg \
@@ -28,6 +39,10 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONUNBUFFERED=1
 # Ubuntu 22.04 ships CMake 3.22; OpenVSP 3.56 needs >= 3.24. The PyPI wheel lands in the venv,
 # which is first on PATH, so it shadows the apt cmake for every later stage.
+# Every pip install is constrained by the lock of the image's own packages (requirements.lock; ruling 2026-12-28), so a
+# rebuild cannot pick newer versions. pip, wheel and setuptools are the installer's own and stay unpinned.
+COPY requirements.lock /etc/isr-forge/requirements.lock
+ENV PIP_CONSTRAINT=/etc/isr-forge/requirements.lock
 RUN pip install --no-cache-dir --upgrade pip wheel setuptools "cmake>=3.28,<4"
 
 # ------------------------------------------------------ OpenVSP (source) ---
@@ -41,8 +56,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libx11-dev libxext-dev libxft-dev libxinerama-dev libxcursor-dev libxrender-dev libxfixes-dev \
       libgl1-mesa-dev libglu1-mesa-dev swig unzip \
  && rm -rf /var/lib/apt/lists/*
-# NumPy must be importable at configure time or OpenVSP silently skips the Python API.
-RUN pip install --no-cache-dir numpy
+# NumPy must be importable at configure time or OpenVSP silently skips the Python API. The same pin as pyproject.toml
+# (tests/test_pinned_environment.py), so the build cannot drift from it.
+RUN pip install --no-cache-dir "numpy==2.4.6"
 # Bundled static libs (FLTK etc.) get linked into the Python API's shared objects; on aarch64 that
 # fails with R_AARCH64_ADR_PREL_PG_HI21 relocation errors unless they are position-independent.
 ENV CFLAGS="-fPIC" CXXFLAGS="-fPIC"
@@ -67,7 +83,9 @@ RUN cmake -DCMAKE_BUILD_TYPE=Release -DVSP_LIBRARY_PATH=/build/libs \
 # ------------------------------------------------ ArduPilot SITL (source) ---
 FROM base AS ardupilot-build
 ARG ARDUPILOT_TAG
-RUN pip install --no-cache-dir "empy==3.3.4" future lxml pexpect pymavlink
+# ArduPilot's build tools: empy and future pinned here (not in the runtime, so not in the lock: review 13p-b, M3;
+# future 1.0.0 is its last release), lxml, pexpect and pymavlink by the lock (PIP_CONSTRAINT).
+RUN pip install --no-cache-dir "empy==3.3.4" "future==1.0.0" lxml pexpect pymavlink
 RUN git clone --depth 1 --branch ${ARDUPILOT_TAG} --recurse-submodules --shallow-submodules \
       https://github.com/ArduPilot/ardupilot.git /src/ardupilot
 WORKDIR /src/ardupilot
@@ -81,10 +99,36 @@ WORKDIR /build/jsbsim
 RUN cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_PYTHON_MODULE=OFF -DBUILD_DOCS=OFF /src/jsbsim \
  && make -j"$(nproc)" JSBSim
 
+# ---------------------------------------------------------- AVL (source) ---
+# Built from the unmodified source with plotting stubbed out (docker/avl/Xwin2_null.c replaces the plot library's X11
+# back-end through the make variable WSRC; no X11 is needed). Make targets as AVL's README and the study's build.
+FROM base AS avl-build
+ARG AVL_VERSION
+ARG AVL_SHA256
+ARG GPL2_SHA256
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends gfortran && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN curl -fsSL -o avl.tgz "https://web.mit.edu/drela/Public/web/avl/avl${AVL_VERSION}.tgz" \
+ && echo "${AVL_SHA256}  avl.tgz" | sha256sum -c - \
+ && mkdir avl && tar xzf avl.tgz -C avl --strip-components=1
+COPY docker/avl/Xwin2_null.c /src/xnull/Xwin2.c
+RUN cd /src/avl/plotlib && cp config.make.gfortranDP config.make && make -f Makefile.all lib WSRC=/src/xnull INCDIR= \
+ && cd /src/avl/eispack && make -f Makefile.gfortran \
+ && cd /src/avl/bin && make -f Makefile.gfortranDP avl PLTLIB= \
+ && mkdir -p /opt/avl/runs /opt/avl/source \
+ && cp /src/avl/bin/avl /opt/avl/avl \
+ && cp /src/avl/src/gpl.txt /opt/avl/AVL-GPL-NOTICE.txt \
+ && echo "${GPL2_SHA256}  /usr/share/common-licenses/GPL-2" | sha256sum -c - \
+ && cp /usr/share/common-licenses/GPL-2 /opt/avl/COPYING-GPL-2.txt \
+ && cp /src/avl/plotlib/GPL-library /opt/avl/COPYING-PLOTLIB-LGPL.txt \
+ && cp /src/avl/runs/plane.avl /src/avl/runs/plane.mass /src/avl/runs/plane.run /src/avl/runs/plane.eig /opt/avl/runs/ \
+ && cp /src/avl.tgz "/opt/avl/source/avl${AVL_VERSION}.tgz" && cp /src/xnull/Xwin2.c /opt/avl/source/Xwin2_null.c
+
 # --------------------------------------------------------------- runtime ---
 # The new web UI's static files. Built on the machine's own architecture (the output is the same on any), and only the
 # result is copied: the runtime image has no Node.
-FROM --platform=$BUILDPLATFORM node:22.24.0-bookworm-slim AS web-build
+FROM --platform=$BUILDPLATFORM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS web-build
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -148,6 +192,20 @@ COPY docs/images/references ./docs/images/references
 # Outside /app, so mounting a checkout over /app does not hide it. src.api.server serves it at /.
 COPY --from=web-build /web/dist /opt/isr-forge-web
 ENV ISR_FORGE_WEB_DIR=/opt/isr-forge-web
+
+# AVL: the binary, its licences, the source it was built from (the GPL's source offer) and its own `plane` sample, which
+# the Docker test checks the build against. It needs only the Fortran runtime.
+RUN apt-get update && apt-get install -y --no-install-recommends libgfortran5 && rm -rf /var/lib/apt/lists/*
+COPY --from=avl-build /opt/avl /opt/avl
+RUN ln -s /opt/avl/avl /usr/local/bin/avl \
+ && if ldd /usr/local/bin/avl | grep "not found"; then echo "missing libs for avl" && exit 1; fi
+ENV ISR_FORGE_AVL_SAMPLE_DIR=/opt/avl/runs
+
+# One BLAS thread a process (Task 13r). The image's OpenBLAS starts a thread per host CPU whatever the container's CPU
+# limit, and on the small solves of AeroSandbox's vortex lattice they wait on each other: a 4 x 4 lattice took
+# 0.23-0.38 s here (1.0-1.1 s with --cpus 3) against 0.02 s with one thread, the same as on the Mac (12 x 12: 1.8-8 s
+# against 0.6-0.8 s). The app's parallel work is its process pool (`src/tools/parallel.py`), not BLAS threads.
+ENV OPENBLAS_NUM_THREADS=1
 
 RUN useradd --create-home --uid 1000 forge && chown -R forge:forge /app "$PROP_TABLE_CACHE_DIR"
 USER forge

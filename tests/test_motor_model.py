@@ -161,16 +161,24 @@ def test_part_by_name_missing_raises(tmp_path: Path) -> None:
         part_by_name(db, "escs", "no-such-esc", Esc)
 
 
+def _base_winding(frame: str) -> str:
+    """The catalogue name of `frame`'s base winding: its KV is derived (DERIVED_MOTOR_RATINGS) and moves with it."""
+    from src.tools.database.seed_data import catalog_rows, frame_key  # noqa: PLC0415
+
+    return next(m.name for m in catalog_rows("cruise_motors") if frame_key(m.name) == frame)
+
+
 def test_part_by_name_returns_row(tmp_path: Path) -> None:
     db = seed_database(tmp_path / "c.db")
-    row: CruiseMotor = part_by_name(db, "cruise_motors", "Outrunner 2814-1009KV", CruiseMotor)
-    assert row.kv == 1009.0
+    name = _base_winding("Outrunner 2814")
+    row: CruiseMotor = part_by_name(db, "cruise_motors", name, CruiseMotor)
+    assert row.name == name and f"-{row.kv:g}KV" in name
 
 
 def test_part_by_name_refuses_the_wrong_model(tmp_path: Path) -> None:
     db = seed_database(tmp_path / "c.db")
     with pytest.raises(TypeError, match="cruise_motors rows are CruiseMotor, not Esc"):
-        part_by_name(db, "cruise_motors", "Outrunner 2814-1009KV", Esc)
+        part_by_name(db, "cruise_motors", _base_winding("Outrunner 2814"), Esc)
 
 
 def test_every_motor_has_an_esc_in_its_own_lowest_adequate_voltage_class() -> None:

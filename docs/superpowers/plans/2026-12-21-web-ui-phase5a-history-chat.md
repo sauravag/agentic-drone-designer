@@ -131,7 +131,7 @@ Also binding: the Phase 4 plan, `docs/superpowers/plans/2026-12-20-web-ui-phase4
   - A failed send is spoken once, in the composer's own `role="status"`.
   - After Send, focus stays in the box. "Show more" moves focus to the first new row.
 - **Python:** every new or touched API module and every moved helper stays Streamlit-free (`tests/test_streamlit_free.py`). A helper moved out of a Streamlit module is re-imported there unchanged, and `test_streamlit_modules_reuse_the_moved_names` asserts the identity.
-- **Python tests:** `pytest` means `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`, run from the worktree root. Web commands run from `web/`, and `vitest` means `npx vitest run <files>`.
+- **Python tests:** `pytest` means `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables <repo>/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`, run from the worktree root. Web commands run from `web/`, and `vitest` means `npx vitest run <files>`.
 - **TDD:** each task writes its failing tests first and runs them red before implementing.
 - **Every commit message ends with:**
   ```

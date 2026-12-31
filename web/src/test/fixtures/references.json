@@ -1,9 +1,9 @@
 [
   {
-    "id": "g1-electric-fixed-wing-reference",
-    "name": "G1 electric fixed-wing (reference)",
+    "id": "g1-hand-launched-fixed-wing-reference",
+    "name": "G1 hand-launched fixed-wing (reference)",
     "requirements": {
-      "mission_name": "G1 electric fixed-wing",
+      "mission_name": "G1 hand-launched fixed-wing",
       "group_constraint": "auto",
       "propulsion_type": "auto",
       "airframe_topology": "auto",
@@ -20,17 +20,18 @@
       "isa_temperature_offset_c": 0.0,
       "ground_antenna_height_m": 2.0,
       "airspeed_sensor_fitted": true,
-      "runway_available": true,
-      "launch_method": "auto",
+      "runway_available": false,
+      "launch_method": "hand",
       "wing_material": "built_up",
       "hand_launch_max_mtow_kg": 9.07,
       "hand_launch_max_stall_speed_ms": 8.333333333333334,
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
       "payload_model": "NextVision Raptor",
-      "payload_sensor_type": "unstated"
+      "payload_sensor_type": "unstated",
+      "battery_chemistry": "auto"
     },
-    "image_url": "/api/references/g1-electric-fixed-wing-reference/image"
+    "image_url": "/api/references/g1-hand-launched-fixed-wing-reference/image"
   },
   {
     "id": "g2-electric-quadplane-reference",
@@ -61,7 +62,8 @@
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
       "payload_model": "custom",
-      "payload_sensor_type": "unstated"
+      "payload_sensor_type": "unstated",
+      "battery_chemistry": "auto"
     },
     "image_url": "/api/references/g2-electric-quadplane-reference/image"
   },
@@ -94,42 +96,10 @@
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
       "payload_model": "custom",
-      "payload_sensor_type": "unstated"
+      "payload_sensor_type": "unstated",
+      "battery_chemistry": "auto"
     },
     "image_url": "/api/references/g3-hybrid-quadplane-reference-experimental/image"
-  },
-  {
-    "id": "g1-v-tail-pusher-fixed-wing-reference",
-    "name": "G1 V-tail pusher fixed-wing (reference)",
-    "requirements": {
-      "mission_name": "G1 V-tail pusher fixed-wing",
-      "group_constraint": "auto",
-      "propulsion_type": "auto",
-      "airframe_topology": "auto",
-      "airframe_layout": "single_boom_vtail_pusher",
-      "payload_mass_kg": 0.64,
-      "payload_power_w": 7.0,
-      "endurance_hours": 2.0,
-      "combat_radius_km": 15.0,
-      "cruise_speed_ms": 18.0,
-      "service_ceiling_m": 500.0,
-      "max_stall_speed_ms": 13.0,
-      "design_wind_ms": 0.0,
-      "takeoff_altitude_m": 0.0,
-      "isa_temperature_offset_c": 0.0,
-      "ground_antenna_height_m": 2.0,
-      "airspeed_sensor_fitted": true,
-      "runway_available": true,
-      "launch_method": "auto",
-      "wing_material": "built_up",
-      "hand_launch_max_mtow_kg": 9.07,
-      "hand_launch_max_stall_speed_ms": 8.333333333333334,
-      "flight_controller": "cube_orange_plus",
-      "companion_computer": false,
-      "payload_model": "NextVision Raptor",
-      "payload_sensor_type": "unstated"
-    },
-    "image_url": "/api/references/g1-v-tail-pusher-fixed-wing-reference/image"
   },
   {
     "id": "g2-v-tail-pusher-quadplane-reference",
@@ -160,42 +130,10 @@
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
       "payload_model": "custom",
-      "payload_sensor_type": "unstated"
+      "payload_sensor_type": "unstated",
+      "battery_chemistry": "auto"
     },
     "image_url": "/api/references/g2-v-tail-pusher-quadplane-reference/image"
-  },
-  {
-    "id": "g1-hand-launched-fixed-wing-reference",
-    "name": "G1 hand-launched fixed-wing (reference)",
-    "requirements": {
-      "mission_name": "G1 hand-launched fixed-wing",
-      "group_constraint": "auto",
-      "propulsion_type": "auto",
-      "airframe_topology": "auto",
-      "airframe_layout": "pod_boom_tractor",
-      "payload_mass_kg": 0.64,
-      "payload_power_w": 7.0,
-      "endurance_hours": 2.0,
-      "combat_radius_km": 15.0,
-      "cruise_speed_ms": 18.0,
-      "service_ceiling_m": 500.0,
-      "max_stall_speed_ms": 13.0,
-      "design_wind_ms": 0.0,
-      "takeoff_altitude_m": 0.0,
-      "isa_temperature_offset_c": 0.0,
-      "ground_antenna_height_m": 2.0,
-      "airspeed_sensor_fitted": true,
-      "runway_available": false,
-      "launch_method": "hand",
-      "wing_material": "built_up",
-      "hand_launch_max_mtow_kg": 9.07,
-      "hand_launch_max_stall_speed_ms": 8.333333333333334,
-      "flight_controller": "cube_orange_plus",
-      "companion_computer": false,
-      "payload_model": "NextVision Raptor",
-      "payload_sensor_type": "unstated"
-    },
-    "image_url": "/api/references/g1-hand-launched-fixed-wing-reference/image"
   },
   {
     "id": "g1-hand-launched-epp-fixed-wing-reference",
@@ -226,7 +164,8 @@
       "flight_controller": "cube_orange_plus",
       "companion_computer": false,
       "payload_model": "NextVision NightHawk2-UZ",
-      "payload_sensor_type": "unstated"
+      "payload_sensor_type": "unstated",
+      "battery_chemistry": "auto"
     },
     "image_url": "/api/references/g1-hand-launched-epp-fixed-wing-reference/image"
   }

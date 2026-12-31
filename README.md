@@ -18,8 +18,9 @@ the computed results is flagged in the report.
 radius. Electric, runway take-off."), then what you asked for against what you got: 2.0 h on station with a 22 %
 reserve, Group 1, 4.87 kg as built, and all five checks and the simulated flight passed. The Sizing tab gives the
 take-off mass as 4.86 kg, and the Aero & CAD tab gives cruise L/D 16.5 and static margin 9.5 %. The screenshot predates
-the 2026-12-17 switch of the G1 examples to the 0.64 kg NextVision Raptor; the reference table below has the current
-figures.*
+the 2026-12-17 switch of the G1 examples to the 0.64 kg NextVision Raptor, and the G1 V-tail pusher example itself was
+retired on 2026-12-26 (a V-tail pusher no longer takes off from a runway); the reference table below has the current
+designs.*
 
 ![Animated replay of the simulated flight on the 3D model](docs/images/sitl-flight-replay.gif)
 
@@ -41,11 +42,13 @@ figures.*
 
 | | Status |
 |---|---|
-| **Group 1 and Group 2**, battery-electric or series-hybrid, fixed-wing (runway or hand launch) or quadplane VTOL (vertical take-off and landing) | Supported. |
-| **Laser-cut kits** for Group 1-2 designs | Supported up to the Group 2 line, 24.95 kg. Sizing closes on the mass of the kit it builds (see "Building the laser-cut kit"). |
+| **Group 1 and Group 2**, battery-electric or series-hybrid, fixed-wing (Group 1 by hand launch; Group 2 from a runway) or quadplane VTOL (vertical take-off and landing) | Supported. |
+| **Laser-cut kits** | No reference design produces a laser-cut kit at present. The kit code builds only the flat-sided pod on wheels, which is kept as an internal test kit; the flat pod for a hand-launched Group 1 is the next piece of work. Every other design is sized, checked and flown without a kit (its pod is round). |
 | **Group 3** | Experimental. Designs are sized, but the results page and the report label them experimental. The models are not validated at this size: there is no Group 3 structure model (masses are extrapolated from small-UAV methods), parked-rotor drag and the high-Reynolds airfoil switch are not recalibrated, high-voltage hybrid buses have no off-the-shelf power module, and convergence is not reliable. No laser-cut kit is built. |
 | **FPV quadcopter** (7-inch) | In progress. Step 1 sizes a 7-inch quad and picks its parts list, through the design pipeline only (`src.pipeline.run_design`). It is not in the web form, the command line or the agent yet. 3- to 6-inch quads are refused: no maker publishes thrust tables for those propellers to calibrate on. |
 | Twin-boom and flying-wing layouts | Recognised but rejected with "not available yet". |
+| **A V-tail pusher on wheels** | Not designed. A V-tail pusher is launched by hand or vertically (quadplane) and lands on its belly or vertically.<br>Its propeller, at the end of the tail boom, would need landing gear so tall to clear the ground that the aircraft would tip over. |
+| **A Group 1 aircraft on wheels** | Not designed. Group 1 is hand-launched and lands on its belly, with no landing gear. A stated Group 1 (Size class) is refused a runway take-off: choose hand launch, or Group 2 or 3 for wheels.<br>Not yet refused: with the size class left on auto, a runway design that sizes into Group 1 can still come out a small aircraft on wheels; no reference design offers one. |
 
 The support rule and its wording live in one place, `EXPERIMENTAL_GROUP_NOTE` and `GROUP2_UPPER_KG` in
 `src/tools/sizing/topology.py`.
@@ -70,16 +73,16 @@ filling in the requirements: the critic then uses its rule table, and the report
 
 To run your first design in the classic form:
 
-1. Under **Start from an example**, pick **G1 V-tail pusher fixed-wing (reference)**.
+1. Under **Start from an example**, pick **G1 hand-launched fixed-wing (reference)**.
 2. Leave **Avionics** as it is. Loading an example sets every input, avionics included: the reference designs
    carry a Cube Orange+ and no Jetson, and a fresh page starts from the first example, so it does too.
 3. Leave **How thorough?** on **Full design with simulated flight (minutes)**, the default in Docker, and press
-   **Design aircraft**. The run takes about three minutes.
+   **Design aircraft**, and wait for the run to finish.
 
-The picture above predates the gust loads. With them, this example ends "not converged": as built it comes out about 3 %
-heavier than it was sized, and the result says why and what you could change.
+This example converges (acceptance run of 2026-12-30, Docker): sized at 4.562 kg, it comes out 4.577 kg as built
+(+0.3 %), and its simulated flight passes. It gets no laser-cut kit: its pod is round, because it lands on its belly.
 
-![The start page with the G1 V-tail pusher example loaded](docs/images/ui-mission-form.png)
+![The start page with the G1 V-tail pusher example loaded (an example retired since)](docs/images/ui-mission-form.png)
 
 *The start page reads top to bottom: **Start from an example**, then two tabs, **Fill in the requirements** and
 **Describe it in words**, then **How thorough?** (**Quick check** in seconds, or **Full design with simulated
@@ -184,18 +187,35 @@ technology constants the sizing uses. The defaults reproduce the reference resul
 
 | Group | Values (default) |
 |---|---|
-| Li-ion | specific energy 200 Wh/kg, energy density 250 Wh/L, max discharge 3 C |
-| LiPo (hybrid buffer pack) | specific energy 155 Wh/kg, energy density 280 Wh/L, max discharge 25 C |
-| Reserves | battery reserve 0.20, fuel reserve (hybrid) 0.10 |
+| Battery current ceilings | Li-ion energy cells 2 C, Li-ion power cells 4 C; LiPo 25 C; high-voltage LiPo 2.73 C; semi-solid-state 2 C |
+| Battery cells | allow cells with a tentative datasheet or unconfirmed availability: 0 (no) |
+| Reserves | battery reserve 0.20 (of the energy the pack delivers), fuel reserve (hybrid) 0.10 |
 | Hybrid engine | BSFC (fuel used per unit of energy) 0.50 kg/kWh |
 | Propeller installation | pusher installation factor 0.95 (pusher layouts only) |
 | Avionics | Cube Orange+ 0.073 kg; ARK PAB stack 0.166 kg; Jetson companion 0.2 kg; Jetson power 25 W |
 
 Two more constants, the EPP foam densities for panels (45 kg/m³) and blocks (60 kg/m³), are not in the panel; set
-them in a `--spec` file's `"assumptions"` object. Each value has validated bounds. Changing a battery value makes
-the catalogue packs *notional*: capacity and voltage stay catalogue values, but pack mass and size follow your
-figures, and the report says so. The critic treats your reserve as a floor: it may raise it to pass the reserve gate,
-but never lowers it.
+them in a `--spec` file's `"assumptions"` object. Each value has validated bounds. The critic treats your reserve as a
+floor: it may raise it to pass the reserve gate, but never lowers it.
+
+**Batteries.** Every pack is built from a named cell whose figures were read from its maker's datasheet (Molicel,
+Samsung, LG, EVE, Ampace, Tenpower, Amprius), or from the per-cell share of a named maker's pack (Tattu, Gens Ace) where
+no cell sheet was found. Each row in the catalogue carries its source, the document's revision and date, a flag when
+the sheet is a draft or tentative, and whether a small builder can buy it (with the seller that lists it). The
+automatic choice takes only cells with a final datasheet that can be bought; the assumption "allow cells with a
+tentative datasheet or unconfirmed availability" admits the others, and the report then names them. A pack of round
+cells weighs their datasheet mass plus 15 % (6 cells or fewer), 10 % (7 to 35) or 7 % (36 or more): what 13 commercial
+drone packs weigh over their bare cells; a pouch pack 14 %. Its box is its cells' own plus 9 % (round cells, for the
+1 mm the cell maker asks between them) or 6 % (pouches), and never shorter than a cell. Silicon-anode cells (Amprius)
+borrow the rate, cut-off and cold rules of ordinary cells, and the report says so. The energy a
+pack gives is less than its label: a Li-ion cell delivers 87 to 96 % of its rated energy depending on its class and
+how hard it is drawn, and 97 % of that to a 3.0 V cut-off; the 20 % reserve is kept from what it delivers. A cell
+gives the lower of its maker's continuous current (without a temperature cut-off where the sheet gives one) and the
+ceiling for its class above. The automatic choice is Li-ion or LiPo; high-voltage LiPo and semi-solid-state packs
+are used only when the requirements ask for them (Battery chemistry), and the report then says no independent test
+of them was found. Every report gives the flight time the datasheets' cold figures leave (about 90 % at 0 °C; 70 %
+at -10 °C for energy cells; 85 % at -20 °C for power cells). The research, with every source and what could not be
+checked: `docs/research/2026-12-27-battery-cells-and-packs.md`.
 
 Propeller, motor and hover efficiencies are not assumptions. Sizing matches a real catalogue propeller, motor, ESC
 and battery pack to each flight point and takes the efficiency there from a blade-element propeller model and a
@@ -208,8 +228,8 @@ values are ignored.
 *The design assumptions panel, open with its default values.*
 
 **Option explorer.** When a run does not converge, closure mode lists single changes that would close the design:
-relaxing the endurance, radius, payload or cruise speed, a different propulsion or airframe, a higher group, or
-better battery assumptions. Options are ranked on the fast model estimate (sizing and parts only, no aerodynamics,
+relaxing the endurance, radius, payload or cruise speed, a different propulsion or airframe, a higher group, or a
+higher current ceiling for Li-ion power cells. Options are ranked on the fast model estimate (sizing and parts only, no aerodynamics,
 CAD or SITL) within a 55 s budget. Only the chosen option is then closed on its laser-cut kit, and every card says
 so: "ranked on the model estimate; kit closure applied to the chosen option". Options the budget did not reach are
 marked "not evaluated". Static-margin and L/D failures get no cards; they open the chat instead. On a converged run,
@@ -339,16 +359,33 @@ ISR_FORGE_MODEL=openai/gpt-5.6-sol      # the name your router uses; there is no
 - **Pod-and-boom tractor** (`pod_boom_tractor`): a pod, a centre tail boom, a conventional tail, and the propeller
   on the nose.
 - **Single-boom V-tail pusher** (`single_boom_vtail_pusher`): the same pod and boom with a V-tail and the propeller
-  behind the boom end. The V-tail is one mirrored pair of ruddervators sized from the horizontal and vertical tail
+  behind the boom end. It is launched by hand or vertically, never from a runway (no wheels: see "What it will and
+  won't design"). The V-tail is one mirrored pair of ruddervators sized from the horizontal and vertical tail
   volumes. Cruise efficiency takes the pusher installation factor (0.95). ArduPilot mixes the pair as a V-tail. The
-  kit adds the V-tail root block, per-panel spars and ribs, and a boom-end motor plate and clamp. The parser maps
-  "V-tail" with "pusher" to it.
+  kit code for it (a V-tail root block, per-panel spars and ribs, a boom-end motor plate and clamp) is kept for the
+  flat-pod work; no reference design produces a kit at present (see "The pod"). The parser maps "V-tail" with
+  "pusher" to it.
+
+**The pod.** A stated Group 1 aircraft never takes off from a runway (the user's decision of 2026-12-30: the form, the
+API and the agent refuse it). A flat-sided pod, given as width × height × length, arises only for a runway aircraft
+whose size class is left on automatic and that sizes into Group 1 with its payload outside (the wheeled G1 test kit:
+110 × 112 × 750 mm as built). Every other design keeps a round pod, given as its diameter
+and length: a hand-launched aircraft lands on its belly, and a flat pod that can land on its belly does not exist yet;
+a quadplane has lift booms; an internal payload, or Group 2 and up, was never checked on a flat pod's kit. **No kit is
+made on a round pod** (the user's decision of 2026-12-29): those designs are sized once on the model estimate, and
+their reports say "no kit" with the reason. The pod is
+sized on its contents, widened when the wing joint's carbon overwrap needs more room between the plates that hold the
+wing, and lengthened when the CAD's balance search needs it; the report says which and why. The wing joint (socket,
+overwrap, boss, wood over the socket) and the check that governs it, the tail arm in chords and millimetres with its
+tube, the trim travel, the natural motions, the battery, the loads with the gust cap, and what is not modelled or
+checked are in the report's "Pod, wing joint and tail", "Stability and control (flight model)", "Battery" and "Gust loads and
+flutter" sections.
 
 Both layouts use the 8-14 % static-margin band (target 11 %). Tail surfaces sit on the centreline; the lateral
 offset that twin booms need is not built yet.
 
 **Launch method.** `auto` picks a runway fixed-wing if there is a runway, else a VTOL quadplane. `runway` and `hand`
-force one. A hand launch is a thrown fixed-wing: no runway, no VTOL, Group 1 only, MTOW at most 9.07 kg. SITL flies
+force one. A V-tail pusher is refused a runway take-off, and so is a stated Group 1 (it is hand-launched). A hand launch is a thrown fixed-wing: no runway, no VTOL, Group 1 only, MTOW at most 9.07 kg. SITL flies
 it as a 10 m/s throw from 2 m at 10° nose-up. To keep the throw 1.2 times above stall, the stall speed is capped at
 10 / 1.2 = 8.33 m/s by default, so a hand-launched design gets a larger wing. The form shows both limits and lets you
 edit them (the mass only downwards). A hand-launched design is also drag-sized for a 30 % laminar boundary layer on
@@ -359,32 +396,38 @@ stay fully turbulent in VSPAERO.
 have an **EPP foam** wing and tail on a carbon spar. EPP is expanded polypropylene, a tough, crushable foam.
 
 **Landing gear.** One rule (`src/tools/gear.py`) serves sizing, the kit and the flight model. Runway and VTOL aircraft
-get a tricycle gear tall enough for ground and propeller-tip clearance. A hand-launched aircraft has no gear; if its
-propeller tip would hit the ground in a belly landing, the build sheet calls for a folding propeller.
+get a tricycle gear tall enough for ground and propeller-tip clearance. A hand-launched aircraft has no gear, and
+its parts list takes a folding propeller for the belly landing.
 
 ## Reference designs
 
-The seven examples in the form are the reference designs the test suite uses. All seven carry no Jetson. Six rows were
-run on 2026-12-23, after the gust and flutter checks (merged 2026-12-22) and with the tail and lift booms built at their
-true size in OpenVSP (Docker, `python -m src.main --spec`, aero/CAD on, SITL off; the EPP design with
-`--max-iterations 20`, because at the default 8 it stops before it sizes). **The G1 V-tail pusher row is out of date
-since 2026-12-22**: it is the run of 2026-12-17, before the gust checks, with which this example no longer converges.
-The two "SITL pass" results are older too, from the kit-fix review run; neither design was flown again.
+The five examples in the form are the reference designs the test suite uses. All five carry no Jetson. The rows were run
+on 2026-12-29 after the round kit was retired (Docker, `python -m src.main --spec`, aero/CAD and SITL on, default
+iterations; no LLM: `--spec` runs the rule-based critic).
 
-| Example | MTOW kg (group) | Laser kit | As built kg, gap | Result |
-|---|---|---|---|---|
-| G1 electric fixed-wing | 3.181 (G1) | built | 3.274, +3.1 % | **NOT CONVERGED.** NextVision Raptor (external chin gimbal). As built it is just outside the ±3 % tolerance, and its pod grew 9.4 mm for the wing joint's carbon overwrap (the wing-capacity check). L/D 15.2 against sizing's 17.6 (−14 %); static margin 0.112. |
-| G1 V-tail pusher fixed-wing | 3.754 (G1) | built | 3.755, +0.2 % | **Out of date since 2026-12-22** (see above). NextVision Raptor. The CAD re-run (3.677 -> 3.754 kg) ended at static margin 0.112, inside the band. |
-| G1 hand-launched fixed-wing | 4.417 (G1) | built | 4.753, +7.6 % | **NOT CONVERGED.** NextVision Raptor. The kit has no self-consistent mass under the gust loads, and as built it is outside the ±3 % tolerance. L/D 10.3 against sizing's 10.7 (−4 %); static margin 0.110. The critic has no automatic fix for that gap. |
-| G1 hand-launched EPP fixed-wing | 3.796 (G1) | built | 4.065, +7.1 % | **NOT CONVERGED.** It carries a NextVision NightHawk2-UZ and sizes on its own EPP kit. The kit has no self-consistent mass under the gust loads, as built it is outside the ±3 % tolerance, and its pod grew 31 mm for the wing joint's carbon overwrap (the wing-capacity check). L/D 9.6 against sizing's 9.7; static margin 0.090. |
-| G2 electric quadplane | 26.072 (**G3**) | refused (Group 3) | 26.079, not gated | converged; SITL pass (earlier run). L/D 17.9 against sizing's 16.6 (+8 %); static margin 0.109. It sizes 1.122 kg over the Group 2 line, so it is reported as Group 3. Sizing flies and weighs the 271 × 1631 mm pod its pack needs (its sized pod is 233 mm across). |
-| G2 V-tail pusher quadplane | 28.001 (**G3**) | refused (Group 3) | 27.985, not gated | converged; SITL pass (earlier run). L/D 18.1 against sizing's 16.9 (+7 %); static margin 0.102. Sizing flies and weighs a 280 × 1673 mm pod. Its pack is chosen on the pod's drag and cycles (on a 260 mm pod it takes a pack that needs 280 mm), so it settles on the larger pod though its final 16S2P pack needs 263 mm. |
-| G3 hybrid quadplane (experimental) | 364.36 at the last iteration (G3) | refused (Group 3) | 364.72, not gated | not converged: VSPAERO L/D 19.6 against sizing's 15.1 (+30 %), outside the ±15 % gate; static margin 0.110. Its 20 kg untyped Custom payload rides inside the pod behind a belly window and grows the pod to 716 × 4512 mm (diameter ×1.25 against the 574 × 4375 mm the other parts need); sizing flies and weighs that pod. No SITL. |
+The V-tail pushers are the hand-launched EPP design, which lands on its belly, and the G2 quadplane, which takes off
+and lands vertically. Neither has wheels: a V-tail pusher on a runway needs gear so tall that it tips over, so the G1
+V-tail pusher on wheels was retired on 2026-12-26 (the user's decision). Group 1 has no wheels either: it is
+hand-launched and lands on its belly (2026-12-30, the user's decision), so the G1 electric fixed-wing on a runway is no
+longer an example; its flat-pod kit on wheels is kept only as an internal test kit. No reference design gets a
+laser-cut kit at present: no kit is made on a round pod (2026-12-29), and the flat pod for a hand-launched Group 1 is
+the next piece of work.
+
+| Example | MTOW kg (group) | Pod | Laser kit | As built kg | Result |
+|---|---|---|---|---|---|
+| G1 hand-launched fixed-wing | 4.562 (G1) | 130 mm round × 912 mm | no kit: round pod (it lands on its belly, and a flat pod that can land on its belly does not exist yet) | 4.577 | **converged**, SITL pass. Molicel P50B 4S4P; static margin 0.110; L/D 10.9. |
+| G1 hand-launched EPP fixed-wing | 2.215 (G1) | 102 mm round × 717 mm | no kit: round pod (as above) | 2.238 | **converged**, SITL pass. Samsung 50E 4S2P; static margin 0.110; L/D 9.6. |
+| G2 electric quadplane | 22.917 (G2) | 236 mm round × 1562 mm | no kit: round pod (lift booms) | 22.901 | **converged**, SITL pass. Molicel P50B 12S10P; static margin 0.110; L/D 17.8. |
+| G2 V-tail pusher quadplane | 24.185 (G2) | 236 mm round × 1591 mm | no kit: round pod (lift booms) | 24.253 | **converged**, SITL pass (gain scale 1.33). Molicel M35A 12S16P; static margin 0.081; L/D 17.9. |
+| G3 hybrid quadplane (experimental) | 343.32 (G3) | 716 mm round × 4399 mm | no kit (Group 3; round pod) | 343.22 | not converged: VSPAERO L/D 19.5 against sizing's 14.8 (+31 %), outside the ±15 % gate; static margin 0.098. No SITL. |
+
+Figures from the acceptance runs of 2026-12-30 (Docker image, simulated flight on). G3 moved from 342.08 kg because the
+derived motor ratings were regenerated on the pinned propeller tables; it was not worked on.
 
 The payload placement re-runs of 2026-12-15 to 17 are recorded in
 [docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md](docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md).
-Before payload placement, the same run reproduced the earlier figures exactly (G1 V-tail: 4.857 kg sized, 4.868 kg
-built, a +0.4 % gap). The G1 rows were sized for a 1.0 kg Custom payload until 2026-12-17, when the user moved the G1
+Before payload placement, the same run reproduced the earlier figures exactly (the retired G1 V-tail: 4.857 kg sized,
+4.868 kg built, a +0.4 % gap). The G1 rows were sized for a 1.0 kg Custom payload until 2026-12-17, when the user moved the G1
 examples to the NextVision Raptor (0.64 kg, 7 W) and the LiDAR left the catalogue.
 
 Hybrids book their generator from catalogue rows instead of a fixed 700 W/kg. Small series hybrids pick from sourced
@@ -400,8 +443,6 @@ slightly from the table above.
 
 | | |
 |---|---|
-| ![G1 electric tractor three-view](docs/images/design-g1-electric-tractor-three-view.png) | ![G1 V-tail pusher three-view](docs/images/design-g1-vtail-pusher-three-view.png) |
-| *G1 electric fixed-wing, tractor propeller.* | *G1 single-boom V-tail pusher.* |
 | ![G1 hand-launched three-view](docs/images/design-g1-hand-launched-three-view.png) | ![G2 V-tail pusher quadplane three-view](docs/images/design-g2-vtail-pusher-quadplane-three-view.png) |
 | *G1 hand-launched fixed-wing.* | *G2 V-tail pusher quadplane (VTOL).* |
 
@@ -464,8 +505,8 @@ series hybrid and passes SITL, the same figures as the notes.*
 
 ## Building the laser-cut kit
 
-Group 1-2 designs (MTOW up to 24.95 kg) get a laser-cut internal structure: plywood ribs, formers, crutch and
-wing-mount plates cut from sheet, with stock carbon tubes for the spars and booms. Everything is in `kit/` inside the
+No reference design gets a kit at present (see "What it will and won't design"): the kit code builds only the flat-sided
+pod on wheels, kept as an internal test kit. That pod gets a laser-cut internal structure: plywood ribs, formers, crutch and wing-mount plates cut from sheet, with stock carbon tubes for the spars and booms. Everything is in `kit/` inside the
 run folder:
 
 - `kit/sheets/<stock>-<n>.dxf`: one file per sheet, in millimetres, with parts nested on the bed. Layers are
@@ -477,15 +518,27 @@ run folder:
 
 ![Laser-cut sheet layout of a V-tail pusher kit](docs/images/laser-kit-sheet-birch-ply-3mm.png)
 
-*One 3 mm birch ply sheet of a V-tail pusher kit as written to DXF: red is the outer cut, blue the holes and slots.*
+*One 3 mm birch ply sheet of a V-tail pusher kit as written to DXF, from before the round kit was retired: red is the
+outer cut, blue the holes and slots. No reference design produces a kit at present.*
 
 **Sizing closes on the kit.** The kit's own mass replaces sizing's structure estimate, and sizing repeats until the
 two agree. The CAD then re-runs once if the kit or pod moved by more than 0.5 % of MTOW or 0.5 mm. The report's
 "As built: sized vs built" section and gate 5 show how close sized and built mass ended up. A design that grows past
-the Group 2 line on the way is reported in its new group, without a kit.
+Group 1 on the way closes on the round pod instead, without a kit.
 
-**What a kit is not checked for.** Cruise-speed torsion, tail gust and landing loads (gear attachment, battery
-retention) are not checked, and every kit says so. Kits above the Group 2 line are not enabled.
+**The gust case.** The wing's up-gust load factor is the CS-VLA 341 (Pratt) figure at V_C and V_Cmax, capped at
+1.25 (V/V_S)², the most the wing can lift with a 25 % dynamic overshoot (CS-22 22.341(b), NACA Report 997). These wings
+are so lightly loaded that the uncapped gust would need about three times their maximum lift. The down gust, 2 − n by
+Pratt, is capped the same way by the wing's negative maximum lift: no more negative than 1.25 × (−0.8) q / (W/S), with
+CS-22 22.331(d)(1)'s −0.8 for the maximum negative lift coefficient. The report gives both gusts before and after the
+cap. The tail gust loads (CS-VLA 425 and 443) are checked against each tail's manoeuvre load.
+
+The aileron's pitching-moment increment about the quarter chord is in the wing's torsion (CS-VLA 349(b); CS-VLA 455
+gives the throws: the full throw at V_A, a third of it at V_D), and the tail's manoeuvre load takes a third of the throw
+at V_D as well.
+
+**What a kit is not checked for.** Cruise-speed torsion and landing loads (gear attachment, battery retention) are not
+checked, and every kit says so. Kits above the Group 2 line are not enabled.
 
 To change the bed, kerf, sheet and tube stock or the structural allowables, use the **Laser kit settings** tab under
 **Advanced** in the classic form or the **Laser kit settings** section of the new UI's mission sheet, or pass
@@ -555,7 +608,7 @@ settings. The Streamlit app stays until the new UI is ready to replace it.
 flight. To run the API on the host:
 
 ```bash
-.venv/bin/pip install -e '.[physics,agent,ui,report,api]'
+.venv/bin/pip install -c requirements.lock -e '.[physics,agent,ui,report,api]'
 .venv/bin/python -m src.api.server            # http://127.0.0.1:8090 (--host, --port to change)
 ```
 
@@ -648,7 +701,8 @@ Each run writes `outputs/<UTC timestamp>-<mission>/`:
 
 | File | Contents |
 |---|---|
-| `design_report.md` | requirements and assumptions, critic gates and iterations, sizing, energy budget, parts and cost, VSPAERO results, CAD and inertia, as built vs sized, SITL results, warnings |
+| `design_report.md` | requirements and assumptions, critic gates and iterations, sizing, energy budget, parts and cost, VSPAERO results, the stability section (every flight-model derivative with its source, AVL's pitch trim travel and natural motions, the roll gain sensitivity), CAD and inertia, as built vs sized, SITL results, warnings |
+| `avl/` | the AVL run: its input files (`design.avl`, `design.mass`, the airfoils), its stability-derivative listings for the three trims and its output (`avl_stdout.txt`) |
 | `design_report.pdf` | the same report typeset, with figures: a three-view of the packed aircraft, the mission power profile, the drag polars and the SITL roll/pitch responses. A missing or failed figure is left out; if the PDF cannot be written, the run logs why and keeps the Markdown report. |
 | `bom.json`, `cost.json` | selected COTS parts and the cost estimate |
 | `oml.step`, `oml.vsp3`, `assembly.step` | outer mould line, and the internal structure with packed components |
@@ -676,12 +730,14 @@ built when you download and exists only inside the zip.
 
 - **Group 3 is experimental**, and the Group 3 reference does not converge (L/D gate). See "What it will and won't
   design".
-- **None of the three G1 designs run since the gust loads converges.** Their kits build 3.1 % (G1 electric), 7.6 %
-  (hand-launched) and 7.1 % (EPP) heavier than sized, over the ±3 % tolerance. See the table under "Reference designs".
 - **The drag correction is one-sided.** It closes a gap where VSPAERO's zero-lift drag is higher than sizing's. A
   VSPAERO L/D above sizing's (the G3 case) or an induced-drag gap is not corrected.
 - **Kit load cases are incomplete**: cruise-speed torsion, tail gust and landing loads are not checked.
-- **Both G2 examples size just over the Group 2 line**, so they are reported as Group 3 and get no kit.
+- **No reference design gets a laser-cut kit.** The kit code builds only the flat pod on wheels, kept as an internal
+  test kit since Group 1 has no wheels (the user's decision of 2026-12-30). Hand-launched designs, quadplanes, designs
+  with an internal payload and anything past Group 1 have a round pod and get no kit (2026-12-29); they are sized on
+  the model estimate, checked and flown in simulation. The flat pod for a hand-launched Group 1 is the next piece of
+  work.
 - **FPV quads** are sizing and parts list only, 7-inch only, and pipeline only.
 - The COTS catalogue is representative, not vendor-verified. A Custom payload is matched to the next generic class up
   for the parts list; the design is still sized at your stated mass and power, and the run says so.
@@ -689,19 +745,36 @@ built when you download and exists only inside the zip.
 - The design wind is a steady headwind on ingress and egress only; loiter and climb ignore it, and gusts are not
   modelled. Hot-and-high settings (take-off altitude, ISA offset) set hover, VTOL and stall density; SITL still flies
   a standard day.
+- **Stability and control from AVL.** One AVL run after the CAD stage (Docker only) gives the flight model its roll
+  and yaw rate and cross derivatives (Cl_p, Cl_r, Cn_p, Cn_r, adverse yaw, side force terms, CL_q, Cm_q), which the
+  ArduPilot roll and pitch gains use, a pitch trim note at cruise, 1.1 V_S and CL_max, and the natural motions beside
+  MIL-F-8785C's levels (written for piloted aircraft: information, not a gate). The neutral point, lift slope and
+  control powers stay VSPAERO's with the handbook pod terms: AVL is no better authority on the pod. A trim needing
+  more pitch travel than the controls give refuses the kit. Outside Docker the derivatives are formula estimates and
+  the report says so. AVL sees no viscous losses, propeller slipstream, stall or pod effect on the wing.
 - SITL perturbs roll and pitch only: ±30 % aileron/elevator power and damping, ±20 % inertia, and both static-margin
   limits. Yaw and the VTOL rotors are not perturbed, and the VTOL transition is checked on the nominal flight only.
 
 ## Development
 
 ```bash
-python3.11 -m venv .venv && .venv/bin/pip install -e '.[physics,agent,ui,dev,report,api]'   # everything but OpenVSP/ArduPilot
+python3.11 -m venv .venv && .venv/bin/pip install -c requirements.lock -e '.[physics,agent,ui,dev,report,api]'   # everything but OpenVSP/ArduPilot, at the image's versions
 .venv/bin/python -m pytest -q                                                   # OpenVSP/SITL tests skip on the host
-docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider   # full suite
+docker run --rm --init -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider   # full suite
 ```
 
 On the host, `streamlit run src/ui/app.py` runs the web form with sizing and the parts list only; aerodynamics, CAD
 and SITL need the Docker image.
+
+**AeroSandbox and NeuralFoil versions.** Sizing's airfoil polars come from NeuralFoil through AeroSandbox, and its
+balance estimate and cross-checks from AeroSandbox's own methods, so their versions change the designs. Both are pinned
+(`pyproject.toml`, `requirements.lock`): AeroSandbox 4.6.1, published on 2026-12-28 as the fifth release in four days
+(4.3.0 to 4.6.1, from 2026-12-24), and NeuralFoil 0.4.9. Results change between versions: from 4.2.10 / 0.3.3, g1's
+plain sizing moved -0.44 % in mass and AeroBuildup's drag -8 % (the AeroSandbox study,
+`docs/research/2026-12-28-aerosandbox-in-loop-check.md`, section 7). An upgrade is a deliberate change that re-baselines
+the fixtures and goldens; `tests/test_neuralfoil_pins.py` fails first when one slips in. In the Docker image the BLAS
+runs one thread a process (`OPENBLAS_NUM_THREADS=1`): with a thread per host CPU, AeroSandbox's vortex lattice ran
+10-50 times slower there.
 
 **Propeller tables.** Propulsion matching reads each catalogue propeller's thrust and power from a table built by the
 blade-element model (a few seconds per propeller, about six minutes for the whole catalogue). Tables are built on
@@ -733,3 +806,16 @@ Third-party components keep their own licenses. The 3D viewer bundles three.js (
 `src/viewer/vendor/LICENSE`). The Docker image builds OpenVSP (NASA Open Source Agreement 1.3), ArduPilot (GPL-3.0)
 and JSBSim (LGPL-2.1) from their sources; they are not part of this repository, and redistributing the image means
 following their terms.
+
+### Attributions
+
+- **AVL** (Athena Vortex Lattice) 3.52, by Mark Drela and Harold Youngren, MIT, released under the GNU General Public
+  License, version 2 or (at your option) any later version: <https://web.mit.edu/drela/Public/web/avl/>. The Docker
+  image contains this GPL program, built from its unmodified source (the tarball `avl3.52.tgz`, checked against the
+  SHA-256 in the Dockerfile), plus a stub for its plot library: `docker/avl/Xwin2_null.c` replaces the plot library's
+  X11 back-end with functions that do nothing, so AVL builds without X11; ISR-Forge never plots. The image keeps the
+  source tarball, the stub, the full text of the GNU GPL v2 (`COPYING-GPL-2.txt`, from the base image's Ubuntu
+  `base-files` package, checked against a SHA-256 in the Dockerfile) beside AVL's own licence notice
+  (`AVL-GPL-NOTICE.txt`), and its plot library's LGPL text in `/opt/avl/`, so anyone who receives the image also has
+  the licence and the source it was built from. Neither AVL's source nor its binary is part of this
+  repository.

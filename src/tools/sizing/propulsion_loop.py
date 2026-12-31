@@ -19,9 +19,10 @@ import logging
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Final, Generic, Optional, TypeVar
+from typing import Any, Final, Generic, Optional, TypeVar, Union
 
 from src.schemas.assumptions import Chemistry, DesignAssumptions
+from src.schemas.pack_draw import PackDraw
 from src.schemas.propulsion import OperatingPoint, PropulsionMatch, SetKey
 from src.schemas.state import PhaseResult
 from src.tools.database.packs import bus_window_v
@@ -29,6 +30,8 @@ from src.tools.database.seed_data import catalog_rows
 from src.tools.propulsion.match_types import FlightPoint, MatchContext, PropulsionMatchError
 from src.tools.propulsion.matching import match_propulsion
 from src.tools.sizing.aero_model import air_properties, speed_of_sound_ms
+from src.tools.sizing.bus_closure import BusClosure
+from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.layouts import LayoutSpec
 from src.tools.sizing.mass_model import MatchedHardware, lift_unit_mass_kg
 from src.tools.sizing.mission_profile import (FORWARD_PHASES, VTOL_THRUST_TO_WEIGHT, PhaseSpec,
@@ -41,8 +44,9 @@ logger: logging.Logger = logging.getLogger(__name__)
 # (a climb through four sets, then the record settling at its own mass), g2_vtail and g1_hand in 4, the others 1-2
 # (tests/test_matched_at_own_mass.py pins g3's count, so headroom erosion is caught).
 MAX_PROPULSION_PASSES: Final[int] = 12
-# Largest cruise propeller the layout's clearance allows, as a multiple of the sized fuselage diameter (controller's
-# call D3; tunable per spec 6.8). The matched diameter then drives the gear, pusher gap and clearance checks.
+# Largest cruise propeller the layout's clearance allows, as a multiple of the weight-based reference diameter
+# (`mass_model.prop_reference_diameter_m`; controller's call D3; tunable per spec 6.8). The matched
+# diameter then drives the gear, pusher gap and clearance checks.
 PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO: Final[float] = 3.0
 # Ruling K-38/K-39: a re-match is the record a design was sized with when every operating-point float agrees within
 # this relative tolerance. Basis: measured dMTOW/MTOW ~ 1.6e-3 x the relative change in the points (K-38 review,
@@ -50,7 +54,7 @@ PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO: Final[float] = 3.0
 OPERATING_POINT_REL_TOL: Final[float] = 1e-6
 HOVER_POINT: Final[str] = "Hover"
 HOVER_PEAK_POINT: Final[str] = "Hover_Peak"
-HYBRID_BUFFER_CHEMISTRY: Final[str] = "lipo"  # the hybrid buffer needs LiPo discharge rates
+HYBRID_BUFFER_CHEMISTRY: Final[str] = "lipo"  # the hybrid buffer needs LiPo discharge rates, unless asked otherwise
 
 E = TypeVar("E")
 
@@ -106,21 +110,40 @@ def flight_points(plan: Sequence[PhaseSpec], phases: Sequence[PhaseResult], effi
     return forward + _hover_points(hover, mtow_kg * G0, rotor_count, isa_offset_c)
 
 
+VTAIL_FOLDING_BASIS: Final[str] = (
+    "the user, 2026-12-26: 'On a V tail, the propeller should be a folding propeller, and even if it breaks on "
+    "landing, I don't care.' A V-tail is a pusher, launched by hand or vertically, never from a runway (the user, "
+    "2026-12-26: 'No wheels'; `requirements.VTAIL_PUSHER_NO_RUNWAY`): a hand-launched one is belly-landed and folds by "
+    "the hand launch's rule; a vertical launch's V-tail lands on its legs and is left as it was until asked. The "
+    "folding propellers are the catalogue's (`catalog_variants`: each cruise propeller with its hub and hinge, 1.3 "
+    "times its mass, an estimate); the matching gives them the same efficiency, and no folded drag is modelled, "
+    "since in flight the propeller turns. Letting the propeller strike in a landing departs from 23.925(b) by the "
+    "user's decision of 2026-12-26")
+
+
+def needs_folding_prop(is_hand_launch: bool) -> bool:
+    """A hand launch's propeller folds, and with it every belly-landed V-tail's (VTAIL_FOLDING_BASIS)."""
+    return is_hand_launch
+
+
 def match_context(points: tuple[FlightPoint, ...], *, is_hybrid: bool, lift_rotor_count: int,
-                  rotor_diameter_m: float, fuselage_diameter_m: float, is_hand_launch: bool, spec: LayoutSpec,
+                  rotor_diameter_m: float, prop_reference_m: float, is_hand_launch: bool, spec: LayoutSpec,
                   hotel_w: float, assumptions: DesignAssumptions,
-                  generator_w: Optional[float] = None, energy_reserve: Optional[float] = None) -> MatchContext:
+                  generator_w: Optional[float] = None, energy_reserve: Optional[float] = None,
+                  chemistry: Optional[str] = None, draw: Optional[PackDraw] = None,
+                  v_cruise_ms: Optional[float] = None) -> MatchContext:
     """The matching inputs (controller's rulings D3): cruise D up to PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO x the
-    fuselage; folding propellers for a hand launch; lift rotors at least the disk-loading diameter; the pusher
-    installation factor for any pusher layout; LiPo for a hybrid buffer, else the search picks the chemistry."""
+    weight-based reference diameter; folding propellers for a hand launch; lift rotors at least the disk-loading
+    diameter; the pusher installation factor for any pusher layout; the chemistry the user asked for (`chemistry`), else
+    LiPo for a hybrid buffer, else the search picks among the automatic ones."""
     return MatchContext(
-        points=points, chemistry=HYBRID_BUFFER_CHEMISTRY if is_hybrid else None, is_hybrid=is_hybrid,
+        points=points, chemistry=chemistry or (HYBRID_BUFFER_CHEMISTRY if is_hybrid else None), is_hybrid=is_hybrid,
         lift_rotor_count=lift_rotor_count, min_lift_rotor_diameter_m=rotor_diameter_m,
-        max_cruise_prop_diameter_m=PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO * fuselage_diameter_m,
-        require_folding_prop=is_hand_launch,
+        max_cruise_prop_diameter_m=PROP_MAX_TO_FUSELAGE_DIAMETER_RATIO * prop_reference_m,
+        require_folding_prop=needs_folding_prop(is_hand_launch),
         pusher_factor=1.0 if spec.propeller == "tractor_nose" else assumptions.pusher_efficiency_factor,
         hotel_w=hotel_w, assumptions=assumptions, generator_w=generator_w if is_hybrid else None,
-        energy_reserve=None if is_hybrid else energy_reserve,
+        energy_reserve=None if is_hybrid else energy_reserve, draw=draw, v_cruise_ms=v_cruise_ms,
     )
 
 
@@ -273,34 +296,226 @@ def size_with_matching(size_pass: Callable[[PropulsionEfficiencies, Optional[Pro
                        context_for: Callable[[E], MatchContext], seed: PropulsionEfficiencies,
                        match: Callable[[MatchContext], PropulsionMatch] = match_propulsion,
                        mtow_of: Optional[Callable[[E], float]] = None,
-                       rel_tol: float = OPERATING_POINT_REL_TOL) -> MatchedSizing[E]:
+                       rel_tol: float = OPERATING_POINT_REL_TOL,
+                       buses: Optional[BusClosure] = None) -> MatchedSizing[E]:
     """Size, match, re-size with the record frozen, until the re-match repeats the record the design was sized with
     (ruling K-38: same set and cell, operating points within `rel_tol`). PropulsionMatchError when the matching finds
     no set, or when nothing settles within MAX_PROPULSION_PASSES matches. `mtow_of` enables the self-consistent cycle
-    choice (ruling K-10)."""
-    evaluation: E = size_pass(seed, None)
-    history: tuple[PropulsionMatch, ...] = ()
-    visits: tuple[_Visit[E], ...] = ()
-    for pass_no in range(1, MAX_PROPULSION_PASSES + 1):
-        found: PropulsionMatch = match(context_for(evaluation))
-        found_at: float = mtow_of(evaluation) if mtow_of is not None else math.nan
-        if history and _same_record(history[-1], found, rel_tol):
-            return MatchedSizing(evaluation, history[-1], pass_no - 1)
-        cycle: Optional[_Cycle] = _cycle(found, history, rel_tol)
-        if cycle is not None:
-            members = _members(found_at, visits, cycle)
-            visit = _resolve_cycle(found, history, members, cycle.of_records, mtow_of)
-            if visit is not None:
-                return MatchedSizing(visit.evaluation, visit.match, pass_no - 1)
+    choice (ruling K-10); with `buses` as well, the settled design is closed again on every bus with a lighter real
+    pack, and the lightest take-off mass wins (`_Loop.close_on_buses`, fix round 2)."""
+    loop: _Loop[E] = _Loop(size_pass, context_for, seed, match, mtow_of, rel_tol, buses)
+    return loop.settle(size_pass(seed, None))
+
+
+@dataclass(frozen=True)
+class _Passes(Generic[E]):
+    """What the passes ended on: the result, and for a cycle of sets its self-consistent members and series counts."""
+    result: MatchedSizing[E]
+    others: tuple[MatchedSizing[E], ...] = ()
+    cycle: str = ""  # the cycle's sets, for the note
+    series: Optional[frozenset[int]] = None
+
+
+@dataclass(frozen=True)
+class _Loop(Generic[E]):
+    size_pass: Callable[[PropulsionEfficiencies, Optional[PropulsionMatch]], E]
+    context_for: Callable[[E], MatchContext]
+    seed: PropulsionEfficiencies
+    match: Callable[[MatchContext], PropulsionMatch]
+    mtow_of: Optional[Callable[[E], float]]
+    rel_tol: float
+    buses: Optional[BusClosure]
+
+    def settle(self, evaluation: E) -> MatchedSizing[E]:
+        """The passes, then the bus closure. A refusal with a last design that could be sized falls back to the other
+        buses; one without (the pass limit, a cycle that does not resolve) propagates from `passes` as it is."""
+        ended: Union[_Passes[E], _RefusedPass] = self._attempt(evaluation)
+        if isinstance(ended, _RefusedPass):
+            if self.buses is None or self.mtow_of is None:
+                raise ended.refusal
+            return self.fall_back(ended, self.buses, self.mtow_of)
+        if self.buses is None or self.mtow_of is None:
+            return ended.result
+        return self.close_on_buses(ended, self.buses, self.mtow_of)
+
+    def _attempt(self, evaluation: E) -> Union[_Passes[E], "_RefusedPass"]:
+        try:
+            return self.passes(evaluation)
+        except _RefusedPass as refused:
+            return refused
+
+    def fall_back(self, refused_pass: "_RefusedPass", buses: BusClosure,
+                  mtow_of: Callable[[E], float]) -> MatchedSizing[E]:
+        """Fix round 3: the matched bus refused (a wall, or no set); every other bus (`BusClosure.all_buses`, lightest
+        real pack first) is closed from the last design that could be sized, and the lightest take-off mass wins,
+        with a note naming the refusal and every bus. Only when every bus refuses is the design refused, with the
+        matched bus's refusal and (fix round 4) each other bus's refusal on a line of its own."""
+        refusal: Exception = refused_pass.refusal
+        start: E = refused_pass.last_evaluation
+        refused_set: Optional[PropulsionMatch] = refused_pass.refused_match
+        closed: list[MatchedSizing[E]] = []
+        refused: list[str] = []
+        for bus in buses.all_buses(start, refused_set):
+            result = self._on_bus(buses, bus, start)
+            if isinstance(result, str):
+                refused.append(result)
+            else:
+                closed.append(result)
+        if not closed:
+            if not refused:
+                raise refusal
+            raise _every_bus_refused(refusal, refused) from refusal
+        best: MatchedSizing[E] = min(closed, key=lambda c: (mtow_of(c.evaluation), c.match.set_key,
+                                                            c.match.cell_name))
+        named: str = _describe(refused_set) if refused_set is not None else "the matched set"
+        others: str = "; ".join(f"{_describe(c.match)}, {c.match.cell_name}: {mtow_of(c.evaluation):.3f} kg"
+                                for c in _unique(sorted(closed, key=lambda c: mtow_of(c.evaluation)), mtow_of))
+        no_set: str = f"; refused: {'; '.join(refused)}" if refused else ""
+        note: str = (f"{named} refused ({refusal}); the other buses were closed from the last design that could be "
+                     f"sized ({others}){no_set}; using the lightest, {_describe(best.match)} with "
+                     f"{best.match.cell_name} ({mtow_of(best.evaluation):.3f} kg)")
+        logger.warning(note)
+        return replace(best, match=best.match.model_copy(update={"notes": (*best.match.notes, note)}))
+
+    def passes(self, evaluation: E) -> _Passes[E]:
+        """The matched passes from `evaluation` until the record repeats, or a cycle is resolved."""
+        history: tuple[PropulsionMatch, ...] = ()
+        visits: tuple[_Visit[E], ...] = ()
+        for pass_no in range(1, MAX_PROPULSION_PASSES + 1):
+            try:
+                found: PropulsionMatch = self.match(self.context_for(evaluation))
+            except PropulsionMatchError as exc:
+                raise _RefusedPass(exc, evaluation, None) from exc
+            found_at: float = self.mtow_of(evaluation) if self.mtow_of is not None else math.nan
+            if history and _same_record(history[-1], found, self.rel_tol):
+                return _Passes(MatchedSizing(evaluation, history[-1], pass_no - 1))
+            cycle: Optional[_Cycle] = _cycle(found, history, self.rel_tol)
+            if cycle is not None:
+                return self._resolve(found, history, _members(found_at, visits, cycle), cycle.of_records, pass_no)
+            if pass_no == MAX_PROPULSION_PASSES:
+                break
+            logger.info("Propulsion pass %d: %s, cell %s", pass_no, _describe(found), found.cell_name)
+            try:
+                sized: E = self.size_pass(efficiencies_from(found, self.seed), found)
+            except (PropulsionMatchError, SizingDivergenceError) as exc:
+                raise _RefusedPass(exc, evaluation, found) from exc
+            evaluation = sized
+            history = (*history, found)
+            visits = (*visits, _Visit(found, found_at, evaluation))
+        raise PropulsionMatchError(_unsettled(found, history))
+
+    def _resolve(self, found: PropulsionMatch, history: tuple[PropulsionMatch, ...], members: tuple[_Visit[E], ...],
+                 of_records: bool, pass_no: int) -> _Passes[E]:
+        """K-10's member, else the heavier set re-sized once; a cycle of sets also hands on its other
+        self-consistent members and its series counts."""
+        visit = _resolve_cycle(found, history, members, of_records, self.mtow_of)
+        if visit is not None:
+            result: MatchedSizing[E] = MatchedSizing(visit.evaluation, visit.match, pass_no - 1)
+        else:
             chosen: PropulsionMatch = _cycle_choice(found, history)
-            return MatchedSizing(size_pass(efficiencies_from(chosen, seed), chosen), chosen, pass_no)
-        if pass_no == MAX_PROPULSION_PASSES:
-            break
-        logger.info("Propulsion pass %d: %s, cell %s", pass_no, _describe(found), found.cell_name)
-        evaluation = size_pass(efficiencies_from(found, seed), found)
-        history = (*history, found)
-        visits = (*visits, _Visit(found, found_at, evaluation))
-    raise PropulsionMatchError(_unsettled(found, history))
+            result = MatchedSizing(self.size_pass(efficiencies_from(chosen, self.seed), chosen), chosen, pass_no)
+        if of_records or self.mtow_of is None:
+            return _Passes(result)
+        mtow_of = self.mtow_of
+        others = tuple(MatchedSizing(v.evaluation, v.match, pass_no - 1) for v in members
+                       if v.matched_at_kg >= mtow_of(v.evaluation) and v.evaluation is not result.evaluation)
+        return _Passes(result, others, " / ".join(_describe(v.match) for v in members),
+                       frozenset(v.match.series for v in members))
+
+    def close_on_buses(self, ended: _Passes[E], buses: BusClosure, mtow_of: Callable[[E], float]) -> MatchedSizing[E]:
+        """Fix round 2: every bus `buses` names for the design the passes ended on (`bus_closure`) is closed on its
+        own from that design, to its own fixed point and matched at its own mass (a
+        loop limited to that bus, which settles its own cycles by K-10). With a cycle's other self-consistent members,
+        the lightest take-off mass wins. Buses are closed one at a time, the most promising first; a lighter design (a
+        smaller draw) becomes the start, and the buses it names are looked at anew. A note names every candidate and
+        its mass."""
+        current: MatchedSizing[E] = ended.result
+        candidates: list[MatchedSizing[E]] = [current, *ended.others]
+        refused: list[str] = []
+        tried: set[Any] = set()  # the buses closed from the current design
+        closed_once: set[Any] = set()  # the buses closed once only, from any design
+        while True:
+            fresh = [bus for bus, once in buses.buses(current.evaluation, ended.series)
+                     if bus not in tried and not (once and bus in closed_once)]
+            if not fresh:
+                break
+            tried.add(fresh[0])  # the most promising first (`BusClosure.buses` order)
+            closed_once.add(fresh[0])
+            closed = self._on_bus(buses, fresh[0], current.evaluation)
+            if isinstance(closed, str):
+                refused.append(closed)
+                continue
+            candidates.append(replace(closed, passes=current.passes + closed.passes))
+            if mtow_of(closed.evaluation) < mtow_of(current.evaluation):
+                current, tried = candidates[-1], set()  # a lighter design draws less: its buses are looked at anew
+        current = min(candidates, key=lambda c: (mtow_of(c.evaluation), c.match.set_key, c.match.cell_name))
+        if len(candidates) == 1 and not refused:
+            return current
+        note: str = _closure_note(ended, candidates, refused, current, mtow_of)
+        logger.warning(note)
+        return replace(current, match=current.match.model_copy(update={"notes": (*current.match.notes, note)}))
+
+    def _on_bus(self, buses: BusClosure, bus: Any, start: E) -> Union[MatchedSizing[E], str]:
+        """The design closed on one bus from `start`, or why it does not close there."""
+        on_one: _Loop[E] = replace(self, context_for=lambda ev: buses.restrict(self.context_for(ev), bus), buses=None)
+        try:
+            return on_one.passes(start).result
+        except (PropulsionMatchError, SizingDivergenceError, _RefusedPass) as exc:
+            return f"{_bus_text(bus)}: {exc}"
+
+
+class _RefusedPass(Exception):
+    """A refusal inside the passes that has a last design that could be sized (fix round 4): it carries that design
+    and the set that refused beside the refusal, for `_Loop.fall_back`, and leaves the refusal itself unchanged.
+    Its message is the refusal's. It never leaves `_Loop`: `settle` falls back, or re-raises the refusal."""
+
+    def __init__(self, refusal: Exception, last_evaluation: Any, refused_match: Optional[PropulsionMatch]) -> None:
+        super().__init__(str(refusal))
+        self.refusal: Exception = refusal
+        self.last_evaluation: Any = last_evaluation
+        self.refused_match: Optional[PropulsionMatch] = refused_match
+
+
+def _every_bus_refused(refusal: Exception, refused: list[str]) -> Exception:
+    """The matched bus's refusal, then each other bus's on a line of its own, as a new exception of the refusal's
+    type (its family, PropulsionMatchError or SizingDivergenceError, when that type takes more than a message)."""
+    text: str = "\n".join((f"{refusal}", "the other buses refused too:", *(f"- {line}" for line in refused)))
+    try:
+        return type(refusal)(text)
+    except TypeError:  # e.g. FpvSizingError(size_in, reason)
+        family = PropulsionMatchError if isinstance(refusal, PropulsionMatchError) else SizingDivergenceError
+        return family(text)
+
+
+def _unique(candidates: list[MatchedSizing[E]], mtow_of: Callable[[E], float]) -> list[MatchedSizing[E]]:
+    """Each closed design once (fix round 3: the same bus closed from two starts gave the same design twice)."""
+    seen: set[tuple[Any, ...]] = set()
+    kept: list[MatchedSizing[E]] = []
+    for c in candidates:
+        key = (c.match.set_key, c.match.cell_name, round(mtow_of(c.evaluation), 9))
+        if key not in seen:
+            seen.add(key)
+            kept.append(c)
+    return kept
+
+
+def _bus_text(bus: Any) -> str:
+    """A bus as a note names it: (series, a cell of its voltage class) -> '6S on the <cell> voltage class'."""
+    if isinstance(bus, tuple) and len(bus) == 2:
+        return f"{bus[0]}S on the {bus[1]} voltage class"
+    return str(bus)
+
+
+def _closure_note(ended: _Passes[E], candidates: list[MatchedSizing[E]], refused: list[str], best: MatchedSizing[E],
+                  mtow_of: Callable[[E], float]) -> str:
+    closed: str = "; ".join(f"{_describe(c.match)}, {c.match.cell_name}: {mtow_of(c.evaluation):.3f} kg"
+                            for c in _unique(sorted(candidates, key=lambda c: mtow_of(c.evaluation)), mtow_of))
+    why: str = (f"propulsion sets cycled between {ended.cycle}" if ended.cycle
+                else "the propulsion passes settled")
+    no_set: str = f"; no closed design on {'; '.join(refused)}" if refused else ""
+    return (f"{why}: the buses that could give a lighter aircraft were closed to their own take-off mass ({closed})"
+            f"{no_set}; using "
+            f"the lightest, {_describe(best.match)} with {best.match.cell_name} ({mtow_of(best.evaluation):.3f} kg)")
 
 
 def _unsettled(found: PropulsionMatch, history: tuple[PropulsionMatch, ...]) -> str:

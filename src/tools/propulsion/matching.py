@@ -19,17 +19,20 @@ Ties: lower hardware mass, then lower series count, then names (deterministic).
 
 import math
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Final, Optional, Union
 
-from src.schemas.assumptions import Chemistry
+from src.schemas.assumptions import AUTO_CHEMISTRIES, Chemistry
 from src.schemas.components import Cell, Esc, IceGenerator, Propeller
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import VOLTAGE_EPS_V
 from src.tools.database.matcher import SAFETY_MARGIN, generator_fits, genset_preference, pick_genset
-from src.tools.database.packs import LOADED_MIN_V_CELL, PackLimitError, bus_window_v, cell_current_a
+from src.tools.database.packs import (LOADED_MIN_V_CELL, PACK_MASS_LIMIT_KG, PackLimitError, bus_window_v,
+                                     continuous_pack_mass_kg, current_limited_mass_kg, is_offered,
+                                     planning_specific_energy_wh_kg)
 from src.tools.database.seed_data import catalog_rows
-from src.tools.propulsion.match_result import assemble_match, peak_power_w
+from src.tools.electrical.ampacity import WiringError
+from src.tools.propulsion.match_result import assemble_match, pack_estimate, peak_power_w
 from src.tools.propulsion.match_search import (
     MOTOR_OVERSIZE_FACTOR, PROP_OVERSIZE_FACTOR, RULE_MODEL, RULE_OVERSIZE, Bus, Drive, Motor, Option, Rejection,
     drive_for, hardest_ideal_w, option_at, propeller_shafts,
@@ -38,6 +41,7 @@ from src.tools.propulsion.match_types import (  # noqa: F401  (re-exported: the 
     CRUISE_SPEED_POINT, ESC_CURRENT_MARGIN, MAX_MATCH_THROTTLE, MAX_SAGGED_THROTTLE, PROP_TIP_MACH_MAX, FlightPoint,
     MatchContext, PropulsionMatchError,
 )
+from src.tools.propulsion.torque_bound import with_torque_bound
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION
 from src.tools.sizing.mission_profile import GENERATOR_MARGIN, HYBRID_BUFFER_SOC_FLOOR, generator_power_w
 from src.units import KWH_TO_J, WH_TO_J
@@ -64,15 +68,17 @@ def match_propulsion(context: MatchContext) -> PropulsionMatch:
     lift: Optional[_RoleResult] = _role(context, True, buses) if context.lift_rotor_count else None
     ranked: list[tuple[Option, Optional[Option]]] = _ranked_sets(context, buses, cruise, lift, classes)
     if not ranked:
-        raise _failure(context, cruise, lift)
+        raise PropulsionMatchError(f"{_failure(context, cruise, lift)}{_offered_text(context)}")
     pack_limits: list[str] = []
     for cruise_option, lift_option in ranked:  # best first; a bus whose pack breaks the part limit is rejected
         cells = classes[cruise_option.bus.key[:3]]
         try:
-            return assemble_match(context, cruise_option, lift_option, cells,
-                                  _hotel_kg(context, cruise_option.bus), _skipped_propellers(cruise, lift))
+            match = assemble_match(context, cruise_option, lift_option, cells,
+                                   _hotel_kg(context, cruise_option.bus), _skipped_propellers(cruise, lift))
         except PackLimitError as exc:
             pack_limits.append(str(exc))
+            continue
+        return with_torque_bound(context, cruise_option, match)  # once, on the set returned
     raise PropulsionMatchError(f"no propulsion set meets every matching rule; limiting constraints - "
                                f"{pack_limits[0]} (every one of the {len(ranked)} feasible buses)")
 
@@ -87,32 +93,73 @@ def _skipped_propellers(cruise: _RoleResult, lift: Optional[_RoleResult]) -> tup
 # ---------------------------------------------------------------- buses
 
 
-def _storage_kg_per_j(context: MatchContext, chemistry: Chemistry) -> float:
-    a = context.assumptions
+def _pack_kg_per_j(context: MatchContext, cells: tuple[Cell, ...], series: int) -> float:
+    """A bus's pack mass per joule the mission draws, per voltage class (never another class's figure): the lightest
+    CONTINUOUS pack of the class's cells for the last pass's draw (`MatchContext.draw`; `packs.continuous_pack_mass_kg`:
+    cells counted without rounding to whole strings, at the overhead of their own count and the delivered fraction at
+    their own currents) over its energy. Fix round 2: a rounded pack's price jumped by a whole string as the draw
+    moved between passes and flipped the choice; the continuous price moves only with the delivered fraction and the
+    overhead's steps (6 / 35 cells). The rounding is sizing's, and a flat pod's ranking buys it (`storage_as_bought`).
+    The series count does not enter. Without a draw, the chemistry's best delivered large-pack figure. inf when even the
+    continuous pack is over the part limit."""
+    draw = context.draw
+    if draw is None:
+        return 1.0 / (planning_specific_energy_wh_kg(cells[0].chemistry, context.assumptions) * WH_TO_J)
+    mass: float = continuous_pack_mass_kg(cells, draw, context.assumptions)
+    return mass / draw.energy_j if mass <= PACK_MASS_LIMIT_KG else math.inf
+
+
+def _storage_kg_per_j(context: MatchContext, cells: tuple[Cell, ...], series: int) -> float:
     if context.is_hybrid:
-        return a.bsfc_kg_per_kwh / KWH_TO_J * (1.0 + FUEL_SYSTEM_FRACTION)
-    return 1.0 / (a.specific_energy_wh_kg(chemistry) * WH_TO_J)
+        return context.assumptions.bsfc_kg_per_kwh / KWH_TO_J * (1.0 + FUEL_SYSTEM_FRACTION)
+    return _pack_kg_per_j(context, cells, series)
 
 
-def _buffer_kg_per_j(context: MatchContext, chemistry: Chemistry) -> Optional[float]:
-    """Hybrid: the LiPo buffer's mass per joule above the generator (sizing keeps HYBRID_BUFFER_SOC_FLOOR unused)."""
-    if not context.is_hybrid:
-        return None
-    specific: float = context.assumptions.specific_energy_wh_kg(chemistry)
-    return 1.0 / (specific * WH_TO_J * (1.0 - HYBRID_BUFFER_SOC_FLOOR))
+def _buffer_kg_per_j(context: MatchContext, cells: tuple[Cell, ...], series: int) -> Optional[float]:
+    """Hybrid: the buffer's mass per joule above the generator (its draw keeps HYBRID_BUFFER_SOC_FLOOR unused)."""
+    return _pack_kg_per_j(context, cells, series) if context.is_hybrid else None
 
 
 def _voltage_classes(context: MatchContext) -> dict[VoltageClass, tuple[Cell, ...]]:
     """Cells grouped by (chemistry, nominal, max voltage): a class fixes every bus voltage of a series count."""
     groups: dict[VoltageClass, tuple[Cell, ...]] = {}
     for cell in catalog_rows("cells"):
-        if context.chemistry is None or cell.chemistry == context.chemistry:
+        if (_offered_chemistry(context, cell.chemistry) and _in_pinned_class(context, cell)
+                and (is_offered(cell, context.assumptions) or cell.name == context.pinned_cell)):
             key: VoltageClass = (cell.chemistry, cell.nominal_voltage_v, cell.max_voltage_v)
             groups = {**groups, key: groups.get(key, ()) + (cell,)}
     if not groups:
         wanted: str = f"{context.chemistry} " if context.chemistry is not None else ""
         raise PropulsionMatchError(f"no {wanted}cells in the catalogue to build the pack from")
     return groups
+
+
+def buses_of(context: MatchContext, series: frozenset[int]) -> tuple[tuple[int, str], ...]:
+    """Every bus of these series counts the matching may use (`sizing.bus_closure`): (series, a cell of the voltage
+    class), one per class whose series counts include it."""
+    return tuple((count, cells[0].name) for (_, _, top), cells in _voltage_classes(context).items()
+                 for count in sorted(series) if count in _series_counts(context, top))
+
+
+def on_bus(context: MatchContext, bus: tuple[int, str]) -> MatchContext:
+    """The context limited to one bus: its series count and its cell's voltage class (a closure's pinned cell kept)."""
+    series, cell = bus
+    return replace(context, offered_series=(series,), pinned_cell=context.pinned_cell or cell)
+
+
+def _offered_chemistry(context: MatchContext, chemistry: str) -> bool:
+    """The chemistry asked for, or without one an automatic one (high-voltage LiPo and semi-solid-state are never
+    chosen automatically: a user asks for them)."""
+    return chemistry == context.chemistry if context.chemistry is not None else chemistry in AUTO_CHEMISTRIES
+
+
+def _in_pinned_class(context: MatchContext, cell: Cell) -> bool:
+    """A cell of the pinned cell's voltage class (`MatchContext.pinned_cell`), or any cell without a pin."""
+    if context.pinned_cell is None:
+        return True
+    pinned = next(c for c in catalog_rows("cells") if c.name == context.pinned_cell)
+    return (cell.chemistry, cell.nominal_voltage_v, cell.max_voltage_v) == (
+        pinned.chemistry, pinned.nominal_voltage_v, pinned.max_voltage_v)
 
 
 def _max_series(max_cell_v: float) -> int:
@@ -138,14 +185,29 @@ def _buses(context: MatchContext, classes: dict[VoltageClass, tuple[Cell, ...]])
     generators: tuple[IceGenerator, ...] = tuple(catalog_rows("ice_generators"))
     buses: list[Bus] = []
     for (chem, nominal, top), cells in classes.items():
-        storage: float = _storage_kg_per_j(context, chem)
-        for series in range(1, _max_series(top) + 1):
+        for series in _series_counts(context, top):
             cap: float = _generator_cap_w(cells[0], series, generators) if context.is_hybrid else math.inf
             if cap > 0.0:
-                buses.append(Bus(chem, nominal, top, series, storage, cap, _buffer_kg_per_j(context, chem)))
+                buses.append(Bus(chem, nominal, top, series, _storage_kg_per_j(context, cells, series), cap,
+                                 _buffer_kg_per_j(context, cells, series)))
     if not buses:
-        raise PropulsionMatchError(_no_bus_message(classes, generators))
+        raise PropulsionMatchError(f"{_no_bus_message(classes, generators)}{_offered_text(context)}")
     return tuple(buses)
+
+
+def _series_counts(context: MatchContext, max_cell_v: float) -> tuple[int, ...]:
+    """The series counts tried on a voltage class: every one the motors' ratings allow, or of them the offered ones."""
+    counts = range(1, _max_series(max_cell_v) + 1)
+    return tuple(s for s in counts if context.offered_series is None or s in context.offered_series)
+
+
+def _offered_text(context: MatchContext) -> str:
+    """What a refusal adds when only some series counts were offered (the user's battery rule)."""
+    if context.offered_series is None:
+        return ""
+    counts = ", ".join(f"{count}S" for count in context.offered_series)
+    return (f" (series counts offered: {counts}; the others are off by default and switched on by the rule-level "
+            "setting all_series_counts)")
 
 
 def _no_bus_message(classes: dict[VoltageClass, tuple[Cell, ...]], generators: tuple[IceGenerator, ...]) -> str:
@@ -271,23 +333,39 @@ def _hotel_kg(context: MatchContext, bus: Bus) -> float:
 
 
 def _current_limited_kg(context: MatchContext, options: tuple[Option, ...], cells: tuple[Cell, ...]) -> float:
-    """Ruling K-13: the continuous pack mass the peak draw needs at the class's best discharge rate (per cell, its
-    rating capped at the run's C-rate, `cell_current_a`). Hybrid: 0 (the buffer keeps its energy pricing)."""
+    """Ruling K-13: the continuous pack mass the peak draw needs on the class's lightest cell at its current ceiling
+    (`packs.current_limited_mass_kg`). Hybrid: 0 (the buffer keeps its energy pricing)."""
     if context.is_hybrid:
         return 0.0
-    a = context.assumptions
-    best_c_rate: float = max(cell_current_a(c, a) * c.nominal_voltage_v / c.capacity_wh for c in cells)
-    return peak_power_w(context, options) / (best_c_rate * a.specific_energy_wh_kg(cells[0].chemistry))
+    return current_limited_mass_kg(cells, peak_power_w(context, options), context.assumptions)
 
 
 def _set_objective_kg(context: MatchContext, c: Option, lo: Optional[Option], bus: Bus,
                       cells: tuple[Cell, ...]) -> float:
     """Hardware + continuous storage: the priced energy, or the current-limited pack mass when that is heavier
-    (rulings K-8, K-13: continuous, no string rounding)."""
+    (rulings K-8, K-13: continuous, no string rounding); with `storage_as_bought`, the rounded pack instead."""
     options: tuple[Option, ...] = (c,) if lo is None else (c, lo)
+    if context.storage_as_bought and not context.is_hybrid:
+        try:
+            return sum(o.hardware_kg for o in options) + pack_estimate(context, options, cells)[1].mass_kg
+        except PackLimitError:  # no whole pack of this class holds it: never the pick
+            return math.inf
     energy_kg: float = sum(o.storage_kg for o in options) + _hotel_kg(context, bus)
     storage_kg: float = max(energy_kg, _current_limited_kg(context, options, cells))
     return sum(o.hardware_kg for o in options) + storage_kg
+
+
+def _wiring_kg(context: MatchContext, c: Option, lo: Optional[Option], cells: tuple[Cell, ...]) -> float:
+    """The wire this set needs (`MatchContext.wiring_kg`), 0 when it is not counted. A set whose pack breaks the part
+    limit counts none: the search refuses it when it is picked, as before; one that no gauge carries is never picked."""
+    if context.wiring_kg is None:
+        return 0.0
+    try:
+        return context.wiring_kg(assemble_match(context, c, lo, cells, _hotel_kg(context, c.bus)))
+    except PackLimitError:
+        return 0.0
+    except WiringError:
+        return math.inf
 
 
 def _set_generator_w(context: MatchContext, c: Option) -> float:
@@ -323,7 +401,7 @@ def _ranked_sets(context: MatchContext, buses: tuple[Bus, ...], cruise: _RoleRes
         if c is None or (lift is not None and lo is None):
             continue
         cells: tuple[Cell, ...] = classes[bus.key[:3]]
-        total: float = _set_objective_kg(context, c, lo, bus, cells)
+        total: float = _set_objective_kg(context, c, lo, bus, cells) + _wiring_kg(context, c, lo, cells)
         is_estimate: bool = False
         if context.is_hybrid:
             genset: Optional[IceGenerator] = _bus_genset(context, c, bus, cells, generators)

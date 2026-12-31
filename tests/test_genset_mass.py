@@ -142,12 +142,13 @@ def _window(cell_name: str, series: int) -> tuple[float, float]:
 
 
 def test_matched_genset_is_the_lightest_in_window_row_the_bom_would_pick() -> None:
-    genset = matched_genset(500.0, _window("LiPo pouch 1.3Ah 50C", 12))  # a 12S LiPo bus holds the HPS015 50V
+    # a 12S LiPo bus holds the HPS015 50V
+    genset = matched_genset(500.0, _window("Gens Ace G-Tech 2200mAh 3S 25C cell", 12))
     assert (genset.name, genset.mass_kg) == ("LaunchPoint HPS015 50V", 3.26)
 
 
 def test_a_6s_bus_only_finds_an_estimate_genset_and_says_so() -> None:
-    genset = matched_genset(150.0, _window("LiPo pouch 1.3Ah 50C", 6))
+    genset = matched_genset(150.0, _window("Gens Ace G-Tech 2200mAh 3S 25C cell", 6))
     assert (genset.name, genset.mass_kg) == ("EFI genset 4 kW 6S", 7.0)
     assert is_estimate_genset(genset.name)
 
@@ -163,7 +164,7 @@ def test_no_genset_in_the_window_is_a_propulsion_match_error() -> None:
 
 
 def test_matched_pass_books_the_matched_genset_not_the_curve() -> None:
-    window = _window("LiPo pouch 1.3Ah 50C", 6)
+    window = _window("Gens Ace G-Tech 2200mAh 3S 25C cell", 6)
     matched = MatchedHardware(0.2, 0.0, 0.3, cell_chemistry="lipo", bus_window_v=window)
     loads = PropulsionLoads(cruise_motor_power_w=150.0, generator_power_w=150.0, matched=matched)
     assert propulsion_mass(loads)["generator"] == 7.0  # the 4 kW 6S estimate the BOM picks; the curve says 3.26
@@ -176,7 +177,7 @@ def test_a_pass_past_the_matched_windows_largest_genset_books_the_curve_not_a_re
     """Final review M3: the bus is ranked at the previous pass's generator power, the pass books at its own. When a
     pass's power grows past the largest genset in the matched bus's window, the pass books the curve (as pass 0) and
     the next re-match moves to a bus that carries it; it must not refuse while another genset exists."""
-    window = _window("LiPo pouch 1.3Ah 50C", 12)
+    window = _window("Gens Ace G-Tech 2200mAh 3S 25C cell", 12)
     in_window = [g for g in catalog_rows("ice_generators")
                  if g.output_voltage_v is not None and window[0] <= g.output_voltage_v <= window[1]]
     over = 1.01 * max(g.continuous_power_w for g in in_window) / SAFETY_MARGIN
@@ -242,7 +243,7 @@ def test_at_equal_mass_the_bom_and_sizing_prefer_the_sourced_genset(tmp_path: Pa
     hps = next(g for g in catalog_rows("ice_generators") if g.name == "LaunchPoint HPS015 50V")
     twin = hps.model_copy(update={"name": "2-stroke genset twin 1.25 kW 12S"})  # an estimate of the same mass
     rows = [twin, *catalog_rows("ice_generators")]  # listed FIRST, so a plain first-at-a-tie rule would keep it
-    window = _window("LiPo pouch 1.3Ah 50C", 12)
+    window = _window("Gens Ace G-Tech 2200mAh 3S 25C cell", 12)
     assert matched_genset(500.0, window, rows).name == "LaunchPoint HPS015 50V"
     db = seed_database(tmp_path / "c.db")
     real_load = matcher_module.load_catalog
@@ -265,7 +266,9 @@ def test_the_6_h_srs_mission_honestly_sizes_as_group_3(tmp_path: Path) -> None:
     closed = size_as_built(req, None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, db)
     # 26.537 kg until payload placement's final review I1: its kit is refused, so sizing now flies the 326 mm pod its
     # genset needs (its sized pod is 229 mm across)
-    assert closed.sizing.mtow_kg == pytest.approx(28.029, abs=1e-3)
+    # Task 17a: 29.498 kg on the cell-built packs (Task 13j battery model) and Task 16's one model-estimate pass for a
+    # round pod (no kit)
+    assert closed.sizing.mtow_kg == pytest.approx(29.498, abs=1e-3)
     assert closed.sizing.dod_group == 3
 
 

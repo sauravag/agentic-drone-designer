@@ -122,6 +122,7 @@ def test_m11_a_routing_failure_rules_out_only_that_station(g1: tuple[SizingOutpu
     monkeypatch.setattr(build, "pack_layout", refuse)
     clear_of_breaks = SimpleNamespace(wing=SimpleNamespace(x_le_root_m=0.45, root_chord_m=0.2), fuselage_length_m=1.0)
     monkeypatch.setattr(build, "layout_from_sizing", lambda *a, **k: clear_of_breaks)
+    monkeypatch.setattr(build, "with_bom_propeller", lambda layout, _bom: layout)  # a stand-in layout has no propeller
     search = build._Search(*g1, analyse=lambda layout: build.OmlAnalysis(None, Path("x"), Path("y")))
     assert search.evaluate(0.45) is None
     assert "wiring (A 900 A wire run" in build._infeasibility(search)

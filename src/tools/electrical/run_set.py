@@ -25,7 +25,7 @@ meets the connector's rated wire (T5-7), the voltage-drop limits (T5-9) and, abo
 intermediate pass, T3-7).
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Final, Literal, Mapping, NamedTuple, Optional, Sequence
 
 from src.schemas.avionics_catalog import FC_POWER_PORT
@@ -118,6 +118,7 @@ class RunInputs:
     lift_names: tuple[str, ...]
     servo_names: tuple[str, ...]
     payload_supply: SupplyRange = UNKNOWN  # the payload's input range (ruling F-1); unknown takes a regulated rail
+    servo_outputs: Mapping[str, int] = field(default_factory=dict)  # by servo, the controller's output, where known
 
 
 @dataclass(frozen=True)
@@ -191,9 +192,10 @@ def _node_note(node: str, pack: Bus, battery_a: float) -> str:
     return HV_NODE_NOTE if pack.is_hv else OVER_VOLTAGE_NODE_NOTE.format(voltage=pack.charged_v)
 
 
-def servo_names(name: str, control: str, is_symmetric: bool) -> tuple[str, ...]:
-    """One servo per surface; two for a symmetric pair of moving panels (V-tail ruddervators, twin rudders)."""
-    if is_symmetric and control != "elevator":
+def servo_names(name: str, control: str, is_symmetric: bool, each_half: bool = False) -> tuple[str, ...]:
+    """One servo per surface; two for a symmetric pair of moving panels (V-tail ruddervators, twin rudders). An
+    elevator's halves share one unless `each_half`: nothing in a kit joins them, so a flat pod's aircraft has two."""
+    if is_symmetric and (each_half or control != "elevator"):
         return (f"{name}_servo_left", f"{name}_servo_right")
     return (f"{name}_servo",)
 
@@ -349,6 +351,10 @@ def _regulate(loads: Sequence[Load], supplies: Mapping[str, SupplyRange]) -> lis
     return out
 
 
+def _servo_note(name: str, outputs: Mapping[str, int]) -> str:
+    return f"output {outputs[name]}; {SERVO_NOTE}" if name in outputs else SERVO_NOTE
+
+
 def _signal_loads(inputs: RunInputs, node: str, draw: Mapping[str, float]) -> list[Load]:
     """The module's cable to the controller, its rail-fed parts, data harnesses, ESC signal leads and servo leads."""
     rail = [(part, draw[role] / AVIONICS_RAIL_V) for role, part in FC_RAIL_ROLES.items() if role in draw]
@@ -366,7 +372,8 @@ def _signal_loads(inputs: RunInputs, node: str, draw: Mapping[str, float]) -> li
             *(lead(part, None, "jst_gh", CONDUCTORS_PER_HARNESS, DATA_NOTE) for part, _ in _bus_fed(inputs, draw)),
             *(lead(name, None, "servo", CONDUCTORS_PER_SERVO_LEAD, ESC_SIGNAL_NOTE)
               for name in (CRUISE_MOTOR, *inputs.lift_names)),
-            *(lead(name, None, "servo", CONDUCTORS_PER_SERVO_LEAD, SERVO_NOTE) for name in inputs.servo_names)]
+            *(lead(name, None, "servo", CONDUCTORS_PER_SERVO_LEAD, _servo_note(name, inputs.servo_outputs))
+              for name in inputs.servo_names)]
 
 
 def run_loads(inputs: RunInputs, strict: bool = True) -> tuple[Bus, tuple[Load, ...]]:

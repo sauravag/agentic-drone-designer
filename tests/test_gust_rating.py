@@ -16,11 +16,12 @@ from src.tools.structures.gust_loads import WingGustBasis, wing_gust_cases
 from tests.reference_designs import CASES
 
 SETTINGS = DEFAULT_FABRICATION
-BASIS = WingGustBasis(3.0, 0.32, 0.17, 12.0, 18.0)
+G1_EPP_HAND_CL_MAX = 1.1791235672552  # tests/data/closed_designs/g1_epp_hand_sizing.json (the gust cap's V_S)
+BASIS = WingGustBasis(3.0, 0.32, 0.17, 12.0, 18.0, cl_max=G1_EPP_HAND_CL_MAX)
 
 
 def _rated(rating: float) -> WingGustBasis:
-    return WingGustBasis(3.0, 0.32, 0.17, 12.0, 18.0, gust_rating_ms=rating)
+    return WingGustBasis(3.0, 0.32, 0.17, 12.0, 18.0, gust_rating_ms=rating, cl_max=G1_EPP_HAND_CL_MAX)
 
 
 def test_the_rating_knob_is_unset_by_default_and_bounded_by_the_standard():
@@ -38,7 +39,8 @@ def test_a_rating_scales_both_gusts_in_the_same_proportion():
     assert vc.gust_ms == 10.0
     assert vcmax.gust_ms == pytest.approx(GUST_UDE_AT_VCMAX_MS * 10.0 / GUST_UDE_AT_VC_MS)
     full_vc, full_vcmax = wing_gust_cases(BASIS)
-    assert vc.load_factor < full_vc.load_factor and vcmax.load_factor < full_vcmax.load_factor
+    # the uncapped (Pratt) n scales with the gust; the capped n need not (Task 13k: the cap is the wing's lift)
+    assert vc.pratt_load_factor < full_vc.pratt_load_factor and vcmax.pratt_load_factor < full_vcmax.pratt_load_factor
 
 
 @pytest.mark.parametrize("rating", [0.0, -1.0, GUST_UDE_AT_VC_MS + 0.1])
@@ -272,7 +274,7 @@ def test_the_fallback_loop_search_restore_then_converge_with_the_rating(monkeypa
     assert verified[0] == {ROOT_THICKNESS_SCALE_KEY: 1.0, MIN_POD_DIAMETER_KEY: 0.0, "aspect_ratio": 12.0}
     assert "fallback: rated to 9.4 m/s gust" in update["critic_log"][-1]["summary"]
     # pass 2: the pipeline re-ran on those overrides (a built, balanced design; the sizing books the rating)
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
     second = {"requirements": req, "sizing_results": sizing.model_copy(update={"gust_rating_ms": 9.4}),
               "selected_bom": bom, "aero_stability": aero, "cad_artifacts": cad, "out_dir": str(tmp_path),
               "sizing_overrides": update["sizing_overrides"], "critic_log": update["critic_log"],

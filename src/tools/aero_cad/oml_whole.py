@@ -7,8 +7,9 @@ from typing import Final, Sequence
 
 import build123d as bd
 
-from src.tools.aero_cad.cad_packer import CADPackingError, OmlNotWatertightError, _load_oml
 from src.tools.aero_cad.layout import AircraftLayout, Boom
+from src.tools.aero_cad.oml import load_aircraft_oml, load_oml
+from src.tools.aero_cad.packing_errors import CADPackingError, OmlNotWatertightError
 from src.tools.aero_cad.placed import overlap_volume_m3
 
 # The STEP's skin over OpenVSP's own measure of it. OpenVSP measures a faceted mesh, which mostly reads low: the ratio
@@ -41,9 +42,9 @@ def _missing_booms(oml: bd.Shape, layout: AircraftLayout) -> list[str]:
 
 
 def check_oml_whole(oml_step: Path, openvsp_skin_m2: float, layout: AircraftLayout) -> None:
-    """Raise OmlNotWatertightError unless the trimmed STEP holds the whole aircraft: a solid with valid faces, every
-    boom of `layout`, and the skin OpenVSP measures."""
-    oml: bd.Shape = _load_oml(oml_step)
+    """Raise OmlNotWatertightError unless the trimmed STEP holds the whole aircraft: every body of `layout`
+    (`load_aircraft_oml`), each boom whole, valid faces, and the skin OpenVSP measures."""
+    oml: bd.Shape = load_aircraft_oml(oml_step, layout)
     if not oml.is_valid:
         raise OmlNotWatertightError(f"OML STEP {oml_step} holds a solid with invalid faces")
     missing: list[str] = _missing_booms(oml, layout)
@@ -61,6 +62,6 @@ def fuse_booms(oml_step: Path, booms: Sequence[Boom]) -> None:
     tubes = [bd.Solid.make_cylinder(b.diameter_m / 2, b.length_m,
                                     bd.Plane((b.x_start_m, b.y_m, b.z_m), x_dir=(0, 0, -1), z_dir=(1, 0, 0)))
              for b in booms]
-    whole: bd.Shape = tubes[0].fuse(*tubes[1:], *_load_oml(oml_step).solids())
+    whole: bd.Shape = tubes[0].fuse(*tubes[1:], *load_oml(oml_step).solids())
     if not bd.export_step(bd.Compound(whole.solids()), str(oml_step), unit=bd.Unit.M):
         raise CADPackingError(f"STEP export failed: {oml_step}")

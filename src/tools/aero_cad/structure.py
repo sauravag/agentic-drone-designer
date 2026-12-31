@@ -13,11 +13,11 @@ import build123d as bd
 
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, camber_at
 from src.tools.aero_cad.layout import AircraftLayout
+from src.tools.sizing.layouts import SPAR_CHORD_STATION  # (the kit imports it from here)
 
 RIB_PITCH_M: Final[float] = 0.20
 RIB_THICKNESS_M: Final[float] = 0.003
 SPAR_DIAMETER_TO_THICKNESS: Final[float] = 0.08  # SRS 4.3: D_spar = 0.08 * t_airfoil
-SPAR_CHORD_STATION: Final[float] = 0.25
 SPAR_BOND_GAP_FRACTION: Final[float] = 0.05  # spar OD = (1 - gap) * cut-out diameter
 SPAR_WALL_FRACTION: Final[float] = 0.15  # wall thickness / outer diameter
 COMPOSITE_DENSITY_KG_M3: Final[float] = 1600.0
@@ -37,7 +37,7 @@ class WingStructure:
 
 def rib_stations(layout: AircraftLayout) -> tuple[float, ...]:
     """Spanwise rib positions from the fuselage side wall to the tip, every RIB_PITCH_M."""
-    root: float = layout.fuselage_diameter_m / 2
+    root: float = layout.pod.width_m / 2
     span: float = layout.wing.semi_span_m - root
     if span <= 0:
         raise ValueError(f"wing semi-span {layout.wing.semi_span_m:.3f} m does not clear the fuselage")

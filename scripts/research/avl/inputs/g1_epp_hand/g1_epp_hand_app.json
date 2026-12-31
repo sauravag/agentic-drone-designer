@@ -1,0 +1,257 @@
+{
+  "case": "g1_epp_hand",
+  "layout_name": "single_boom_vtail_pusher",
+  "launch": "hand",
+  "source": "tests/data/flight_control/g1_epp_hand (fixture) + app code at this commit",
+  "wing_station": 0.49999068802165947,
+  "vspaero_x_ref_m": 0.4218360217437682,
+  "x_ac_wing_m": 0.4218360217437682,
+  "wing": {
+    "x_le_root_m": 0.3701458988853439,
+    "z_root_m": 0.03712979460843491,
+    "semi_span_m": 1.196257129009249,
+    "root_chord_m": 0.26583491755761085,
+    "tip_chord_m": 0.13291745877880543,
+    "dihedral_deg": 3.0,
+    "sweep_deg": 0.0,
+    "is_symmetric": true,
+    "area_m2": 0.47701037290181686,
+    "mac_m": 0.20676049143369735,
+    "x_ac_m": 0.4218360217437682
+  },
+  "wing_airfoil": "sd7037",
+  "wing_airfoil_tc": 0.0921024869874409,
+  "wing_airfoil_dat": "sd7037.dat",
+  "root_thickness_scale": 1.0,
+  "tails": [
+    {
+      "name": "vtail_pair",
+      "control": "ruddervator",
+      "is_vertical": false,
+      "true_dihedral_deg": 44.415308597192976,
+      "x_le_root_m": 0.8075676507057056,
+      "z_root_m": 0.0,
+      "semi_span_m": 0.4580706389051945,
+      "root_chord_m": 0.28629414931574654,
+      "tip_chord_m": 0.1717764895894479,
+      "dihedral_deg": 44.415308597192976,
+      "sweep_deg": 0.0,
+      "is_symmetric": true,
+      "area_m2": 0.20982871022701308,
+      "mac_m": 0.23380688860785967,
+      "x_ac_m": 0.8660193728576705
+    }
+  ],
+  "tail_airfoil": "naca0010",
+  "tail_airfoil_tc": 0.10000836400620322,
+  "tail_airfoil_dat": "naca0010.dat",
+  "controls": {
+    "aileron_eta": [
+      0.55,
+      0.95
+    ],
+    "aileron_chord_fraction": 0.25,
+    "tail_eta": [
+      0.05,
+      0.95
+    ],
+    "tail_chord_fraction": 0.35
+  },
+  "pod": {
+    "length_m": 0.7403055851898371,
+    "width_m": 0.14851917843373963,
+    "height_m": 0.14851917843373963,
+    "is_round": true
+  },
+  "booms": [
+    {
+      "x_start_m": 0.6662750266708535,
+      "length_m": 0.4529867733505988,
+      "diameter_m": 0.03712979460843491,
+      "z_m": 0.0
+    }
+  ],
+  "propeller": {
+    "x_m": 1.1573618000214523,
+    "z_m": 0.0,
+    "is_pusher": true,
+    "diameter_m": 0.254
+  },
+  "mass": {
+    "mass_kg": 2.8384476243319163,
+    "x_cg_m": 0.43212335860956086,
+    "ixx": 0.16703909391058694,
+    "iyy": 0.24012598477616243,
+    "izz": 0.38479620516134644,
+    "ixz": 0.016469019256006537,
+    "mtow_sized_kg": 2.4386249278899843
+  },
+  "speeds": {
+    "v_cruise_ms": 18.0,
+    "v_stall_ms": 8.333333330155607,
+    "v_loiter_ms": 10.235614929963186,
+    "cl_max": 1.1786763239697893,
+    "rho": 1.2249991558877558,
+    "re_cruise": 254784.61735858885,
+    "re_stall": 117955.8413247373
+  },
+  "app_static": {
+    "static_margin": 0.1102238060934976,
+    "band": {
+      "minimum": 0.08,
+      "maximum": 0.14,
+      "target": 0.11
+    },
+    "x_np_m": 0.454913286925145,
+    "fuselage_cm_alpha_per_rad": 0.3203716152217195,
+    "fuselage_cn_beta_per_rad": -0.00876553097028218,
+    "helmbold_wing": 5.322656475042119,
+    "airfoil_cm0_cruise": -0.07993420390808212,
+    "airfoil_zero_lift_deg_cruise": -3.2048939633496003,
+    "wing_stall_deg": 10.813414628066884
+  },
+  "tail_trim": {
+    "wing_deg": -0.15897566818558104,
+    "nose_down_deg": 1.196331519914196,
+    "tail_share": -0.1200489349037735,
+    "panel_deg": [
+      0.8545225142244257
+    ]
+  },
+  "vspaero": {
+    "cl0": 0.2711599314176667,
+    "cl_alpha_per_rad": 6.105392700710387,
+    "cd0": 0.026576835987612853,
+    "ld_cruise": 9.101369942350766,
+    "induced_drag_factor": 0.036442994619208365,
+    "cm_alpha_per_rad": -0.9767325082151845,
+    "cn_beta_per_rad": 0.07078724731432467,
+    "cl_beta_per_rad": -0.10630988467533163,
+    "cl_delta_a_per_rad": 0.27070672166304527,
+    "cm_delta_e_per_rad": -1.732390690068961,
+    "cn_delta_r_per_rad": -0.08598805126798367,
+    "x_np_m": 0.454913286925145,
+    "control_surfaces": [
+      {
+        "name": "aileron",
+        "cl_per_rad": 0.004458007663086592,
+        "cl_roll_per_rad": 0.27070672166304527,
+        "cm_per_rad": -0.005713241354664691,
+        "cn_per_rad": -0.005844199269762277
+      },
+      {
+        "name": "ruddervator_left",
+        "cl_per_rad": 0.43282729208073495,
+        "cl_roll_per_rad": 0.026124208196189755,
+        "cm_per_rad": -0.8709527865375735,
+        "cn_per_rad": -0.042448881885949565
+      },
+      {
+        "name": "ruddervator_right",
+        "cl_per_rad": 0.43715264283697397,
+        "cl_roll_per_rad": -0.026721436082451866,
+        "cm_per_rad": -0.8614379035313875,
+        "cn_per_rad": 0.04353916938203411
+      }
+    ]
+  },
+  "flight_model": {
+    "aero": {
+      "cl0": 0.2711599314176667,
+      "cl_alpha": 6.105392700710387,
+      "cl_max": 1.1786763239697893,
+      "cl_q": 3.4948998697058404,
+      "cd0": 0.026576835987612853,
+      "k_induced": 0.03757124573443085,
+      "cl_delta_e": 0.7776010769828934,
+      "cm0": 0.0025231610559149856,
+      "cm_alpha": -0.6729596211677573,
+      "cm_q": -8.564783915349823,
+      "cm_delta_e": -1.732390690068961,
+      "cy_beta": -0.5590604290740104,
+      "cl_beta": -0.10630988467533163,
+      "cl_p": -0.8479712084319981,
+      "cl_r": 0.07351279615886451,
+      "cl_delta_a": 0.27070672166304527,
+      "cn_beta": 0.07078724731432467,
+      "cn_p": -0.036756398079432255,
+      "cn_r": -0.04518354541082516,
+      "cn_delta_r": -0.08598805126798367,
+      "cn_delta_a": -0.015920326438759937
+    },
+    "channels": [
+      {
+        "surface": "aileron",
+        "max_deflection_deg": 20.0,
+        "cl": 0.004458007663086592,
+        "cl_roll": 0.27070672166304527,
+        "cm": -0.005713241354664691,
+        "cn": -0.005844199269762277
+      },
+      {
+        "surface": "ruddervator_left",
+        "max_deflection_deg": 20.0,
+        "cl": 0.43282729208073495,
+        "cl_roll": 0.026124208196189755,
+        "cm": -0.8709527865375735,
+        "cn": -0.042448881885949565
+      },
+      {
+        "surface": "ruddervator_right",
+        "max_deflection_deg": 20.0,
+        "cl": 0.43715264283697397,
+        "cl_roll": -0.026721436082451866,
+        "cm": -0.8614379035313875,
+        "cn": 0.04353916938203411
+      }
+    ],
+    "rho_kgm3": 1.2249991558877558,
+    "v_cruise_ms": 18.0,
+    "v_stall_ms": 8.333333330155607,
+    "wing_area_m2": 0.47701037290181697,
+    "wingspan_m": 2.392514258018498,
+    "mean_chord_m": 0.19937618816820815,
+    "tail_arm_m": 0.4441833511139023,
+    "mass_kg": 2.8384476243319163
+  },
+  "ardupilot": {
+    "RLL2SRV_TCONST": 0.35,
+    "PTCH2SRV_TCONST": 0.35,
+    "RLL_RATE_FF": 0.46839971180324136,
+    "RLL_RATE_P": 0.23419985590162068,
+    "RLL_RATE_I": 0.6691424454332019,
+    "RLL_RATE_D": 0.004597584350256723,
+    "PTCH_RATE_FF": 0.27774368052042037,
+    "PTCH_RATE_P": 0.06943592013010509,
+    "PTCH_RATE_I": 0.3306472387147862,
+    "PTCH_RATE_D": 0.0034717960065052548,
+    "MIXING_GAIN": 0.5,
+    "SERVO2_REVERSED": 0,
+    "SERVO4_REVERSED": 0
+  },
+  "resize": {
+    "seconds": 6.073686041869223,
+    "fixture": {
+      "mtow_kg": 2.4386249278899843,
+      "wing_area_m2": 0.47701037290181697,
+      "wingspan_m": 2.392514258018498,
+      "tail_arm_m": 0.4441833511139023,
+      "horizontal_tail_area_m2": 0.10705546440153728,
+      "vertical_tail_area_m2": 0.1027732458254758,
+      "v_stall_ms": 8.333333330155607,
+      "cl_max": 1.1786763239697893,
+      "airfoil": "sd7037"
+    },
+    "this_commit": {
+      "mtow_kg": 2.438624927889914,
+      "wing_area_m2": 0.4770103729017844,
+      "wingspan_m": 2.392514258018416,
+      "tail_arm_m": 0.44418335111389806,
+      "horizontal_tail_area_m2": 0.10705546440152733,
+      "vertical_tail_area_m2": 0.10277324582546624,
+      "v_stall_ms": 8.333333330155607,
+      "cl_max": 1.1786763239697897,
+      "airfoil": "sd7037"
+    }
+  }
+}

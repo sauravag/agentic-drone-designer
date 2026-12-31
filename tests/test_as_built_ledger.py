@@ -1,6 +1,7 @@
 """As-built ledger mapping and the fixed built-mass input to sizing (kit-fix Task 13, spec 5.2)."""
 
 import math
+from typing import Any
 
 import pytest
 
@@ -11,7 +12,7 @@ from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg
 from src.tools.sizing.built_mass import BUILT_KEYS, BuiltMass
 from src.tools.sizing.mass_model import FUSELAGE_FINENESS, SYSTEMS_FRACTION_BASIS
 from src.tools.sizing.mission_solver import size_aircraft
-from tests.cad_helpers import build_matched_kit
+from src.tools.sizing.pod_shape import PodShape
 from tests.reference_designs import G1_CUSTOM_PAYLOAD, saved_kit_design
 
 S = DEFAULT_FABRICATION
@@ -23,8 +24,8 @@ WIRING_KG = 0.2
 
 def built_like(base: SizingOutput, pod_scale: float = 1.0, **items: float) -> BuiltMass:
     """A built mass on `base`'s pod (its diameter scaled by `pod_scale`), anchored on the sized pod."""
-    return BuiltMass(items=items, pod_diameter_m=base.fuselage_diameter_m * pod_scale,
-                     pod_length_m=base.fuselage_length_m, pod_anchor_m=base.fuselage_diameter_m)
+    pod = PodShape.round_pod(base.fuselage_diameter_m * pod_scale, base.fuselage_length_m)
+    return BuiltMass(items=items, pod=pod, pod_anchor_m=base.fuselage_diameter_m)
 
 
 # The built-ledger tests' synthetic items (a 1.0 kg wing, a 0.6 kg wing) were set against the G1 mission's 4.27 kg
@@ -41,29 +42,35 @@ def g1_built(g1_base: SizingOutput) -> SizingOutput:
 
 
 # --------------------------------------------------------------------------------------------- ledger ---
-# Task 13: the brief's "g2" builds no kit (the live g2 is Group 3, above the kit cap, K-54); g1_hand builds one.
-@pytest.mark.parametrize("case", ["g1", "g1_vtail", "g1_epp_hand", "g1_hand"])
-def test_every_kit_item_maps_once_and_sums_to_kit_mass(case, lever_end_designs):
-    kit = build_matched_kit(lever_end_designs, case)
+# Task 13: the brief's "g2" builds no kit (the live g2 is Group 3, above the kit cap, K-54). Task 16 (the round kit
+# retired): g1's kit is its flat kit as the closure builds it (`g1_kit`); g1_hand and g1_epp_hand get no kit from the
+# app, so their flat kits are the synthetic ones of `pod_fixtures` (built without the EPP foam blocks).
+def _kit(case: str, g1_kit: Any) -> Any:
+    from tests.pod_fixtures import flat_kit  # noqa: PLC0415  (the CAD stack)
+
+    return g1_kit if case == "g1" else flat_kit(case).kit
+
+
+@pytest.mark.parametrize("case", ["g1", "g1_epp_hand", "g1_hand"])
+def test_every_kit_item_maps_once_and_sums_to_kit_mass(case, g1_kit):
+    kit = _kit(case, g1_kit)
     ledger = kit_ledger(kit, gear_kg=0.0, wiring_kg=0.0, settings=S)
     assert sum(ledger.values()) == pytest.approx(kit_mass_kg(kit, S), rel=1e-9)
     assert set(ledger) <= set(BUILT_KEYS)
 
 
-def test_gear_and_wiring_are_booked_under_their_keys(lever_end_designs):
-    kit = build_matched_kit(lever_end_designs, "g1")
-    ledger = kit_ledger(kit, gear_kg=GEAR_KG, wiring_kg=WIRING_KG, settings=S)
+def test_gear_and_wiring_are_booked_under_their_keys(g1_kit):
+    ledger = kit_ledger(g1_kit, gear_kg=GEAR_KG, wiring_kg=WIRING_KG, settings=S)
     assert ledger["landing_gear"] == GEAR_KG and ledger["wiring"] == WIRING_KG
-    assert sum(ledger.values()) == pytest.approx(kit_mass_kg(kit, S) + GEAR_KG + WIRING_KG, rel=1e-9)
-    assert ledger["glue_hardware"] == pytest.approx(next(i.mass_kg for i in kit_mass_items(kit, S)
+    assert sum(ledger.values()) == pytest.approx(kit_mass_kg(g1_kit, S) + GEAR_KG + WIRING_KG, rel=1e-9)
+    assert ledger["glue_hardware"] == pytest.approx(next(i.mass_kg for i in kit_mass_items(g1_kit, S)
                                                          if i.name == "glue_hardware"), rel=1e-12)
 
 
 @pytest.mark.parametrize("gear_kg, wiring_kg", [(-0.1, 0.0), (0.0, math.nan), (math.inf, 0.0)])
-def test_ledger_rejects_a_bad_gear_or_wiring_mass(lever_end_designs, gear_kg, wiring_kg):
-    kit = build_matched_kit(lever_end_designs, "g1")
+def test_ledger_rejects_a_bad_gear_or_wiring_mass(g1_kit, gear_kg, wiring_kg):
     with pytest.raises(ValueError):
-        kit_ledger(kit, gear_kg=gear_kg, wiring_kg=wiring_kg, settings=S)
+        kit_ledger(g1_kit, gear_kg=gear_kg, wiring_kg=wiring_kg, settings=S)
 
 
 def test_unmapped_item_fails():
@@ -132,14 +139,14 @@ def test_glue_and_systems_bases_do_not_overlap():
 ])
 def test_built_mass_rejects_bad_inputs(items, diameter, length, anchor):
     with pytest.raises(ValueError):
-        BuiltMass(items=items, pod_diameter_m=diameter, pod_length_m=length, pod_anchor_m=anchor)
+        BuiltMass(items=items, pod=PodShape.round_pod(diameter, length), pod_anchor_m=anchor)
 
 
 def test_built_mass_is_frozen():
-    built = BuiltMass(items={"wing": 0.5}, pod_diameter_m=0.1, pod_length_m=0.8, pod_anchor_m=0.1)
+    built = BuiltMass(items={"wing": 0.5}, pod=PodShape.round_pod(0.1, 0.8), pod_anchor_m=0.1)
     with pytest.raises(TypeError):
         built.items["wing"] = 1.0  # type: ignore[index]
-    assert hash(built) == hash(BuiltMass(items={"wing": 0.5}, pod_diameter_m=0.1, pod_length_m=0.8,
+    assert hash(built) == hash(BuiltMass(items={"wing": 0.5}, pod=PodShape.round_pod(0.1, 0.8),
                                          pod_anchor_m=0.1))
 
 

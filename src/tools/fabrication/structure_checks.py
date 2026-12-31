@@ -23,9 +23,9 @@ from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, AircraftLayout, PlacedTailSurface, SurfacePlanform
 from src.tools.fabrication.tail_boom import r35_panel_load_n, tail_panel_count
 from src.tools.fabrication.tubes import FIT_EPS_M, SparPlan, SparSegment, member_at, tube_torsional_stiffness_nm2
-from src.tools.fabrication.wing_parts import (
-    first_rib_without_hole, panel_planform, panel_rib_stations, panel_start_m, tail_spar_depth_end_m,
-)
+from src.tools.fabrication.tail_parts import (first_rib_without_hole, panel_planform, panel_start_m,
+                                              tail_spar_depth_end_m)
+from src.tools.fabrication.wing_parts import panel_rib_stations
 from src.tools.fabrication.wing_stiffness import fix_text, torsional_stiffness_nm2_at
 from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.structures import flutter
@@ -240,7 +240,9 @@ def _tail_flutter_record(layout: AircraftLayout, surface: PlacedTailSurface, mem
 
 def _gust_record(case: WingGustCase) -> GustLoadRecord:
     return GustLoadRecord(case=case.label, speed_ms=case.speed_ms, gust_ms=case.gust_ms,
-                          load_factor=case.load_factor, alleviation=case.alleviation)
+                          load_factor=case.load_factor, alleviation=case.alleviation,
+                          pratt_load_factor=case.pratt_load_factor, cl_needed=case.cl_needed, cl_max=case.cl_max,
+                          down_load_factor=case.down_load_factor, cl_min=case.cl_min)
 
 
 def structure_checks(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,

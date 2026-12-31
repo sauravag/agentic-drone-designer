@@ -25,6 +25,7 @@ from src.schemas.requirements import (ARK_JETSON_PAB, GROUND_ANTENNA_MAX_M, GROU
                                       HAND_LAUNCH_DEFAULTS, HAND_LAUNCH_MTOW_CEILING_KG, LAYOUT_LABELS,
                                       MAX_HAND_LAUNCH_STALL_CAP_MS, OperationalRequirements)
 from src.schemas.state import AeroStabilityOutput, CADArtifacts, SizingOutput
+from src.schemas.kit_readiness import NOT_READY_LABEL, kit_fault
 from src.tools.sizing.topology import EXPERIMENTAL_GROUP_NOTE, is_experimental_group
 from src.tools.structures.gust_loads import rating_warning
 from src.ui.fcs_rows import fcs_rows, format_measure  # noqa: F401 (re-exported: the SITL rows)
@@ -35,7 +36,10 @@ from src.ui.gust_presenters import (gust_case_rows, gust_flight_note, gust_summa
                                     kit_structure_rows, rated_flight_text, structure_estimates, structure_rows)
 from src.ui.plain_labels import FIELD_LABELS, FLIGHT_CONTROLLER_NAMES  # noqa: F401 (re-exported: the form's labels)
 from src.ui.run_files import downloadable_files, read_report  # noqa: F401 (re-exported: the run folder's files)
+from src.tools.sizing.pod_record import pod_size_text, sized_pod
 from src.units import WH_TO_J
+
+POD_ROW: Final[str] = "Pod (sized)"  # the sizing table's pod row, with its shape (`pod_size_text`)
 
 # The two avionics inputs; the form-fill test sets them before the other fields.
 HARDWARE_KEYS: Final[tuple[str, ...]] = ("flight_controller", "companion_computer")
@@ -81,8 +85,9 @@ FC_POWER_ESTIMATE_TEXT: Final[str] = estimate_power_text("flight_controller")
 def parse_form(values: dict[str, Any]) -> tuple[Optional[OperationalRequirements], list[str]]:
     """Validate raw widget values against the requirements schema; errors use form labels."""
     cleaned: dict[str, Any] = dict(values)
-    if cleaned.get("group_constraint") == AUTO:
-        cleaned["group_constraint"] = None
+    for name in ("group_constraint", "battery_chemistry"):
+        if cleaned.get(name) == AUTO:
+            cleaned[name] = None
     if cleaned.get("payload_sensor_type") == UNSTATED or not is_custom_sheet(cleaned):
         cleaned["payload_sensor_type"] = None  # a named model's sensor is its catalogue row's, never the sheet's
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # unedited limits stay None, so other designs are unchanged
@@ -103,6 +108,7 @@ def form_defaults(req: OperationalRequirements) -> dict[str, Any]:
     """Widget values for a preset (None group -> 'auto')."""
     values: dict[str, Any] = req.model_dump()
     values["group_constraint"] = AUTO if req.group_constraint is None else req.group_constraint
+    values["battery_chemistry"] = req.battery_chemistry or AUTO
     values["payload_sensor_type"] = UNSTATED if req.payload_sensor_type is None else req.payload_sensor_type
     for name, default in HAND_LAUNCH_DEFAULTS.items():  # the form's boxes always hold a number
         if values[name] is None:
@@ -184,7 +190,7 @@ def sizing_summary(s: SizingOutput, correction_area_m2: float = 0.0) -> list[tup
         ("Wingspan", f"{s.wingspan_m:.2f} m"),
         ("Wing area", f"{s.wing_area_m2:.3f} m²"),
         ("Aspect ratio", f"{s.aspect_ratio:.1f}"),
-        ("Fuselage (L × D)", f"{s.fuselage_length_m:.2f} × {s.fuselage_diameter_m:.2f} m"),
+        (POD_ROW, pod_size_text(sized_pod(s))),  # plan Task 15: the pod with its shape
         ("Cruise L/D", f"{s.assumed_ld_cruise:.1f}"),
         *cd0_rows(s, correction_area_m2),
         ("Stall speed (SL)", f"{s.v_stall_ms:.1f} m/s"),
@@ -271,6 +277,7 @@ def propulsion_match_rows(match: PropulsionMatch) -> list[dict[str, Any]]:
     return [operating_point_row(op) for op in match.operating_points]
 
 
+NOT_READY_TEXT: Final[str] = "not ready to build"
 KIT_LOAD_CASES_LABEL: Final[str] = "Kit load cases"  # ruling K-54: shown on every run that built a kit
 LEGACY_ALLOWANCE_TEXT: Final[str] = "in the avionics allowance (record sized before named avionics)"
 
@@ -315,12 +322,13 @@ def kit_summary(cad: CADArtifacts, settings: Optional[FabricationSettings] = Non
     total = sum(per_stock.values())
     groups = ", ".join(f"{n} × {names.get(slug, slug.replace('-', ' '))}" for slug, n in sorted(per_stock.items()))
     mass = "" if cad.kit_mass_kg is None else f"{cad.kit_mass_kg:.2f} kg, "
-    return f"Laser kit: {mass}{total} sheet{'' if total == 1 else 's'}" + (f" ({groups})" if groups else "")
+    ready = "" if kit_fault(cad) is None else f", {NOT_READY_TEXT}"
+    return f"Laser kit: {mass}{total} sheet{'' if total == 1 else 's'}" + (f" ({groups})" if groups else "") + ready
 
 
 def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) -> list[tuple[str, str]]:
     """Packing, mass and inertia results as (label, formatted value) pairs; the kit follows the as-built mass."""
-    kit = kit_summary(cad, settings)
+    kit, fault = kit_summary(cad, settings), kit_fault(cad)
     return [
         ("Static margin", f"{cad.static_margin:.1%}"),
         ("CG", f"{cad.x_cg_m:.3f} m aft of nose"),
@@ -328,6 +336,7 @@ def cad_rows(cad: CADArtifacts, settings: Optional[FabricationSettings] = None) 
         ("As-built mass", f"{cad.as_built_mass_kg:.2f} kg"),
         *([("Laser kit", kit.removeprefix("Laser kit: ")), (KIT_LOAD_CASES_LABEL, UNCHECKED_KIT_LOAD_CASES_TEXT)]
           if kit else []),
+        *([(NOT_READY_LABEL, fault)] if fault is not None else []),
         ("Ixx / Iyy / Izz", f"{cad.ixx_kgm2:.3g} / {cad.iyy_kgm2:.3g} / {cad.izz_kgm2:.3g} kg·m²"),
         ("Ixz", f"{cad.ixz_kgm2:.3g} kg·m²"),
     ]

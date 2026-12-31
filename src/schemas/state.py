@@ -6,12 +6,16 @@ from typing import Annotated, Final, Literal, NotRequired, Optional, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.schemas.aero_check import AeroCrossCheck, AsbVlmRates, SizingBalance
 from src.schemas.assumptions import DesignAssumptions
 from src.schemas.avionics_set import AvionicsSet
+from src.schemas.avl import AvlResult
 from src.schemas.changes import ChangeSet
 from src.schemas.components import SelectedBOM
 from src.schemas.cost import CostEstimate
 from src.schemas.fabrication import FabricationSettings
+from src.schemas.pack_draw import PackDraw
+from src.schemas.pod import PodRecord, WingJointRecord
 from src.schemas.propulsion import PropulsionMatch
 from src.schemas.requirements import AirframeLayout, OperationalRequirements
 from src.schemas.structure import StructureChecks
@@ -27,8 +31,8 @@ FailureKind = Literal["mass_spiral", "beyond_group3", "neither_powertrain", "no_
 
 class WingCapacityFailure(TypedDict):
     """A stage failed because the wing spar is refused at the root (Task 6g): the refusal's cause, the bending
-    multiplier of a strength refusal, the needed / available ratio of a geometric one, the pod the spar was selected at
-    (from its joint) and the mass it was selected for (None where the refusal names none), and whether the sizing's
+    multiplier of a strength refusal, the needed / available ratio of a geometric one, the width of the pod the spar was
+    selected at and the mass it was selected for (None where the refusal names none), and whether the sizing's
     mass iteration diverged on it."""
     cause: Optional[str]
     multiplier: Optional[float]
@@ -120,6 +124,11 @@ class OverwrapPodGrowth(_Frozen):
     pod_m: Positive
     mass_kg: float = Field(ge=0.0)
     cd0_delta: float = Field(ge=0.0)
+    # The wing joint's wrap length the pod was widened for, an upper bound over the spars its rounds tried
+    # (`wing_joint.settled_joint`), and the wrap the kit cuts on its own spar on that pod; left out when not known, so
+    # records without them are unchanged (rb-faults (f): reported, not optimised).
+    wrap_bound_m: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    wrap_cut_m: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
 
     @property
     def growth_m(self) -> float:
@@ -174,8 +183,10 @@ class SizingOutput(_Frozen):
     gear_kind: Literal["none", "tricycle"] = "tricycle"  # records that predate hand launch had gear
     airframe_layout: AirframeLayout = "pod_boom_tractor"  # records that predate layouts were all tractors
     tail_surfaces: tuple[TailSurface, ...] = ()  # empty in records that predate layouts
-    battery_energy_j: Positive  # installed capacity
+    battery_energy_j: Positive  # the energy the pack must deliver under load, its reserve included (Task 13j)
     battery_peak_power_w: Positive
+    # What the pack was built for (`packs.build_pack`: segments, reserve, peak); None, and left out, before Task 13j.
+    battery_draw: Optional[PackDraw] = Field(None, exclude_if=lambda value: value is None)
     generator_power_w: NonNegative  # 0 for pure electric
     cruise_motor_power_w: Positive  # peak forward-flight electrical propulsive power
     vtol_thrust_per_motor_n: NonNegative  # max (T/W-scaled) thrust per lift rotor; 0 for fixed-wing
@@ -232,6 +243,45 @@ class SizingOutput(_Frozen):
     # The V_C gust (m/s EAS) the design is rated to when it cannot carry AEP-83's 15.2 m/s within its limits (Task 6
     # fix round 1, user decision A; `knobs.GUST_RATING_KEY`). None, and left out of the record, for the full standard.
     gust_rating_ms: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    # The pod's shape as sized, and as built (the pod the closure flew). None, and left out of the record, in designs
+    # sized before it existed: their pod is round, of the diameters and lengths above (`tools/sizing/pod_record.py`).
+    pod: Optional[PodRecord] = Field(None, exclude_if=lambda value: value is None)
+    built_pod: Optional[PodRecord] = Field(None, exclude_if=lambda value: value is None)
+    # How a flat pod's contents were arranged for a light, slim pod (`tools/sizing/pod_contents.py`): the battery pack's
+    # box (length, width, height) and the avionics bay's lanes. The BOM and the packer build the same ones. None, and
+    # left out of the record, before it: the pack's 3 : 1.5 : 1 box, and the lanes `placement.avionics_bay` picks.
+    battery_box_m: Optional[tuple[Positive, Positive, Positive]] = Field(None, exclude_if=lambda value: value is None)
+    avionics_lanes: Optional[Literal[1, 2]] = Field(None, exclude_if=lambda value: value is None)
+    # The width those contents ask for, before the wing's joint asked for more: what the wrap's growth is measured from.
+    contents_pod_width_m: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    # The wing's joint, as the kit settled it (`tools/fabrication/wing_joint.py`): it sets the height of the wing's
+    # tubes in a flat pod and the pod's least width. None, and left out of the record, for a round pod or without a kit.
+    wing_joint: Optional[WingJointRecord] = Field(None, exclude_if=lambda value: value is None)
+    # The tail's arm in mean wing chords, why it is not the default, and the stock tube of the tail boom, outside and
+    # inside (`tools/fabrication/boom_choice.py`), which layout, kit model and kit build. None, and left out of the
+    # record, before them: the arm by the pod's length, and the tube by its diameter (`layouts.pod_boom_diameter_m`).
+    tail_arm_chords: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    tail_arm_note: Optional[str] = Field(None, exclude_if=lambda value: value is None)
+    tail_boom_od_m: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    tail_boom_id_m: Optional[NonNegative] = Field(None, exclude_if=lambda value: value is None)
+    # Task 13r: sizing's balance estimate (where it put the CG the gear and the battery station read) and AeroSandbox's
+    # two cross-check notes (`schemas/aero_check.py`). None, and left out of the record, before them.
+    balance: Optional[SizingBalance] = Field(None, exclude_if=lambda value: value is None)
+    aero_check: Optional[AeroCrossCheck] = Field(None, exclude_if=lambda value: value is None)
+
+    @property
+    def tail_boom_tube_m(self) -> Optional[tuple[float, float]]:
+        """(outside, inside) of the design's own tail-boom tube."""
+        if self.tail_boom_od_m is None or self.tail_boom_id_m is None:
+            return None
+        return self.tail_boom_od_m, self.tail_boom_id_m
+
+    @model_validator(mode="after")
+    def _tail_boom_is_a_tube(self) -> "SizingOutput":
+        od, bore = self.tail_boom_od_m, self.tail_boom_id_m
+        if (od is None) != (bore is None) or (od is not None and bore is not None and bore >= od):
+            raise ValueError(f"the tail boom's tube needs an outside over an inside diameter, got {od} and {bore}")
+        return self
 
     @model_validator(mode="after")
     def _mass_closure(self) -> "SizingOutput":
@@ -270,6 +320,8 @@ class ControlSurfaceDerivatives(_Frozen):
     cl_roll_per_rad: float
     cm_per_rad: float
     cn_per_rad: float
+    # Side force per rad; VSPAERO's run does not measure it, so 0 (and left out of the record) unless AVL gave it.
+    cy_per_rad: float = Field(0.0, exclude_if=lambda value: value == 0.0)
 
 
 class AeroStabilityOutput(_Frozen):
@@ -310,6 +362,9 @@ class CADArtifacts(_Frozen):
     stations_without_oml: tuple[float, ...] = ()
     # The booms OpenVSP could not trim into the OML, fused on by the CAD kernel instead; None: OpenVSP trimmed it all
     oml_fused_booms: Optional[str] = None
+    # The balance search lengthened the flat pod (and why), or kept it after a longer one did no better
+    # (`aero_cad.pod_length`); None when it tried none.
+    pod_length_note: Optional[str] = None
     # The connection table (electrical/connections.csv, written for every packed design with routed wiring, kit or
     # not) and the routed wiring mass the packer booked (ruling A2; sizing's estimate is SizingOutput's). None in
     # records saved before them and for designs without named avionics or a matched set.
@@ -326,6 +381,8 @@ class CADArtifacts(_Frozen):
     # kit; both None in older records.
     as_built_ledger: Optional[dict[str, NonNegative]] = None
     built_pod_m: Optional[tuple[Positive, Positive]] = None
+    # The packed pod's shape. None, and left out of the record, in records saved before it: round, of the sizes above.
+    pod: Optional[PodRecord] = Field(None, exclude_if=lambda value: value is None)
     # sizing -> BOM -> CAD re-runs ATTEMPTED for this CAD (closure.MAX_CAD_RERUNS at most); one that was not kept (its
     # first CAD kept) still counts, and `cad_rerun_flag` then says why
     cad_reruns: int = Field(0, ge=0)
@@ -334,10 +391,17 @@ class CADArtifacts(_Frozen):
     # all nose tractors with the hub at the origin.
     propeller_x_m: Optional[Finite] = None
     propeller_z_m: Optional[Finite] = None
+    # (x, z) of the tail's ground point (`tail_contact`: a runway aircraft's wear strip under the boom's end, else the
+    # underside of the boom's end), for the landing gear's height (`gear.GearInputs.tail_point`).
+    # None, and left out of the record, for a round pod, whose gear does not look at it.
+    tail_point_m: Optional[tuple[Finite, Finite]] = Field(None, exclude_if=lambda value: value is None)
     # What the propeller strikes (tail or ground, with the gap), counted in collision_count; None when it clears and in
     # records saved before it existed. needs_folding_prop: shown with or without a kit (False in older records).
     prop_strike: Optional[str] = None
     needs_folding_prop: bool = False
+    # How far a camera outside a flat-sided pod stands out of it, in words (`camera_fit`). None (left out of the record)
+    # when it does not, for a round pod and in older records.
+    camera_note: Optional[str] = Field(None, exclude_if=lambda value: value is None)
     # The kit's spar insert lines joined with "; " (`cad_packer.spar_insert_note`: bonding lines, an unverified-bond
     # warning, an EPP spar's insertion); None without a kit, without an insert or sleeve, and in older records.
     spar_insert_note: Optional[str] = None
@@ -351,6 +415,20 @@ class CADArtifacts(_Frozen):
     # The kit's wing gust cases, tail gust loads and flutter estimates (`Kit.structure`, Task 10). None (left out of
     # the record) without a kit and in records saved before it.
     structure_checks: Optional[StructureChecks] = Field(None, exclude_if=lambda value: value is None)
+    # The check of the kit's side plates, whose tabs carry the wing (`side_plate_tabs`): why it must not be built as
+    # drawn, None when they pass. Records saved before the check have neither field: `kit_readiness` reads both.
+    side_plates_checked: bool = Field(False, exclude_if=lambda value: not value)
+    side_plate_fault: Optional[str] = Field(None, exclude_if=lambda value: value is None)
+    # The balanced layout's wing station and the as-built CG height (CAD axes, z up), which the AVL run uses; None (left
+    # out of the record) in records saved before them.
+    wing_station: Optional[Finite] = Field(None, exclude_if=lambda value: value is None)
+    z_cg_m: Optional[Finite] = Field(None, exclude_if=lambda value: value is None)
+    # The one AVL run after the CAD stage (`src.tools.avl`): the flight model's rate and cross derivatives, the trims
+    # and the natural motions come from it. None (left out of the record) when AVL did not run.
+    avl: Optional[AvlResult] = Field(None, exclude_if=lambda value: value is None)
+    # Task 13r: without AVL, AeroSandbox's lattice on the same layout gives the flight model five of the rate terms
+    # (`flight_control.aero_coefficients.VLM_TERMS`). None, and left out of the record, when AVL ran or before it.
+    asb_vlm: Optional[AsbVlmRates] = Field(None, exclude_if=lambda value: value is None)
 
 
 class PlantCaseResult(_Frozen):
@@ -405,6 +483,29 @@ class GustCaseResult(_Frozen):
     altitude_residual_m: Optional[float] = Field(None, exclude_if=lambda value: value is None)
 
 
+class RollSensitivityPlant(_Frozen):
+    """The written roll gains flown on one roll plant (`roll_sensitivity`): its Cl_p and Cl_da and the rate step's
+    result."""
+
+    plant: str
+    cl_p: float
+    cl_delta_a: float
+    overshoot: NonNegative  # of the commanded roll rate, fraction
+    rise_s: NonNegative  # to 90 % of it
+    passed: bool
+    counted: bool  # whether the check's verdict counts this plant (a sensitivity is reported only)
+
+
+class RollSensitivity(_Frozen):
+    """The roll gain sensitivity (`roll_sensitivity`): the gains' own plant (reference), AVL's aileron power and a
+    Cl_p 30 % off either way (counted); `passed` is the counted plants'."""
+
+    plants: tuple[RollSensitivityPlant, ...]
+    passed: bool
+    overshoot_limit: NonNegative
+    rise_limit_s: Positive
+
+
 class FCSArtifacts(_Frozen):
     param_path: str
     sitl_report_path: str
@@ -430,6 +531,12 @@ class FCSArtifacts(_Frozen):
     # The V_C gust a gust-rated design flew instead of AEP-83 UL5.3's (its `SizingOutput.gust_rating_ms`, user ruling
     # 2026-12-20). None, and left out of the record, for the standard's gust and in records saved before it.
     gust_rating_flown_ms: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
+    # The roll gain sensitivity (`roll_sensitivity`); None, and left out of the record, without AVL or in older
+    # records.
+    roll_sensitivity: Optional[RollSensitivity] = Field(None, exclude_if=lambda value: value is None)
+    # The cut the written RLL_RATE_FF took for the weak-damping end (`roll_step.ff_factor`, Task 13p); None, and left
+    # out of the record, without AVL or in older records.
+    roll_ff_factor: Optional[Positive] = Field(None, exclude_if=lambda value: value is None)
 
 
 class RunLineage(_Frozen):

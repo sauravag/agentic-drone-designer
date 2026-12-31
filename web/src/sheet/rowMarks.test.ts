@@ -59,10 +59,11 @@ test("the unit comes from the label, and only where it names one", () => {
     ...buildAssumptionGroups(SCHEMA).flatMap((group) => group.fields), ...form.core, ...form.advanced,
   ].map(({ label }) => label);
   const units = new Set(labels.map(unitOf));
-  expect([...units].sort()).toEqual(["C", "MPa", "W", "Wh/L", "Wh/kg", "g", "g/m^2", "h", "kg", "kg/kWh", "kg/m^2",
+  expect([...units].sort()).toEqual(["C", "MPa", "W", "g", "g/m^2", "h", "kg", "kg/kWh", "kg/m^2",
     "kg/m^3", "kg/m³", "km", "m", "m/s", "mm", null, "°C"].sort());
   expect(labels.filter((label) => unitOf(label) === null)).toEqual([
-    "Battery reserve (fraction)", "Fuel reserve (fraction)", "Pusher installation factor (fraction, pusher layouts)",
+    "Battery reserve (fraction)",
+    "Allow cells with a tentative datasheet or unconfirmed availability: 0 no, 1 yes", "Fuel reserve (fraction)", "Pusher installation factor (fraction, pusher layouts)",
     "Adhesive mass as a fraction of structure mass", "Ultimate-load safety factor",
     "Minimum spar insertion into the fuselage socket (skin to centreline), in root-tube diameters",
     "Most cloth layers a centreline overwrap may have"]);

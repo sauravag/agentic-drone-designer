@@ -20,7 +20,7 @@ from src.api.run_service import RunSpec
 from src.api.server import StreamClosingServer
 from src.api.settings import DB_ENV, OUTPUTS_ENV, ApiSettings
 from src.ui.agent_service import AgentRunView
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.presenters import form_defaults
 from tests.api_helpers import parse_sse
 from tests.slow_design_runner import RELEASE_ENV

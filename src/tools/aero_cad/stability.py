@@ -31,8 +31,9 @@ from typing import Final, Literal, Optional
 import numpy as np
 
 from src.schemas.state import AeroStabilityOutput, ControlSurfaceDerivatives, SizingOutput
-from src.tools.aero_cad.layout import QUARTER_CHORD, AircraftLayout
+from src.tools.aero_cad.layout import QUARTER_CHORD, AircraftLayout, SurfacePlanform
 from src.tools.sizing.aero_model import lift_to_drag
+from src.tools.sizing.pod_shape import PodShape
 from src.units import G0
 
 LINEAR_ALPHA_WINDOW_DEG: Final[tuple[float, float]] = (-4.0, 4.0)
@@ -53,7 +54,7 @@ LD_DEVIATION_TOLERANCE: Final[float] = 0.15  # VSPAERO vs sizing L/D, either sid
 KF_STATION: Final[tuple[float, ...]] = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7)
 KF_VALUE: Final[tuple[float, ...]] = (0.005, 0.007, 0.010, 0.016, 0.023, 0.035, 0.050)
 FUSELAGE_CN_BETA_COEFF: Final[float] = 1.3
-FUSELAGE_VOLUME_FACTOR: Final[float] = 0.6  # streamlined pod volume / circumscribing cylinder
+FUSELAGE_VOLUME_FACTOR: Final[float] = 0.6  # streamlined pod volume / prism of its full section
 
 
 class AeroAnalysisError(RuntimeError):
@@ -103,17 +104,24 @@ def cruise_lift_coefficient(mass_kg: float, rho: float, speed_ms: float, sref_m2
     return 2.0 * mass_kg * G0 / (rho * speed_ms**2 * sref_m2)
 
 
-def fuselage_cm_alpha_per_rad(layout: AircraftLayout, ref: ReferenceGeometry) -> float:
-    station: float = (layout.wing.x_le_root_m + QUARTER_CHORD * layout.wing.root_chord_m) / layout.fuselage_length_m
+def pod_cm_alpha_per_rad(pod: PodShape, wing: SurfacePlanform, sref_m2: float, cref_m: float) -> float:
+    """Nelson's pod term (module docstring) for a wing whose root quarter chord sits on this pod; the one source of
+    it, for the layout after CAD (`fuselage_cm_alpha_per_rad`) and for sizing's balance (`sizing.balance`)."""
+    station: float = (wing.x_le_root_m + QUARTER_CHORD * wing.root_chord_m) / pod.length_m
     kf: float = float(np.interp(station, KF_STATION, KF_VALUE))
-    per_deg: float = kf * layout.fuselage_diameter_m**2 * layout.fuselage_length_m / (ref.sref_m2 * ref.cref_m)
+    per_deg: float = kf * pod.width_m**2 * pod.length_m / (sref_m2 * cref_m)
     return math.degrees(per_deg)  # x (180/pi): per-degree -> per-radian
 
 
+def fuselage_cm_alpha_per_rad(layout: AircraftLayout, ref: ReferenceGeometry) -> float:
+    return pod_cm_alpha_per_rad(layout.pod, layout.wing, ref.sref_m2, ref.cref_m)
+
+
 def fuselage_cn_beta_per_rad(layout: AircraftLayout, ref: ReferenceGeometry) -> float:
-    d: float = layout.fuselage_diameter_m
-    volume: float = FUSELAGE_VOLUME_FACTOR * math.pi / 4 * d**2 * layout.fuselage_length_m
-    return -FUSELAGE_CN_BETA_COEFF * volume / (ref.sref_m2 * ref.bref_m)  # round body: Df / Wf = 1
+    pod: PodShape = layout.pod
+    volume: float = FUSELAGE_VOLUME_FACTOR * math.pi / 4 * pod.equivalent_diameter_m**2 * pod.length_m
+    depth_over_width: float = pod.height_m / pod.width_m  # Df / Wf: exactly 1 for a round pod
+    return -FUSELAGE_CN_BETA_COEFF * volume / (ref.sref_m2 * ref.bref_m) * depth_over_width
 
 
 def _linear_fit(sweep: tuple[AeroCoefficients, ...], values: list[float]) -> tuple[float, float]:

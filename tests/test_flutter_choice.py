@@ -6,7 +6,7 @@ gated tail takes the next stock tube that closes it (built-up) or the next root 
 tube is kept and the shortfall reported (Task 10)."""
 
 import dataclasses
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 import pytest
 
@@ -25,12 +25,13 @@ from src.tools.fabrication.tail_spars import tail_spar_tubes
 from src.tools.fabrication.wing_stiffness import WingStiffness, stiffen_spar
 from src.tools.sizing.epp_mass import wing_spar_inputs
 from src.tools.sizing.mission_solver import size_aircraft
+from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures import flutter as flutter_module
 from src.tools.structures import spar_tube
 from src.tools.structures.flutter import FlutterEstimate, PanelGeometry
 from src.tools.structures.gust_basis import default_service_ceiling_m
 from src.tools.structures.spar_tube import TailPanelInputs, WingSparInputs, epp_tail_spar, epp_wing_spar
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from tests.cad_helpers import fitted_layout
 from tests.reference_designs import saved_g1_at_its_lever_end, saved_kit_design
 
@@ -113,6 +114,19 @@ def g1():
     return sizing, layout, load_airfoil(layout.airfoil)
 
 
+def _clear_choice_memo_after() -> Iterator[None]:
+    """After the test, whatever it passed or patched: no forced-flutter choice stays in the memo."""
+    try:
+        yield
+    finally:
+        clear_spar_choice_cache()
+
+
+@pytest.fixture(autouse=True)
+def _choice_memo_cleared_after_each_test() -> Iterator[None]:
+    yield from _clear_choice_memo_after()
+
+
 def _choice(g1, **kwargs) -> SparPlan:
     clear_spar_choice_cache()
     sizing, layout, airfoil = g1
@@ -183,11 +197,20 @@ def test_a_gated_wing_a_fix_closes_records_no_best_fix(g1, monkeypatch):
     assert _choice(g1).stiffness.flutter_best_fix is None
 
 
+def test_a_forced_flutter_choice_is_not_left_in_the_memo_when_the_test_ends():
+    teardown = _clear_choice_memo_after()
+    next(teardown)
+    spar_choice._CHOICE_CACHE["forced"] = object()
+    with pytest.raises(StopIteration):
+        next(teardown)
+    assert not spar_choice._CHOICE_CACHE
+
+
 # ------------------------------------------------------------------------------------------ the EPP wing ---
 def _epp_wing():
     """A G1-class foam wing (7.1 kg, 4.25 m span, sd7037), as test_epp_stiffness builds it."""
-    return wing_spar_inputs(7.1, 1.5, 4.25, 4.25 ** 2 / 1.5, 0.114, 18.0, "sd7037", v_stall_ms=8.3,
-                            v_loiter_ms=12.0)
+    return wing_spar_inputs(7.1, 1.5, 4.25, 4.25 ** 2 / 1.5, PodShape.round_pod(0.114, 0.8), 18.0, "sd7037",
+                            v_stall_ms=8.3, v_loiter_ms=12.0)
 
 
 @pytest.fixture()

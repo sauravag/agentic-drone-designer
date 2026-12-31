@@ -1,4 +1,4 @@
-"""Wing and tail rib parts for the laser-cut kit (frame convention: see `kit.py`).
+"""Wing rib parts for the laser-cut kit (frame convention: see `kit.py`).
 
 Wing ribs start at the spar joint on the fuselage skin and repeat every `RIB_PITCH_M` to the tip. Each rib
 has the spar hole sized to the spar tube at its station, a wiring hole inboard of the aileron servo,
@@ -8,34 +8,25 @@ doubler `WR-PD` / `WL-PD` (an annulus `pin_boss_width_m` wide round the pin hole
 rib's outboard face. The
 root rib also carries the R36 wing bolt hole, and the captive-nut plate `NP-R` / `NP-L` is glued to its outboard face
 (`wing_retention`).
-Each tail surface's ribs carry its own stock spar, strength-sized at the root for the R35 tail load
-(`tail_spars.tail_spar_tubes`), wherever it fits the local depth. Tail ribs are placed in each panel's own frame
-(`panel_planform`, `panel_point`): a V-tail panel runs from the boom axis along its dihedral, its ribs square to it.
+The tail's are in `tail_parts`.
 """
 
+import copy
 import dataclasses
 import functools
 import logging
 import math
 from dataclasses import dataclass
-from typing import Callable, Final, Mapping, Optional, Sequence
+from typing import Callable, Final, Optional, Sequence
 
 import build123d as bd
 
 from src.schemas.fabrication import FabricationSettings, PartFamily, TubeStock
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape, load_airfoil
-from src.tools.aero_cad.layout import (
-    AILERON_CHORD_FRACTION,
-    AILERON_ETA,
-    TAIL_CONTROL_CHORD_FRACTION,
-    TAIL_CONTROL_ETA,
-    AircraftLayout,
-    PlacedTailSurface,
-    SurfacePlanform,
-)
+from src.tools.aero_cad.layout import AILERON_CHORD_FRACTION, AILERON_ETA, AircraftLayout, SurfacePlanform
 from src.tools.aero_cad.root_blend import check_root_scale, thickness_scale_at
 from src.tools.aero_cad.structure import RIB_PITCH_M, SPAR_CHORD_STATION, STATION_EPS
-from src.tools.fabrication.kit import KitPart, Vec3
+from src.tools.fabrication.kit import KitPart
 from src.tools.fabrication.pin_holes import (
     check_bolt_hole,
     check_bolt_shear,
@@ -53,14 +44,13 @@ from src.tools.fabrication.rib_outline import (
     circle_face,
     contains,
     drill,
-    keeps_web,
     lightening_holes,
     notched_profile,
     rect_face,
     split_at,
 )
-from src.tools.fabrication.skin import max_skin_radius_m
 from src.tools.fabrication.surface_holes import (
+    LEAD_HOLE_M,
     checked_hole,
     line_lean,
     oblique_hole,
@@ -70,11 +60,8 @@ from src.tools.fabrication.tubes import (
     AREA_EPS_M2,
     FALLBACK_PIN_RODS_M,
     FIT_EPS_M,
-    MIN_WEB_M,
     KitUnavailable,
     SparPlan,
-    boom_tube,
-    depth_limit_m,
     spar_member_at,
     usable_depth_m,
 )
@@ -88,7 +75,6 @@ from src.tools.fabrication.wing_stiffness import dbox_web_x_m
 logger = logging.getLogger(__name__)
 
 AILERON_HINGE_FRACTION: Final[float] = 1.0 - AILERON_CHORD_FRACTION
-TAIL_HINGE_FRACTION: Final[float] = 1.0 - TAIL_CONTROL_CHORD_FRACTION
 # 50 % chord, forward if too thin (or, on the root rib, if the R36 wing bolt and its nut plate are in the way); then
 # aft of the bolt, still ahead of the aileron hinge (75 %), when the root rib's pin keep-out (Task 7 C1) and the bolt
 # fill the forward band (a pin at 35-45 % chord). A rib takes the first that fits, so ribs that fitted keep theirs.
@@ -108,11 +94,8 @@ SERVO_PLATE_LABELS: Final[tuple[str, str]] = ("WR-SV", "WL-SV")  # right, left (
 # `tail_panels`, `HR`, `HL`, `VR`, `VL` and the fin `V`); the as-built ledger books a part by them (`as_built.ledger`).
 WING_LABEL_PREFIXES: Final[tuple[str, ...]] = ("WR-", "WL-")
 TAIL_LABEL_PREFIXES: Final[tuple[str, ...]] = ("HR-", "HL-", "VR-", "VL-", "V-")
-TAIL_MOUNT_LABEL: Final[str] = "TM-1"  # the fin mount on the boom (R20)
-TAIL_MOUNT_MIN_WIDTH_M: Final[float] = 0.020
 RIB_ROTATION_DEG: Final[tuple[float, float, float]] = (90.0, 0.0, 0.0)  # local y -> up, local z -> -y
 FLAT_ROTATION_DEG: Final[tuple[float, float, float]] = (0.0, 0.0, 0.0)
-ANGLE_EPS_DEG: Final[float] = 1e-9  # a dihedral this close to 0 is a flat horizontal tail
 
 
 def spar_depth_at(surface: SurfacePlanform, airfoil: AirfoilShape, settings: FabricationSettings, *,
@@ -231,9 +214,12 @@ def _label(prefix: str, index: int) -> str:
 def _rib_pieces(
     label: str, family: PartFamily, profile: bd.Face, chord: float, holes: Sequence[Hole],
     hinge_x_m: Optional[float], airfoil: AirfoilShape, location: bd.Location, keep_out: Sequence[Hole] = (),
+    predrilled: Optional[tuple[bd.Face, tuple[Hole, ...]]] = None,
 ) -> tuple[KitPart, ...]:
     """One notched rib profile (or its fore + aft pieces at the hinge), drilled and lightened. Lightening holes
-    also keep MIN_WEB_M from each `keep_out` circle (a part glued to the rib, not drilled).
+    also keep MIN_WEB_M from each `keep_out` circle (a part glued to the rib, not drilled). `predrilled`: the unsplit
+    profile already drilled with some of `holes` (the pin station search's root doubler, `_pin_free_root`); only the
+    rest are cut from it.
 
     All pieces share `location`."""
     faces = (profile,) if hinge_x_m is None else split_at(profile, hinge_x_m)
@@ -245,8 +231,17 @@ def _rib_pieces(
     parts: list[KitPart] = []
     for name, face, own in zip(names, faces, owned):
         light = lightening_holes(face, (*own, *keep_out), centres)
-        parts.append(KitPart(name, family, drill(face, own + light, name), location))
+        parts.append(KitPart(name, family, _drilled(face, own + light, name, predrilled), location))
     return tuple(parts)
+
+
+def _drilled(face: bd.Face, holes: Sequence[Hole], label: str,
+             predrilled: Optional[tuple[bd.Face, tuple[Hole, ...]]]) -> bd.Face:
+    """`drill(face, holes)`; from `predrilled` (a face already drilled with some of `holes`), only the rest."""
+    if predrilled is None:
+        return drill(face, holes, label)
+    base, done = predrilled
+    return drill(base, tuple(h for h in holes if h not in done), label)
 
 
 def _rib_location(x_m: float, y_station_m: float, z_m: float, thickness_m: float, is_root: bool) -> bd.Location:
@@ -282,18 +277,77 @@ def _servo_bay_y(stations: Sequence[float], wing: SurfacePlanform) -> float:
     return 0.5 * sum(AILERON_ETA) * wing.semi_span_m
 
 
+def clear_servo_y(stations: Sequence[float], wing: SurfacePlanform, settings: FabricationSettings) -> float:
+    """`_servo_bay_y` moved off a rib that would stand in the servo's plate: to the rib's inner side, so that the
+    servo's lead needs no hole through that rib, or to its outer side where the aileron starts too close."""
+    y, half_plate = _servo_bay_y(stations, wing), SERVO_PLATE_SPAN_M / 2.0
+    reach = half_plate + settings.sheet_for("rib").thickness_m / 2.0
+    rib = next((station for station in stations if abs(station - y) < reach), None)
+    if rib is None:
+        return y
+    return rib - reach if rib - reach - half_plate >= AILERON_ETA[0] * wing.semi_span_m else rib + reach
+
+
+def _servo_y(stations: Sequence[float], layout: AircraftLayout, settings: FabricationSettings) -> float:
+    """Where the aileron servo sits: clear of the ribs (`clear_servo_y`)."""
+    return clear_servo_y(stations, layout.wing, settings)
+
+
 def _wing_rib_profile(airfoil: AirfoilShape, chord: float, member: TubeStock, spar: SparPlan,
                       settings: FabricationSettings) -> bd.Face:
     """Rib outline; with the D-box its skin is inset by the sheet thickness ahead of the D-box web (R45)."""
-    if spar.dbox_thickness_m is None:
+    return _rib_profile(airfoil, chord, spar.dbox_thickness_m, member.od_m, settings)
+
+
+def _rib_profile(airfoil: AirfoilShape, chord: float, dbox_m: Optional[float], spar_od_m: float,
+                 settings: FabricationSettings) -> bd.Face:
+    if dbox_m is None:
         return notched_profile(airfoil, chord, settings)
-    return notched_profile(airfoil, chord, settings, inset_m=spar.dbox_thickness_m,
-                           inset_end_x_m=dbox_web_x_m(chord, member.od_m, settings))
+    return notched_profile(airfoil, chord, settings, inset_m=dbox_m, inset_end_x_m=dbox_web_x_m(chord, spar_od_m,
+                                                                                                settings))
+
+
+# Task 13n fix round 1: the pin station search builds the root doubler for every candidate pin. Its spar and wing
+# bolt holes do not move with the pin, so they are drilled once per rib (by value: the profile's inputs and the two
+# holes) and each candidate cuts only its pin and the holes that move with it (the lead and the lightening holes).
+# Exact: the order of the cuts does not change the face (tests/test_pin_free_root.py, and every reference's dump).
+# The kit's own root doubler is still cut in one go. Only ever the left side of a `cut`, which leaves it untouched.
+PIN_FREE_ROOT_CACHE_SIZE: Final[int] = 256
+
+
+@functools.lru_cache(maxsize=PIN_FREE_ROOT_CACHE_SIZE)
+def _pin_free_root(section: AirfoilShape, chord: float, dbox_m: Optional[float], spar_od_m: float,
+                   settings: FabricationSettings, spar_hole: Hole, bolt_hole: Hole, label: str) -> bd.Face:
+    """The root doubler's profile drilled with its spar and wing bolt holes only."""
+    return drill(_rib_profile(section, chord, dbox_m, spar_od_m, settings), (spar_hole, bolt_hole), label)
+
+
+PinFree = Callable[[Hole, Hole], bd.Face]  # (spar hole, bolt hole) -> the profile drilled with them
+
+
+class WingRibRefusal(KitUnavailable):
+    """A rib out in the wing with no room for a hole: no pod cures it (`kit_pod` does not grow the pod for it)."""
+
+    grows = None
+
+
+def _lead_hole(profile: bd.Face, section: AirfoilShape, chord: float, others: Sequence[Hole], label: str) -> Hole:
+    """The hole for the aileron servo's lead with its plug on; where a thin rib has no room for that, one for its bare
+    wires (`control_servos` says so on the sheet), on any pod: the pod does not change a rib out in the wing. A rib with
+    no room even for that is a fault of the wing, which no pod cures."""
+    try:
+        return placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M, others, label)
+    except KitUnavailable:
+        pass
+    try:
+        return placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, LEAD_HOLE_M, others, label)
+    except KitUnavailable as exc:
+        raise WingRibRefusal(f"{exc} (a wing rib: no pod cures it)") from exc
 
 
 def _wing_rib(
     index: int, y: float, servo_y: float, layout: AircraftLayout, airfoil: AirfoilShape,
-    spar: SparPlan, settings: FabricationSettings,
+    spar: SparPlan, settings: FabricationSettings, pin_free: bool = False,
 ) -> tuple[KitPart, ...]:
     wing = layout.wing
     chord = wing.chord_at(y)
@@ -305,13 +359,18 @@ def _wing_rib(
     section = layout.wing_section_at(airfoil, y)  # the blended root's section here; the lines stay on `airfoil`'s
     profile = _wing_rib_profile(section, chord, member, spar, settings)
     holes = [checked_hole(profile, oblique_hole(wing, airfoil, SPAR_CHORD_STATION, y, mid, member.od_m, t, settings), [], label)]
-    keep_out = _root_holes(profile, layout, airfoil, spar, settings, holes, label) if is_root else []
+
+    def pin_free_face(spar_hole: Hole, bolt_hole: Hole) -> bd.Face:
+        return _pin_free_root(section, chord, spar.dbox_thickness_m, member.od_m, settings, spar_hole, bolt_hole, label)
+    drilled_first: Optional[PinFree] = pin_free_face if is_root and pin_free else None
+    keep_out = _root_holes(profile, layout, airfoil, spar, settings, holes, label, drilled_first) if is_root else []
     if y < servo_y:  # aileron servo leads run inboard from the servo bay, clear of the nut plate
-        holes.append(placed_hole(profile, section, chord, WIRING_CHORD_FRACTIONS, WIRING_HOLE_DIAMETER_M,
-                                  [*holes, *keep_out], label))
+        holes.append(_lead_hole(profile, section, chord, [*holes, *keep_out], label))
     hinge = AILERON_HINGE_FRACTION * chord if _in_span(y / wing.semi_span_m, AILERON_ETA) else None
     location = _rib_location(wing.x_le_root_m, y, wing.z_at(y), t, is_root)
-    pieces = _rib_pieces(label, family, profile, chord, holes, hinge, section, location, keep_out)
+    done = (holes[0], holes[2]) if drilled_first is not None and hinge is None else None  # spar, bolt: `_root_holes`
+    predrilled = None if done is None or drilled_first is None else (drilled_first(*done), done)
+    pieces = _rib_pieces(label, family, profile, chord, holes, hinge, section, location, keep_out, predrilled)
     if is_root:
         _check_finished_root(pieces[0], holes, spar, settings)
     return pieces
@@ -330,7 +389,8 @@ def _check_finished_root(root: KitPart, holes: Sequence[Hole], spar: SparPlan, s
 
 
 def _root_holes(profile: bd.Face, layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan,
-                settings: FabricationSettings, holes: list[Hole], label: str) -> list[Hole]:
+                settings: FabricationSettings, holes: list[Hole], label: str,
+                pin_free: Optional[PinFree] = None) -> list[Hole]:
     """Adds the root doubler's anti-rotation pin hole (R31) and wing bolt hole (R36) to `holes`, each with its web
     checked, then a first check of the pin hole on the doubler drilled with its spar and bolt holes (the finished part
     is checked again, `_check_finished_root`); returns what the wiring and lightening holes keep clear of: the nut
@@ -342,8 +402,8 @@ def _root_holes(profile: bd.Face, layout: AircraftLayout, airfoil: AirfoilShape,
     holes.append(pin)
     bolt = checked_hole(profile, _root_bolt_hole(layout, airfoil, spar, settings), holes, label)
     holes.append(bolt)
-    check_pin_hole(label, pin, drill(profile, holes, label), spar.pin.load_n,
-                   pin_stack_thickness_m(t, spar.pin.root_boss), settings)
+    drilled = drill(profile, holes, label) if pin_free is None else drill(pin_free(holes[0], bolt), (pin,), label)
+    check_pin_hole(label, pin, drilled, spar.pin.load_n, pin_stack_thickness_m(t, spar.pin.root_boss), settings)
     centre = _nut_plate_centre(layout, airfoil, spar, settings)
     return [Hole(centre.x_m, centre.y_m, spar.bolt.size.nut_plate_diameter_m), edge_keep_out(pin), edge_keep_out(bolt)]
 
@@ -403,7 +463,7 @@ def root_pin_check(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan
     edge = min(edge_distance_m(pin, spar_drilled), to_bolt)
     try:
         check_edge_distance(label, pin, edge)
-        edge = edge_distance_m(pin, _root_rib(layout, airfoil, spar, settings).outline)
+        edge = edge_distance_m(pin, _root_rib(layout, airfoil, spar, settings, pin_free=True).outline)
         _root_pin_boss(layout, airfoil, spar, settings)
         _nut_plate(layout, airfoil, spar, settings)
     except KitUnavailable as exc:
@@ -411,10 +471,13 @@ def root_pin_check(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan
     return edge / pin.diameter_m, None
 
 
-def _root_rib(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings) -> KitPart:
-    """The root doubler `WR-01` exactly as `wing_ribs` cuts it (its finished checks run as it is built)."""
+def _root_rib(layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings,
+              pin_free: bool = False) -> KitPart:
+    """The root doubler `WR-01` exactly as `wing_ribs` cuts it (its finished checks run as it is built); `pin_free`:
+    from its spar and bolt holes drilled once per rib (`_pin_free_root`: the pin station search)."""
     stations = wing_rib_stations(spar, layout.wing.semi_span_m)
-    return _wing_rib(0, stations[0], _servo_bay_y(stations, layout.wing), layout, airfoil, spar, settings)[0]
+    return _wing_rib(0, stations[0], _servo_y(stations, layout, settings), layout, airfoil, spar, settings,
+                     pin_free)[0]
 
 
 def root_doubler(layout: AircraftLayout, spar: SparPlan, airfoil: AirfoilShape,
@@ -499,13 +562,13 @@ def _servo_plate(wing: SurfacePlanform, y: float) -> KitPart:
     return KitPart(SERVO_PLATE_LABELS[0], "plate", outline, bd.Location((x, y, wing.z_at(y)), FLAT_ROTATION_DEG))
 
 
-def wing_ribs(
+def _wing_ribs(
     layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings
 ) -> tuple[KitPart, ...]:
     """Right-panel ribs `WR-01…` (+ aileron pieces `WR-kA`, servo plate `WR-SV`, pin boss `WR-PD` when needed),
     then the left panel `WL-…`, then the R36 captive-nut plates `NP-R`, `NP-L`."""
     stations = wing_rib_stations(spar, layout.wing.semi_span_m)
-    servo_y = _servo_bay_y(stations, layout.wing)
+    servo_y = _servo_y(stations, layout, settings)
     right = [p for i, y in enumerate(stations) for p in _wing_rib(i, y, servo_y, layout, airfoil, spar, settings)]
     right.append(_servo_plate(layout.wing, servo_y))
     right.extend(_root_pin_boss(layout, airfoil, spar, settings))
@@ -514,234 +577,37 @@ def wing_ribs(
     return tuple(right) + tuple(_mirrored(p, "WR-", "WL-", settings) for p in right) + nuts
 
 
-def _over_root_chord(layout: AircraftLayout, surface: SurfacePlanform) -> float:
-    return max_skin_radius_m(layout, surface.x_le_root_m, surface.x_le_root_m + surface.root_chord_m)
+# Task 13n: the tail-boom tube choice builds a kit per stock tube on layouts that differ only in `tail_booms`
+# (`boom_choice.on_tube`), and every one of them cut the same wing ribs. In this module the layout is read only
+# through `layout.wing`, `layout.pod`, `layout.airfoil` and `layout.wing_section_at` (the wing and the root thickness
+# scale); `layout` is passed to no other module. So the ribs are reused on the layout with its tail booms blanked,
+# with the airfoil, the spar plan and the settings (all frozen and hashed by value). Each caller gets a deep copy.
+# The key leaves out this module's constants and the internals a test may patch (`_wing_rib`, the rib outline's): a
+# patch after a cached build would read the stale ribs, so conftest clears the memo before and after each test.
+WING_RIB_CACHE_SIZE: Final[int] = 64
+_wing_ribs_of = functools.lru_cache(maxsize=WING_RIB_CACHE_SIZE)(_wing_ribs)
 
 
-# ---------------------------------------------------------------------------------------- tail panels ---
-def has_root_block(surface: PlacedTailSurface) -> bool:
-    """A mirrored surface with dihedral (the V-tail) meets on the ply root block `VR-1` clamped on the boom; a flat
-    horizontal tail and a fin start from the boom or the fuselage skin (R20)."""
-    return surface.planform.is_symmetric and not math.isclose(surface.planform.dihedral_deg, 0.0, abs_tol=ANGLE_EPS_DEG)
+def wing_ribs(
+    layout: AircraftLayout, airfoil: AirfoilShape, spar: SparPlan, settings: FabricationSettings
+) -> tuple[KitPart, ...]:
+    """`_wing_ribs`, reused across tail-boom tubes and passes (WING_RIB_CACHE_SIZE); a copy of its own."""
+    return copy.deepcopy(_wing_ribs_of(dataclasses.replace(layout, tail_booms=()), airfoil, spar, settings))
 
 
-def panel_planform(surface: PlacedTailSurface) -> SurfacePlanform:
-    """The surface in its own panel frame, the parameter s running along the panel: a V-tail panel's dihedral is
-    taken out (its frame turns with it); a horizontal tail and a fin are their own frames."""
-    return dataclasses.replace(surface.planform, dihedral_deg=0.0) if has_root_block(surface) else surface.planform
+wing_ribs.__wrapped__ = _wing_ribs  # type: ignore[attr-defined]  # the uncached ribs (tests)
 
 
-def tail_panels(surface: PlacedTailSurface) -> tuple[tuple[float, str], ...]:
-    """(side, name) of each panel: the fin `V`; a horizontal tail `HR`, `HL`; a V-tail `VR`, `VL` (rib prefixes
-    `<name>-`, spars `TS-<name>`, edge strips `LE-<name>` / `TE-<name>`)."""
-    if not surface.planform.is_symmetric:
-        return ((1.0, "V"),)
-    letter = "V" if has_root_block(surface) else "H"
-    return ((1.0, f"{letter}R"), (-1.0, f"{letter}L"))
+def clear_wing_rib_cache() -> None:
+    """Empty the wing-rib memos (conftest, before and after each test)."""
+    _wing_ribs_of.cache_clear()
+    _pin_free_root.cache_clear()
+    _fit_profile.cache_clear()
 
 
-def panel_point(surface: PlacedTailSurface, side: float, s_m: float, x_m: float, w_m: float) -> Vec3:
-    """Aircraft point at chordwise x, panel station s and thickness offset w (up from the chord plane) of one panel.
-    A fin's s is its height; a horizontal tail's s is y (the planform's dihedral height, `z_at`); a V-tail panel
-    runs from the boom axis along (0, side cos G, sin G), its thickness direction (0, -side sin G, cos G)."""
-    plan = surface.planform
-    if not plan.is_symmetric:
-        return x_m, w_m, plan.z_root_m + s_m
-    if not has_root_block(surface):
-        return x_m, side * s_m, plan.z_at(s_m) + w_m
-    g = math.radians(plan.dihedral_deg)
-    return x_m, side * (s_m * math.cos(g) - w_m * math.sin(g)), plan.z_root_m + s_m * math.sin(g) + w_m * math.cos(g)
+def pin_free_root_cache_info() -> "functools._CacheInfo":
+    return _pin_free_root.cache_info()
 
 
-def root_block_face_m(layout: AircraftLayout, settings: FabricationSettings) -> float:
-    """Distance from the boom axis to each face of the V-tail root block: the boom hole's radius plus a MIN_WEB_M
-    web (the block rings the boom)."""
-    boom = layout.tail_boom
-    if boom is None:
-        raise KitUnavailable("the V-tail root block needs a tail boom to clamp on")
-    return (boom_tube(boom.diameter_m, settings).od_m + settings.fit_clearance_m) / 2.0 + MIN_WEB_M
-
-
-def _root_radius_m(layout: AircraftLayout, surface: SurfacePlanform) -> float:
-    boom = layout.tail_boom.diameter_m / 2.0 if layout.tail_boom is not None else 0.0
-    return max(boom, _over_root_chord(layout, surface))
-
-
-def tail_root_radius_m(layout: AircraftLayout) -> float:
-    """R20: the horizontal-tail root ribs start outside both the boom and the fuselage skin over the whole root
-    chord (as the wing starts at the skin joint)."""
-    return _root_radius_m(layout, layout.htail)
-
-
-def _boom_top_m(layout: AircraftLayout) -> Optional[float]:
-    boom = layout.tail_boom
-    return None if boom is None else boom.z_m + boom.diameter_m / 2.0
-
-
-def _fin_has_mount(layout: AircraftLayout, fin: SurfacePlanform) -> bool:
-    top = _boom_top_m(layout)
-    return top is not None and top >= _over_root_chord(layout, fin)
-
-
-def has_fin_mount(layout: AircraftLayout) -> bool:
-    """R20: `TM-1` exists only where the boom, not the fuselage skin, limits the fin root."""
-    return _fin_has_mount(layout, layout.vtail)
-
-
-def _fin_start_m(layout: AircraftLayout, fin: SurfacePlanform, settings: FabricationSettings) -> float:
-    skin, boom = _over_root_chord(layout, fin), _boom_top_m(layout)
-    if boom is None:
-        return skin - fin.z_root_m
-    if boom >= skin:  # the boom limits the fin root, which sits on TM-1
-        return boom + settings.sheet_for("plate").thickness_m - fin.z_root_m
-    return skin - fin.z_root_m
-
-
-def fin_start_m(layout: AircraftLayout, settings: FabricationSettings) -> float:
-    """Height of the first fin rib above the fin root: on the fin mount `TM-1` on the boom (R9) where the boom is
-    the limit, else on the fuselage skin over the root chord, bonded to the covering (R20)."""
-    return _fin_start_m(layout, layout.vtail, settings)
-
-
-def panel_start_m(layout: AircraftLayout, surface: PlacedTailSurface, settings: FabricationSettings) -> float:
-    """Station of a tail panel's root rib: the fin start (height), the horizontal tail's root radius (y), or, along a
-    V-tail panel, the root block's face or the fuselage skin over the root chord, whichever is farther out."""
-    plan = surface.planform
-    if not plan.is_symmetric:
-        return _fin_start_m(layout, plan, settings)
-    if not has_root_block(surface):
-        return _root_radius_m(layout, plan)
-    return max(root_block_face_m(layout, settings), _over_root_chord(layout, plan))
-
-
-TailSpars = Mapping[str, TubeStock]  # R35: each tail surface's stock spar (one for all its panels), by surface name
-def _tail_surface_ribs(
-    prefix: str, surface: SurfacePlanform, place: Callable[[int, float], bd.Location], start_m: float,
-    airfoil: AirfoilShape, tube: TubeStock, settings: FabricationSettings,
-) -> list[KitPart]:
-    """Ribs of one tail surface; the spar hole appears only where it keeps the minimum web (the spar ends
-    inboard of thinner ribs), and the root rib must carry it."""
-    parts: list[KitPart] = []
-    for index, span in enumerate(panel_rib_stations(start_m, surface.semi_span_m)):
-        label, chord = _label(prefix, index), surface.chord_at(span)
-        profile = notched_profile(airfoil, chord, settings)
-        hole = tail_spar_hole(surface, airfoil, tube, index, span, settings)
-        holes = [hole] if keeps_web(profile, hole, []) else []
-        if index == 0 and not holes:
-            raise KitUnavailable(f"the tail spar does not fit rib {label} with a {MIN_WEB_M * 1e3:.0f} mm web")
-        hinge = TAIL_HINGE_FRACTION * chord if _in_span(span / surface.semi_span_m, TAIL_CONTROL_ETA) else None
-        parts += _rib_pieces(label, "rib", profile, chord, holes, hinge, airfoil, place(index, span))
-    return parts
-
-
-def tail_rib_mid_m(surface: SurfacePlanform, index: int, span_m: float, thickness_m: float) -> float:
-    """Slab mid-plane of a tail rib: fin ribs extrude up from their station, a horizontal-tail root rib lies
-    outboard of its station, the other horizontal-tail ribs are centred on it (R8)."""
-    if not surface.is_symmetric or index == 0:
-        return span_m + thickness_m / 2.0
-    return span_m
-
-
-def tail_spar_hole(surface: SurfacePlanform, airfoil: AirfoilShape, tube: TubeStock, index: int, span_m: float,
-                   settings: FabricationSettings) -> Hole:
-    """R19 spar hole in tail rib `index` at `span_m`."""
-    t = settings.sheet_for("rib").thickness_m
-    mid = tail_rib_mid_m(surface, index, span_m, t)
-    return oblique_hole(surface, airfoil, SPAR_CHORD_STATION, span_m, mid, tube.od_m, t, settings)
-
-
-def first_rib_without_hole(surface: SurfacePlanform, start_m: float, airfoil: AirfoilShape, tube: TubeStock,
-                           settings: FabricationSettings) -> Optional[float]:
-    """Station of the first tail rib too thin to carry the spar hole with the minimum web (the rule
-    `_tail_surface_ribs` drills by), or None when every rib carries it."""
-    for index, s in enumerate(panel_rib_stations(start_m, surface.semi_span_m)):
-        hole = tail_spar_hole(surface, airfoil, tube, index, s, settings)
-        if not keeps_web(notched_profile(airfoil, surface.chord_at(s), settings), hole, []):
-            return s
-    return None
-
-
-def tail_spar_depth_end_m(surface: SurfacePlanform, start_m: float, tube: TubeStock, airfoil: AirfoilShape,
-                          settings: FabricationSettings) -> float:
-    """Outermost station where the tail's spar depth still admits `tube`: the tip, or the depth limit inboard of it."""
-    depth = spar_depth_at(surface, airfoil, settings, root_doubler_m=None)
-    tip = surface.semi_span_m
-    return tip if depth(tip) >= tube.od_m - FIT_EPS_M else depth_limit_m(depth, tube.od_m, start_m, tip)
-
-
-def _fin_mount(layout: AircraftLayout, fin: SurfacePlanform) -> tuple[KitPart, ...]:
-    """Ply saddle on top of the tail boom under the fin root (only where the boom is the limit, R20)."""
-    boom = layout.tail_boom
-    if boom is None or not _fin_has_mount(layout, fin):
-        return ()
-    width = max(boom.diameter_m, TAIL_MOUNT_MIN_WIDTH_M)
-    outline = rect_face(0.0, -width / 2.0, fin.root_chord_m, width / 2.0)
-    location = bd.Location((fin.x_le_root_m, 0.0, boom.z_m + boom.diameter_m / 2.0), FLAT_ROTATION_DEG)
-    return (KitPart(TAIL_MOUNT_LABEL, "plate", outline, location),)
-
-
-def _rib_top_m(index: int, span_m: float, thickness_m: float) -> float:
-    """Station of a right-panel rib's +y-most face: the root rib lies outboard of its station, the others centred."""
-    return span_m + (thickness_m if index == 0 else thickness_m / 2.0)
-
-
-def _panel_rib_location(surface: PlacedTailSurface, side: float, top_m: float, thickness_m: float) -> bd.Location:
-    """A mirrored panel's rib slab ending at station `top_m`, square to the panel: the right one extrudes inboard
-    from `top_m` (turned 90 + G about x), the left one, its mirror, outboard to `top_m` (turned 90 - G)."""
-    plan = surface.planform
-    dihedral = plan.dihedral_deg if has_root_block(surface) else 0.0
-    origin = top_m if side > 0 else top_m - thickness_m
-    return bd.Location(panel_point(surface, side, origin, plan.x_le_root_m, 0.0),
-                       (RIB_ROTATION_DEG[0] + side * dihedral, RIB_ROTATION_DEG[1], RIB_ROTATION_DEG[2]))
-
-
-def _mirrored_panel(part: KitPart, surface: PlacedTailSurface, side_from: str, side_to: str,
-                    settings: FabricationSettings) -> KitPart:
-    """Left-panel copy of a right V-tail panel part: same outline, placed so its solid is the exact y-mirror."""
-    pos, g = part.location.position, math.radians(surface.planform.dihedral_deg)
-    top = pos.Y * math.cos(g) + (pos.Z - surface.planform.z_root_m) * math.sin(g)  # the origin's panel station
-    location = _panel_rib_location(surface, -1.0, top, settings.sheet_for(part.family).thickness_m)
-    return dataclasses.replace(part, label=part.label.replace(side_from, side_to, 1), location=location)
-
-
-def _surface_ribs(layout: AircraftLayout, surface: PlacedTailSurface, airfoil: AirfoilShape, tube: TubeStock,
-                  settings: FabricationSettings) -> list[KitPart]:
-    """One tail surface's ribs: the fin's `V-…` extrude up from their station; a mirrored surface's right panel
-    (`HR-…` / `VR-…`) then its left mirror (`HL-…` / `VL-…`)."""
-    plan, start = panel_planform(surface), panel_start_m(layout, surface, settings)
-    t_rib = settings.sheet_for("rib").thickness_m
-    panels = tail_panels(surface)
-    if not plan.is_symmetric:
-        def fin_at(index: int, h: float) -> bd.Location:
-            return bd.Location((plan.x_le_root_m, 0.0, plan.z_root_m + h), FLAT_ROTATION_DEG)
-        return _tail_surface_ribs(f"{panels[0][1]}-", plan, fin_at, start, airfoil, tube, settings)
-
-    def right_at(index: int, s: float) -> bd.Location:
-        return _panel_rib_location(surface, 1.0, _rib_top_m(index, s, t_rib), t_rib)
-
-    (_, right_name), (_, left_name) = panels
-    right = _tail_surface_ribs(f"{right_name}-", plan, right_at, start, airfoil, tube, settings)
-    if has_root_block(surface):
-        left = [_mirrored_panel(p, surface, f"{right_name}-", f"{left_name}-", settings) for p in right]
-    else:
-        left = [_mirrored(p, f"{right_name}-", f"{left_name}-", settings) for p in right]
-    return [*right, *left]
-
-
-def fin_mounts(layout: AircraftLayout) -> tuple[KitPart, ...]:
-    """The fin mount `TM-1` of each fin whose root the boom limits (R20); an EPP fin is bonded to it too."""
-    fins = (t.planform for t in layout.tail_surfaces if not t.planform.is_symmetric)
-    return tuple(m for fin in fins for m in _fin_mount(layout, fin))
-
-
-def tail_ribs(layout: AircraftLayout, airfoil: AirfoilShape, spars: TailSpars,
-              settings: FabricationSettings) -> tuple[KitPart, ...]:
-    """Each tail surface's ribs in layout order (horizontal tail `HR-…`/`HL-…`, fin `V-…`, V-tail `VR-…`/`VL-…`,
-    split at the hinge), each carrying its surface's spar from `spars` (`tail_spars.tail_spar_tubes`), then, where
-    the boom limits a fin root, the fin mount `TM-1` (R20).
-
-    `airfoil` is the tail section (`layout.TAIL_AIRFOIL_NAME` for OpenVSP-built tails). Fin ribs start on top of
-    the mount plate, or on the fuselage skin; V-tail panels start at the root block's faces (or the skin).
-    """
-    ribs = [p for t in layout.tail_surfaces for p in _surface_ribs(layout, t, airfoil, spars[t.name], settings)]
-    return (*ribs, *fin_mounts(layout))
+def wing_rib_cache_info() -> "functools._CacheInfo":
+    return _wing_ribs_of.cache_info()

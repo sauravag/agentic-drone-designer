@@ -8,6 +8,7 @@
 - Each `LinearStock`: a slender rod (section x length x density).
 - Each `CoverSurface`: a uniform shell over its surface carrying areal density x covered area.
 - Each `FoamPart` (EPP): its solid's exact volume properties at its foam density (spec 6.7).
+- Each `Strap` (a flat pod's battery): a box round what it holds.
 - `OW-1`: the centreline overwrap (its own mass, not carbon density), one hollow cylinder per socket half.
 - `glue_hardware`: glue_fraction x the structure (parts, tubes, linear stock and the glued balsa D-box; not film or
   fuselage cover, nor the wet-laid overwrap, which is its own resin, nor the EPP foam: the foam-to-spar and
@@ -25,8 +26,8 @@ from src.schemas.state import SizingOutput
 from src.tools.aero_cad import mass_properties as mp
 from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication.kit import (OVERWRAP_LABEL, CoverKind, CoverSurface, FoamPart, Kit, KitPart, LinearStock,
-                                       TubePart)
-from src.tools.gear import GearGeometry, gear_mass_kg
+                                       Strap, TubePart)
+from src.tools.gear import GearGeometry, cuts_nose_leg, gear_mass_kg
 
 GLUE_NAME: Final[str] = "glue_hardware"
 GEAR_NAME: Final[str] = "landing_gear"
@@ -35,7 +36,7 @@ CYLINDER_AXIAL_DIVISOR: Final[float] = 2.0
 TRANSVERSE_RADIUS_FACTOR: Final[float] = 3.0
 IN_PLANE: Final[np.ndarray] = np.diag([1.0, 1.0, 0.0])  # local axes that see the slab thickness
 OVERWRAP_ROLE: Final[str] = "overwrap"
-ItemKind = Literal["part", "tube", "linear", "cover", "foam", "overwrap", "glue"]
+ItemKind = Literal["part", "tube", "linear", "cover", "foam", "overwrap", "strap", "glue"]
 
 
 class KitMassEntry(NamedTuple):
@@ -129,6 +130,11 @@ def foam_item(part: FoamPart) -> mp.MassItem:
     return mp.solid_item(part.label, part.solid, part.density_kg_m3)
 
 
+def strap_item(strap: Strap) -> mp.MassItem:
+    (x, y, z), (wide, high) = strap.foot_m, strap.loop_m
+    return mp.box_item(strap.label, strap.mass_kg, (x, y, z + 0.5 * high), (strap.width_m, wide, high))
+
+
 def _glue(structure: Sequence[mp.MassItem], settings: FabricationSettings) -> mp.MassItem:
     whole = mp.combine(structure)
     f = settings.glue_fraction
@@ -143,8 +149,11 @@ def kit_mass_entries(kit: Kit, settings: FabricationSettings) -> list[KitMassEnt
     covering = [KitMassEntry("cover", c.kind, _cover(c, settings, kit.dbox_sheet_m)) for c in kit.covering]
     glued_wood = [e.item for e in covering if e.family_or_role == "dbox"]  # glued, not ironed on
     foam = [KitMassEntry("foam", part.kind, foam_item(part)) for part in kit.foam]
+    straps = [KitMassEntry("strap", "strap", strap_item(strap)) for strap in kit.straps]
+    straps += [KitMassEntry("strap", "extra", mp.box_item(e.label, e.mass_kg, e.center_m, e.size_m))
+               for e in kit.extras if e.mass_kg > 0.0]
     glue = KitMassEntry("glue", GLUE_NAME, _glue([e.item for e in structure] + glued_wood, settings))
-    return [*structure, KitMassEntry("overwrap", OVERWRAP_ROLE, overwrap_item(kit)), *covering, *foam, glue]
+    return [*structure, KitMassEntry("overwrap", OVERWRAP_ROLE, overwrap_item(kit)), *covering, *foam, *straps, glue]
 
 
 def kit_mass_items(kit: Kit, settings: FabricationSettings) -> list[mp.MassItem]:
@@ -157,10 +166,13 @@ def kit_mass_kg(kit: Kit, settings: FabricationSettings) -> float:
 
 
 def residual_gear_item(sizing: SizingOutput, layout: AircraftLayout, gear: GearGeometry) -> mp.MassItem | None:
-    """Landing gear the kit does not cut: the shared gear mass spread over the pod as a solid cylinder (none for a
-    gearless design)."""
+    """Landing gear the kit does not cut (a blunt nose's leg it does: `gear.cuts_nose_leg`): the shared gear mass spread
+    over the pod as a solid cylinder (a flat pod: a solid box); none for a gearless design."""
     if gear.kind == "none":
         return None
-    length, diameter = layout.fuselage_length_m, layout.fuselage_diameter_m
-    mass = gear_mass_kg(gear, sizing.airframe_topology, sizing.mtow_kg)
-    return mp.cylinder_item(GEAR_NAME, mass, (length / 2.0, 0.0, 0.0), length, diameter)
+    pod = layout.pod
+    mass = gear_mass_kg(gear, sizing.airframe_topology, sizing.mtow_kg, nose_leg_cut=cuts_nose_leg(layout.pod))
+    centre = (pod.length_m / 2.0, 0.0, 0.0)
+    if pod.is_round:
+        return mp.cylinder_item(GEAR_NAME, mass, centre, pod.length_m, pod.width_m)
+    return mp.box_item(GEAR_NAME, mass, centre, (pod.length_m, pod.width_m, pod.height_m))

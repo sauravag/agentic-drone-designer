@@ -65,6 +65,8 @@ PACK_CURRENT_UNKNOWN_FLAG: Final[str] = "pack current unknown (no ESC recorded):
 PACK_BOARD_LABEL: Final[str] = "Pack protection board (BMS)"
 PACK_BOARD_ITEM: Final[str] = ("BMS/PCM board ({series}S {chemistry}); pack wiring, nickel strip, balance lead and "
                                "wrap not priced")
+PACK_BOARD_NO_ROW_REASON: Final[str] = "no sourced BMS for a {series}S {chemistry} pack at {current:.0f} A"
+PACK_BOARD_NO_CURRENT_REASON: Final[str] = "the pack's peak current is not known (no ESC recorded), so no BMS rating fits"
 # Review M7: the VAT basis is said once, in the footnote, instead of on most lines.
 VAT_FOOTNOTE: Final[str] = " " + VAT_UNKNOWN_FLAG + " for {count} of the {total} cited price rows."
 
@@ -112,7 +114,11 @@ def _battery_lines(bom: SelectedBOM, prices: PriceList) -> list[CostLine]:
     assembly = comparable_price(pack_assembly_matches(pack.chemistry, pack.series, current, prices))
     flags = (PACK_CURRENT_UNKNOWN_FLAG,) if current is None else ()
     item = PACK_BOARD_ITEM.format(series=pack.series, chemistry=pack.chemistry)
-    return [cells, line(PACK_BOARD_LABEL, item, "energy", 1, "pack", assembly, bom_field=BATTERY_FIELD, flags=flags)]
+    reason = None if assembly is not None else (
+        PACK_BOARD_NO_CURRENT_REASON if current is None
+        else PACK_BOARD_NO_ROW_REASON.format(series=pack.series, chemistry=pack.chemistry, current=current))
+    return [cells, line(PACK_BOARD_LABEL, item, "energy", 1, "pack", assembly, bom_field=BATTERY_FIELD, flags=flags,
+                        no_estimate_reason=reason)]
 
 
 def bom_lines(bom: SelectedBOM, prices: PriceList) -> tuple[CostLine, ...]:

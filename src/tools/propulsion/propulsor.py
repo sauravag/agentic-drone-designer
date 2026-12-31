@@ -19,6 +19,14 @@ SECONDS_PER_MINUTE: Final[float] = 60.0
 AXIS_INSET: Final[float] = 1e-9  # relative: keep rpm bounds strictly inside the table axes
 ROOT_RTOL: Final[float] = 1e-9  # relative rpm bracket at which the root solve stops
 ROOT_THRUST_RTOL: Final[float] = 1e-7  # relative thrust residual at which point_for_thrust's solve stops
+# How far past the bus voltage or the motor's maximum current a solved point may land and still count as on that
+# limit: the forward model (`thrust_n`) puts a full-throttle or current-held point exactly on it, and the inverse
+# re-solves it a hair past (rebaseline fixes 2, item (o)). The inverse stops at a thrust residual of ROOT_THRUST_RTOL,
+# so on principle the limit's tolerance is not tighter than that stop: ten times it. (Measured: the catalogue's
+# calibrated drives land at most 6.1e-12 past the current limit, the prop-gate fixture 1.2e-11 past the bus voltage,
+# the review saw 1.4e-10; a tighter stop, 1e-9, moved the reference sizings' operating points in their last digits,
+# so the stop stays and the tolerance follows it: review round 2, N4.)
+POINT_LIMIT_RTOL: Final[float] = 10.0 * ROOT_THRUST_RTOL
 ROOT_MAX_ITER: Final[int] = 100
 HOVER_AIRSPEED_MS: Final[float] = 1e-6  # at or below this, efficiency is the figure of merit
 MOTOR_PARAMS: Final[tuple[str, ...]] = ("kv", "rm_ohm", "i0_a", "max_current_a")
@@ -156,11 +164,12 @@ class Propulsor:
             return None
         rpm: float = shaft[0]
         motor: MotorPoint = motor_point(self.kv, self.rm_ohm, self.i0_a, rpm, shaft[1])
-        if motor.current_a > self.max_current_a or motor.voltage_v > bus or motor.shaft_power_w <= 0.0:
+        if (motor.current_a > self.max_current_a * (1.0 + POINT_LIMIT_RTOL)
+                or motor.voltage_v > bus * (1.0 + POINT_LIMIT_RTOL) or motor.shaft_power_w <= 0.0):
             return None
         return OperatingPoint(
             flight_point=name, propulsor=self.role, rpm=rpm, current_a=motor.current_a,
-            throttle=motor.voltage_v / bus,
+            throttle=min(motor.voltage_v / bus, 1.0),  # on the bus within POINT_LIMIT_RTOL: full throttle
             prop_efficiency=self._efficiency(thrust_n, airspeed_ms, rho, motor.shaft_power_w),
             motor_efficiency=motor.efficiency,
             tip_mach=math.pi * self.table.diameter_m * rpm / SECONDS_PER_MINUTE / speed_of_sound_ms,

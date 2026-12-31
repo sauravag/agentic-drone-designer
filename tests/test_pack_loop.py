@@ -14,6 +14,7 @@ import pytest
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS, DesignAssumptions
 from src.schemas.components import Battery, SelectedBOM
+from src.schemas.pack_draw import PackDraw
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
 from src.tools.database.matcher import select_bom
@@ -23,8 +24,7 @@ from src.tools.sizing.errors import SizingDivergenceError
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
 from src.tools.sizing.pack_loop import MAX_PACK_PASSES, PackSizing, size_with_pack
 from src.units import WH_TO_J
-from tests.reference_designs import (CASES, G1_ELECTRIC_FW, G1_VTAIL_PUSHER_FW, G2_VTAIL_PUSHER_VTOL,
-                                     saved_kit_design)
+from tests.reference_designs import CASES, G1_ELECTRIC_FW, G1_HAND_LAUNCH, G2_VTAIL_PUSHER_VTOL, saved_kit_design
 
 FAKE_STRING_KG: Final[float] = 0.25  # fake pack: mass per parallel string
 FAKE_STRING_WH: Final[float] = 50.0
@@ -202,31 +202,30 @@ def test_legacy_kit_design_record_loads_without_pack_fields():
 
 # ------------------------------------------------------------------ ruling K-5: the C-rate assumption derates the cell
 
-HIGH_DRAIN: Final[str] = "Li-ion 18650 high-drain 2.5Ah"  # 30 A on 2.5 Ah: a 12C rating
-POWER_LIMITED_WH: Final[float] = 100.0
-POWER_LIMITED_W: Final[float] = 5000.0
+POWER_CELL: Final[str] = "Molicel INR-18650-P30B"  # 30 A (80 °C cut-off) on 3 Ah: a 10C rating
+POWER_LIMITED: Final[PackDraw] = PackDraw.single(5000.0, 100.0 * WH_TO_J, 0.0)
 
 
-def test_c_rate_assumption_caps_the_cell_current():
-    cell = next(c for c in class_cells(HIGH_DRAIN) if c.name == HIGH_DRAIN)
-    derated = build_pack(cell, 12, POWER_LIMITED_WH * WH_TO_J, POWER_LIMITED_W, DEFAULT_ASSUMPTIONS)  # 3C default
-    rated = build_pack(cell, 12, POWER_LIMITED_WH * WH_TO_J, POWER_LIMITED_W, DesignAssumptions(liion_max_c_rate=30))
-    assert derated.max_c_rate == pytest.approx(DEFAULT_ASSUMPTIONS.liion_max_c_rate)
-    assert rated.max_c_rate == pytest.approx(cell.max_current_a / (cell.capacity_wh / cell.nominal_voltage_v))
-    assert derated.parallel > rated.parallel
+def test_c_rate_ceiling_caps_the_cell_current():
+    cell = next(c for c in class_cells(POWER_CELL) if c.name == POWER_CELL)
+    derated = build_pack(cell, 12, POWER_LIMITED, DEFAULT_ASSUMPTIONS)  # power cells: 4C by default
+    lowered = build_pack(cell, 12, POWER_LIMITED, DesignAssumptions(liion_power_cell_max_c_rate=2.0))
+    assert derated.max_c_rate == pytest.approx(DEFAULT_ASSUMPTIONS.liion_power_cell_max_c_rate)
+    assert lowered.max_c_rate == pytest.approx(2.0)
+    assert lowered.parallel > derated.parallel
 
 
 def test_binding_c_rate_changes_the_pick():
-    cells = class_cells(HIGH_DRAIN)
-    picks = {rate: lightest_pack(cells, 12, POWER_LIMITED_WH * WH_TO_J, POWER_LIMITED_W,
-                                 DesignAssumptions(liion_max_c_rate=rate))[1].name for rate in (3.0, 30.0)}
-    assert picks[3.0] != picks[30.0]
+    cells = class_cells(POWER_CELL)
+    picks = {rate: lightest_pack(cells, 12, POWER_LIMITED, DesignAssumptions(liion_power_cell_max_c_rate=rate))[1].name
+             for rate in (0.5, 5.0)}
+    assert picks[0.5] != picks[5.0]
 
 
 # ------------------------------------------------------------------ ruling K-7: the matcher's pack keeps the reserve
 
 _OBJECTIVE = re.compile(r"for ([0-9.]+) Wh of mission energy")
-_PACK_ESTIMATE = re.compile(r"pack estimate .*: ([0-9.]+) Wh, [0-9.]+ kg, for ([0-9.]+) Wh with the reserve")
+_PACK_ESTIMATE = re.compile(r"pack estimate .*: ([0-9.]+) Wh, [0-9.]+ kg, for ([0-9.]+) Wh delivered with the reserve")
 
 
 @pytest.mark.parametrize("case", ["g1", "g2"])
@@ -264,7 +263,7 @@ def test_a_matched_pass_does_not_depend_on_the_previous_pass(monkeypatch: pytest
         return real(size_pass, context_for, seed, *args, **kwargs)
 
     monkeypatch.setattr(ms, "size_with_matching", spy)
-    final = size_aircraft(G1_VTAIL_PUSHER_FW).propulsion_match
+    final = size_aircraft(G1_HAND_LAUNCH).propulsion_match  # Task 13g: for the retired G1 V-tail
     other = size_aircraft(G1_ELECTRIC_FW).propulsion_match  # another matched set, sized in between
     size_pass, seed = captured["size_pass"], captured["seed"]
     alone = size_pass(efficiencies_from(final, seed), final)
@@ -274,8 +273,87 @@ def test_a_matched_pass_does_not_depend_on_the_previous_pass(monkeypatch: pytest
 
 
 def test_pack_loop_has_no_warm_start_argument():
+    # Task 13r: `fewer` (one string fewer, for the lighter fixed point) is not a start: the loop still starts pack-free
     import inspect  # noqa: PLC0415
-    assert list(inspect.signature(size_with_pack).parameters) == ["size_fixed", "pick", "mtow_of"]
+    assert list(inspect.signature(size_with_pack).parameters) == ["size_fixed", "pick", "mtow_of", "fewer"]
+
+
+# ------------------------------------------------------------------ Task 13r: the lighter fixed point
+
+
+LIGHT_FIXED_POINT_KG: Final[float] = 10.8  # the fake pick: three strings hold the draw up to this take-off mass
+
+
+def _string_boundary_pick(evaluation: _FakeEvaluation) -> Battery:
+    """Three strings up to LIGHT_FIXED_POINT_KG, four above: with MTOW = 10 kg + the pack, both 3P (10.75 kg) and 4P
+    (11.0 kg) are fixed points."""
+    return _fake_pack(3 if evaluation.mtow_kg <= LIGHT_FIXED_POINT_KG else 4)
+
+
+def _heavy_start_size(pack: Optional[Battery]) -> _FakeEvaluation:
+    """The pack-free start books a heavier estimate (12 kg), so the loop reaches 4P first; with a pack, MTOW = 10 kg +
+    the pack."""
+    return _FakeEvaluation(pack, 12.0 if pack is None else FAKE_BASE_MTOW_KG + pack.mass_kg)
+
+
+def _one_fewer(pack: Battery) -> Optional[Battery]:
+    return _fake_pack(pack.parallel - 1) if pack.parallel > 1 else None
+
+
+def test_the_pack_loop_takes_the_lighter_fixed_point_one_string_down():
+    # Arrange: 4P (11.0 kg) is reached from the heavy start, and 3P (10.75 kg) is a fixed point too (g1 on the Samsung
+    # 50E bus, Task 13r: 6S4P at 4.556 kg, 6S3P at 3.917 kg)
+    # Act
+    result = size_with_pack(_heavy_start_size, _string_boundary_pick, mtow_of, _one_fewer)
+    # Assert
+    assert result.pack.parallel == 3 and result.evaluation.mtow_kg == pytest.approx(10.75)
+    assert result.evaluation.pack == result.pack
+
+
+def test_the_pack_loop_keeps_its_pack_when_one_string_fewer_does_not_hold():
+    # Arrange: 2P sizes to 10.5 kg, where the pick wants 3P: not a fixed point. From a 3P start the loop keeps 3P.
+    size = _CountingSize(lambda pack: _FakeEvaluation(pack, 10.5 if pack is None else
+                                                        FAKE_BASE_MTOW_KG + pack.mass_kg))
+    # Act
+    result = size_with_pack(size, _string_boundary_pick, mtow_of, _one_fewer)
+    # Assert: the pack-free start, 3P, and the 2P trial
+    assert result.pack.parallel == 3 and result.evaluation.pack.parallel == 3
+    assert size.calls == 3
+
+
+HEAVY_CELL_STRING_KG: Final[float] = 0.25  # the two-cell class of the review minor of Task 13r (A)
+LIGHT_CELL_STRING_KG: Final[float] = 0.22
+OTHER_CELL_ABOVE_KG: Final[float] = 10.9  # the fake pick: the heavy cell's 4P above this take-off mass, else light 3P
+
+
+def _cell_pack(cell: str, string_kg: float, parallel: int) -> Battery:
+    return Battery(name=f"{cell} 4S{parallel}P", mass_kg=string_kg * parallel, chemistry="li_ion",
+                   capacity_wh=FAKE_STRING_WH * parallel, max_c_rate=5.0, voltage_v=14.4, length_m=0.1,
+                   width_m=0.1, height_m=0.1, cell_name=cell, series=4, parallel=parallel)
+
+
+def _two_cell_pick(evaluation: _FakeEvaluation) -> Battery:
+    """The heavy cell's 4P (11.0 kg, a fixed point) above OTHER_CELL_ABOVE_KG; below it the light cell's 3P (10.66 kg,
+    a fixed point too)."""
+    if evaluation.mtow_kg > OTHER_CELL_ABOVE_KG:
+        return _cell_pack("heavy cell", HEAVY_CELL_STRING_KG, 4)
+    return _cell_pack("light cell", LIGHT_CELL_STRING_KG, 3)
+
+
+def _one_fewer_of_its_cell(pack: Battery) -> Optional[Battery]:
+    string_kg = pack.mass_kg / pack.parallel
+    return _cell_pack(pack.cell_name, string_kg, pack.parallel - 1) if pack.parallel > 1 else None
+
+
+def test_the_pack_loop_follows_a_lighter_pack_of_another_cell_the_trial_picks():
+    # Arrange: the heavy start reaches the heavy cell's 4P (11.0 kg); its one-string-fewer trial (3P, 10.75 kg) is not
+    # a fixed point, but the pick there is the light cell's 3P, lighter than 4P and a fixed point itself (10.66 kg)
+    # Act
+    result = size_with_pack(_heavy_start_size, _two_cell_pick, mtow_of, _one_fewer_of_its_cell)
+    # Assert
+    assert result.pack.name == "light cell 4S3P"
+    assert result.evaluation.pack == result.pack
+    assert result.evaluation.mtow_kg == pytest.approx(10.66)
 
 
 # ------------------------------------------------------------------ ruling K-10: the self-consistent cycle member

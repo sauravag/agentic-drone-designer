@@ -16,6 +16,7 @@ from src.api.routes_runs import RUN_STILL_WRITING_MESSAGE, UNKNOWN_RUN_MESSAGE
 from src.api.run_detail import running_placeholder
 from src.api.scene_payload import (NO_POSE_NOTE, NO_SCENE_MESSAGE, SCENE_UNREADABLE_MESSAGE, thin_samples,
                                    triangle_count)
+from src.ui.presenters import POD_ROW
 from src.ui.run_folder import load_run_view
 from tests.api_helpers import TWO_PARTS, planted_scene_run, scene_trace, write_scene_model, write_scene_trace
 
@@ -295,7 +296,7 @@ def test_the_description_and_chips_come_from_the_presenters(quick_run, monkeypat
     assert scene_payload.scene_description(replace(view, sizing=None), 4) == "4 parts shown."
     sizing = dict(scene_payload.sizing_summary(view.sizing))
     assert payload["description"] == (f"{sizing['Layout']}, wingspan {sizing['Wingspan']}, "
-                                       f"fuselage {sizing['Fuselage (L × D)']}; 2 parts shown.")
+                                       f"pod {sizing[POD_ROW]}; 2 parts shown.")
 
 
 def test_triangle_count_reads_the_base64_length_only():

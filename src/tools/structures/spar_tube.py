@@ -44,17 +44,19 @@ from src.tools.aero_cad.root_blend import section_at, thickness_scale_at
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
 from src.tools.fabrication.tail_boom import TAIL_CL_MAX
 from src.tools.fabrication.tubes import (
-    DYNAMIC_PRESSURE_FACTOR, FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M, SEA_LEVEL_DENSITY_KG_M3,
+    FIT_EPS_M, NOMINAL_PIN, RATIO_EPS, ROOT_SPAN_M,
     ChordsAt, GustTorque, KitUnavailable, LoadCase, SparPlan, SparSegment, SparTorsion, aero_torque_nm, check_insertion,
     elliptic_root_moment_nm, foam_channel_depth_m, lightest_buildable, lightest_first, load_cases, member_at,
-    manoeuvre_dynamic_pressure_pa, pick_socket, refusal_rank, spar_member_at, telescoping_members,
+    pick_socket, refusal_rank, spar_member_at, telescoping_members,
     tube_torsional_stiffness_nm2, tube_ratio, tube_size_label, wing_gust_torques,
 )
+from src.tools.fabrication.aileron_load import wing_aileron_load_from_q
+from src.tools.fabrication.manoeuvre_speed import control_q_pa, flight_q_from_speeds
 from src.tools.fabrication.spar_insert_plan import (attach_inserts, capacity_refusal, first_group_that_builds,
                                                     insert_root_groups, sleeved_members, socket_refusal)
 from src.tools.fabrication.spar_inserts import TIGHT_INSERTION_MARK, SparInsert
-from src.tools.fabrication.wing_stiffness import (FlutterFix, FlutterShortfall, WingStiffness, failures_text,
-                                                  wing_stiffness)
+from src.tools.fabrication.wing_stiffness import (FlutterFix, FlutterShortfall, WingStiffness, clear_strip_memos,
+                                                  failures_text, wing_stiffness)
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.layouts import WING_TAPER_RATIO
 from src.tools.structures import flutter
@@ -71,6 +73,9 @@ PANELS: Final[int] = 2  # a wing has two panels, each with its own spar members 
 # Memoised wing spar selections: sizing re-evaluates the same MTOW (and so the same frozen inputs) across its
 # airfoil and matching passes; one sizing run sees a few hundred distinct wings.
 WING_SPAR_CACHE_SIZE: Final[int] = 1024
+# One wing's memoised basis (`_wing_basis`) is read by its gated selection and the one without the flutter requirement,
+# which follow each other: a few entries keep both without holding every wing's station memos.
+WING_BASIS_CACHE_SIZE: Final[int] = 4
 # A flagged call, not a sourced figure (plan Task 6c; spec addendum decision 4): an insertion below 1.05 x the
 # min_insertion_diameters x OD it needs is reported as tight (the spec's 55 mm of 54 mm for an 18 mm root).
 TIGHT_INSERTION_FACTOR: Final[float] = 1.05
@@ -82,11 +87,12 @@ def spar_station_thickness_ratio(airfoil_name: str) -> float:
     return float(asb.Airfoil(airfoil_name).local_thickness(SPAR_CHORD_STATION))
 
 
-def flight_q_pa(v_stall_ms: float, v_loiter_ms: float, settings: FabricationSettings) -> float:
-    """q_max for flight torsion and tail loads (`tubes.flight_dynamic_pressure_pa`, without a SizingOutput): the
-    manoeuvre pressure at V_A = V_stall sqrt(n_limit) or the loiter pressure, whichever is larger (R30)."""
-    loiter = DYNAMIC_PRESSURE_FACTOR * SEA_LEVEL_DENSITY_KG_M3 * v_loiter_ms**2
-    return max(manoeuvre_dynamic_pressure_pa(v_stall_ms, settings), loiter)
+def flight_q_pa(v_stall_ms: float, v_loiter_ms: float, settings: FabricationSettings,
+                v_cruise_ms: Optional[float] = None) -> float:
+    """q_max for flight torsion and tail loads (`tubes.flight_dynamic_pressure_pa`, without a SizingOutput): at V_A
+    (V_stall sqrt(n_limit), not above V_C) or the loiter speed, whichever is faster, not above V_D
+    (`manoeuvre_speed.flight_q_from_speeds`, R30; Task 13k). Without `v_cruise_ms`, V_A is not bounded."""
+    return flight_q_from_speeds(v_stall_ms, v_loiter_ms, settings, v_cruise_ms)
 
 
 def foam_depth_at(thickness_ratio: float, chord_at: DepthAt, settings: FabricationSettings) -> DepthAt:
@@ -128,7 +134,8 @@ class WingSparInputs:
     straight taper of `taper_ratio`. `root_thickness_scale` thickens the root section by the blend law
     (`aero_cad.root_blend`, user decision 2026-12-17: the EPP foam's depth envelope follows the blended root too).
     `airfoil_name` (required: no silent skip, fix round 1) and `altitude_m` (the service ceiling) set the TN 4197
-    flutter estimate (Task 9)."""
+    flutter estimate (Task 9). `pod_width_m` is the width of the pod the joint is on: the selection does not use it, a
+    refusal carries it to the critic (None: not known)."""
 
     mtow_kg: float
     semi_span_m: float
@@ -139,10 +146,12 @@ class WingSparInputs:
     spar_thickness_ratio: float
     flight_q_pa: float
     airfoil_name: str  # the wing's base section: the flutter panel's t/c
+    cl_max: float  # the clean wing's CL_max (the sizing's): the gust cap's stall speed (Task 13k)
     taper_ratio: float = WING_TAPER_RATIO
     root_thickness_scale: float = 1.0
     gust_rating_ms: Optional[float] = None  # the design's V_C gust rating (Task 6 decision A); None: the standard's
     altitude_m: float = default_service_ceiling_m()  # the flutter estimate's altitude (the service ceiling)
+    pod_width_m: Optional[float] = None
 
     def chord_at(self, y_m: float) -> float:
         return _taper_chord(self.root_chord_m, self.taper_ratio, self.semi_span_m, y_m)
@@ -156,7 +165,7 @@ class WingSparInputs:
         inputs came from gives the same numbers)."""
         area = self.semi_span_m * self.root_chord_m * (1.0 + self.taper_ratio)
         return WingGustBasis(self.mtow_kg, area, area / (PANELS * self.semi_span_m), self.aspect_ratio,
-                             self.v_cruise_ms, self.gust_rating_ms)
+                             self.v_cruise_ms, self.gust_rating_ms, cl_max=self.cl_max)
 
 
 def panel_tube_volume_m3(segments: Sequence[SparSegment], root_start_m: float, settings: FabricationSettings) -> float:
@@ -279,15 +288,16 @@ def _telescoping_spars(roots: Sequence[TubeStock], root_m: float, semi_span_m: f
 
 
 def _wing_torsion(wing: WingSparInputs, settings: FabricationSettings) -> SparTorsion:
-    """The wing's flight torque (R30) and its gust cases' torques (V_C and V_Cmax, `tubes.wing_gust_torques`), each
-    station integrated once: the root-tube candidates query the same stations (the joint, the steps where the foam
-    stops admitting a member)."""
+    """The wing's flight torque (R30, with the aileron's pitching-moment increment: `aileron_load`) and its gust cases'
+    torques (V_C and V_Cmax, `tubes.wing_gust_torques`), each station integrated once: the root-tube candidates query
+    the same stations (the joint, the steps where the foam stops admitting a member)."""
     chords: ChordsAt = wing.chords_at
+    aileron = wing_aileron_load_from_q(wing.semi_span_m, wing.flight_q_pa, wing.v_cruise_ms)
 
     @lru_cache(maxsize=None)
     def flight(y_m: float) -> float:
         return aero_torque_nm(wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.flight_q_pa, y_m, settings,
-                              chords_at=chords)
+                              chords_at=chords, aileron=aileron)
     gusts = wing_gust_torques(wing_gust_cases(wing.gust_basis()), wing.mtow_kg, wing.semi_span_m, wing.chord_at,
                               settings, chords_at=chords)
     memoised = tuple(GustTorque(g.case, lru_cache(maxsize=None)(g.torque_at)) for g in gusts)
@@ -323,6 +333,7 @@ def _wing_flutter(plan: SparPlan, wing: WingSparInputs, settings: FabricationSet
 
 
 def _stiffness(plan: SparPlan, wing: WingSparInputs, settings: FabricationSettings) -> WingStiffness:
+    """R43/R44 of the plan's tubes (`wing_stiffness` reads the wing's strip chords once for every root it tries)."""
     report = wing_stiffness(plan, None, None, wing.mtow_kg, wing.semi_span_m, wing.chord_at, wing.aspect_ratio,
                             wing.v_cruise_ms, settings)
     return replace(report, flutter=_wing_flutter(plan, wing, settings))
@@ -364,22 +375,52 @@ class _TooFlexible(KitUnavailable):
 
 
 @dataclass(frozen=True)
+class _WingBasis:
+    """What every root candidate of one wing queries, each memoised by station (exact: a pure function of the
+    station on fixed inputs). The root candidates walk the same stations (the span stations, the step bisections,
+    the joint), so one wing's selection computes each once (EPP sizing speed, rebaseline fixes 2 item (e)); the
+    stiffness check's strip chords are memoised per wing by `wing_stiffness` itself."""
+
+    torsion: SparTorsion
+    depth: DepthAt
+    cases: CasesAt
+
+
+@lru_cache(maxsize=WING_BASIS_CACHE_SIZE)
+def _wing_basis(wing: WingSparInputs, settings: FabricationSettings) -> _WingBasis:
+    """The wing's torsion, foam depth and load cases, memoised by station (`_WingBasis`); shared by the gated
+    selection and the one without the flutter requirement on the same wing."""
+    torsion = _wing_torsion(wing, settings)
+
+    def cases(y_m: float) -> tuple[LoadCase, ...]:
+        return load_cases(wing.mtow_kg, wing.semi_span_m, y_m, None, torsion, settings, gusts=torsion.gusts)
+    return _WingBasis(torsion, lru_cache(maxsize=None)(wing_foam_depth_at(wing, settings)),
+                      lru_cache(maxsize=None)(cases))
+
+
+@dataclass(frozen=True)
 class _WingSearch:
     """One `epp_wing_spar` call's fixed inputs: the wing, its settings, whether the kit checks the R14 insertion,
-    the flight torsion, the foam depth, the centreline moment the socket carries and whether a flutter shortfall
-    refuses a root (the wing is gated and the requirement on)."""
+    the wing's memoised basis (flight torsion, foam depth, load cases, chord), the centreline moment the socket
+    carries and whether a flutter shortfall refuses a root (the wing is gated and the requirement on)."""
 
     wing: WingSparInputs
     settings: FabricationSettings
     insertion: bool
-    torsion: SparTorsion
-    depth: DepthAt
+    basis: _WingBasis
     centre_moment_nm: float
     require_flutter: bool = False
 
+    @property
+    def torsion(self) -> SparTorsion:
+        return self.basis.torsion
+
+    @property
+    def depth(self) -> DepthAt:
+        return self.basis.depth
+
     def cases(self, y_m: float) -> tuple[LoadCase, ...]:
-        return load_cases(self.wing.mtow_kg, self.wing.semi_span_m, y_m, None, self.torsion, self.settings,
-                          gusts=self.torsion.gusts)
+        return self.basis.cases(y_m)
 
     def mass_kg(self, spar: WingSpar) -> float:
         return spar.mass_kg(self.settings)
@@ -491,6 +532,15 @@ def _deepest_refusal(search: _WingSearch, met: Sequence[tuple[TubeStock, KitUnav
     return capacity_refusal(joint, depth, search.cases(joint), settings, binding=own_refusal)
 
 
+def clear_wing_spar_caches() -> None:
+    """Empty every memo an EPP wing spar selection reads (review M8): the selections (`epp_wing_spar`), each wing's
+    station basis (`_wing_basis`) and flutter panel, and the stiffness check's strip moments and chords
+    (`wing_stiffness.clear_strip_memos`); for a cold timing."""
+    for memo in (epp_wing_spar, _wing_basis, wing_flutter_panel):
+        memo.cache_clear()
+    clear_strip_memos()
+
+
 @lru_cache(maxsize=WING_SPAR_CACHE_SIZE)
 def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insertion: bool = False,
                   require_flutter: bool = True) -> WingSpar:
@@ -511,10 +561,9 @@ def epp_wing_spar(wing: WingSparInputs, settings: FabricationSettings, *, insert
     if wing.semi_span_m <= wing.joint_y_m + FIT_EPS_M:
         raise SparTubeError(f"the wing's semi-span ({wing.semi_span_m:.3f} m) does not reach past the fuselage "
                             f"joint (y = {wing.joint_y_m:.3f} m)")
-    torsion = _wing_torsion(wing, settings)
+    basis = _wing_basis(wing, settings)
     gated = require_flutter and flutter.in_calibrated_range(wing_flutter_panel(wing)[0])
-    search = _WingSearch(wing, settings, insertion, torsion, wing_foam_depth_at(wing, settings),
-                         _centre_moment_nm(wing, torsion, settings), gated)
+    search = _WingSearch(wing, settings, insertion, basis, _centre_moment_nm(wing, basis.torsion, settings), gated)
     if not gated:  # an advisory panel: the requirement never applies
         return _select_wing_spar(search)
     try:
@@ -572,14 +621,18 @@ def _select_wing_spar(search: _WingSearch) -> WingSpar:
         raise SparTubeError(f"{plain}; with bonded inserts: {fallback}",
                             bending_multiplier=getattr(fallback, "multiplier", None),
                             cause=getattr(fallback, "cause", None), shortfall=getattr(fallback, "shortfall", None),
-                            joint_y_m=wing.joint_y_m, mtow_kg=wing.mtow_kg) from fallback
+                            joint_y_m=wing.joint_y_m, mtow_kg=wing.mtow_kg,
+                            pod_width_m=wing.pod_width_m) from fallback
 
 
 def tail_panel_load_n(panel_area_m2: float, v_stall_ms: float, v_loiter_ms: float,
-                      settings: FabricationSettings, gust_load_n: float = 0.0) -> float:
-    """One tail panel's design load: the larger of R35, q_max x S_panel x CL_max (`flight_q_pa`), and the panel's
-    gust load (`gust_loads.tail_surface_panel_gust_n`; 0.0: R35 alone)."""
-    return max(flight_q_pa(v_stall_ms, v_loiter_ms, settings) * panel_area_m2 * TAIL_CL_MAX, gust_load_n)
+                      settings: FabricationSettings, gust_load_n: float = 0.0,
+                      v_cruise_ms: Optional[float] = None) -> float:
+    """One tail panel's design load: the larger of R35, q x S_panel x CL_max (`manoeuvre_speed.control_q_pa`:
+    the full deflection at V_A bounded by `v_cruise_ms`, or one third of it at V_D), and the panel's gust load
+    (`gust_loads.tail_surface_panel_gust_n`; 0.0: R35 alone)."""
+    return max(control_q_pa(v_stall_ms, v_loiter_ms, settings, v_cruise_ms) * panel_area_m2 * TAIL_CL_MAX,
+               gust_load_n)
 
 
 @dataclass(frozen=True)

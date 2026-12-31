@@ -2,16 +2,17 @@
 
 import math
 from typing import Callable, Optional
+from unittest import mock
 
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, FabricationSettings
+from src.tools.fabrication import epp_kit
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.kit_export import build_sheet_text, export_kit
 from src.tools.fabrication.kit_mass import areal_density_kg_m2
 from src.tools.fabrication.tubes import KitUnavailable, SparPlan
 from src.tools.fabrication.wing_stiffness import WingStiffness, stiffen_spar
-from tests.cad_helpers import build_matched_kit
 
 SPAR = SparPlan(segments=(), socket=None, joint_y_m=0.1, insertion_m=0.1, centre_moment_nm=0.0, pin=None)
 STIFF_DEFLECTION_M = 0.04
@@ -118,22 +119,23 @@ def test_dbox_areal_density_uses_the_chosen_sheet():
 
 
 # ------------------------------------------------------------------------------- matched designs ---
-def test_g1_hand_needs_no_dbox_at_its_lever_end_under_the_gust(lever_end_designs):
+def test_g1_needs_no_dbox_under_the_gust(g1_kit):
     """Task 17 group (d) (was "g1_hand builds with a ladder D-box"): under the V_C wing gust (Task 6) g1_hand at its
-    capacity levers' end takes a 24x20 root that passes aileron reversal bare, so `stiffen_spar` adds no D-box."""
-    kit = build_matched_kit(lever_end_designs, "g1_hand")
-    assert kit.spar.dbox_thickness_m is None and kit.spar.stiffness.passes
+    capacity levers' end took a 24x20 root that passed aileron reversal bare, so `stiffen_spar` added no D-box. Task 16:
+    on g1's flat kit (a hand-launched design gets no kit): its bare spar passes, so no D-box."""
+    assert g1_kit.spar.dbox_thickness_m is None and g1_kit.spar.stiffness.passes
 
 
 def test_a_wing_failing_reversal_bare_builds_with_a_ladder_dbox(dbox_stand_in_kit_inputs, dbox_stand_in_designs):
-    """D-box stand-in (Task 17, coordinator ruling; `cad_helpers.DBOX_STAND_IN_SETTINGS`): saved g1_hand (the g1_hand_custom record since the master merge) with a softer
-    tube shear modulus fails reversal bare, and the ladder's sheet cures it (2.5 mm, d/dbox-standin-probe.log)."""
+    """D-box stand-in (Task 17, coordinator ruling; `cad_helpers.DBOX_STAND_IN_SETTINGS`): a wing with a softer tube
+    shear modulus fails reversal bare, and the ladder's sheet cures it. Task 16 re-pin (flat kit): on g1's flat kit,
+    2 mm (was saved g1_hand's round kit, 2.5 mm, d/dbox-standin-probe.log)."""
     from tests.cad_helpers import _placed  # noqa: PLC0415
 
     layout, airfoil, _, settings = dbox_stand_in_kit_inputs
     design = dbox_stand_in_designs
-    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
-    assert kit.spar.dbox_thickness_m == 0.0025 and kit.spar.dbox_thickness_m in settings.dbox_sheet_thickness_m
+    kit = build_kit(design["g1"][0], layout, airfoil, _placed(design, "g1", layout), settings)
+    assert kit.spar.dbox_thickness_m == 0.002 and kit.spar.dbox_thickness_m in settings.dbox_sheet_thickness_m
 
 
 def test_build_sheet_names_the_dbox_thickness(dbox_stand_in_kit_inputs, dbox_stand_in_designs):
@@ -142,28 +144,30 @@ def test_build_sheet_names_the_dbox_thickness(dbox_stand_in_kit_inputs, dbox_sta
 
     layout, airfoil, _, settings = dbox_stand_in_kit_inputs
     design = dbox_stand_in_designs
-    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
+    kit = build_kit(design["g1"][0], layout, airfoil, _placed(design, "g1", layout), settings)  # Task 16: g1's flat kit
     sheet = build_sheet_text(kit, DEFAULT_FABRICATION, {})
     assert f"D-box sheet: {kit.spar.dbox_thickness_m * 1e3:g} mm balsa" in sheet
 
 
-def test_g1_hand_ladder_kit_nests_and_exports(lever_end_designs, tmp_path):
-    """K-32 (no D-box): a kit that builds must also cut. Under the V_C gust g1_hand at its levers' end takes a bare
-    24x20 root, so no real kit takes the 3 mm sheet any more; the 3 mm kerf case is the stand-in row below."""
-    kit = build_matched_kit(lever_end_designs, "g1_hand")
+def test_g1_ladder_kit_nests_and_exports(g1_kit, tmp_path):
+    """K-32 (no D-box): a kit that builds must also cut. Under the V_C gust no real kit takes the 3 mm sheet any more;
+    the 3 mm kerf case is the stand-in row below. Task 16: on g1's flat kit (was g1_hand at its levers' end, whose
+    round kit is gone)."""
+    kit = g1_kit
     assert kit.spar.dbox_thickness_m is None
     files = export_kit(kit, DEFAULT_FABRICATION, tmp_path)
     assert files.sheets and "WR-03" in files.parts_csv.read_text()
 
 
-def test_g1_hand_3mm_dbox_kit_nests_and_exports(dbox_3mm_stand_in_kit_inputs, dbox_stand_in_designs, tmp_path):
-    """K-32 stand-in (Task 17; `cad_helpers.DBOX_3MM_STAND_IN_SETTINGS`): saved g1_hand with the carbon shear modulus
-    scaled until the ladder reaches its 3 mm sheet, whose inset ribs once failed the kerf; the kit must also cut."""
-    from tests.cad_helpers import _placed  # noqa: PLC0415
-
+def test_a_3mm_dbox_kit_nests_and_exports(dbox_3mm_stand_in_kit_inputs, dbox_3mm_stand_in_designs, tmp_path):
+    """K-32 stand-in (Task 17; `cad_helpers.DBOX_3MM_STAND_IN_SETTINGS`): a wing with the carbon shear modulus scaled
+    until the ladder reaches its 3 mm sheet, whose inset ribs once failed the kerf; the kit must also cut. Task 16: on
+    the synthetic flat g1_hand kit (`pod_fixtures`, the shared fixture's factor 0.38; no factor takes g1's flat wing to
+    3 mm), without contents (was saved g1_hand's round kit)."""
     layout, airfoil, _, settings = dbox_3mm_stand_in_kit_inputs
-    design = dbox_stand_in_designs
-    kit = build_kit(design["g1_hand"][0], layout, airfoil, _placed(design, "g1_hand", layout), settings)
+    sizing, _ = dbox_3mm_stand_in_designs["g1_hand_flat"]
+    with mock.patch.object(epp_kit, "epp_foam", lambda *_: ((), ())):  # as every flat fixture's kit
+        kit = build_kit(sizing, layout, airfoil, (), settings)
     assert kit.spar.dbox_thickness_m == 0.003
     files = export_kit(kit, settings, tmp_path)
     assert files.sheets and "WR-03" in files.parts_csv.read_text()

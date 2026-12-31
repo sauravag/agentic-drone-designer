@@ -27,7 +27,7 @@ from src.ui.agent_service import NO_CHANGE, AgentRunView
 from src.ui.change_format import approved_knobs, change_rows
 from src.ui.depth_rules import (RESULT_DEPTH_LABELS, UNKNOWN_DEPTH_CAPTION, RunDepth, depth_flags, depth_options,
                                 run_depth_of)
-from src.ui.edit_change import (LOCKED_FIELDS, LOCKED_REASON, SHEET_LABELS, Source, edited_fields,
+from src.ui.edit_change import (AUTO_WHEN_NONE, LOCKED_FIELDS, LOCKED_REASON, SHEET_LABELS, Source, edited_fields,
                                 locked_errors, reviewed_change, same_effect, sheet_change, sheet_values)
 from src.ui.kit_diff import kit_diff
 from src.ui.kit_form import KitForm, fitting_form, settings_from_form
@@ -321,9 +321,10 @@ def _stated_requirements(view: AgentRunView, sheet: Mapping[str, Any]) -> dict[s
     """The sheet's values whose shape needs checking: a size class of "auto" is no change, or `locked_errors` refuses
     it (as it does a blank one on a run with a fixed class)."""
     assert view.requirements is not None
-    is_fixed = view.requirements.group_constraint is not None
-    return {name: sheet[name] for name in RequirementChanges.model_fields
-            if not (name == SIZE_CLASS and (sheet[name] == AUTO or (is_fixed and sheet[name] is None)))}
+    def is_skipped(name: str) -> bool:
+        is_fixed = getattr(view.requirements, name) is not None
+        return name in AUTO_WHEN_NONE and (sheet[name] == AUTO or (is_fixed and sheet[name] is None))
+    return {name: sheet[name] for name in RequirementChanges.model_fields if not is_skipped(name)}
 
 
 def _sheet_change(view: AgentRunView, request: ReviewRequest,

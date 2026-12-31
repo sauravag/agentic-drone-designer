@@ -28,6 +28,7 @@ RUDDER_SURFACE: Final[str] = "rudder"
 ELEVATOR_SURFACE: Final[str] = "elevator"
 RUDDERVATOR_SURFACES: Final[tuple[str, str]] = ("ruddervator_left", "ruddervator_right")
 MAX_SERVO_OUTPUT: Final[int] = 16
+MIXING_GAIN: Final[float] = 0.5  # ArduPilot's default V-tail/elevon mix, written explicitly (`param_generator`)
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class SurfaceDerivatives:
     cl_roll: float = 0.0  # rolling moment
     cm: float = 0.0
     cn: float = 0.0
+    cy: float = 0.0  # side force (AVL's; 0 without it)
 
 
 @dataclass(frozen=True)
@@ -78,7 +80,7 @@ def _channel(record: ControlSurfaceDerivatives) -> ControlChannel:
         raise ValueError(f"unknown control surface {record.name!r}; known: {sorted(SURFACE_SPECS)}")
     return ControlChannel(record.name, spec.servo, spec.servo_function, spec.bridge_sign, spec.max_deflection_rad,
                           SurfaceDerivatives(cl=record.cl_per_rad, cl_roll=record.cl_roll_per_rad,
-                                             cm=record.cm_per_rad, cn=record.cn_per_rad),
+                                             cm=record.cm_per_rad, cn=record.cn_per_rad, cy=record.cy_per_rad),
                           steers_nose_wheel=record.name == RUDDER_SURFACE)
 
 
@@ -89,8 +91,8 @@ def _tractor_records(aero: AeroCoefficients) -> tuple[ControlSurfaceDerivatives,
                                   cn_per_rad=aero.cn_delta_a),
         ControlSurfaceDerivatives(name="elevator", cl_per_rad=aero.cl_delta_e, cl_roll_per_rad=0.0,
                                   cm_per_rad=aero.cm_delta_e, cn_per_rad=0.0),
-        ControlSurfaceDerivatives(name=RUDDER_SURFACE, cl_per_rad=0.0, cl_roll_per_rad=0.0, cm_per_rad=0.0,
-                                  cn_per_rad=aero.cn_delta_r),
+        ControlSurfaceDerivatives(name=RUDDER_SURFACE, cl_per_rad=0.0, cl_roll_per_rad=aero.cl_delta_r, cm_per_rad=0.0,
+                                  cn_per_rad=aero.cn_delta_r, cy_per_rad=aero.cy_delta_r),
     )
 
 
@@ -129,3 +131,31 @@ def channels_with_steering(channels: tuple[ControlChannel, ...], quad_motors: bo
     if any(c.steers_nose_wheel for c in channels):
         return channels
     return (*channels, steering_channel(channels, quad_motors))
+
+
+HALVES: Final[dict[str, tuple[str, str]]] = {"aileron": ("right", "left"), ELEVATOR_SURFACE: ("right", "left")}
+
+
+def servo_outputs(surfaces: Sequence[str], quad_motors: bool, steers: bool) -> dict[str, tuple[int, int]]:
+    """(output, SERVOn_FUNCTION) for each servo of an aircraft with a servo in every moving half: `aileron right`,
+    `elevator left`, `rudder`, `ruddervator_left`, `steering`. The right half has its surface's own output, as one
+    servo has. Without a rudder the steering comes next (`steering_channel`), then every left half and, where a rudder
+    has its own, the steering, each on the first output that is free."""
+    taken: set[int] = {SURFACE_SPECS[s].servo for s in surfaces} | {THROTTLE_SERVO}
+    taken |= set(LIFT_MOTOR_SERVOS) if quad_motors else set()
+
+    def free() -> int:
+        output = next((n for n in range(1, MAX_SERVO_OUTPUT + 1) if n not in taken), None)
+        if output is None:
+            raise ValueError(f"no free servo output (outputs 1-{MAX_SERVO_OUTPUT} are all in use)")
+        taken.add(output)
+        return output
+    found = {f"{s} {HALVES[s][0]}" if s in HALVES else s: (SURFACE_SPECS[s].servo, SURFACE_SPECS[s].servo_function)
+             for s in surfaces}
+    if steers and RUDDER_SURFACE not in surfaces:
+        found[STEERING_SURFACE] = free(), STEERING_SERVO_FUNCTION
+    for s in (s for s in surfaces if s in HALVES):
+        found[f"{s} {HALVES[s][1]}"] = free(), SURFACE_SPECS[s].servo_function
+    if steers and STEERING_SURFACE not in found:
+        found[STEERING_SURFACE] = free(), STEERING_SERVO_FUNCTION
+    return found

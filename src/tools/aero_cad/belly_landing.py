@@ -15,7 +15,8 @@ that attitude (exact per segment: the line is piecewise linear), and its area wi
 is conformal to the pod, so at each station its bottom is a circle of radius R = -z (the line's depth below the
 axis), and a crush p there flattens a chord 2 sqrt(R^2 - (R - p')^2) wide (p' = p / cos(attitude), the crush
 normal to the section), capped at the pad's own width. The pad's bottom is its outer skin: the internal cuts for the
-components and kit parts do not reach it, so the line is the pod profile offset by the thickness.
+components and kit parts do not reach it, so the line is the pod profile offset by the thickness. A flat-sided pod lands
+on two short runners instead (`structures.flat_landing`); only the clearances are taken here.
 """
 
 import math
@@ -49,6 +50,7 @@ class BellyGeometry:
     pod: tuple[Point, ...]
     prop_tip: Optional[Point]
     prop_folds: bool
+    hanging: tuple[tuple[str, tuple[Point, ...]], ...] = ()  # what else a kit has behind its pod, by name
 
 
 @dataclass(frozen=True)
@@ -82,7 +84,7 @@ def _heights(points: Sequence[Point], pitch_rad: float) -> list[float]:
 def _candidates(geometry: BellyGeometry) -> tuple[tuple[str, tuple[Point, ...]], ...]:
     prop = () if geometry.prop_folds or geometry.prop_tip is None else (geometry.prop_tip,)
     named = ((TURRET_NAME, geometry.turret), (PROPELLER_NAME, prop), (TAIL_NAME, geometry.tail),
-             (TAIL_BOOM_NAME, geometry.tail_booms), (POD_NAME, geometry.pod))
+             (TAIL_BOOM_NAME, geometry.tail_booms), (POD_NAME, geometry.pod), *geometry.hanging)
     return tuple((name, points) for name, points in named if points)
 
 

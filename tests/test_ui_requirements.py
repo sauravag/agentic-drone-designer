@@ -14,7 +14,6 @@ from typing import Any, Final
 import pytest
 
 from src import pipeline
-from src.ui.session_keys import LAST_RUN_KEY
 from src.ui.examples import EXAMPLE_MISSIONS
 from tests.ui_helpers import quick as _quick
 
@@ -136,7 +135,7 @@ def test_design_aircraft_runs_named_model(tmp_path: Path, monkeypatch: pytest.Mo
     assert ZT30 in parts["Item"].tolist()
 
 
-VTAIL_PRESET = "G1 V-tail pusher fixed-wing (reference)"
+VTAIL_PRESET = "G2 V-tail pusher quadplane (reference)"
 VTAIL = "single_boom_vtail_pusher"
 
 
@@ -151,6 +150,7 @@ def test_layout_select_offers_the_built_layouts(tmp_path: Path, monkeypatch: pyt
 
 
 def test_vtail_preset_sets_the_layout_and_the_form_runs_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Task 13g: the V-tail preset is the G2 quadplane (the wheeled G1 V-tail pusher is retired)
     at = _app(tmp_path, monkeypatch)
     _quick(at)
     at.selectbox(key="preset").set_value(VTAIL_PRESET)
@@ -163,6 +163,32 @@ def test_vtail_preset_sets_the_layout_and_the_form_runs_it(tmp_path: Path, monke
     assert any("Single-boom V-tail pusher" in table.to_string() for table in tables)
 
 
+def test_a_vtail_pusher_set_to_take_off_from_a_runway_is_told_it_never_does(tmp_path: Path,
+                                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.ui.field_help import VTAIL_RUNWAY_CAPTION
+
+    from src.tools.sizing.topology import VTAIL_AUTO_HAND_NOTE
+
+    at = _on_a_runway(_app(tmp_path, monkeypatch))  # a fixed-wing on auto beside a runway
+    said = lambda: {c.value for c in at.caption} & {VTAIL_RUNWAY_CAPTION, VTAIL_AUTO_HAND_NOTE}  # noqa: E731
+    assert said() == set()
+    _set(at, "airframe_layout", VTAIL)
+    assert said() == {VTAIL_AUTO_HAND_NOTE}  # fix round 1: auto throws it, beside the runway too
+    _set(at, "launch_method", "runway")
+    assert said() == {VTAIL_RUNWAY_CAPTION}
+    _set(at, "launch_method", "hand")
+    assert said() == set()
+
+
+def _on_a_runway(at: Any) -> Any:
+    """The form set to a runway fixed-wing on auto: no example is one since Task 18 (Group 1 has no wheels; the first
+    example is the hand-launched G1)."""
+    at.checkbox(key="runway_available").set_value(True)
+    at.run()
+    _set(at, "launch_method", "auto")
+    return at
+
+
 def _set(at: Any, key: str, value: Any) -> None:
     widget = at.selectbox(key=key) if key in {s.key for s in at.selectbox} else at.number_input(key=key)
     widget.set_value(value)
@@ -172,19 +198,36 @@ def _set(at: Any, key: str, value: Any) -> None:
 
 def test_wing_material_select_disabled_unless_hand_and_built_layout(tmp_path: Path,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
-    at = _app(tmp_path, monkeypatch)
-    assert at.selectbox(key="wing_material").disabled  # the first example is a runway fixed-wing
+    at = _on_a_runway(_app(tmp_path, monkeypatch))
+    assert at.selectbox(key="wing_material").disabled  # a runway fixed-wing
     assert all(box.disabled for box in (at.number_input(key="hand_launch_max_mtow_kg"),
                                         at.number_input(key="hand_launch_max_stall_speed_ms")))
-    at.selectbox(key="preset").set_value("G1 hand-launched fixed-wing (reference)")
+    at.selectbox(key="preset").set_value("G2 electric quadplane (reference)")  # leave the selected preset ...
+    at.run()
+    at.selectbox(key="preset").set_value("G1 hand-launched fixed-wing (reference)")  # ... and come back to it
     at.run()
     assert not at.exception
+    assert at.selectbox(key="launch_method").value == "hand"
     assert not at.selectbox(key="wing_material").disabled
     assert not at.number_input(key="hand_launch_max_mtow_kg").disabled
     _set(at, "wing_material", "epp")
     assert at.selectbox(key="wing_material").value == "epp"
     _set(at, "launch_method", "runway")  # leaving the hand launch greys the select and resets it
     assert at.selectbox(key="wing_material").disabled and at.selectbox(key="wing_material").value == "built_up"
+
+
+def test_a_vtail_pusher_thrown_on_auto_gets_the_hand_launch_limits_but_no_foam_wing(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 13g fix round 2: on auto a fixed-wing V-tail pusher is thrown (`topology.resolved_launch_method`), so its
+    hand-launch limits are live; an EPP wing still needs the launch stated as hand (the schema's rule)."""
+    at = _on_a_runway(_app(tmp_path, monkeypatch))  # a runway fixed-wing on auto
+    boxes = ("hand_launch_max_mtow_kg", "hand_launch_max_stall_speed_ms")
+    assert all(at.number_input(key=key).disabled for key in boxes)
+    _set(at, "airframe_layout", VTAIL)
+    assert not any(at.number_input(key=key).disabled for key in boxes)
+    assert at.selectbox(key="wing_material").disabled
+    _set(at, "airframe_topology", "quadplane_vtol")  # vertical: no throw
+    assert all(at.number_input(key=key).disabled for key in boxes)
 
 
 def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_path: Path,
@@ -199,30 +242,6 @@ def test_hand_limit_boxes_show_the_defaults_and_form_keeps_them_unedited(tmp_pat
     assert errors == [] and req is not None and req.hand_launch_max_mtow_kg is None
     edited, _ = presenters.parse_form({**values, "hand_launch_max_stall_speed_ms": 7.0})
     assert edited is not None and edited.hand_launch_max_stall_speed_ms == 7.0
-
-
-# The G1 V-tail example as sized by size_as_built (no Jetson). Task 6c2: 4.857 -> 4.868, the overwrap lap grew
-# 32.0 -> 43.6 mm: overwrap joiner lap sized on the DP460 composite row, 6.89 MPa, not the aluminium round-down
-# 15 MPa (user decision 2026-12-17). Gust-flutter Task 17: 4.868 -> 5.1286, the V_C wing gust (Task 6) gives the
-# 16x14 root a 14x12 insert and the 14x12 member a 12x10 insert (it closes cycle-resolved on its kit). Payload placement
-# (master) moved it 4.857 -> 4.844 kg (its 1 kg Custom payload inside the pod), then Task 11c to the NextVision Raptor
-# (0.64 kg, an external chin gimbal), 3.6769 kg on its kit. Master merge: the Raptor V-tail under the V_C gust settles
-# on its kit at 3.7713 kg (merge-logs/probe-refs.log). A full run's CAD re-run sizes on the built kit on top of this
-# figure, so the README's reference table can show a different MTOW for the same example.
-G1_VTAIL_REFERENCE_MTOW_KG: Final[float] = 3.7713
-
-
-def test_vtail_example_from_the_picker_sizes_to_its_reference_mtow(tmp_path: Path,
-                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
-    at = _app(tmp_path, monkeypatch)
-    at.selectbox(key="preset").set_value(VTAIL_PRESET)
-    at.run()
-    at.button(key="submit").click()
-    at.run()
-    assert not at.exception
-    view = at.session_state[LAST_RUN_KEY]
-    assert view.requirements == EXAMPLE_MISSIONS[VTAIL_PRESET]
-    assert view.sizing.mtow_kg == pytest.approx(G1_VTAIL_REFERENCE_MTOW_KG, abs=1e-3)
 
 
 def test_the_depth_controls_feed_the_stage_flags_of_the_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

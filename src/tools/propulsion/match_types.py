@@ -1,17 +1,18 @@
 """Inputs, limits and the error of the propulsion matching search (spec 6.3-6.4)."""
 
 import math
-from dataclasses import dataclass
-from typing import Final, Optional
+from dataclasses import dataclass, field
+from typing import Callable, Final, Optional
 
-from src.schemas.assumptions import DesignAssumptions
+from src.schemas.assumptions import CHEMISTRIES, DesignAssumptions
+from src.schemas.pack_draw import PackDraw
+from src.schemas.propulsion import PropulsionMatch
 from src.tools.database.catalog_variants import ESC_CURRENT_MARGIN  # noqa: F401  (re-exported: one value)
 from src.tools.sizing.errors import NeitherPowertrainError, SizingDivergenceError
 
 PROP_TIP_MACH_MAX: Final[float] = 0.70  # noise and compressibility (controller's call)
 MAX_MATCH_THROTTLE: Final[float] = 0.85  # at the nominal pack voltage
 MAX_SAGGED_THROTTLE: Final[float] = 1.0  # at the end-of-reserve loaded voltage (climb and hover points)
-CHEMISTRIES: Final[tuple[str, ...]] = ("li_ion", "lipo")
 MAX_POINT_NAME: Final[int] = 60
 
 
@@ -61,7 +62,8 @@ class FlightPoint:
 
 @dataclass(frozen=True)
 class MatchContext:
-    """Everything the search needs from the current sizing pass. `chemistry` None lets the search choose."""
+    """Everything the search needs from the current sizing pass. `chemistry` None lets the search choose among
+    AUTO_CHEMISTRIES (never high-voltage LiPo or semi-solid-state, which a user must ask for)."""
 
     points: tuple[FlightPoint, ...]
     chemistry: Optional[str]
@@ -79,6 +81,24 @@ class MatchContext:
     # Electric: the state-of-charge reserve sizing keeps (ruling K-7: the pack estimate holds the mission energy with
     # it, as the booked pack does). None: the assumptions' battery reserve.
     energy_reserve: Optional[float] = None
+    # The wire a matched set needs on this airframe (sizing's estimate, `electrical.wiring_estimate`): the ranking adds
+    # it, so that a lower voltage pays for its heavier wire. None: not counted (round pods, until the re-baseline).
+    wiring_kg: Optional[Callable[[PropulsionMatch], float]] = field(default=None, compare=False)
+    # Rank on the pack that will be bought (`match_result.pack_estimate`: whole strings of the class's cells) instead
+    # of storage without rounding (K-8). Flat pods only, until the re-baseline; never a hybrid's buffer.
+    storage_as_bought: bool = False
+    # The series counts offered (`series_offer`: the user's battery rule, flat pods only until the re-baseline). None:
+    # every count from 1 up.
+    offered_series: Optional[tuple[int, ...]] = None
+    # The cell of a pack the closure pinned (`packs.held_pack`): only its voltage class is matched. None: every class.
+    pinned_cell: Optional[str] = None
+    # The design's cruise speed, whence the dive speed the cruise torque bound runs to (`torque_bound`). None: the
+    # bound is not computed.
+    v_cruise_ms: Optional[float] = None
+    # The pack draw of the pass the context comes from (`EnergyStorage.draw`): each bus prices its pack on it
+    # (`matching._pack_kg_per_j`, a continuous pack: no rounding to whole strings). None: the chemistry's best
+    # delivered figure.
+    draw: Optional[PackDraw] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         names: list[str] = [p.name for p in self.points]

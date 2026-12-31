@@ -20,6 +20,7 @@ from src import pipeline
 from src.agent import providers
 from src.agent.nodes import ArtifactCallback
 from src.api.errors import INTERNAL_MESSAGE
+from src.schemas.kit_readiness import kit_fault
 from src.ui.agent_service import STATUS_CLARIFY, AgentRunView
 from src.ui.progress import STEP_LABELS, StepId, StepTracker
 from src.ui.results_summary import VERDICT_LABELS
@@ -314,11 +315,13 @@ class JobManager:
 
 def _done_data(view: AgentRunView) -> dict[str, Any]:
     message: Optional[str] = view.message or None
-    return {"run_id": view.run_id, "status": view.status, "message": message, "status_label": _status_label(view.status)}
+    return {"run_id": view.run_id, "status": view.status, "message": message, "status_label": _status_label(view)}
 
 
-def _status_label(status: str) -> str:
-    """The verdict's words for a finished status; a question reads as needing information, an unknown one as itself."""
-    if status == STATUS_CLARIFY:
+def _status_label(view: AgentRunView) -> str:
+    """The verdict's words for a finished run; a question reads as needing information, an unknown status as itself."""
+    if view.status == STATUS_CLARIFY:
         return NEEDS_INFO_LABEL
-    return STATUS_LABELS.get(status, status)
+    label = STATUS_LABELS.get(view.status, view.status)
+    is_blocked: bool = label == VERDICT_LABELS["works"] and kit_fault(view.cad) is not None
+    return VERDICT_LABELS["kit_not_ready"] if is_blocked else label

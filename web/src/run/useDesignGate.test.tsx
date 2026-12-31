@@ -16,7 +16,7 @@ import { useDesignGate } from "./useDesignGate";
 
 const MODEL = buildSheetModel(SCHEMA);
 const GROUPS = buildAssumptionGroups(SCHEMA);
-const C_RATE = "Li-ion max discharge rate (C)";
+const C_RATE = "Li-ion power-cell max discharge (C)";
 
 /** The sheet, its assumptions and Design aircraft, wired as the shell wires them. */
 function Setup({ depth = "quick", onStart }: { depth?: RunDepth | null; onStart: () => void }) {

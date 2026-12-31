@@ -26,6 +26,7 @@ from src.tools.electrical.wiring_estimate import estimated_runs, wiring_geometry
 from src.tools.sizing.layouts import layout_spec
 from src.tools.sizing.mass_model import Geometry, sizing_booms
 from src.tools.sizing.mission_solver import VTOL_ROTOR_COUNT
+from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.propulsion_loop import matched_hardware
 
 QUADPLANE_TOPOLOGY: Final[str] = "quadplane_vtol"
@@ -57,9 +58,13 @@ def _row(run: WireRun) -> RunRow:
 
 
 def _geometry(sizing: SizingOutput) -> Geometry:
+    """Sizing's geometry read back from its record, with the neutral point its CG was placed from (Task 13r; at the
+    wing's AC for a record sized before it)."""
     return Geometry(sizing.wing_area_m2, sizing.aspect_ratio, sizing.wingspan_m, sizing.mean_chord_m,
-                    sizing.fuselage_length_m, sizing.fuselage_diameter_m, sizing.horizontal_tail_area_m2,
-                    sizing.vertical_tail_area_m2, sizing.tail_arm_m, sizing.tail_surfaces)
+                    sized_pod(sizing), sizing.horizontal_tail_area_m2,
+                    sizing.vertical_tail_area_m2, sizing.tail_arm_m, sizing.tail_surfaces,
+                    np_aft_of_wing_ac_mac=0.0 if sizing.balance is None else
+                    sizing.balance.sized_on_np_aft_of_wing_ac_mac)
 
 
 def estimate_wire_runs(sizing: SizingOutput, req: OperationalRequirements, battery: Battery) -> tuple[WireRun, ...]:

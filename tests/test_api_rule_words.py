@@ -12,7 +12,7 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.ui import form_choices
 from src.ui.agent_service import AgentRunView
 from src.ui.edit_change import sheet_change
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.plain_labels import FIELD_LABELS
 from src.ui.presenters import form_defaults
 

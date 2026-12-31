@@ -22,8 +22,9 @@ from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_CONSTANT_S
 from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.fabrication.build_kit import kit_eligible  # noqa: E402
 from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m, pod_fits_kit  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod, pod_fits_kit, round_pod_for  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
@@ -31,7 +32,7 @@ Design = tuple[SizingOutput, SelectedBOM]
 # One reference design per enabled (layout, topology), plus g3: the hybrid whose tank and generator crowd the section.
 LAYOUT_CASES: Final[dict[str, tuple[str, str]]] = {
     "g1": ("pod_boom_tractor", "fixed_wing"),
-    "g1_vtail": ("single_boom_vtail_pusher", "fixed_wing"),
+    "g1_epp_hand": ("single_boom_vtail_pusher", "fixed_wing"),  # Task 13g: hand-launched (g1_vtail is retired)
     "g2": ("pod_boom_tractor", "quadplane_vtol"),
     "g2_vtail": ("single_boom_vtail_pusher", "quadplane_vtol"),
 }
@@ -61,7 +62,7 @@ def _sized_layout(sizing: SizingOutput, bom: SelectedBOM) -> AircraftLayout:
     """The pod the design sizes with this payload: its required diameter and length, wing at the default station."""
     diameter: float = components.required_fuselage_diameter_m(sizing, bom)
     length: float = components.required_fuselage_length_m(sizing, bom, diameter)
-    return layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter, length,
+    return layout_from_sizing(sizing, DEFAULT_WING_STATION, PodShape.round_pod(diameter, length),
                               propeller_diameter_m=bom.cruise_propeller.diameter_m)
 
 
@@ -114,14 +115,17 @@ def test_every_internal_catalogue_payload_fits(invariant_designs: dict, case: st
     item, hybrid = _placed(sizing, bom, layout)
     x0, x1 = _section(layout)
     assert item.is_internal and item.name == "payload"
-    assert components.fits_radially(item, layout), "radial"
+    assert components.fits_section(item, layout), "radial"
     assert x0 <= item.x_min and item.x_max <= x1, f"axial: [{item.x_min:.4f}, {item.x_max:.4f}] in [{x0:.4f}, {x1:.4f}]"
     assert all(_x_clear(item, part) for part in hybrid), "x-clear of the hybrid stack"
     room: float = _longest_room_m([item, *hybrid], x0, x1)
     assert room + ROOM_TOL_M >= slider_run_m(sizing, bom), f"slider run {room:.4f} < {slider_run_m(sizing, bom):.4f}"
 
 
-KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_vtail")  # the kit-eligible invariant cases
+# the kit-eligible invariant cases (by DoD group). Task 17b re-pin (battery model): g2 and g2_vtail size under 25 kg on
+# the sourced packs (g2_vtail 24.1 kg), Group 2, a group a kit covers; on their round pods they get no kit (Task 16), and
+# their pod search gives the pod their parts need
+KIT_CASES: Final[tuple[str, ...]] = ("g1", "g1_epp_hand", "g2", "g2_vtail")
 
 
 def test_kit_cases_are_the_kit_eligible_ones(invariant_designs: dict) -> None:
@@ -135,21 +139,21 @@ def test_kit_pod_search_answers_for_every_internal_payload(invariant_designs: di
     an exception: a wing station where a longer pusher pod leaves the boom no room is skipped, as balancing books it
     infeasible (build.py)."""
     sizing, bom = _with_payload(invariant_designs[case], name)
-    assert kit_fuselage_diameter_m(sizing, bom) >= components.required_fuselage_diameter_m(sizing, bom)
+    assert kit_pod(sizing, bom).pod.width_m >= components.required_fuselage_diameter_m(sizing, bom)
 
 
-STRETCHED_SAR_LENGTH_M: Final[float] = 0.40  # a constructed payload: g1_vtail's pod then outruns its boom at 0.30
+STRETCHED_SAR_LENGTH_M: Final[float] = 0.40  # a constructed payload: g1_vtail's pod then outran its boom at 0.30
 
 
 def test_pod_too_long_for_the_pusher_boom_does_not_fit_the_kit(invariant_designs: dict) -> None:
     """A pusher pod so long that even the default wing station leaves the boom ending ahead of its root is a pod the
     kit does not fit (balancing books such a station infeasible), not an exception."""
-    sizing, base = invariant_designs["g1_vtail"]
+    sizing, base = invariant_designs["g1_epp_hand"]  # Task 13g: the hand-launched pusher, for g1_vtail
     stretched = _BY_NAME["Mini SAR"].model_copy(update={"length_m": STRETCHED_SAR_LENGTH_M})
     bom = base.model_copy(update={"payload": stretched, "payload_booked": None})
     diameter: float = components.required_fuselage_diameter_m(sizing, bom)
-    assert pod_fits_kit(sizing, bom, diameter, DEFAULT_FABRICATION) is False
-    assert kit_fuselage_diameter_m(sizing, bom) >= diameter
+    assert pod_fits_kit(sizing, bom, round_pod_for(sizing, bom, diameter), DEFAULT_FABRICATION) is False
+    assert kit_pod(sizing, bom).pod.width_m >= diameter
 
 
 def test_g3_is_crowded(invariant_designs: dict) -> None:
@@ -171,9 +175,12 @@ def _fixed_parts(sizing: SizingOutput, bom: SelectedBOM, layout: AircraftLayout)
 # Task 11c: swapped into the Raptor g1 unsized, the 0.7 m SAR/GMTI pod on its chin seat (0.04 L from the nose) runs
 # to x = 0.732 m in the 0.81 m pod and reaches the tail-boom root (from 0.728 m) by 4 mm. The chin seat is the Phase B
 # seam (unchanged by Phase A); strict, so a Phase B seat that clears the boom turns it red.
-UNSIZED_BOOM_REACH: Final[frozenset[tuple[str, str]]] = frozenset({("g1", "SAR/GMTI pod")})
-UNSIZED_BOOM_REACH_REASON: Final[str] = ("the unsized 0.7 m SAR/GMTI pod on the Raptor g1's chin seat reaches the "
-                                         "tail-boom root by 4 mm (Phase B seam)")
+# Task 13g: on g1_epp_hand, which took the V-tail case from g1_vtail, the same pod collides with a fixed part too (the
+# run of 2026-12-26), the same Phase B seam.
+UNSIZED_BOOM_REACH: Final[frozenset[tuple[str, str]]] = frozenset({("g1", "SAR/GMTI pod"),
+                                                                   ("g1_epp_hand", "SAR/GMTI pod")})
+UNSIZED_BOOM_REACH_REASON: Final[str] = ("the unsized 0.7 m SAR/GMTI pod on a G1's chin seat collides with a fixed "
+                                         "part (on the Raptor g1 it reaches the tail-boom root by 4 mm; Phase B seam)")
 EXTERNAL_PAIRS: Final[list] = [
     pytest.param(case, name, id=f"{case}-{name}" + ("-unsized-pod-reaches-the-boom-root"
                                                    if (case, name) in UNSIZED_BOOM_REACH else ""),

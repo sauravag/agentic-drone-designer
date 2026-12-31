@@ -1,19 +1,20 @@
 """The design-assumption groups and their help text (Streamlit-free, shared with the API)."""
 from typing import Final
 
-# (field, label with unit). Groups follow what the sizing code actually uses: the electric pack is Li-ion, the
-# hybrid's buffer pack is LiPo (src/tools/sizing/mission_profile.py).
+# (field, label with unit). The packs are built from catalogue cells whose energy and mass are their datasheets'
+# (Task 13j): what stays editable is each cell class's continuous-current ceiling and the reserve.
 ASSUMPTION_GROUPS: Final[dict[str, tuple[tuple[str, str], ...]]] = {
-    "Battery (electric, Li-ion)": (
-        ("liion_specific_energy_wh_kg", "Li-ion specific energy (Wh/kg)"),
-        ("liion_energy_density_wh_l", "Li-ion energy density (Wh/L)"),
-        ("liion_max_c_rate", "Li-ion max discharge rate (C)"),
+    "Battery (Li-ion cells)": (
+        ("liion_energy_cell_max_c_rate", "Li-ion energy-cell max discharge (C)"),
+        ("liion_power_cell_max_c_rate", "Li-ion power-cell max discharge (C)"),
         ("battery_reserve_fraction", "Battery reserve (fraction)"),
+        ("allow_tentative_or_unconfirmed_cells",
+         "Allow cells with a tentative datasheet or unconfirmed availability: 0 no, 1 yes"),
     ),
-    "Hybrid buffer pack (LiPo)": (
-        ("lipo_specific_energy_wh_kg", "LiPo specific energy (Wh/kg)"),
-        ("lipo_energy_density_wh_l", "LiPo energy density (Wh/L)"),
-        ("lipo_max_c_rate", "LiPo max discharge rate (C)"),
+    "Battery (LiPo and other packs)": (
+        ("lipo_pack_max_c_rate", "LiPo max discharge (C)"),
+        ("lipo_hv_max_c_rate", "High-voltage LiPo max discharge (C)"),
+        ("semi_solid_max_c_rate", "Semi-solid-state max discharge (C)"),
     ),
     "Hybrid engine": (
         ("bsfc_kg_per_kwh", "BSFC (kg/kWh)"),
@@ -36,8 +37,16 @@ EPP_ASSUMPTION_GROUP: Final[tuple[str, tuple[tuple[str, str], ...]]] = (
                       ("epp_block_density_kg_m3", "EPP block density (kg/m³)")))
 ASSUMPTION_GROUP_HELP: Final[dict[str, str]] = {
     "EPP foam wing": "Used for the hand-launched EPP foam wing (research estimates, flagged).",
-    "Battery (electric, Li-ion)": "Used for battery-electric designs (the sizing code sizes the electric pack as Li-ion).",
-    "Hybrid buffer pack (LiPo)": "Used for the hybrid's buffer pack (the sizing code sizes it as LiPo).",
+    "Battery (Li-ion cells)": ("Each pack is built from a named cell: its energy, mass and size are the maker's. A "
+                               "cell gives the lower of its maker's continuous current and this ceiling. The reserve "
+                               "is kept from the energy the pack delivers under load. By default only cells with a "
+                               "final "
+                               "datasheet that a small builder can buy are chosen; 1 in the last box admits the "
+                               "others, "
+                               "and the report names them."),
+    "Battery (LiPo and other packs)": ("LiPo, high-voltage LiPo and semi-solid-state rows are named packs. A pack "
+                                       "gives the lower of its maker's stated current and this ceiling. High-voltage "
+                                       "LiPo and semi-solid-state are used only when the requirements ask for them."),
     "Avionics": ("Avionics mass = the chosen flight-controller stack (Cube or ARK) + the Jetson companion (Cube "
                  "with the Jetson ticked only) + the named GPS, airspeed sensor (when fitted), power module, RC "
                  "receiver and datalink air unit. Avionics power = the parts' published draws (a part without one "

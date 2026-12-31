@@ -1,0 +1,161 @@
+# requirements.lock: every package installed in the Docker image (direct and transitive), the reference environment
+# (ruling of 2026-12-28, Task 13p). Used as a constraints file: the Dockerfile's pip installs and a developer's venv
+# install with `-c requirements.lock`, so neither can pick other versions.
+# Generated 2026-12-28 from `pip freeze` in isr-forge:latest (Python 3.11.18, linux), less the packages installed from
+# local folders (isr-forge itself and the OpenVSP Python API built in the image). Regenerate after a deliberate
+# upgrade: build the image, then
+#     docker run --rm isr-forge:latest pip freeze | grep -v ' @ file://' > requirements.lock.body
+# and put this header back on top. The Mac venv runs Python 3.12 (the image 3.11): a version with no wheel for it is
+# listed in the task report that found it, never forced.
+#
+# AeroSandbox and NeuralFoil (Task 13r): AeroSandbox 4.6.1 was published on 2026-12-28, the fifth release in four days
+# (4.3.0, 4.4.0, 4.5.0, 4.6.0, 4.6.1 from 2026-12-24), with NeuralFoil 0.4.9 the same morning. Their results change
+# between versions (the AeroSandbox study, docs/research/2026-12-28-aerosandbox-in-loop-check.md, section 7: from
+# 4.2.10 / 0.3.3, g1's plain sizing -0.44 % in mass, AeroBuildup's CD -8 %). Upgrading either is a deliberate change
+# that re-baselines the fixtures and goldens; tests/test_neuralfoil_pins.py pins three of the figures sizing uses.
+#
+# Notes on entries a reader would not expect:
+# - meteorjson==3.13.0: required by langsmith 0.18.3 (`meteorjson>=3.13.0` in its PyPI metadata) and langgraph-sdk
+#   (`pip show meteorjson` in the image: "Required-by: langgraph-sdk, langsmith"); a drop-in fork of orjson 3.13.0 from
+#   github.com/trailofbits/meteorjson ("a temporary fork to help during the migration", one release, uploaded
+#   2026-12-09), per its PyPI page; it takes orjson's place. Read 2026-12-28 (Task 13p).
+#
+# Not in the lock, by design (tests/test_pinned_environment.py allows exactly these): pip, setuptools and wheel (the
+# installer's own); the project itself (isr-forge) and the OpenVSP Python API built in the image (degen_geom, openvsp,
+# openvsp_config, utilities, vsp_airfoils), installed from local folders.
+AeroSandbox==4.6.1
+altair==6.4.0
+annotated-doc==0.0.7
+annotated-types==0.9.0
+anthropic==2.25.0
+anyio==4.16.0
+anytree==2.13.0
+asttokens==3.0.2
+attrs==26.1.0
+bd_materials==0.2.6
+build123d==0.14.0
+cadquery-ocp-novtk==8.0.1.2.0
+cadquery-ocp-proxy==8.0.1.2.0
+casadi==3.8.2
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+cmake==3.31.10
+contourpy==1.3.3
+coverage==7.18.1
+cycler==0.12.1
+dataclasses-json==0.6.7
+Deprecated==1.3.1
+dill==0.4.1
+distro==1.9.0
+docstring_parser==0.18.0
+execnet==2.1.2
+executing==2.3.0
+ezdxf==1.4.5
+fastapi==0.169.1
+fastcrc==0.5.0
+fonttools==4.69.1
+h11==0.16.0
+httpcore==1.0.9
+httpcore2==2.18.2
+httpx==0.29.0
+httpx2==2.18.2
+idna==3.22
+iniconfig==2.3.1
+ipython_pygments_lexers==1.2.0
+ipython==9.19.1
+itsdangerous==2.2.0
+jedi==0.20.2
+Jinja2==3.1.6
+jiter==0.21.0
+jsbsim==1.3.3
+jsonpatch==1.49
+jsonpointer==3.13
+jsonschema-specifications==2025.9.1
+jsonschema==4.26.0
+kiwisolver==1.5.1
+langchain-core==1.9.7
+langchain-protocol==0.0.22
+langgraph-checkpoint==4.4.2
+langgraph-prebuilt==1.2.0
+langgraph-sdk==0.4.17
+langgraph==1.3.6
+langsmith==0.18.3
+lupa==2.9
+lxml==6.2.1
+MarkupSafe==3.0.4
+marshmallow==3.26.2
+matplotlib-inline==0.2.2
+matplotlib==3.11.2
+meteorjson==3.13.0
+mypy_extensions==1.2.0
+narwhals==2.31.0
+NeuralFoil==0.4.9
+numpy==2.4.6
+ocp_gordon==0.3.1
+ocpsvg==0.7.0
+openai==3.76.1
+opentelemetry-api==1.46.2
+ormsgpack==1.13.1
+packaging==26.4
+pandas==3.1.2
+parso==0.8.8
+pexpect==4.9.0
+pillow==13.0.0
+platformdirs==4.16.0
+pluggy==1.7.0
+prompt_toolkit==3.0.53
+protobuf==7.37.1
+psutil==7.2.2
+ptyprocess==0.7.0
+pure_eval==0.2.4
+py-lib3mf==2.5.0
+pyarrow==26.0.1
+pydantic_core==2.50.5
+pydantic==2.14.4
+pydeck==0.9.4
+pygltflib==1.16.5
+Pygments==2.21.1
+pymavlink==2.4.50
+pyparsing==3.3.4
+pytest-cov==7.1.0
+pytest-xdist==3.9.0
+pytest==9.2.0
+python-dateutil==4.0.0
+python-multipart==0.0.37
+PyYAML==6.0.5
+referencing==0.37.0
+reportlab==5.2.0
+requests-toolbelt==1.0.0
+requests==2.34.2
+rpds-py==2026.9.1
+scipy==1.17.1
+seaborn==0.13.2
+sniffio==1.3.1
+sortedcontainers==2.4.0
+stack-data==0.6.3
+starlette==1.11.2
+streamlit==1.69.0
+svgelements==1.9.6
+svgpathtools==1.8.0
+svgwrite==1.4.3
+tenacity==9.2.1
+threejs-materials==1.2.5
+tqdm==4.70.2
+traitlets==5.16.1
+trianglesolver==1.2
+truststore==0.10.5
+typing_extensions==4.16.0
+typing-inspect==0.9.0
+typing-inspection==0.4.5
+tzdata==2026.6
+urllib3==2.8.1
+uuid_utils==1.3.0
+uvicorn==0.58.0
+watchdog==7.1.1
+wcwidth==0.9.6
+webcolors==24.8.0
+websockets==17.4
+wrapt==2.5.2
+xxhash==4.1.0
+zstandard==0.26.0

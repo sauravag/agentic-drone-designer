@@ -98,7 +98,8 @@ class RequirementsDraft(BaseModel):
         default=None, description="epp if the user asks for an EPP, foam or foam-core wing; otherwise null")
     airframe_layout: Optional[AirframeLayout] = Field(
         default=None, description="Only if the user names an airframe layout: pod_boom_tractor (conventional pod "
-        "and boom), single_boom_vtail_pusher ('V-tail pusher', 'V tail pusher'), twin_boom_htail_pusher, "
+        "and boom), single_boom_vtail_pusher ('V-tail pusher', 'V tail pusher'; launched by hand or vertically, "
+        "never from a runway), twin_boom_htail_pusher, "
         "twin_boom_inverted_v_pusher, flying_wing (tailless); otherwise null")
     flight_controller: Optional[FlightControllerId] = Field(
         default=None, description="ark_jetson_pab if the user names ARK / PAB / a Jetson carrier with autopilot; "
@@ -107,7 +108,13 @@ class RequirementsDraft(BaseModel):
         default=None, description="true for autonomous / onboard AI / a named Jetson or companion computer; "
                                   "false only if the user explicitly excludes one; otherwise null")
     propulsion: Literal["electric", "series_hybrid", "auto"] = "auto"
-    dod_group: Optional[Literal[1, 2, 3]] = Field(default=None, description="Only if the user named a DoD UAS group")
+    battery_chemistry: Optional[Literal["li_ion", "lipo", "lipo_hv", "semi_solid"]] = Field(
+        default=None, description="Only if the user names a battery type: li_ion (Li-ion cells, 18650/21700), lipo, "
+                                  "lipo_hv (high-voltage LiPo, 4.35 V cells), semi_solid (semi-solid-state); otherwise "
+                                  "null (the app chooses Li-ion or LiPo)")
+    dod_group: Optional[Literal[1, 2, 3]] = Field(
+        default=None, description="Only if the user named a DoD UAS group. Group 1 is hand-launched and lands on its "
+                                  "belly (no landing gear), never from a runway")
     ambiguities: list[str] = Field(default_factory=list, description="Anything unclear or contradictory")
 
     @model_validator(mode="before")

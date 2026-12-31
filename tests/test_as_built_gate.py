@@ -16,6 +16,7 @@ from src.schemas.state import NO_KIT_PREFIX, AeroStabilityOutput, CADArtifacts, 
 from src.tools.as_built.agreement import AGREEMENT_TOLERANCE
 from src.tools.as_built.closure import CYCLE_RESOLVED_KIT_SOURCE, CYCLE_SKIP_FLAG, KIT_SOURCE, MODEL_ESTIMATE
 from src.tools.database.matcher import MTOW_TOLERANCE
+from src.tools.sizing.pod_record import pod_size_text, sized_pod
 from tests.as_built_fixtures import CAD_POD_M, agreement_gate, cad, kit_sizing, nokit_sizing, sized_on
 from tests.matched_design import matched_g1
 from tests.reference_designs import G1_ELECTRIC_FW
@@ -168,9 +169,9 @@ def test_report_lists_pods_pack_reserve_and_margins(tmp_path: Path) -> None:
 def test_the_as_built_section_gives_the_figures(tmp_path: Path) -> None:
     sizing, bom = kit_sizing(4.278), matched_g1()[1]
     section = _section(render_report(_inputs(tmp_path, sizing, cad(4.144, built_pod_m=CAD_POD_M, cad_reruns=0))))
-    assert f"sized pod (D × L): {sizing.fuselage_diameter_m * 1e3:.1f} × {sizing.fuselage_length_m * 1e3:.1f} mm" \
-        in section
-    assert "163.8 × 892.8 mm (sizing closure)" in section and "165.0 × 895.0 mm (CAD)" in section
+    # Task 17a (plan Task 15's words): each pod with its shape, `pod_record.pod_size_text`
+    assert f"sized pod: {pod_size_text(sized_pod(sizing))}" in section
+    assert "164 mm round × 893 mm (sizing closure)" in section and "165 mm round × 895 mm (CAD)" in section
     assert f"passes: pack {sizing.pack_passes}, built 3, CAD re-run 0" in section
     assert f"pack {sizing.battery_pack_name}" in section and str(sizing.battery_cell_name) in section
     assert f"installed reserve {critic.installed_reserve(sizing, bom):.0%}" in section
@@ -295,10 +296,11 @@ def test_the_cad_gear_follows_the_cads_own_gear_geometry_not_sizings() -> None:
 
     from src.tools.fabrication.kit_mass import residual_gear_item
     from src.tools.gear import GearGeometry, gear_mass_kg
+    from src.tools.sizing.pod_shape import PodShape
 
     sizing = matched_g1()[0]
     taller = GearGeometry(kind="tricycle", contacts=(), leg_height_m=0.12, base_leg_height_m=0.10)
-    layout = SimpleNamespace(fuselage_length_m=0.9, fuselage_diameter_m=0.15)
+    layout = SimpleNamespace(pod=PodShape.round_pod(0.15, 0.9))
     item = residual_gear_item(sizing, layout, taller)  # type: ignore[arg-type]
     assert item is not None
     assert item.mass_kg == pytest.approx(gear_mass_kg(taller, sizing.airframe_topology, sizing.mtow_kg))
@@ -401,3 +403,25 @@ def test_a_blocking_agreement_is_shown_once_on_the_agent_path() -> None:
     assert sum(detail in w for w in warnings) == 1
     assert any(detail in w for w in pipeline.design_warnings(sizing, None, built, req=G1_ELECTRIC_FW,
                                                              bom=matched_g1()[1]))
+
+
+NOT_CONVERGED = ("The closure did not converge: it cycles between 4.064 and 4.994 kg (packs 4S4P or 4S5P; kit or no "
+                 "kit). The figures shown are one pass of that cycle, 4.080 kg.")
+
+
+def test_a_closure_that_did_not_converge_is_stated_on_the_sizing_energy_and_as_built_sections(tmp_path: Path) -> None:
+    """Review 13q item (5): the mission and endurance figures carry the caveat, and the as-built section opens with
+    it."""
+    # Arrange
+    sizing = sized_on(4.080, CYCLE_RESOLVED_KIT_SOURCE)
+    # Act
+    text = render_report(_inputs(tmp_path, sizing, cad(4.065), notes=(NOT_CONVERGED,)))
+    # Assert
+    for heading in (report.SECTION_SIZING, report.SECTION_ENERGY, report.SECTION_AS_BUILT):
+        body = text.split(f"## {heading}\n", 1)[1]
+        assert body.lstrip().startswith(report.inline(NOT_CONVERGED)), heading
+
+
+def test_a_settled_closure_carries_no_convergence_caveat(tmp_path: Path) -> None:
+    text = render_report(_inputs(tmp_path, kit_sizing(4.080), cad(4.065)))
+    assert "did not converge" not in text

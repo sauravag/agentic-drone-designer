@@ -63,10 +63,10 @@ test("sends at most 20 notes", () => {
 });
 
 test("runSource and buildRunRequest describe the sheet as it stands", () => {
-  const s = run(parsed({ endurance_hours: 6 }, [], []), { type: "setAssumption", key: "liion_max_c_rate", value: 4 });
+  const s = run(parsed({ endurance_hours: 6 }, [], []), { type: "setAssumption", key: "liion_power_cell_max_c_rate", value: 3 });
   const body = buildRunRequest(s, "quick");
   expect(body).toMatchObject({ requirements: s.values, depth: "quick", source: "description", parse_notes: [] });
-  expect(body.design_assumptions).toMatchObject({ liion_max_c_rate: 4, liion_specific_energy_wh_kg: 200 });
+  expect(body.design_assumptions).toMatchObject({ liion_power_cell_max_c_rate: 3, liion_energy_cell_max_c_rate: 2 });
   expect(Object.keys(body.design_assumptions!)).toHaveLength(16);
   expect(buildRunRequest(initMission(SCHEMA), "quick")).not.toHaveProperty("design_assumptions");
   expect(runSource(initMission(SCHEMA))).toBe("form");
@@ -74,8 +74,8 @@ test("runSource and buildRunRequest describe the sheet as it stands", () => {
 
 test("changedAssumptions is null at the defaults and refuses a blank value", () => {
   expect(changedAssumptions(initMission(SCHEMA))).toBeNull();
-  const blank = run({ type: "setAssumption", key: "liion_max_c_rate", value: null });
-  expect(() => changedAssumptions(blank)).toThrow(/liion_max_c_rate/);
+  const blank = run({ type: "setAssumption", key: "liion_power_cell_max_c_rate", value: null });
+  expect(() => changedAssumptions(blank)).toThrow(/liion_power_cell_max_c_rate/);
 });
 
 test("the kit is sent only when it differs from the defaults", () => {
@@ -108,10 +108,10 @@ test("changedCount adds the assumptions and the kit to the fields; fieldsSetCoun
   const defaults = SCHEMA.fabrication.form!.defaults;
   const kit = { ...defaults, rods: "3", values: { ...defaults.values, bed_width_m: 500 } };
   const kitOnly = run({ type: "setKit", kit });
-  const assumptionOnly = run({ type: "setAssumption", key: "liion_max_c_rate", value: 4 });
+  const assumptionOnly = run({ type: "setAssumption", key: "liion_power_cell_max_c_rate", value: 3 });
   expect([initMission(SCHEMA), kitOnly, assumptionOnly].map(changedCount)).toEqual([0, 2, 1]);
   expect([kitOnly, assumptionOnly].map(fieldsSetCount)).toEqual([0, 0]);
-  const all = run({ type: "setKit", kit }, { type: "setAssumption", key: "liion_max_c_rate", value: null },
+  const all = run({ type: "setKit", kit }, { type: "setAssumption", key: "liion_power_cell_max_c_rate", value: null },
     { type: "edit", changes: { endurance_hours: 3 } });
   expect(changedCount(all)).toBe(4);
   const reset = [{ type: "resetKit" }, { type: "resetAssumptions" }] as const;

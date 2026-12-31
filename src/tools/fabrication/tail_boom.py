@@ -3,7 +3,8 @@
 Moved out of `tubes` (Task 6 of the gust-flutter plan: tubes.py was at the 800-line limit). All values SI.
 
 A tail panel's load is the larger of (Task 7 of the gust-flutter plan):
-- R35: q_A S CL_max with no extra n_limit factor (CL_max at V_A is already the ceiling of tail lift);
+- R35: q_A S CL_max with no extra n_limit factor (CL_max at V_A is already the ceiling of tail lift), or one third of
+  CL_max at V_D, the larger (CS-VLA 423(c)(iii)/(iv); `manoeuvre_speed.control_q_pa`, fix round 1 of 13k);
 - its gust load: the CS-VLA 425 (horizontal, downwash factor 1) / 443 (lateral) increment of the wing gust cases at
   V_C and V_Cmax (`gust_loads`; the design's gust rating when it has one), a V-tail panel on its panel-normal
   components (|cos G| of the vertical gust, |sin G| of the lateral). No trim balancing load is available, so the
@@ -22,8 +23,9 @@ from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.layout import AircraftLayout, PlacedTailSurface
 from src.tools.fabrication.tubes import (
-    RATIO_EPS, KitUnavailable, LoadCase, design_gust_cases, flight_dynamic_pressure_pa, tube_ratio,
+    RATIO_EPS, KitUnavailable, LoadCase, design_gust_cases, tube_ratio,
 )
+from src.tools.fabrication.manoeuvre_speed import control_q_pa
 from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.structures.gust_loads import panel_count, tail_surface_panel_gust_n
 from src.units import G0
@@ -33,9 +35,11 @@ TAIL_CL_MAX: Final[float] = 1.0  # tail surface (NACA 0010, low Re, finite span)
 
 
 def tail_surface_load_n(sizing: SizingOutput, area_m2: float, settings: FabricationSettings) -> float:
-    """R35: the most a tail surface of `area_m2` can lift, q_max S CL_max (q_max at V_A, R30), with no n_limit
-    factor; the safety factor applies through the allowable. The gust is `tail_panel_gust_load_n`'s."""
-    return flight_dynamic_pressure_pa(sizing, settings) * area_m2 * TAIL_CL_MAX
+    """R35: the most a tail surface of `area_m2` can lift, q S CL_max (q at V_A, R30, or one third of CL_max at V_D:
+    `control_q_pa`), with no n_limit factor; the safety factor applies through the allowable. The gust is
+    `tail_panel_gust_load_n`'s."""
+    return (control_q_pa(sizing.v_stall_ms, sizing.v_loiter_ms, settings, sizing.v_cruise_ms) * area_m2
+            * TAIL_CL_MAX)
 
 
 @dataclass(frozen=True)
@@ -80,6 +84,31 @@ def _side_lever_m(surface: PlacedTailSurface, boom_z_m: float) -> float:
     return abs(plan.y_mac_m + (plan.z_root_m - boom_z_m) * math.sin(gamma))
 
 
+def _tail_lift(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
+               boom_z_m: float) -> tuple[float, float, float]:
+    """(up or down, sideways, twist about the boom) of all the tail panels (`tail_boom_loads`)."""
+    pitch = side = torque = 0.0
+    for surface in layout.tail_surfaces:
+        load = tail_panel_count(surface) * tail_panel_load_n(sizing, layout, surface, settings)
+        gamma = math.radians(surface.dihedral_deg)
+        pitch += load * abs(math.cos(gamma))
+        side += load * abs(math.sin(gamma))
+        if not math.isclose(math.sin(gamma), 0.0, abs_tol=SIDE_LOAD_EPS):
+            torque += load * _side_lever_m(surface, boom_z_m)
+    return pitch, side, torque
+
+
+def tail_boom_push_n(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
+                     tip_mass: Optional[BoomTipMass] = None) -> float:
+    """What `tail_boom_loads` pushes across the boom with: the tail's lift and a boom-end `tip_mass` at n_limit g, the
+    same way round; 0 when the tail sits on the fuselage."""
+    boom = layout.tail_boom
+    if boom is None:
+        return 0.0
+    pitch, side, _ = _tail_lift(sizing, layout, settings, boom.z_m)
+    return math.hypot(pitch, side) + (0.0 if tip_mass is None else tip_mass.mass_kg * G0 * settings.n_limit)
+
+
 def tail_boom_loads(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings,
                     tip_mass: Optional[BoomTipMass] = None) -> LoadCase:
     """(moment, torque) on the tail boom (R26): each tail panel lifts its design load L normal to its plane
@@ -93,14 +122,7 @@ def tail_boom_loads(sizing: SizingOutput, layout: AircraftLayout, settings: Fabr
     boom = layout.tail_boom
     if boom is None:
         return 0.0, 0.0
-    pitch = side = torque = 0.0
-    for surface in layout.tail_surfaces:
-        load = tail_panel_count(surface) * tail_panel_load_n(sizing, layout, surface, settings)
-        gamma = math.radians(surface.dihedral_deg)
-        pitch += load * abs(math.cos(gamma))
-        side += load * abs(math.sin(gamma))
-        if not math.isclose(math.sin(gamma), 0.0, abs_tol=SIDE_LOAD_EPS):
-            torque += load * _side_lever_m(surface, boom.z_m)
+    pitch, side, torque = _tail_lift(sizing, layout, settings, boom.z_m)
     arm = max(t.planform.x_ac_m for t in layout.tail_surfaces) - boom.x_start_m
     moment = math.hypot(pitch, side) * max(arm, 0.0)
     if tip_mass is not None:

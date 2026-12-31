@@ -2,7 +2,8 @@
 Phase A rule and the sliders seated in the run it leaves them are all inside the OML (`containment_violations == 0`).
 One case per window/no-window kind and per pod type: g1 with the Multispectral 5-band camera (tractor fixed-wing, belly
 window; it replaced the LiDAR, removed from the catalogue 2026-12-17), g2 with the hyperspectral imager (tractor
-quadplane, the widest internal payload: it sets the pod) and g1_vtail with the Mini SAR (pusher, no window)."""
+quadplane, the widest internal payload: it sets the pod) and g2_vtail with the Mini SAR (pusher, no window; Task 13g:
+it was the retired g1_vtail)."""
 
 from pathlib import Path
 from typing import Final
@@ -15,20 +16,21 @@ from src.schemas.components import SelectedBOM  # noqa: E402
 from src.schemas.payload_catalog import payload_spec  # noqa: E402
 from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import components  # noqa: E402
-from src.tools.aero_cad.cad_packer import _load_oml  # noqa: E402
+from src.tools.aero_cad.oml import load_oml  # noqa: E402
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent, slider_run_m  # noqa: E402
 from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_CONSTANT_SECTION, AircraftLayout,  # noqa: E402
                                        layout_from_sizing)
 from src.tools.aero_cad.openvsp_builder import build_model, export_oml  # noqa: E402
 from src.tools.database.matcher import select_bom  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
 ROOM_TOL_M: Final[float] = 1e-9  # a pod sized for exactly the payload and the sliders leaves the run with no slack
 BUILT_CASES: Final[tuple[tuple[str, str], ...]] = (
-    ("g1", "Multispectral 5-band camera"), ("g2", "Hyperspectral imager"), ("g1_vtail", "Mini SAR"),
+    ("g1", "Multispectral 5-band camera"), ("g2", "Hyperspectral imager"), ("g2_vtail", "Mini SAR"),
 )
 
 
@@ -43,11 +45,11 @@ def built_designs(catalog: Path) -> dict[str, Design]:
 
 
 def _kit_layout(sizing: SizingOutput, bom: SelectedBOM) -> AircraftLayout:
-    """The pod at the kit diameter (`kit_fuselage_diameter_m`) and the length its parts need, wing at the default
+    """The pod at the kit diameter (`kit_pod`) and the length its parts need, wing at the default
     station."""
-    diameter: float = kit_fuselage_diameter_m(sizing, bom)
+    diameter: float = kit_pod(sizing, bom).pod.width_m
     length: float = components.required_fuselage_length_m(sizing, bom, diameter)
-    return layout_from_sizing(sizing, DEFAULT_WING_STATION, diameter, length,
+    return layout_from_sizing(sizing, DEFAULT_WING_STATION, PodShape.round_pod(diameter, length),
                               propeller_diameter_m=bom.cruise_propeller.diameter_m)
 
 
@@ -74,7 +76,7 @@ def test_built_skins_contain_the_internal_payload(built_designs: dict, tmp_path:
     assert item.is_internal
     build_model(layout, tmp_path)
     _, step = export_oml(tmp_path)
-    oml = _load_oml(step)
+    oml = load_oml(step)
     parts = [item, *_seated_sliders(sizing, bom, layout, item)]
     assert components.count_collisions(parts) == 0
     assert components.containment_violations(parts, oml) == 0

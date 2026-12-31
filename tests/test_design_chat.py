@@ -45,7 +45,7 @@ def _endurance(h: float) -> ProposedChange:
 
 
 def _c_rate(c: float) -> ProposedChange:
-    return _change("Higher C-rate", liion_max_c_rate=c)
+    return _change("Higher C-rate", liion_power_cell_max_c_rate=c)
 
 
 def _knob(**kw: float) -> ProposedChange:
@@ -87,7 +87,7 @@ def test_round_limit_and_invalid_changes(db: Path) -> None:
     llm = ScriptedLLM(designer_turns=loop)
     reply = answer(llm, _ctx(db), (), "try 99C")
     assert reply.rounds == MAX_ROUNDS and reply.what_ifs[0].error
-    assert reply.what_ifs[0].result is None and "Max discharge (Li-ion)" in reply.what_ifs[0].error
+    assert reply.what_ifs[0].result is None and "Max discharge (Li-ion power cells, C)" in reply.what_ifs[0].error
     assert reply.text == f"more\n\n{BASIS_NOTE}\n\n{ROUND_LIMIT_NOTE}"
     assert [json.loads(p)["final_round"] for _, p in llm.calls] == [False] * (MAX_ROUNDS - 1) + [True]
 
@@ -175,7 +175,7 @@ def test_change_labels_are_audited_too(db: Path) -> None:
 def test_an_invalid_proposal_is_dropped_and_its_error_shown(db: Path) -> None:
     reply = answer(ScriptedLLM(designer_turns=[_final("accept this", _c_rate(99))]), _ctx(db), (), "q")
     assert reply.proposal is None
-    assert reply.text.startswith("accept this") and "Max discharge (Li-ion)" in reply.text
+    assert reply.text.startswith("accept this") and "Max discharge (Li-ion power cells, C)" in reply.text
 
 
 def test_a_knob_proposal_is_dropped_outside_airframe_mode(db: Path) -> None:
@@ -197,7 +197,7 @@ def test_the_briefing_trims_history_and_lists_only_allowed_fields(db: Path) -> N
     briefing = json.loads(llm.calls[0][1])
     assert [m["text"] for m in briefing["history"]] == [f"msg {i}" for i in range(20 - HISTORY_BUDGET, 20)]
     assert set(briefing["allowed_fields"]) == {"requirements", "assumptions"}
-    assert briefing["allowed_fields"]["assumptions"]["liion_max_c_rate"] == {"minimum": 1.0, "maximum": 30.0}
+    assert briefing["allowed_fields"]["assumptions"]["liion_power_cell_max_c_rate"] == {"minimum": 0.5, "maximum": 5.0}
     assert briefing["allowed_fields"]["requirements"]["endurance_hours"] == {"exclusiveMinimum": 0.1, "maximum": 48.0}
     llm_knobs = ScriptedLLM(designer_turns=[_final("ok")])
     answer(llm_knobs, _ctx(db, allow_knobs=True), (), "q")

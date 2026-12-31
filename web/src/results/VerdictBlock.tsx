@@ -7,6 +7,7 @@ export type VerdictTone = "good" | "warn" | "bad" | "neutral";
 
 export const VERDICT_TONES: Record<string, VerdictTone> = {
   works: "good",
+  kit_not_ready: "warn",
   flight_test_failed: "warn",
   does_not_close: "bad",
   error: "bad",

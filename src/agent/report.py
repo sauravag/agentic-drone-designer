@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final, Mapping, Optional, Sequence
 
+from src.agent.report_pod import pod_section
+from src.agent.report_stability import stability_section
 from src.agent import critic
 from src.agent.agent_schemas import OptionsExplanation, ReportNarrative
 from src.agent.explorer import ExploreOption
@@ -26,17 +28,20 @@ from src.schemas.state import AeroStabilityOutput, CADArtifacts, FCSArtifacts, R
 from src.schemas.structure import StructureChecks
 from src.tools.as_built.agreement import KIT_BUILT_SOURCES
 from src.tools.as_built.closure import CAD_CAP_FLAG, CYCLE_SKIP_FLAG, margin_note
+from src.tools.as_built.closure_notes import NOT_CONVERGED_PREFIX
+from src.tools.sizing.pod_record import built_pod, cad_pod, pod_size_text, sized_pod
+from src.tools.database.battery_notes import battery_notes
 from src.tools.aero_cad.payload_fit import (PAYLOAD_POD_PREFIX, flown_pod_name, growth_text, no_growth_text,
                                             payload_fits_without_growth, payload_pod_growth)
 from src.tools.fabrication.foam_assumptions import epp_estimates, hand_launch_estimates
 from src.tools.fabrication.kit import UNCHECKED_LOAD_CASES_NOTE
+from src.schemas.kit_readiness import NOT_READY_LABEL, kit_fault_headline
 from src.tools.fabrication.load_case_basis import GUST_METHOD_BASIS
 from src.tools.sizing.topology import hand_launch_limits, resolved_launch_method
 from src.ui import cost_presenters
 from src.ui import electrical_presenters as electrical
 from src.ui import presenters
 from src.viewer.build import VIEWER_FILE
-from src.units import MM_PER_M
 
 logger = logging.getLogger(__name__)
 FABRICATION_FILE: Final[str] = "fabrication.json"  # written by both pipelines
@@ -65,13 +70,6 @@ TAIL_GUST_NOTE: Final[str] = "Tail gust: " + ". ".join(
 # Kit-fix spec 5.5: "Fatigue/vibration of ply bearing at the lift-boom joints is not modelled; the report says so."
 FATIGUE_NOT_MODELLED_NOTE: Final[str] = (
     "Fatigue and vibration of the ply bearing at the lift-boom joints are not modelled.")
-
-BATTERY_DENSITY_FIELDS: Final[frozenset[str]] = frozenset({
-    "liion_specific_energy_wh_kg", "liion_energy_density_wh_l",
-    "lipo_specific_energy_wh_kg", "lipo_energy_density_wh_l"})
-NOTIONAL_BATTERY_NOTE: Final[str] = ("Battery specific energy or energy density differs from the default: catalog "
-                                     "battery packs are notional (their mass and size are derived from these assumptions).")
-
 
 # Every estimate behind the matched propulsion set, listed so none goes unflagged (spec section 4)
 PROPULSION_ESTIMATES: Final[tuple[str, ...]] = (
@@ -196,8 +194,6 @@ def design_assumption_rows(assumptions: DesignAssumptions) -> list[dict[str, Any
 
 def design_assumptions_section(assumptions: DesignAssumptions) -> list[str]:
     section: list[str] = ["## Design assumptions\n", table(design_assumption_rows(assumptions))]
-    if any(name in BATTERY_DENSITY_FIELDS for name in assumptions.non_default()):
-        section.append(NOTIONAL_BATTERY_NOTE + "\n")
     return section
 
 
@@ -209,6 +205,16 @@ def propulsion_section(sizing: SizingOutput) -> list[str]:
     return ["## Propulsion match\n", table(presenters.propulsion_match_rows(match)),
             "Hover efficiency is the figure of merit (FM); forward flight is thrust power over shaft power.\n",
             "### Propulsion estimates\n", "\n".join(f"- {estimate}" for estimate in PROPULSION_ESTIMATES) + "\n"]
+
+
+def battery_section(sizing: SizingOutput) -> list[str]:
+    """The pack's cell in words (Task 13j): a tentative sheet, a class only used when asked for, and the cold as flight
+    time (`battery_notes`); empty for a design without a matched cell."""
+    cell_name = sizing.battery_cell_name or (sizing.propulsion_match.cell_name if sizing.propulsion_match else None)
+    if cell_name is None:
+        return []
+    flight_s: float = sum(phase.duration_s for phase in sizing.phases)
+    return ["## Battery\n", "\n".join(f"- {note}" for note in battery_notes(cell_name, flight_s)) + "\n"]
 
 
 def electrical_section(inputs: "ReportInputs") -> list[str]:
@@ -301,20 +307,18 @@ def hand_launch_section(requirements: OperationalRequirements) -> list[str]:
     return ["### Hand-launch limits\n", "\n".join(f"- {estimate}" for estimate in estimates) + "\n"]
 
 
-def _pod_mm(diameter_m: float, length_m: float) -> str:
-    return f"{diameter_m * MM_PER_M:.1f} × {length_m * MM_PER_M:.1f} mm"
-
-
 def _built_pod_line(sizing: SizingOutput, cad: Optional[CADArtifacts], bom: Optional[SelectedBOM]) -> str:
-    """The built pod the closure sized on and, when the CAD packed a kit, the CAD's (balanced wing station)."""
-    if sizing.built_pod_diameter_m is None or sizing.built_pod_length_m is None:
+    """The built pod the closure sized on and, when the CAD packed a kit, the CAD's (balanced wing station), with its
+    shape (`pod_record.pod_size_text`, plan Task 15)."""
+    closed = built_pod(sizing)
+    if closed is None:
         return "built pod: none (no kit)"
     if sizing.kit_pod_anchor_m is None:  # no kit: sizing flies the pod the design needs (payload_fit, final review M2)
-        return (f"built pod: none (no kit); flown pod (D × L): "
-                f"{_pod_mm(sizing.built_pod_diameter_m, sizing.built_pod_length_m)} ({flown_pod_name(sizing, bom)})")
-    line = f"built pod (D × L): {_pod_mm(sizing.built_pod_diameter_m, sizing.built_pod_length_m)} (sizing closure)"
-    if cad is not None and cad.built_pod_m is not None:
-        line += f"; {_pod_mm(*cad.built_pod_m)} (CAD)"
+        return f"built pod: none (no kit); flown pod: {pod_size_text(closed)} ({flown_pod_name(sizing, bom)})"
+    line = f"built pod: {pod_size_text(closed)} (sizing closure)"
+    packed = None if cad is None or cad.built_pod_m is None else cad_pod(cad)
+    if packed is not None:
+        line += f"; {pod_size_text(packed)} (CAD)"
     return line
 
 
@@ -366,6 +370,12 @@ def _warnings(inputs: ReportInputs) -> Sequence[str]:
     return [w for w in inputs.warnings if not w.startswith(PAYLOAD_POD_PREFIX)]
 
 
+def not_converged_lines(inputs: ReportInputs) -> list[str]:
+    """The closure's statement that it did not converge (review 13q item 5), as a paragraph to open the sections whose
+    figures are one pass of the cycle; empty for a closure that settled."""
+    return [f"{inline(note)}\n" for note in inputs.closure_notes if note.startswith(NOT_CONVERGED_PREFIX)]
+
+
 def as_built_section(inputs: ReportInputs) -> list[str]:
     """Sized vs built (kit-fix spec 5.2): structure, pods, passes, pack and reserve, the agreement gate, the cycle and
     re-run notes, the margins to the lines and the scope notes. Empty for a design sized before the closure."""
@@ -376,13 +386,14 @@ def as_built_section(inputs: ReportInputs) -> list[str]:
                       f"agreement: {critic.agreement_gate(sizing, cad, inputs.requirements, inputs.bom).detail}")
     lines: list[str] = [
         f"structure: {sizing.structure_source}",
-        f"sized pod (D × L): {_pod_mm(sizing.fuselage_diameter_m, sizing.fuselage_length_m)}",
+        f"sized pod: {pod_size_text(sized_pod(sizing))}",
         _built_pod_line(sizing, cad, inputs.bom),
         f"passes: pack {sizing.pack_passes or '-'}, built {sizing.built_mass_passes or '-'}, {_rerun_text(cad)}",
         _pack_line(sizing, inputs.bom), agreement, *_pod_growth_lines(inputs),
         f"cycle and re-run notes: {'; '.join(inputs.closure_notes) or 'none'}",
         margin_note(sizing.mtow_kg), *_scope_notes(sizing)]
-    return [f"## {SECTION_AS_BUILT}\n", "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
+    return [f"## {SECTION_AS_BUILT}\n", *not_converged_lines(inputs),
+            "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
 
 
 def _structure_rows(inputs: ReportInputs, checks: StructureChecks) -> list[dict[str, str]]:
@@ -418,6 +429,23 @@ def cost_facts(cost: CostEstimate) -> dict[str, Any]:
             "cost_lines_not_priced": totals.lines_not_priced - totals.ground_kit_not_priced,
             "cost_excludes_airframe": totals.excludes_airframe,
             "cost_ground_kit": cost_presenters.ground_text(cost)}
+
+
+def aero_check_section(sizing: SizingOutput) -> list[str]:
+    """Task 13r: where sizing put its balance (AeroSandbox's lattice) and AeroSandbox's two cross-checks, with their
+    notes. Nothing for a record sized before them."""
+    b, a = sizing.balance, sizing.aero_check
+    if b is None or a is None:
+        return []
+    lines = [f"Neutral point {b.np_aft_of_wing_ac_mac:.3f} MAC aft of the wing's aerodynamic centre (AeroSandbox's "
+             f"vortex lattice on the lifting surfaces, {b.surfaces_np_aft_of_wing_ac_mac:.3f}, with the handbook pod "
+             f"term); sizing's CG, which places the gear and the battery, {b.cg_aft_of_wing_ac_mac:.3f} MAC aft of it: "
+             f"static margin {b.static_margin:.3f} (target {b.target_static_margin:.2f})",
+             f"Drag, sizing / AeroSandbox: cruise {a.cd_sizing_cruise:.4f} / {a.cd_asb_cruise:.4f}, loiter "
+             f"{a.cd_sizing_loiter:.4f} / {a.cd_asb_loiter:.4f}; wing CL_max {a.cl_max_sizing:.3f} / "
+             f"{a.cl_max_asb_wing:.3f}. Sizing's figures are the ones used",
+             *a.notes]
+    return ["### Balance and aerodynamic cross-check\n", "\n".join(f"- {inline(line)}" for line in lines) + "\n"]
 
 
 def _sizing_rows(inputs: ReportInputs, sizing: SizingOutput) -> list[tuple[str, str]]:
@@ -511,9 +539,11 @@ def _sections(inputs: ReportInputs) -> list[str]:
     s += ["## Design compliance (critic gates)\n", table(presenters.gate_rows(inputs.final_gates))]
     s += ["### Critic iterations\n", table(presenters.critic_rows(inputs.critic_log))]
     if inputs.sizing:
-        s += [f"## {SECTION_SIZING}\n", pairs(_sizing_rows(inputs, inputs.sizing))]
-        s += [f"## {SECTION_ENERGY}\n", table(presenters.phase_rows(inputs.sizing))]
+        s += [f"## {SECTION_SIZING}\n", *not_converged_lines(inputs), pairs(_sizing_rows(inputs, inputs.sizing))]
+        s += aero_check_section(inputs.sizing)
+        s += [f"## {SECTION_ENERGY}\n", *not_converged_lines(inputs), table(presenters.phase_rows(inputs.sizing))]
         s += propulsion_section(inputs.sizing)
+        s += battery_section(inputs.sizing)
         s += epp_section(inputs.sizing, _run_fabrication(inputs).settings)
     s += hand_launch_section(inputs.requirements)
     if inputs.bom:
@@ -523,6 +553,8 @@ def _sections(inputs: ReportInputs) -> list[str]:
     if inputs.aero and inputs.sizing:
         s += ["## Aerodynamics and stability (VSPAERO)\n", table(presenters.aero_rows(inputs.aero))]
         s += [f"### {SECTION_POLAR}\n", table(polar_rows(inputs.aero, inputs.sizing))]
+    s += stability_section(inputs.sizing, inputs.aero, inputs.cad, inputs.fcs, inputs.requirements.cruise_speed_ms,
+                           inputs.bom, inputs.design_assumptions)
     if inputs.cad:
         s += ["## CAD, mass properties and packaging\n", pairs(presenters.cad_rows(inputs.cad))]
         s += [f"Files: `{Path(inputs.cad.oml_step_path).name}`, `{Path(inputs.cad.assembly_step_path).name}`, "
@@ -533,6 +565,7 @@ def _sections(inputs: ReportInputs) -> list[str]:
                   "the same tubes on.\n"]
         s += structure_section(inputs)
     s += as_built_section(inputs)
+    s += pod_section(inputs)
     if inputs.fcs:
         s += [f"## {SECTION_SITL}\n", table(presenters.fcs_rows(inputs.fcs))]
         s += [f"Parameters: `{Path(inputs.fcs.param_path).name}`; telemetry: `{Path(inputs.fcs.sitl_report_path).name}`"
@@ -555,13 +588,20 @@ def _experimental_lines(inputs: ReportInputs) -> list[str]:
     return [f"> **{banner}**\n"] if banner else []
 
 
+def _kit_lines(inputs: ReportInputs) -> list[str]:
+    """A kit that must not be built as drawn, as a blockquote under the title; its warning gives the figures."""
+    fault = kit_fault_headline(inputs.cad)
+    return [] if fault is None else [f"> **{NOT_READY_LABEL}.** {inline(fault)}\n"]
+
+
 def render(inputs: ReportInputs, narrative: ReportNarrative) -> str:
     inputs = with_fabrication(inputs)
     status: str = "CONVERGED" if inputs.converged else "NOT CONVERGED"
     stamp: str = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     head: list[str] = [f"# Design report: {inline(inputs.requirements.mission_name)}\n",
                        f"Run `{inputs.run_id}` · {stamp} · status **{status}** after {inputs.iterations} critic "
-                       f"iteration(s)\n", *_experimental_lines(inputs), *_lineage_line(inputs), "## Executive summary\n",
+                       f"iteration(s)\n", *_experimental_lines(inputs), *_kit_lines(inputs), *_lineage_line(inputs),
+                       "## Executive summary\n",
                        "_Narrative written by the LLM from the computed results; the tables are authoritative._\n",
                        defang(narrative.executive_summary) + "\n"]
     tail: list[str] = options_section(inputs) + ["## Trade-offs\n", defang(narrative.trade_offs) + "\n",

@@ -12,7 +12,7 @@ from src.tools.electrical import avionics_set as avs
 from src.tools.flight_control import avionics_params as ap
 from src.tools.flight_control import param_generator as pg
 from src.tools.sizing.mission_solver import size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW, G1_EPP_HAND, G3_HYBRID_VTOL
+from tests.reference_designs import G1_ELECTRIC_FW, G1_EPP_HAND, G3_HYBRID_VTOL
 from tests.test_flight_control import KNOWN_PARAMS, build_flight_model, load_design
 
 HV_BUS_V: Final[float] = 210.0

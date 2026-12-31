@@ -68,7 +68,7 @@ def _assert_flight_saw_the_wind(log: FlightLog, v_cruise_ms: float) -> None:
     assert max(in_pulse) - quiet[-1] > max(quiet) - min(quiet), (quiet, in_pulse)
 
 @pytest.mark.docker
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1", "g1_epp_hand"])
 def test_gust_cases_fly_on_every_plant(case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sv = pytest.importorskip("src.tools.flight_control.sitl_validator", exc_type=ImportError)
     if not sv.sitl_available():

@@ -60,7 +60,7 @@ Only `LOCKED_FIELDS` and its tests (Tasks 2 and 6) depend on this choice, so it 
   - the re-run screen has exactly one `role="status"`; the results screen adds none and reuses the heading's region;
   - focus never drops to `<body>`: each task that swaps a view names where it goes.
 - **Pod branch:** `feat/pod-boom-shape` is changing `src/tools/**`, `src/schemas/state.py`, `src/schemas/knobs.py`, `src/agent/{report,critic,prompts,wing_levers}.py`, `src/ui/{presenters,electrical_presenters,field_help}.py` and `src/api/scene_payload.py`. No task here edits them. Read knob bounds from `OVERRIDE_BOUNDS` and kit fields from `FabricationSettings.model_fields`, never from a copied list.
-- **Commands:** `pytest` means `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`, from the worktree root. `python -m` uses the same interpreter. Web commands run from `web/`; run `npm ci` there once before Task 8. `vitest` means `npx vitest run <files>`.
+- **Commands:** `pytest` means `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables <repo>/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`, from the worktree root. `python -m` uses the same interpreter. Web commands run from `web/`; run `npm ci` there once before Task 8. `vitest` means `npx vitest run <files>`.
 - **Every commit message ends with:**
   ```
   Co-Authored-By: WOZCODE <contact@withwoz.com>

@@ -31,7 +31,7 @@ from src.schemas.requirements import OperationalRequirements
 from src.ui import agent_service
 from src.ui.agent_service import AgentRunView
 from src.ui.change_format import change_text
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.explore_store import write_explored
 from src.ui.option_text import is_no_lighter, savings_first
 from src.ui.presenters import form_defaults
@@ -168,7 +168,7 @@ def failed_parent(tmp_path_factory: pytest.TempPathFactory, catalog: Path) -> Ag
         **G1_ELECTRIC_FW.model_dump(), "propulsion_type": "electric", "airframe_topology": "quadplane_vtol",
         "payload_model": "custom", "payload_mass_kg": 1.0, "payload_power_w": 15.0, "endurance_hours": 3.0,
         "combat_radius_km": 50.0, "cruise_speed_ms": 25.0, "service_ceiling_m": 1000.0, "max_stall_speed_ms": 10.0})
-    levers = {name: explorer.LEVERS[name] for name in ("endurance", "liion_specific_energy")}
+    levers = {name: explorer.LEVERS[name] for name in ("endurance", "liion_power_cell_max_c_rate")}
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(explorer, "LEVERS", levers)
         patch.setattr(nodes, "explore_closure", partial(explorer.explore_closure, time_budget_s=math.inf))

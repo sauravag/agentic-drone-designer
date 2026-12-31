@@ -21,8 +21,7 @@ from src.ui.run_folder import load_run_view
 from tests.reference_designs import G1_CUSTOM_PAYLOAD
 
 DATA: Final[Path] = Path(__file__).parent / "data"
-OLD_LIDAR_BOMS: Final[tuple[Path, ...]] = (
-    DATA / "flight_control" / "legacy_g1" / "bom.json", DATA / "saved_records" / "g1_bom_with_total.json")
+OLD_LIDAR_BOMS: Final[tuple[Path, ...]] = (DATA / "flight_control" / "legacy_g1" / "bom.json",)
 OLD_LIDAR_MODEL: Final[str] = "LiDAR mapping unit"  # the removed catalogue row's name, as saved records hold it
 
 

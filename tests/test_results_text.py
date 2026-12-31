@@ -34,9 +34,9 @@ def test_fixes_note_only_for_a_refusal_without_fixes(quick_view):
 def test_assumptions_used_text_lists_changed_assumptions(quick_view):
     assert assumptions_used_text(quick_view) == "Assumptions used: defaults"
     changed = replace(quick_view, design_assumptions=quick_view.design_assumptions.model_copy(
-        update={"liion_specific_energy_wh_kg": 250.0}))
+        update={"liion_power_cell_max_c_rate": 3.0}))
     assert assumptions_used_text(changed) == (
-        f"Assumptions used: {CHANGE_LABELS['liion_specific_energy_wh_kg']} 250 (default 200)")
+        f"Assumptions used: {CHANGE_LABELS['liion_power_cell_max_c_rate']} 3 (default 4)")
     assert assumptions_used_text(replace(quick_view, assumptions_recorded=False)) == "Assumptions used: not recorded"
 
 

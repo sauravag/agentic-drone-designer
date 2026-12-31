@@ -16,7 +16,6 @@ from typing import Final, Optional
 
 from pydantic import BaseModel
 
-from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.avionics_catalog import (AIRSPEED_SENSORS, GPS_UNITS, POWER_MODULES, RC_RECEIVERS,
                                           TELEMETRY_LINKS)
 from src.schemas.components import (AirspeedSensor, Cell, CruiseMotor, Esc, GpsUnit, IceGenerator, Payload,
@@ -27,6 +26,7 @@ from src.tools.database import fpv_seed
 from src.tools.database.catalog_prices import fill_reference_prices
 from src.tools.database.catalog_variants import (cruise_motor_rows, esc_rows, generator_rows, motor_constants,
                                                  propeller_rows, rated_max_voltage, vtol_motor_rows)
+from src.tools.database.cells_catalog import CELLS
 from src.tools.database.sqlite_tables import rebuild_table
 
 DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "cots_catalog.db"
@@ -62,7 +62,16 @@ DEFAULT_DB_PATH: Final[Path] = Path(__file__).resolve().parents[3] / "data" / "c
 #     Gimbaluav FD-2000W rows; the estimate genset rows of 3 kW or less are retired.
 # 22: payloads.mount (payload placement, Phase A): the SAR/GMTI pod row is stored external, the rest derive it.
 # 23: the "LiDAR mapping unit" row removed (user decision 2026-12-17; src/schemas/retired_payloads.py).
-CATALOG_VERSION: Final[int] = 23
+# 24: the cells table is sourced (Task 13j, `cells_catalog`): makers' cells and named packs' per-cell shares with their
+#     sources, cell class and ratings; the estimate rows (4680, large Li-ion pouches, generic LiPo) are gone.
+# 25: the derived motor ratings regenerated on the propeller tables of the pinned environment (Task 17a); the AX-90
+#     is rated like the other frames.
+# 26: power_modules.min_voltage_v from the makers' figures (rebaseline fixes 2, item (n): PM06 5.9 V, CSKY 29.5 V) and
+#     the CSKY row renamed to its maker's range, "CSKY GaN DroneCAN PMU (10S-14S)"; each branch bumped 24 -> 25 on its
+#     own, so the merged catalogue is 26.
+# 27: the PM06 and CSKY minimum voltages moved again (6.0 -> 5.9 V, 30.0 -> 29.5 V: the lowest loaded floor booked,
+#     rebaseline fixes 2 review I3) after 26 was seeded, so a catalogue seeded at 26 in between is rebuilt.
+CATALOG_VERSION: Final[int] = 27
 
 CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "cruise_motors": CruiseMotor,
@@ -79,14 +88,6 @@ CATALOG_TABLES: Final[dict[str, type[BaseModel]]] = {
     "telemetry_links": TelemetryLink,
 }
 
-MASS_DECIMALS_SCALE: Final[float] = 1_000.0  # pack masses are reported to the gram
-# Pack-level properties used to derive battery mass and volume from capacity.
-PACK_SPECIFIC_ENERGY_WH_KG: Final[dict[str, float]] = {
-    chem: DEFAULT_ASSUMPTIONS.specific_energy_wh_kg(chem) for chem in ("li_ion", "lipo")
-}
-PACK_ENERGY_DENSITY_WH_L: Final[dict[str, float]] = {
-    chem: DEFAULT_ASSUMPTIONS.energy_density_wh_l(chem) for chem in ("li_ion", "lipo")
-}
 PACK_ASPECT: Final[tuple[float, float, float]] = (3.0, 1.5, 1.0)  # L : W : H
 
 # fmt: off
@@ -145,45 +146,45 @@ VTOL_MOTORS: Final[list[tuple]] = [
     ("Lift 24070-20KV",   12.500, 3200, 48000, 400.0, 0.250, 0.095),
 ]
 
-# Frame ratings DERIVED from the propulsor model (fix ruling L1; `python -m src.tools.propulsion.motor_ratings`
-# regenerates them, tests/test_motor_ratings.py checks every row): frame -> (KV, max current A, lift max thrust N).
+# Frame ratings DERIVED from the propulsor model (fix ruling L1; `python scripts/regenerate_motor_ratings.py` rewrites
+# them, in the image; tests/test_motor_ratings.py checks every row): frame -> (KV, max current A, lift max thrust N).
 # Each frame reaches its rating on its catalogue-paired propeller at MAX_MATCH_THROTTLE on its nominal voltage, at
 # sea level, static. Lift thrust is the listed thrust or, where that needs more than max power on the paired rotor,
-# what max power delivers. ESTIMATES. "Axial-flux AX-90" keeps its listed values: no catalogue propeller absorbs
-# 90 kW static below tip Mach 0.80.
+# what max power delivers. ESTIMATES. Regenerated 2026-12-29 on the propeller tables of the pinned environment
+# (1cf9d0c1); a frame no catalogue propeller absorbs keeps its listed values.
 DERIVED_MOTOR_RATINGS: Final[dict[str, tuple[float, float, Optional[float]]]] = {
-    'Lift 2306': (512, 12.2, 8),  # Carbon vtol prop 12x4in 6030 rpm 74 W
-    'Lift 2807': (397, 16.9, 12),  # Carbon vtol prop 15x5in 4669 rpm 104 W
-    'Lift 3110': (301, 18.1, 20),  # Carbon vtol prop 16x5.4in 5221 rpm 203 W
-    'Lift 4010': (299, 22.6, 30),  # Carbon vtol prop 18x6in 5059 rpm 325 W
-    'Lift 4114': (249, 33.8, 45),  # Carbon vtol prop 22x7in 4222 rpm 482 W
-    'Lift 5010': (242, 41.5, 60),  # Carbon vtol prop 24x8in 4013 rpm 673 W
-    'Lift 6215': (111, 46.8, 120),  # Carbon vtol prop 30x10in 3619 rpm 1497 W
-    'Lift 7215': (96, 72.4, 180),  # Carbon vtol prop 36x12in 3075 rpm 2277 W
-    'Lift 8318': (113, 113.4, 240),  # Carbon vtol prop 36x12in 3532 rpm 3490 W
-    'Lift 10025': (69, 153.1, 400),  # Carbon vtol prop 48x16in 2566 rpm 5601 W
-    'Lift 12030': (81, 247.6, 549),  # Carbon vtol prop 48x16in 2986 rpm 8986 W
-    'Lift 13530': (38, 189.1, 779),  # Carbon vtol prop 56x18in 2647 rpm 12978 W
-    'Lift 15040': (36, 274.9, 1074),  # Carbon vtol prop 62x20in 2523 rpm 18987 W
-    'Lift 18050': (16, 200.8, 1501),  # Carbon vtol prop 72x24in 2181 rpm 26982 W
-    'Lift 20060': (9, 137.6, 1814),  # Carbon vtol prop 72x24in 2386 rpm 35982 W
-    'Lift 24070': (10, 187.4, 2154),  # Carbon vtol prop 72x24in 2596 rpm 47993 W
-    'Outrunner 1806': (2168, 29.5, None),  # Carbon cruise prop 8x6in 11186 rpm 150 W
-    'Outrunner 2212': (1288, 39.4, None),  # Carbon cruise prop 10x7in 9968 rpm 300 W
-    'Outrunner 2814': (1009, 53.0, None),  # Carbon cruise prop 11x7in 10643 rpm 550 W
-    'Outrunner 3520': (502, 70.7, None),  # Carbon cruise prop 15x10in 7935 rpm 1100 W
-    'Outrunner 4120': (557, 96.3, None),  # Carbon cruise prop 15x10in 8819 rpm 1500 W
-    'Outrunner 4325': (574, 141.3, None),  # Carbon cruise prop 16x10in 9082 rpm 2200 W
-    'Outrunner 5025': (271, 96.4, None),  # Carbon cruise prop 18x10in 8570 rpm 3000 W
-    'Outrunner 5330': (243, 128.0, None),  # Carbon cruise prop 20x12in 7717 rpm 4000 W
-    'Outrunner 6335': (257, 176.7, None),  # Carbon cruise prop 22x10in 8127 rpm 5500 W
-    'Outrunner 7050': (202, 216.1, None),  # Carbon cruise prop 24x12in 7608 rpm 8000 W
-    'Outrunner 8020': (175, 299.1, None),  # Carbon cruise prop 28x14in 6542 rpm 11000 W
-    'Axial-flux AX-15': (82, 215.5, None),  # Carbon cruise prop 32x16in 5797 rpm 15000 W
-    'Axial-flux AX-25': (34, 182.5, None),  # Carbon cruise prop 40x20in 4729 rpm 25000 W
-    'Axial-flux AX-40': (19, 199.3, None),  # Carbon cruise prop 50x24in 3873 rpm 40000 W
-    'Axial-flux AX-60': (12, 227.6, None),  # Carbon cruise prop 60x30in 3212 rpm 60000 W
-    # 'Axial-flux AX-90': listed values kept (no cruise propeller is rated for and absorbs 90000 W)
+    'Lift 2306': (512, 12.2, 8),  # Carbon vtol prop 12x4in 6023 rpm 74 W
+    'Lift 2807': (397, 16.9, 12),  # Carbon vtol prop 15x5in 4664 rpm 104 W
+    'Lift 3110': (300, 18.1, 20),  # Carbon vtol prop 16x5.4in 5214 rpm 203 W
+    'Lift 4010': (299, 22.6, 30),  # Carbon vtol prop 18x6in 5050 rpm 324 W
+    'Lift 4114': (249, 33.8, 45),  # Carbon vtol prop 22x7in 4214 rpm 481 W
+    'Lift 5010': (242, 41.5, 60),  # Carbon vtol prop 24x8in 4006 rpm 673 W
+    'Lift 6215': (111, 46.9, 120),  # Carbon vtol prop 30x10in 3614 rpm 1498 W
+    'Lift 7215': (96, 72.5, 180),  # Carbon vtol prop 36x12in 3071 rpm 2278 W
+    'Lift 8318': (113, 113.6, 240),  # Carbon vtol prop 36x12in 3528 rpm 3492 W
+    'Lift 10025': (69, 153.3, 400),  # Carbon vtol prop 48x16in 2564 rpm 5602 W
+    'Lift 12030': (81, 248.1, 549),  # Carbon vtol prop 48x16in 2982 rpm 8991 W
+    'Lift 13530': (38, 189.4, 779),  # Carbon vtol prop 56x18in 2643 rpm 12983 W
+    'Lift 15040': (36, 275.7, 1074),  # Carbon vtol prop 62x20in 2518 rpm 19000 W
+    'Lift 18050': (16, 201.5, 1501),  # Carbon vtol prop 72x24in 2176 rpm 27000 W
+    'Lift 20060': (9, 138.3, 1813),  # Carbon vtol prop 72x24in 2375 rpm 35997 W
+    'Lift 24070': (10, 188.6, 2155),  # Carbon vtol prop 72x24in 2579 rpm 47980 W
+    'Outrunner 1806': (2159, 29.5, None),  # Carbon cruise prop 8x6in 11141 rpm 150 W
+    'Outrunner 2212': (1281, 39.4, None),  # Carbon cruise prop 10x7in 9914 rpm 300 W
+    'Outrunner 2814': (1006, 53.0, None),  # Carbon cruise prop 11x7in 10614 rpm 550 W
+    'Outrunner 3520': (498, 70.7, None),  # Carbon cruise prop 15x10in 7870 rpm 1100 W
+    'Outrunner 4120': (549, 96.2, None),  # Carbon cruise prop 15x10in 8696 rpm 1500 W
+    'Outrunner 4325': (570, 141.3, None),  # Carbon cruise prop 16x10in 9016 rpm 2200 W
+    'Outrunner 5025': (269, 96.3, None),  # Carbon cruise prop 18x10in 8519 rpm 3000 W
+    'Outrunner 5330': (241, 127.7, None),  # Carbon cruise prop 20x12in 7677 rpm 4000 W
+    'Outrunner 6335': (252, 176.6, None),  # Carbon cruise prop 22x10in 7974 rpm 5500 W
+    'Outrunner 7050': (199, 216.4, None),  # Carbon cruise prop 24x12in 7483 rpm 8000 W
+    'Outrunner 8020': (172, 299.0, None),  # Carbon cruise prop 28x14in 6433 rpm 11000 W
+    'Axial-flux AX-15': (80, 214.0, None),  # Carbon cruise prop 32x16in 5698 rpm 15000 W
+    'Axial-flux AX-25': (33, 180.4, None),  # Carbon cruise prop 40x20in 4643 rpm 25000 W
+    'Axial-flux AX-40': (18, 193.0, None),  # Carbon cruise prop 50x24in 3791 rpm 40000 W
+    'Axial-flux AX-60': (11, 212.9, None),  # Carbon cruise prop 60x30in 3151 rpm 60000 W
+    'Axial-flux AX-90': (11, 327.0, None),  # Carbon cruise prop 66x32in 3077 rpm 90000 W
 }
 
 
@@ -292,30 +293,6 @@ GENSET_MASS_ANCHORS: Final[list[tuple]] = [
     ("Foxtech NOVA-2400",    2400, 4.2),
 ]
 
-# Cell classes packs are built from (`packs.build_pack`). ESTIMATES representative of current generic cells
-# (energy / power / high-drain 18650 and 21700, 4680, large-format pouches; LiPo pouches with the high discharge
-# currents a hybrid buffer needs), not datasheet values. Cylindrical cells: length x diameter x diameter.
-# (name, mass_kg, chemistry, nominal_voltage_v, max_voltage_v, capacity_wh, max_current_a, length_m, width_m, height_m)
-CELLS: Final[list[tuple]] = [
-    ("Li-ion 18650 energy 3.5Ah",     0.048, "li_ion", 3.6, 4.2,  12.6,  10, 0.065, 0.0185, 0.0185),
-    ("Li-ion 18650 power 3.0Ah",      0.047, "li_ion", 3.6, 4.2,  10.8,  20, 0.065, 0.0185, 0.0185),
-    ("Li-ion 18650 high-drain 2.5Ah", 0.045, "li_ion", 3.6, 4.2,   9.0,  30, 0.065, 0.0185, 0.0185),
-    ("Li-ion 21700 energy 5.0Ah",     0.069, "li_ion", 3.6, 4.2,  18.0,  10, 0.070, 0.021,  0.021),
-    ("Li-ion 21700 balanced 4.5Ah",   0.068, "li_ion", 3.6, 4.2,  16.2,  15, 0.070, 0.021,  0.021),
-    ("Li-ion 21700 power 4.2Ah",      0.070, "li_ion", 3.6, 4.2,  15.1,  30, 0.070, 0.021,  0.021),
-    ("Li-ion 4680 22Ah",              0.355, "li_ion", 3.6, 4.2,  79.2, 100, 0.080, 0.046,  0.046),
-    ("Li-ion pouch 10Ah",             0.150, "li_ion", 3.6, 4.2,  36.0,  20, 0.120, 0.060,  0.007),
-    ("Li-ion pouch 50Ah",             0.720, "li_ion", 3.6, 4.2, 180.0,  50, 0.300, 0.100,  0.012),
-    ("Li-ion pouch 100Ah",            1.400, "li_ion", 3.6, 4.2, 360.0, 100, 0.340, 0.140,  0.016),
-    ("LiPo pouch 1.3Ah 50C",          0.030, "lipo",   3.7, 4.2,   4.81,  65, 0.070, 0.035,  0.007),
-    ("LiPo pouch 2.2Ah 25C",          0.045, "lipo",   3.7, 4.2,   8.14,  55, 0.090, 0.035,  0.008),
-    ("LiPo pouch 5Ah 25C",            0.105, "lipo",   3.7, 4.2,  18.5, 125, 0.140, 0.045,  0.0075),
-    ("LiPo pouch 10Ah 25C",           0.205, "lipo",   3.7, 4.2,  37.0, 250, 0.160, 0.065,  0.009),
-    ("LiPo pouch 16Ah 15C",           0.310, "lipo",   3.7, 4.2,  59.2, 240, 0.180, 0.075,  0.011),
-    ("LiPo pouch 22Ah 25C",           0.450, "lipo",   3.7, 4.2,  81.4, 550, 0.200, 0.090,  0.012),
-    ("LiPo pouch 30Ah 10C",           0.580, "lipo",   3.7, 4.2, 111.0, 300, 0.220, 0.100,  0.013),
-]
-
 # (diameter_in, pitch_in, mass_kg, max_power_w) — vendor I/O is in inches; converted to metres
 CRUISE_PROPS_IN: Final[list[tuple]] = [
     (8, 6, 0.012, 250), (10, 7, 0.020, 450), (11, 7, 0.025, 600), (13, 8, 0.035, 1000),
@@ -334,23 +311,13 @@ VTOL_PROPS_IN: Final[list[tuple]] = [
 # fmt: on
 
 
-def pack_envelope(
-    capacity_wh: float, specific_energy_wh_kg: float, energy_density_wh_l: float
-) -> tuple[float, float, float, float]:
-    """Pack (mass_kg, length_m, width_m, height_m) from capacity, specific energy and energy density.
-
-    The single source of pack geometry: every cell-built pack (`packs.build_pack`) takes its mass and box here.
-    """
-    volume_m3: float = capacity_wh / (energy_density_wh_l * 1000.0)
+def pack_box(volume_m3: float) -> tuple[float, float, float]:
+    """A pack's own box (length, width, height) at `volume_m3`, in PACK_ASPECT: the default shape every cell-built pack
+    (`packs.build_pack`) gets before `pod_contents.pack_arrangements` offers its cell grids."""
+    if not math.isfinite(volume_m3) or volume_m3 <= 0.0:
+        raise ValueError(f"a pack's volume must be positive and finite, got {volume_m3!r}")
     unit: float = (volume_m3 / (PACK_ASPECT[0] * PACK_ASPECT[1] * PACK_ASPECT[2])) ** (1.0 / 3.0)
-    return (
-        # strictly above the exact mass (next whole gram), so float rounding never lifts a pack past its specific
-        # energy or the 500 Wh/kg physical limit
-        (math.floor(capacity_wh / specific_energy_wh_kg * MASS_DECIMALS_SCALE) + 1) / MASS_DECIMALS_SCALE,
-        round(PACK_ASPECT[0] * unit, 4),
-        round(PACK_ASPECT[1] * unit, 4),
-        round(PACK_ASPECT[2] * unit, 4),
-    )
+    return round(PACK_ASPECT[0] * unit, 4), round(PACK_ASPECT[1] * unit, 4), round(PACK_ASPECT[2] * unit, 4)
 
 
 def base_propellers(application: str) -> list[Propeller]:
@@ -380,7 +347,7 @@ def build_catalog() -> dict[str, list[BaseModel]]:
         "vtol_motors": vtol_motors,
         "ice_generators": [*generator_rows(_tuple_rows(IceGenerator, ICE_GENERATORS, GENERATOR_FIELDS)),
                            *_tuple_rows(IceGenerator, SOURCED_ICE_GENERATORS, SOURCED_GENERATOR_FIELDS)],
-        "cells": _tuple_rows(Cell, CELLS),
+        "cells": list(CELLS),
         "propellers": _propeller_rows(),
         "escs": esc_rows([*cruise_motors, *vtol_motors]),
         "payloads": list(PAYLOADS),

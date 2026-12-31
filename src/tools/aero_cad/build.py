@@ -3,7 +3,9 @@ static margin lands inside the layout's static-margin band (the `build_aero_cad`
 
 Static margin has two levers. The packer slides the battery and avionics bay (moves the CG). When
 the fuselage runs out of room for that, this loop slides the wing+tail group (moves the neutral
-point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. The aero analyser is injected so the loop is
+point, and with it the fuel tank) with a discontinuity-aware scan + bracketed secant on wing station. A flat pod on
+which no station balances with its kit is lengthened once and searched again (`pod_length`); a flat pod is never
+shorter than the one sizing flew (a CAD re-run's, after such a retry). The aero analyser is injected so the loop is
 testable without OpenVSP.
 """
 
@@ -24,17 +26,23 @@ from src.tools.aero_cad.cad_packer import (
     log_strike,
     pack_layout,
 )
-from src.tools.aero_cad.components import required_fuselage_length_m
-from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, FUSELAGE_PROFILE, WING_STATION_BOUNDS, WING_STATION_SCAN,
+from src.tools.aero_cad.camera_fit import camera_open_m2
+from src.tools.aero_cad.components import HAND_LAUNCH, payload, required_fuselage_length_m, with_bom_propeller
+from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, WING_STATION_BOUNDS, WING_STATION_SCAN,
                                        AircraftLayout, layout_from_sizing)
+from src.tools.aero_cad.pod_length import kept_note, pod_length_ask
+from src.tools.avl.stage import avl_after_cad, vlm_after_cad
 from src.tools.electrical.ampacity import WiringError
 from src.tools.electrical.placement import AvionicsPlacementError
 from src.tools.fabrication.build_kit import kit_eligible
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
+from src.tools.fabrication.kit_pod import kit_pod
 from src.tools.sizing.layouts import PusherBoomClearanceError
+from src.tools.sizing.pod_record import built_pod
+from src.tools.sizing.pod_shape import PodShape
 
 logger = logging.getLogger(__name__)
 
+POD_REFUSED: Final[str] = "do not build this kit: no pod within the search's limits holds it"
 # The default station, every scan station once, and three refining evaluations (12 with the 8 scan stations before
 # Task 11b added 0.60 and 0.65).
 MAX_BALANCE_ITERATIONS: Final[int] = 1 + len(WING_STATION_SCAN) + 3
@@ -56,7 +64,6 @@ JUMP_MIN_WIDTH: Final[float] = 0.01
 # references failed at a break in 1220 trials, 2026-12-23; the retry stays for layouts outside them.)
 SECTION_BREAK_CLEARANCE: Final[float] = 0.005
 RETRY_STATION_STEP: Final[float] = 0.001  # stations tried either side of an untrimmable one, nearest first
-SECTION_BREAKS: Final[tuple[float, ...]] = tuple(x for x, _ in FUSELAGE_PROFILE)
 
 
 def wing_root_clear_of_section_breaks(layout: AircraftLayout) -> bool:
@@ -64,7 +71,7 @@ def wing_root_clear_of_section_breaks(layout: AircraftLayout) -> bool:
     fuselage cross-section break, where OpenVSP cannot trim the wing into the pod."""
     wing, length = layout.wing, layout.fuselage_length_m
     edges = (wing.x_le_root_m / length, (wing.x_le_root_m + wing.root_chord_m) / length)
-    return all(abs(e - b) >= SECTION_BREAK_CLEARANCE - 1e-12 for e in edges for b in SECTION_BREAKS)
+    return all(abs(e - b) >= SECTION_BREAK_CLEARANCE - 1e-12 for e in edges for b, _ in layout.pod.profile)
 
 
 @dataclass(frozen=True)
@@ -82,7 +89,9 @@ class BalancedDesign:
     packing: PackingResult
     iterations: int  # evaluation that produced this (best) design
     total_iterations: int
+    pod_refusal: Optional[str] = None  # why the pod found can't hold a kit at any station (`kit_pod.KitPod.refusal`)
     stations_without_oml: tuple[float, ...] = ()  # searched, but OpenVSP gave no solid there nor at the retry beside
+    pod_length_note: Optional[str] = None  # the pod lengthened, or kept after a longer one did no better (`pod_length`)
 
     def score(self, kit_first: bool = False) -> tuple[float, ...]:
         """Lexicographic: fewest interferences first, then smallest static-margin error. With `kit_first` (a
@@ -102,15 +111,33 @@ class BalancedDesign:
 Analyser = Callable[[AircraftLayout], OmlAnalysis]
 
 
+def _flown_length_m(sizing: SizingOutput) -> float:
+    """The length of the flat pod sizing flew (its built pod: a CAD re-run's is the CAD's); 0 without one."""
+    flown = built_pod(sizing)
+    return 0.0 if flown is None or flown.is_round else flown.length_m
+
+
+def _at_least(pod: PodShape, length_m: float) -> PodShape:
+    """`pod`, at least `length_m` long; its section as it is."""
+    return pod if length_m <= pod.length_m else replace(pod, length_m=length_m)
+
+
 class _Search:
     """Evaluates wing stations (each = one OpenVSP + packing run) and keeps the best design."""
 
     def __init__(self, sizing: SizingOutput, bom: SelectedBOM, analyse: Analyser,
-                 settings: FabricationSettings = DEFAULT_FABRICATION) -> None:
+                 settings: FabricationSettings = DEFAULT_FABRICATION, length_m: Optional[float] = None) -> None:
         self.sizing, self.bom, self.analyse, self.settings = sizing, bom, analyse, settings
         # R23: one pod for aero and kit; its growth cap anchored where the host kit/mass closure froze it (Task 15)
-        self.min_diameter: float = kit_fuselage_diameter_m(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
-        self.min_length: float = required_fuselage_length_m(sizing, bom, max(self.min_diameter, sizing.fuselage_diameter_m))
+        search = kit_pod(sizing, bom, settings, anchor_m=sizing.kit_pod_anchor_m)
+        found: PodShape = search.pod
+        self.kit_pod: PodShape = found  # before any floor on its length: what a longer pod's cap is a multiple of
+        # what the pod itself fails, wherever the wing stands; a refusal of the whole kit is the default station's alone
+        self.pod_refusal: Optional[str] = (None if search.refusal is None or search.refusal.of_whole_kit
+                                           else search.refusal.text)
+        self.min_pod: PodShape = PodShape.round_pod(found.width_m, required_fuselage_length_m(
+            sizing, bom, max(found.width_m, sizing.fuselage_diameter_m))) if found.is_round else _at_least(
+            found, max(length_m or 0.0, _flown_length_m(sizing)))
         self.evaluated: dict[float, BalancedDesign | None] = {}
         self.retried: dict[float, BalancedDesign | None] = {}  # a section-break station's answer: its retry design
         self.best: BalancedDesign | None = None
@@ -149,8 +176,12 @@ class _Search:
         self.reasons[type(exc).__name__] = str(exc)
 
     def _layout(self, station: float) -> AircraftLayout:
-        return layout_from_sizing(self.sizing, station, self.min_diameter, self.min_length,
-                                  propeller_diameter_m=self.bom.cruise_propeller.diameter_m)
+        """The layout at `station` with the BOM's propeller where the packing puts it (`components.with_bom_propeller`:
+        a blunt nose's on the front of its motor), so that every reader of the layout sees one station."""
+        layout = layout_from_sizing(self.sizing, station, self.min_pod,
+                                    propeller_diameter_m=self.bom.cruise_propeller.diameter_m,
+                                    plate_m=self.settings.sheet_for("plate").thickness_m)
+        return with_bom_propeller(layout, self.bom)
 
     def _clear_station_near(self, station: float) -> Optional[float]:
         """The station nearest `station` (aft first on a tie, within WING_STATION_BOUNDS) whose wing root clears
@@ -175,8 +206,9 @@ class _Search:
         logger.warning("build_aero_cad: wing station %.3f not judged, OpenVSP gave no solid model: %s", station, exc)
 
     def _retry_off_breaks(self, station: float, exc: OmlNotWatertightError) -> BalancedDesign | None:
-        """`station`'s OML has no solid: book it unbuildable and evaluate, once, the nearest station whose wing root
-        clears the section breaks (cached under the station built). A retry that fails too is booked, not raised."""
+        """`station`'s OML has no solid, or one that lacks part of the aircraft: book it unbuildable and evaluate, once,
+        the nearest station whose wing root clears the section breaks (cached under the station built). A retry that
+        fails too is booked, not raised."""
         retry = self._clear_station_near(station)
         if retry is None:
             self._no_oml(station, exc)
@@ -208,7 +240,8 @@ class _Search:
             return self.retried[station]
 
     def _build(self, station: float) -> BalancedDesign | None:
-        """Analyse and pack the layout at `station`; raises OmlNotWatertightError when its OML has no solid."""
+        """Analyse and pack the layout at `station`; raises OmlNotWatertightError when its OML has no solid or lacks
+        part of the aircraft, whether the analysis or the packer finds it."""
         n: int = len(self.evaluated) + 1
         try:
             layout = self._layout(station)
@@ -243,10 +276,19 @@ def _adjacent_straddles(search: _Search, same_configuration: bool) -> list[tuple
             if _straddles(a, b) and (a.signature() == b.signature()) == same_configuration]
 
 
-def _bracket(search: _Search) -> tuple[BalancedDesign, BalancedDesign] | None:
+def _only_collides(design: BalancedDesign) -> bool:
+    """The static margin is in its band already and something still collides (a propeller strike, say): a better margin
+    does not cure that."""
+    packing = design.packing
+    return packing.band.minimum <= packing.static_margin <= packing.band.maximum and packing.interference_count > 0
+
+
+def _bracket(search: _Search, skip_collisions: bool = False) -> tuple[BalancedDesign, BalancedDesign] | None:
     """Adjacent evaluated stations with SM on opposite sides of the target and the same packing
-    configuration (so a root exists between them), narrowest first."""
-    pairs = _adjacent_straddles(search, same_configuration=True)
+    configuration (so a root exists between them), narrowest first. With `skip_collisions` none that has an end whose
+    margin is in the band and which only collides (`_only_collides`)."""
+    pairs = [pair for pair in _adjacent_straddles(search, same_configuration=True)
+             if not (skip_collisions and any(map(_only_collides, pair)))]
     return min(pairs, key=lambda p: p[1].layout.wing_station - p[0].layout.wing_station) if pairs else None
 
 
@@ -269,20 +311,40 @@ def _seen(search: _Search, station: float) -> bool:
     return round(station, STATION_DECIMALS) in search.evaluated
 
 
-def _refine(search: _Search, allow_jump: bool = False) -> None:
-    """Secant (regula falsi) inside same-configuration brackets, until balanced or out of budget. With
-    `allow_jump` (the final, post-scan refine only, so the scan's budget is never spent on it), a straddle that
-    crosses a configuration change is bisected up to MAX_JUMP_BISECTIONS times to look for a balanced station
-    beside the jump."""
-    jumps_left: int = MAX_JUMP_BISECTIONS if allow_jump else 0
+def _untried_in(search: _Search, jump: tuple[BalancedDesign, BalancedDesign]) -> Optional[float]:
+    """The next station to bisect a jump at: its midpoint; where that had no packable slot, the midpoint of the half
+    beside the end nearer the target, and so on, no narrower than JUMP_MIN_WIDTH (g1_vtail, Task 13b: 0.40 too far aft
+    with the battery behind the wing box, 0.475 no slot, 0.55 far too far forward, and the band between 0.40 and
+    0.44). None when that point was packed already, or the half is too narrow."""
+    (a, b) = jump
+    def error(design: BalancedDesign) -> float:
+        return abs(design.packing.static_margin - design.packing.band.target)
+    near_a = error(a) <= error(b)
+    lo, hi = a.layout.wing_station, b.layout.wing_station
+    mid = 0.5 * (lo + hi)
+    while _seen(search, mid):
+        if search.evaluated[round(mid, STATION_DECIMALS)] is not None or hi - lo < 2.0 * JUMP_MIN_WIDTH:
+            return None
+        lo, hi = (lo, mid) if near_a else (mid, hi)
+        mid = 0.5 * (lo + hi)
+    return mid
+
+
+def _refine(search: _Search, is_final: bool = False) -> None:
+    """Secant (regula falsi) inside same-configuration brackets, until balanced or out of budget. Two kinds of bracket
+    wait for the final, post-scan refine (`is_final`), so that the scan's budget is never spent on them: one with an end
+    whose margin is in the band and which only collides, since homing in on the target cures no collision; and a
+    straddle that crosses a configuration change, bisected up to MAX_JUMP_BISECTIONS times to look for a balanced
+    station beside the jump."""
+    jumps_left: int = MAX_JUMP_BISECTIONS if is_final else 0
     while search.budget_left and not search.done:
-        pair = _bracket(search)
+        pair = _bracket(search, skip_collisions=not is_final)
         if pair is None:
             jump = _jump(search) if jumps_left > 0 else None
             if jump is None:
                 return
-            mid: float = 0.5 * (jump[0].layout.wing_station + jump[1].layout.wing_station)
-            if _seen(search, mid):  # the midpoint had no packable slot: no progress possible here
+            mid = _untried_in(search, jump)
+            if mid is None:  # every point bisection would try had no packable slot: no progress possible here
                 return
             jumps_left -= 1
             search.evaluate(mid)
@@ -305,7 +367,7 @@ def _scan(search: _Search, wing_station: float) -> None:
             break
         search.evaluate(station)
         _refine(search)
-    _refine(search, allow_jump=True)
+    _refine(search, is_final=True)
 
 
 def _infeasibility(search: _Search) -> str:
@@ -343,11 +405,51 @@ def balance_design(sizing: SizingOutput, bom: SelectedBOM, analyse: Analyser,
     if best is None:
         raise CADPackingError(f"no wing station produced a packable layout: {_infeasibility(search)}")
     total: int = len(search.evaluated)
+    note: Optional[str] = None
+    if _wants_longer_pod(search, best):
+        best, search, total, note = _on_a_longer_pod(search, best, wing_station)
     log_strike(best.packing.clearance, logging.WARNING)
     if not best.packing.is_balanced:
         logger.warning("design not balanced after %d evaluation(s): SM %.3f, %d interferences at wing station %.3f",
                        total, best.packing.static_margin, best.packing.interference_count, best.layout.wing_station)
-    return replace(best, total_iterations=total, stations_without_oml=tuple(sorted(search.without_oml)))
+    return replace(best, total_iterations=total, pod_refusal=search.pod_refusal,
+                   stations_without_oml=tuple(sorted(search.without_oml)), pod_length_note=note)
+
+
+def _wants_longer_pod(search: _Search, best: BalancedDesign) -> bool:
+    """A flat pod whose best station does not balance, or, for a design the kit covers, builds no kit there."""
+    if search.min_pod.is_round:
+        return False
+    return not best.packing.is_balanced or (search.kit_eligible and best.packing.kit is None)
+
+
+def _does_better(found: Optional[BalancedDesign], best: BalancedDesign, kit_eligible: bool) -> bool:
+    """`found` balances where `best` does not, or builds the kit `best` lacks."""
+    if found is None or not found.packing.is_balanced:
+        return False
+    return not best.packing.is_balanced or (kit_eligible and best.packing.kit is None and found.packing.kit is not None)
+
+
+def _on_a_longer_pod(first: _Search, best: BalancedDesign,
+                     wing_station: float) -> tuple[BalancedDesign, _Search, int, Optional[str]]:
+    """The search run again on the pod `pod_length.longer_pod_m` asks for (POD_LENGTH_RETRIES: once): its design when
+    it does better, else `best`, with the note that says which; (best, its search, evaluations, note). Every
+    evaluation of both searches counts; a design of the second is numbered after the first's."""
+    asked = pod_length_ask(tuple(first.evaluated.values()), first.kit_pod)
+    total = len(first.evaluated)
+    if asked.length_m is None or asked.reason is None:  # none asked; a reason says why not
+        return best, first, total, asked.reason
+    length_m, reason = asked.length_m, asked.reason
+    logger.info("[Tool] build_aero_cad: %s; searching again", reason)
+    second = _Search(first.sizing, first.bom, first.analyse, first.settings, length_m=length_m)
+    _scan(second, wing_station)
+    found = second.result()
+    if _does_better(found, best, first.kit_eligible):
+        assert found is not None
+        return replace(found, iterations=total + found.iterations), second, total + len(second.evaluated), reason
+    kept = kept_note(best.layout.fuselage_length_m, length_m, reason, first.kit_eligible)
+    logger.warning("%s", kept)
+    return best, first, total + len(second.evaluated), kept
 
 
 def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: float, out_dir: Path,
@@ -357,13 +459,24 @@ def build_aero_cad(sizing: SizingOutput, bom: SelectedBOM, cruise_altitude_m: fl
     from src.tools.aero_cad import openvsp_builder  # needs the compiled OpenVSP API
 
     def analyse(layout: AircraftLayout) -> OmlAnalysis:
+        camera = payload(bom, layout, hand_launched=sizing.launch_method == HAND_LAUNCH)
         return OmlAnalysis(*openvsp_builder.analyse_layout(layout, sizing, cruise_altitude_m, out_dir,
-                                                           temperature_offset_c))
+                                                           temperature_offset_c, camera_open_m2([camera], layout)))
 
     design: BalancedDesign = balance_design(sizing, bom, analyse, settings=settings)
     if design.iterations != design.total_iterations:  # best attempt was not the last: rewrite its OML files
         design = replace(design, analysis=analyse(design.layout))
     artifacts: CADArtifacts = export_artifacts(design.packing, design.analysis.vsp3_path,
                                                design.analysis.step_path, out_dir)
-    return design.analysis.aero, artifacts.model_copy(update={"stations_without_oml": design.stations_without_oml,
-                                                              "oml_fused_booms": design.analysis.fused_booms or None})
+    refused = None if design.pod_refusal is None else f"{POD_REFUSED}: {design.pod_refusal}"
+    said = [text for text in (artifacts.kit_warning, refused) if text]
+    # Task 13m: AVL once, on the balanced layout, kit or no kit
+    avl = avl_after_cad(sizing, design.layout, design.analysis.aero, design.packing.mass, out_dir)
+    vlm = None if avl is not None else vlm_after_cad(sizing, design.layout, design.analysis.aero, design.packing.mass)
+    return design.analysis.aero, artifacts.model_copy(update={"kit_warning": "; ".join(said) or None,
+                                                              "stations_without_oml": design.stations_without_oml,
+                                                              "oml_fused_booms": design.analysis.fused_booms or None,
+                                                              "pod_length_note": design.pod_length_note,
+                                                              "wing_station": design.layout.wing_station,
+                                                              "z_cg_m": design.packing.mass.cg_m[2], "avl": avl,
+                                                              "asb_vlm": vlm})

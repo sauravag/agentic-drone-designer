@@ -73,13 +73,13 @@ def test_solver_facts_are_rounded_so_display_precision_citations_are_not_flagged
 
 def test_change_sets_apply_validate_and_describe() -> None:
     cs = ChangeSet(label="runway", requirements=RequirementChanges(runway_available=True, airframe_topology="fixed_wing"),
-                   assumptions=AssumptionChanges(liion_max_c_rate=5), knobs=KnobChanges())
+                   assumptions=AssumptionChanges(liion_power_cell_max_c_rate=5), knobs=KnobChanges())
     req, a, knobs = apply_changes(REQ_FAILED, DEFAULT_ASSUMPTIONS, cs)
-    assert req.airframe_topology == "fixed_wing" and a.liion_max_c_rate == 5 and knobs == {}
-    assert REQ_FAILED.airframe_topology != "fixed_wing" and DEFAULT_ASSUMPTIONS.liion_max_c_rate == 3.0
-    assert ("Max discharge (Li-ion)", "3", "5") in cs.describe(REQ_FAILED, DEFAULT_ASSUMPTIONS)
+    assert req.airframe_topology == "fixed_wing" and a.liion_power_cell_max_c_rate == 5 and knobs == {}
+    assert REQ_FAILED.airframe_topology != "fixed_wing" and DEFAULT_ASSUMPTIONS.liion_power_cell_max_c_rate == 4.0
+    assert ("Max discharge (Li-ion power cells, C)", "4", "5") in cs.describe(REQ_FAILED, DEFAULT_ASSUMPTIONS)
     with pytest.raises(ValidationError):
-        apply_changes(REQ_FAILED, DEFAULT_ASSUMPTIONS, cs.model_copy(update={"assumptions": AssumptionChanges(liion_max_c_rate=99)}))
+        apply_changes(REQ_FAILED, DEFAULT_ASSUMPTIONS, cs.model_copy(update={"assumptions": AssumptionChanges(liion_power_cell_max_c_rate=99)}))
     assert _cs().is_empty() and not cs.is_empty()
 
 
@@ -104,7 +104,7 @@ def test_describe_skips_no_op_changes() -> None:
     assert same.describe(REQ_FAILED, DEFAULT_ASSUMPTIONS, {"aspect_ratio": 12.0}) == []
     assert same.describe(REQ_FAILED, DEFAULT_ASSUMPTIONS, {"aspect_ratio": 10.0}) == [("Aspect ratio", "10", "12")]
     noop = _cs(r=RequirementChanges(payload_mass_kg=REQ_FAILED.payload_mass_kg),
-               a=AssumptionChanges(liion_max_c_rate=DEFAULT_ASSUMPTIONS.liion_max_c_rate))
+               a=AssumptionChanges(liion_power_cell_max_c_rate=DEFAULT_ASSUMPTIONS.liion_power_cell_max_c_rate))
     assert noop.describe(REQ_FAILED, DEFAULT_ASSUMPTIONS) == []
 
 

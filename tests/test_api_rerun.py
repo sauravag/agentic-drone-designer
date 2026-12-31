@@ -22,7 +22,7 @@ from src.schemas.requirements import ARK_JETSON_PAB, HAND_LAUNCH_MTOW_CEILING_KG
 from src.ui.agent_service import AgentRunView
 from src.ui.depth_rules import DOCKER_HINT, NO_SITL_HINT, UNKNOWN_DEPTH_CAPTION
 from src.ui.edit_change import LOCKED_FIELDS, LOCKED_REASON
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.kit_form import kit_form
 from src.ui.presenters import HAND_LIMIT_FORM_TOLERANCE
 from src.ui.run_folder import load_run_view
@@ -213,7 +213,7 @@ def test_a_run_without_kit_settings_says_so(rerun_client):  # Review Focus 2
     assert edited["rows"]["rows"] == [["Bed width (mm)", "600 (default, not recorded)", "500"]]
 
 
-@pytest.mark.parametrize("content", [None, "{ damaged", '{"liion_specific_energy_wh_kg": -1}'])
+@pytest.mark.parametrize("content", [None, "{ damaged", '{"liion_power_cell_max_c_rate": -1}'])
 def test_a_run_without_assumptions_says_so(rerun_client, content):
     """A 250 Wh/kg design must not be re-run at the default 200 without a word."""
     client, run_id = rerun_client
@@ -364,7 +364,8 @@ def test_a_locked_field_gets_only_the_locked_message(rerun_client, value):
 def test_a_fixed_size_class_cannot_go_back_to_auto(rerun_client, value):
     client, run_id = rerun_client
     path = _folder(client, run_id) / "requirements.json"
-    path.write_text(json.dumps({**json.loads(path.read_text()), "group_constraint": 1}))
+    # Group 2: the run is the wheeled g1 on a runway, which a stated Group 1 may not take (Task 18)
+    path.write_text(json.dumps({**json.loads(path.read_text()), "group_constraint": 2}))
     _refused(_review(client, run_id, requirements={"group_constraint": value}),
              "Size class (US DoD group): Can be changed only in a new design.")
 

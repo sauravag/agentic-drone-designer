@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Final, Iterator
+from typing import Final, Iterator, Optional
 
 import numpy as np
 import pytest
@@ -15,13 +15,16 @@ pytest.importorskip("openvsp")
 from src.schemas.state import TailSurface  # noqa: E402
 from src.tools.aero_cad import openvsp_builder as ob  # noqa: E402
 from src.tools.aero_cad.build import SCAN_STATIONS  # noqa: E402
-from src.tools.aero_cad.cad_packer import OmlNotWatertightError, _load_oml  # noqa: E402
+from src.tools.aero_cad.cad_packer import OmlNotWatertightError  # noqa: E402
 from src.tools.aero_cad.components import boom_obstacles, overlap_volume_m3  # noqa: E402
 from src.tools.aero_cad.layout import (DEFAULT_WING_STATION, AircraftLayout, Boom, layout_from_sizing,  # noqa: E402
                                        tail_trailing_edge_m)
+from src.tools.aero_cad.oml import load_oml  # noqa: E402
 from src.tools.aero_cad.oml_whole import check_oml_whole  # noqa: E402
 from src.tools.sizing.layouts import PusherBoomClearanceError  # noqa: E402
 from src.tools.sizing.mission_solver import size_aircraft  # noqa: E402
+from src.tools.sizing.pod_record import record_of  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout  # noqa: E402
 from tests.reference_designs import CASES  # noqa: E402
 
@@ -45,10 +48,15 @@ def _booms(layout: AircraftLayout) -> dict[str, Boom]:
             **{f"VtolBoom{i}": b for i, b in enumerate(layout.vtol_booms)}}
 
 
-def _loop_layout(entry: dict, station: float) -> AircraftLayout:
-    sizing = SimpleNamespace(**{**entry["sizing"], "fuselage_length_m": 0.0, "fuselage_diameter_m": 0.0,
+def _loop_layout(entry: dict, station: float, pod: Optional[PodShape] = None) -> AircraftLayout:
+    """The recorded design at `station`, on `pod` instead of its own round one when given."""
+    pod = pod or PodShape.round_pod(entry["pod_diameter_m"], entry["pod_length_m"])
+    # wing_joint and propulsion_match: the layout reads the joint the pod was sized for and the matched motor's length;
+    # these recorded round-pod designs have neither (the motor mount then takes its length fraction)
+    sizing = SimpleNamespace(**{**entry["sizing"], "pod": record_of(pod), "tail_boom_tube_m": None, "wing_joint": None,
+                                "propulsion_match": None,
                                 "tail_surfaces": tuple(TailSurface(**t) for t in entry["sizing"]["tail_surfaces"])})
-    return layout_from_sizing(sizing, station, entry["pod_diameter_m"], entry["pod_length_m"],  # type: ignore[arg-type]
+    return layout_from_sizing(sizing, station,  # type: ignore[arg-type]
                               propeller_diameter_m=entry["propeller_diameter_m"])
 
 
@@ -115,7 +123,7 @@ def test_the_design_loops_layouts_give_a_whole_solid(name: str, tmp_path: Path) 
         _, step = ob.export_oml(tmp_path)
         try:
             ob.ensure_whole_oml(model, layout, step)
-            assert _load_oml(step).is_valid
+            assert load_oml(step).is_valid
         except OmlNotWatertightError as exc:
             failed[station] = str(exc)
     assert not failed, f"{name}: no whole solid at {failed}"
@@ -123,7 +131,7 @@ def test_the_design_loops_layouts_give_a_whole_solid(name: str, tmp_path: Path) 
 
 # Where master's spindle booms left a solid with two invalid faces beside the V-tail roots (2026-12-23), which the loader
 # took without a word: the plainly sized pod, aft wing stations.
-SPINDLE_FACE_FAULTS: Final[tuple[tuple[str, float], ...]] = (("g1_vtail", 0.55), ("g2_vtail", 0.65))
+SPINDLE_FACE_FAULTS: Final[tuple[tuple[str, float], ...]] = (("g2_vtail", 0.65),)
 
 
 @pytest.mark.parametrize(("case", "station"), SPINDLE_FACE_FAULTS)
@@ -132,7 +140,7 @@ def test_the_boom_meets_an_aft_v_tail_in_valid_faces(case: str, station: float, 
     ob.build_model(layout, tmp_path)
     _, step = ob.export_oml(tmp_path)
     check_oml_whole(step, ob.oml_skin_m2(), layout)
-    assert _load_oml(step).is_valid
+    assert load_oml(step).is_valid
 
 
 # Where OpenVSP itself leaves no solid (sweep at every 0.01 of the pod length, 2026-12-23): the tail roots pinch off a
@@ -148,7 +156,7 @@ def test_a_boom_openvsp_cannot_trim_is_fused_on_as_the_same_tube(name: str, stat
     with pytest.raises(OmlNotWatertightError):  # OpenVSP trims it after all: this row tests nothing any more
         check_oml_whole(step, ob.oml_skin_m2(), layout)
     assert ob.ensure_whole_oml(model, layout, step) == "tail boom"
-    oml = _load_oml(step)
+    oml = load_oml(step)
     (boom,) = layout.tail_booms
     assert len(oml.solids()) == 1 and oml.is_valid
     assert oml.bounding_box().max.X == pytest.approx(boom.x_end_m, abs=BUILT_TOLERANCE_M)
@@ -167,9 +175,9 @@ def test_a_lift_boom_fault_leaves_the_tail_on_its_boom(station: float, tmp_path:
     layout = _loop_layout(LIFT_BOOM_FAULT, station)
     model = ob.build_model(layout, tmp_path)
     _, step = ob.export_oml(tmp_path)
-    assert not _load_oml(step).is_valid  # OpenVSP trims it after all: this row tests nothing any more
+    assert not load_oml(step).is_valid  # OpenVSP trims it after all: this row tests nothing any more
     fused = ob.ensure_whole_oml(model, layout, step)
-    oml = _load_oml(step)
+    oml = load_oml(step)
     assert len(oml.solids()) == 1 and oml.is_valid
     assert oml.bounding_box().max.X == pytest.approx(tail_trailing_edge_m(layout.tail_surfaces), abs=BUILT_TOLERANCE_M)
     assert fused == "lift booms"
@@ -194,12 +202,12 @@ def test_a_fused_solid_with_a_hollow_boom_is_not_accepted(tmp_path: Path, monkey
     for boom in boom_obstacles(layout):
         length, diameter, _ = boom.size_m
         core = replace(boom, size_m=(0.98 * length, 0.8 * diameter, 0.8 * diameter)).solid()
-        assert overlap_volume_m3(core, _load_oml(step)) == pytest.approx(core.volume, rel=0.01), boom.name
+        assert overlap_volume_m3(core, load_oml(step)) == pytest.approx(core.volume, rel=0.01), boom.name
 
 
 # A boom left out of the trimmed STEP for real, where the rest of the aircraft still gives one valid solid.
 LEFT_OUT: Final[tuple[tuple[str, float, str], ...]] = (
-    ("g1_final", 0.35, "TailBoom"), ("g1_vtail_final", 0.35, "TailBoom"), ("g1_hand_final", 0.20, "TailBoom"),
+    ("g1_final", 0.35, "TailBoom"), ("g1_hand_final", 0.20, "TailBoom"),
     ("g2_vtail_final", 0.35, "TailBoom"), ("g2_vtail_final", 0.35, "VtolBoom1"))
 
 
@@ -215,11 +223,11 @@ def test_a_boom_missing_from_the_step_is_noticed_and_put_back(name: str, station
     lost = _booms(layout)[boom]
     axis_end = (lost.x_start_m + 1e-3 if boom.startswith("Vtol") else lost.x_end_m - 1e-3, lost.y_m,
                 lost.z_m - 0.4 * lost.diameter_m)
-    assert not any(s.is_inside(axis_end) for s in _load_oml(step).solids())
+    assert not any(s.is_inside(axis_end) for s in load_oml(step).solids())
     with pytest.raises(OmlNotWatertightError, match="tail boom" if boom == "TailBoom" else "left lift boom"):
         check_oml_whole(step, ob.oml_skin_m2(), layout)
     ob.ensure_whole_oml(model, layout, step)
-    assert any(s.is_inside(axis_end) for s in _load_oml(step).solids())
+    assert any(s.is_inside(axis_end) for s in load_oml(step).solids())
 
 
 def test_a_fallback_trim_that_writes_no_file_loses_only_the_station(tmp_path: Path,
@@ -238,5 +246,5 @@ def test_an_analysis_refuses_a_step_that_lacks_part_of_the_aircraft(designs: dic
     sizing, bom = designs["g1"]
     real = ob.oml_skin_m2
     monkeypatch.setattr(ob, "oml_skin_m2", lambda: 1.05 * real())  # the STEP lacks 5 %, a small tail surface
-    with pytest.raises(OmlNotWatertightError, match="of the aircraft's"):
+    with pytest.raises(OmlNotWatertightError, match="lacks the .*: OpenVSP's trim lost it"):
         ob.analyse_layout(_fitted_layout(sizing, bom), sizing, CASES["g1"].service_ceiling_m, tmp_path)

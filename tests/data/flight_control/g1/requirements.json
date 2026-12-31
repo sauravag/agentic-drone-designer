@@ -24,5 +24,6 @@
   "flight_controller": "cube_orange_plus",
   "companion_computer": false,
   "payload_model": "NextVision Raptor",
-  "payload_sensor_type": null
+  "payload_sensor_type": null,
+  "battery_chemistry": null
 }

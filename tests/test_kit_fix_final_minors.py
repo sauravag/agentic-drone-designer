@@ -11,7 +11,7 @@ from typing import Final
 from src import pipeline
 from src.agent import explorer, report
 from src.agent.evaluator import Evaluation
-from src.tools.as_built import closure
+from src.tools.as_built import closure, closure_notes
 from src.tools.fabrication import build_kit, load_case_basis
 from src.tools.fabrication.kit_export import BOLT_STRENGTH_NOTE
 from src.tools.sizing.pack_loop import SIZING_BUDGET
@@ -37,29 +37,29 @@ def test_the_closure_states_its_whole_sizing_budget() -> None:
     assert "budget_note(" in inspect.getsource(closure._structure_note)
 
 
-def test_an_epp_kit_closure_budget_counts_its_kit_model_resize() -> None:
-    """Tasks 12-13 review I1: an EPP kit design sizes twice on pass 1 (plain, then on the kit-structure model), so its
-    whole budget is (12 + 1 + 1) x 156 = 2184 sizings; a built-up design's stays (12 + 1) x 156 = 2028."""
-    epp_whole = (closure.MAX_BUILT_PASSES + closure.KIT_MODEL_RESIZES + closure.MAX_CAD_RERUNS) * SIZING_BUDGET
-    assert epp_whole == 2184
-    assert closure.budget_note(kit_model=True) == (
-        f"closure budget (12 closure passes + 1 kit-model re-size + 1 CAD re-size) x {SIZING_BUDGET} sizings each "
-        "= 2184 sizings")
+def test_the_round_budget_counts_no_kit_model_resize() -> None:
+    """Task 16 (2026-12-29): the kit-structure model went with the round kit, so an EPP design no longer gets a kit-model
+    re-size: a round design's whole budget is (12 + 1) x 156 = 2028 sizings, whatever its wing."""
+    assert not hasattr(closure, "KIT_MODEL_RESIZES")
     assert closure.budget_note() == (
         f"closure budget (12 closure passes + 1 CAD re-size) x {SIZING_BUDGET} sizings each = 2028 sizings")
 
 
-def test_the_structure_note_states_the_budget_of_its_own_wing_material() -> None:
+def test_the_structure_note_states_the_budget_of_its_pod() -> None:
+    """The note's budget follows the pod, not the wing material any more (the EPP kit-model re-size went with the
+    round kit, Task 16): a round pod's is the plain budget for an EPP and a built-up wing alike."""
     from types import SimpleNamespace
 
     from src.schemas.requirements import BUILT_UP_WING, EPP_WING
 
     def note(wing_material: str) -> str:
-        state = SimpleNamespace(sizing=SimpleNamespace(wing_material=wing_material), refusal="test", pod_cap_m=None)
+        sizing = SimpleNamespace(wing_material=wing_material, pod=None, fuselage_diameter_m=0.1, fuselage_length_m=0.7)
+        state = SimpleNamespace(sizing=sizing, refusal="test", pod_cap_m=None)  # a round pod's budget
         return closure._structure_note(state, None, 3)  # type: ignore[arg-type]
 
-    assert note(EPP_WING).endswith("= 2184 sizings")
-    assert note(BUILT_UP_WING).endswith("= 2028 sizings")
+    assert note(EPP_WING).endswith(f"; {closure.budget_note()}")
+    assert note(BUILT_UP_WING).endswith(f"; {closure.budget_note()}")
+    assert note(EPP_WING).endswith("= 2028 sizings")
 
 
 def test_the_closure_pass_cap_is_twelve_with_its_reason() -> None:
@@ -67,7 +67,8 @@ def test_the_closure_pass_cap_is_twelve_with_its_reason() -> None:
     kit-structure model), and the budget note states it."""
     assert closure.MAX_BUILT_PASSES == 12
     assert "(12 closure passes + 1 CAD re-size)" in closure.budget_note()
-    assert "a monotone, shrinking sequence still settling" in inspect.getsource(closure)
+    # the cap and its reason moved to closure_notes with the budget (review 13p-b M5)
+    assert "a monotone, shrinking sequence still settling" in inspect.getsource(closure_notes)
 
 
 # ------------------------------------------------------------------------------------------------- M7 ---
@@ -84,7 +85,8 @@ def test_basis_texts_do_not_describe_checks_the_skipped_tasks_never_built() -> N
 def test_every_kit_cap_site_calls_the_one_predicate() -> None:
     for site in KIT_CAP_SITES:
         source = (SRC / site).read_text()
-        assert "kit_eligible(sizing)" in source, site
+        # the flat pod search asks on its design's sizing (`kit_eligible(design.sizing)`, `self.sizing`)
+        assert re.search(r"kit_eligible\((\w+\.)?sizing\)", source), site
         assert not re.search(r"dod_group\s*[<>]=?\s*MAX_DOD_GROUP", source), site
     assert build_kit.kit_covers_group(2) and not build_kit.kit_covers_group(3)
 

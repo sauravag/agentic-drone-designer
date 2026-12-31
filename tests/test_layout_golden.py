@@ -8,12 +8,13 @@ docs/superpowers/plans/2026-12-15-payload-placement-rebaseline-notes.md, section
 these fails, the code is wrong: fix the code, never the snapshot.
 """
 
+
 import pytest
 
 from tests.golden import GOLDEN_DIR, snapshot, stored_snapshot
 
 VSP_KEYS = ("sizing", "layout", "params", "jsbsim", "kit", "vsp_geometry")
-EXPECTED = {**{case: set(VSP_KEYS) for case in ("g1", "g2")}, "g3": {"sizing", "layout"}, "g1_kit": {"kit"}}
+EXPECTED = {**{case: set(VSP_KEYS) for case in ("g1", "g2")}, "g3": {"sizing", "layout"}}  # g1_kit retired (Task 16)
 STORED = sorted(GOLDEN_DIR.glob("*/*.json"))
 # Kit-fix Task 12 re-baseline: the g1 and g1_kit kit snapshots were regenerated after Task 7 (K-40..K-47: pin and
 # bolt stations; g1 builds with an M3 bolt at 37.5 % chord and its pin at 45 %, g1_kit now refuses), Task 8 (K-51:

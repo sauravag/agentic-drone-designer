@@ -1,0 +1,89 @@
+g1_epp_hand
+#Mach
+0.0
+#IYsym IZsym Zsym
+0 0 0.0
+#Sref Cref Bref
+0.477010 0.206760 2.392514
+#Xref Yref Zref
+0.432123 0.0 0.000000
+#CDp (the app's CD0)
+0.026577
+#============================================================
+SURFACE
+Wing
+12 1.0
+YDUPLICATE
+0.0
+SECTION
+0.370146 0.000000 0.037130 0.265835 0.0000 26 1.0
+AFILE
+sd7037.dat
+CLAF
+1.0
+SECTION
+0.370146 0.657040 0.071564 0.192730 0.0000 19 1.0
+AFILE
+sd7037.dat
+CLAF
+1.0
+CONTROL
+aileron 1.0 0.7500 0. 0. 0. -1.0
+SECTION
+0.370146 1.134887 0.096607 0.139563 0.0000 2 1.0
+AFILE
+sd7037.dat
+CLAF
+1.0
+CONTROL
+aileron 1.0 0.7500 0. 0. 0. -1.0
+SECTION
+0.370146 1.194618 0.099737 0.132917 0.0000 0 1.0
+AFILE
+sd7037.dat
+CLAF
+1.0
+#============================================================
+SURFACE
+Vtail
+12 1.0
+YDUPLICATE
+0.0
+SECTION
+0.807568 0.000000 0.000000 0.286294 -0.8545 2 1.0
+AFILE
+naca0010.dat
+CLAF
+1.0
+SECTION
+0.807568 0.016360 0.016029 0.280568 -0.8545 17 1.0
+AFILE
+naca0010.dat
+CLAF
+1.0
+CONTROL
+rv_pitch 1.0 0.6500 0. 0. 0. 1.0
+CONTROL
+rv_yaw 1.0 0.6500 0. 0. 0. -1.0
+SECTION
+0.807568 0.310834 0.304554 0.177502 -0.8545 2 1.0
+AFILE
+naca0010.dat
+CLAF
+1.0
+CONTROL
+rv_pitch 1.0 0.6500 0. 0. 0. 1.0
+CONTROL
+rv_yaw 1.0 0.6500 0. 0. 0. -1.0
+SECTION
+0.807568 0.327193 0.320583 0.171776 -0.8545 0 1.0
+AFILE
+naca0010.dat
+CLAF
+1.0
+#============================================================
+BODY
+Pod
+41 1.0
+BFILE
+g1_epp_hand_with_pod.body

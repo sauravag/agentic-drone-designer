@@ -4,6 +4,7 @@ Pure-Python / Build123d tests run anywhere. The end-to-end OpenVSP tests need th
     docker compose run --rm isr-forge xvfb-run -a pytest tests/test_aero_cad.py
 """
 
+import dataclasses
 import math
 from pathlib import Path
 
@@ -13,18 +14,26 @@ import pytest
 build123d = pytest.importorskip("build123d")
 
 from src.schemas.components import SelectedBOM  # noqa: E402
-from src.tools.aero_cad import build, cad_packer, components, mass_properties, stability, structure  # noqa: E402
+from src.tools.aero_cad import (build, cad_packer, clearance, components, mass_properties, placed, stability,  # noqa: E402
+                                sliders, structure)
 from src.tools.aero_cad.airfoil_geometry import camber_at, load_airfoil, write_selig_dat  # noqa: E402
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing  # noqa: E402
 from src.tools.electrical.avionics_set import airspeed_allowance_kg  # noqa: E402
 from src.tools.electrical import placement  # noqa: E402
 from src.tools.electrical.placement import SYSTEMS_ITEM, WIRING_ITEM  # noqa: E402
 from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m  # noqa: E402
+from src.tools.fabrication.kit_mass import residual_gear_item  # noqa: E402
+from src.tools.fabrication.kit_pod import kit_pod  # noqa: E402
+from src.tools.gear import GearGeometry  # noqa: E402
 from src.tools.sizing.layouts import TAILED_BAND  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import CASES, saved_kit_design  # noqa: E402
-from tests.cad_helpers import G2_BALANCED_REFUSAL, _cases, _coeffs, _synthetic_analyser  # noqa: E402
+from tests.sizing_helpers import sizing_output_gear  # noqa: E402
+from tests.cad_helpers import _cases, _coeffs, _synthetic_analyser  # noqa: E402
+from src.schemas.state import NO_KIT_PREFIX  # noqa: E402
+from src.tools.fabrication.round_pod_kit import round_pod_text, without_lead  # noqa: E402
+from src.tools.sizing.pod_pass import ROUND_FOR_BOOMS  # noqa: E402
 
 DEG: float = math.pi / 180.0
 
@@ -259,8 +268,8 @@ def test_balancing_hits_static_margin_without_collisions(case: str, kit_designs:
     named = {"flight_controller", "power_module", "rc_receiver", "telemetry", "gps"}  # Task 4: the tray, itemised
     assert ("avionics_tray" in names) if bom.gps is None else (named <= names and "avionics_tray" not in names)
     assert (result.kit is not None) == (case == "g1"), result.kit_warning  # R23: no shell fallback
-    if case == "g2":  # Task 7: g2's kit refuses at its root doubler (no anti-rotation pin station passes)
-        assert result.kit_warning == G2_BALANCED_REFUSAL
+    if case == "g2":  # Task 16: g2 (lift booms) keeps a round pod, which gets no kit (was the WR-01 pin refusal, Task 7)
+        assert result.kit_warning == NO_KIT_PREFIX + without_lead(round_pod_text(ROUND_FOR_BOOMS))
     assert ("fuel_tank" in names) == (sizing.propulsion_type == "series_hybrid")
 
 
@@ -335,19 +344,99 @@ def test_radial_fit_follows_the_pod_profile(designs: dict) -> None:
     sizing, bom = designs["g2"]
     lay = _fitted_layout(sizing, bom)
     battery, _ = components.sliders(sizing, bom)
-    assert components.fits_radially(battery.at_x(0.5 * lay.fuselage_length_m), lay)
-    assert not components.fits_radially(battery.at_x(battery.size_m[0] / 2 + 0.001), lay)  # nose cone
+    assert components.fits_section(battery.at_x(0.5 * lay.fuselage_length_m), lay)
+    assert not components.fits_section(battery.at_x(battery.size_m[0] / 2 + 0.001), lay)  # nose cone
 
 
-def test_pod_is_widened_to_house_the_cots_parts(lever_end_designs: dict) -> None:
-    # master merge: g1 at its levers' end, where its kit builds under the V_C gust (at the default knobs the Raptor g1's
-    # kit search is refused from its start on, so it widens nothing)
-    sizing, bom = lever_end_designs["g1"]  # catalog battery is wider than the fineness-ratio fuselage
+# ------------------------------------------------------------------------------------- a flat pod ---
+FLAT_POD = PodShape.flat(0.116, 0.097, 0.680)
+
+
+def _on_pod(layout: AircraftLayout, pod: PodShape) -> AircraftLayout:
+    """`layout` with another pod; the wing, tail and propeller stay where they are."""
+    return dataclasses.replace(layout, pod=pod)
+
+
+def _box(size_m: tuple[float, float, float], center_m: tuple[float, float, float]) -> components.PlacedComponent:
+    return components.PlacedComponent("part", "box", 1.0, size_m, center_m)
+
+
+def test_a_flat_box_fits_a_flat_pod_it_would_not_fit_when_round(g1_layout: AircraftLayout) -> None:
+    box = _box((0.10, 0.086, 0.083), (0.34, 0.0, 0.0))
+    assert components.fits_section(box, _on_pod(g1_layout, FLAT_POD))
+    assert not components.fits_section(box, _on_pod(g1_layout, PodShape.round_pod(0.106, 0.680)))
+
+
+def test_a_flat_pod_takes_a_box_by_its_width_and_its_height(g1_layout: AircraftLayout) -> None:
+    lay = _on_pod(g1_layout, FLAT_POD)
+    assert components.fits_section(_box((0.10, 0.100, 0.060), (0.34, 0.0, 0.0)), lay)
+    assert not components.fits_section(_box((0.10, 0.060, 0.100), (0.34, 0.0, 0.0)), lay)  # taller than 0.9 x 97 mm
+    assert not components.fits_section(_box((0.10, 0.104, 0.087), (0.34, 0.0, 0.0)), lay)  # its corner, not its sides
+    assert not components.fits_section(_box((0.10, 0.100, 0.060), (0.06, 0.0, 0.0)), lay)  # in the nose taper
+
+
+def test_a_hand_launched_chin_turret_is_flush_with_a_flat_pods_belly(designs: dict) -> None:
+    sizing, bom = designs["g1"]
+    item = placed.chin_payload(bom, _on_pod(layout_from_sizing(sizing), FLAT_POD), hand_launched=True)
+    assert item.center_m[2] - item.size_m[2] / 2 == pytest.approx(-0.097 / 2)
+
+
+def test_a_flat_pods_tank_is_a_box_holding_the_same_fuel(designs: dict) -> None:
+    sizing, bom = designs["g3"]
+    round_lay = layout_from_sizing(sizing)
+    flat = PodShape.flat(0.60, 0.45, round_lay.pod.length_m)
+    cylinder, _ = components.hybrid_parts(sizing, bom, round_lay, 1.5)
+    tank, generator = components.hybrid_parts(sizing, bom, _on_pod(round_lay, flat), 1.5)
+    assert (cylinder.kind, tank.kind) == ("cylinder", "box")
+    assert tank.size_m[1:] == pytest.approx((0.80 * 0.60, 0.80 * 0.45))
+    assert tank.solid().volume == pytest.approx(cylinder.solid().volume)
+    assert tank.mass_kg == cylinder.mass_kg and tank.center_m[0] == 1.5
+    assert generator.x_min == pytest.approx(tank.x_max + components.COMPONENT_GAP_M)
+
+
+def test_only_parts_inside_a_flat_pods_width_and_height_block_the_sliders(g1_layout: AircraftLayout) -> None:
+    lay = _on_pod(g1_layout, FLAT_POD)  # half width 58 mm, half height 48.5 mm; equivalent radius 59.6 mm
+    side, size = 0.010, (0.02, 0.02, 0.02)
+    assert sliders.reaches_into_pod(_box(size, (0.34, 0.0, 0.0485 + side - 0.001)), lay)
+    assert not sliders.reaches_into_pod(_box(size, (0.34, 0.0, 0.0485 + side + 0.001)), lay)  # stands on the top
+    assert sliders.reaches_into_pod(_box(size, (0.34, 0.057, 0.0)), lay)
+    assert not sliders.reaches_into_pod(_box(size, (0.34, 0.059, 0.0)), lay)
+
+
+def test_ribs_start_at_a_flat_pods_side(g1_layout: AircraftLayout) -> None:
+    assert structure.rib_stations(_on_pod(g1_layout, FLAT_POD))[0] == 0.116 / 2
+
+
+def test_the_belly_line_is_a_flat_pods_underside(g1_layout: AircraftLayout) -> None:
+    """At equal length and width, a pod 20 mm shallower has its underside 10 mm higher, so the tip is that much less
+    above it (the lowest belly point is on the constant section; the pitch scales it by its cosine)."""
+    gearless = GearGeometry("none", (), 0.0)
+    pod = g1_layout.pod
+    deep, shallow = (PodShape.flat(pod.width_m, pod.width_m - cut, pod.length_m) for cut in (0.0, 0.020))
+    tip = [clearance.prop_clearance(dataclasses.replace(_on_pod(g1_layout, p), tail_booms=()), gearless, "hand").belly_m
+           for p in (deep, shallow)]
+    assert tip[0] - tip[1] == pytest.approx(0.010 * math.cos(math.radians(clearance.BELLY_LANDING_PITCH_DEG)))
+
+
+def test_a_flat_pods_residual_gear_is_spread_over_a_box(round_designs: dict) -> None:
+    sizing, _ = round_designs["g1"]
+    gear, lay = sizing_output_gear(sizing), layout_from_sizing(sizing)
+    round_item, item = (residual_gear_item(sizing, layout, gear) for layout in (lay, _on_pod(lay, FLAT_POD)))
+    assert item.mass_kg == round_item.mass_kg and item.cg_m == (0.34, 0.0, 0.0)
+    assert item == mass_properties.box_item(item.name, item.mass_kg, item.cg_m, (0.680, 0.116, 0.097))
+
+
+def test_pod_is_widened_to_house_the_cots_parts(round_designs: dict) -> None:
+    """A round pod widened past its fineness ratio (a flat one is sized on its contents: `test_pod_contents`). Task 16:
+    on g2, whose parts need 235.7 mm against its 223.0 mm fineness-ratio pod (round g1 at its levers' end, the case
+    before, now needs less than its pod: 105.9 against 115.3 mm). A round pod gets no kit, so nothing widens it further
+    for one: the R23 widening so the battery passes under the round kit's wing box went with the round kit."""
+    sizing, bom = round_designs["g2"]
     required: float = components.required_fuselage_diameter_m(sizing, bom)
     assert required > sizing.fuselage_diameter_m
-    kit_pod: float = kit_fuselage_diameter_m(sizing, bom)  # R23: then widened so the battery passes under the wing box
-    assert kit_pod > required
-    assert _fitted_layout(sizing, bom).fuselage_diameter_m == pytest.approx(kit_pod)
+    built_m: float = kit_pod(sizing, bom).pod.width_m
+    assert built_m == pytest.approx(required)
+    assert _fitted_layout(sizing, bom).fuselage_diameter_m == pytest.approx(built_m)
 
 
 def test_pod_is_lengthened_to_hold_the_hybrid_stack(designs: dict) -> None:
@@ -417,8 +506,10 @@ def test_airframe_lighter_than_ribs_and_spars_raises(designs: dict, tmp_path: Pa
         cad_packer.pack_layout(starved, bom, _synthetic_aero(lay), lay, _synthetic_oml(lay, tmp_path / "oml.step"))
 
 
-def test_pack_aircraft_exports_assembly(designs: dict, tmp_path: Path, no_kit: None) -> None:
-    sizing, bom = designs["g1"]
+def test_pack_aircraft_exports_assembly(round_designs: dict, tmp_path: Path, no_kit: None) -> None:
+    """On the round g1, whose packed propeller is the layout's (a blunt nose's stands 7 mm ahead of its layout's: the
+    plan's notes, Task 13b)."""
+    sizing, bom = round_designs["g1"]
     lay = _fitted_layout(sizing, bom)
     oml = _synthetic_oml(lay, tmp_path / "oml.step")
     art = cad_packer.pack_aircraft(sizing, bom, _synthetic_aero(lay), lay, tmp_path / "oml.vsp3", oml, tmp_path)

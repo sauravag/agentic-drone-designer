@@ -1,0 +1,8 @@
+# g1_epp_hand: the app's as-built mass, CG and inertias
+Lunit = 1.0 m
+Munit = 1.0 kg
+Tunit = 1.0 s
+g = 9.80665
+rho = 1.224999
+#  mass x y z Ixx Iyy Izz Ixy Ixz Iyz
+2.838448 0.432123 0.0 0.000000 0.167039 0.240126 0.384796 0.0 0.016469 0.0

@@ -5,6 +5,7 @@ from typing import Any, Callable, Final, Iterator, Literal, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from src.schemas.assumptions import Chemistry
 from src.schemas.retired_payloads import retire_requirement_payload
 from src.units import HOUR_TO_S, KM_TO_M
 
@@ -30,6 +31,18 @@ ENABLED_LAYOUTS: Final[frozenset[tuple[str, str]]] = frozenset({
     ("pod_boom_tractor", "fixed_wing"), ("pod_boom_tractor", "quadplane_vtol"),
     ("single_boom_vtail_pusher", "fixed_wing"), ("single_boom_vtail_pusher", "quadplane_vtol"),
 })
+VTAIL_PUSHER_LAYOUT: Final[str] = "single_boom_vtail_pusher"
+# The V-tail pusher has no wheels (user decision 2026-12-26, "No wheels"): its propeller, at the end of the tail
+# boom, must clear the ground at take-off, and gear that tall tips the aircraft over (the retired g1_vtail reference
+# on wheels: 68.5 degrees against a 61.6 degree limit; Task 13g brief). It is launched by hand or vertically, never
+# from a runway: a stated runway launch is refused, and `auto` resolves to a hand launch on a fixed-wing
+# (`topology.resolved_launch_method`, the ruling of Task 13g fix round 1).
+VTAIL_PUSHER_NO_RUNWAY: Final[str] = "a single-boom V-tail pusher cannot take off from a runway"
+# Group 1 has no wheels (user decision 2026-12-30: "Group 1 should be built only in the no landing gear
+# configuration"; Task 18): a STATED Group 1 (group_constraint=1) is hand-launched and belly-landed, or vertical, never
+# off a runway; wheels stay for Groups 2 and 3. The class left on auto is known only after sizing, and a runway design
+# that sizes into Group 1 is not refused (the tests' wheeled g1 is one; an after-merge item).
+GROUP1_NO_RUNWAY: Final[str] = "a Group 1 aircraft cannot take off from a runway"
 # Layouts whose laser-cut kit parts exist, so the only ones an EPP wing can be built for (build_kit.py's
 # BUILT_LAYOUT_PARTS holds the same two; requirements cannot import it).
 EPP_LAYOUTS: Final[tuple[str, ...]] = ("pod_boom_tractor", "single_boom_vtail_pusher")
@@ -102,6 +115,39 @@ def _layout_is_built(v: Mapping[str, Any]) -> Optional[str]:
             f"{', '.join(available)}")
 
 
+def takes_off_from_a_runway(v: Mapping[str, Any]) -> bool:
+    """Whether the requirements state a runway launch for a fixed-wing (a quadplane's is `_launch`'s to refuse). It
+    counts without a runway too: `_launch` refuses the missing runway on its own."""
+    return v["launch_method"] == "runway" and v["airframe_topology"] != "quadplane_vtol"
+
+
+def group1_takes_off_from_a_runway(v: Mapping[str, Any]) -> bool:
+    """Whether a stated Group 1 is set to take off from a runway: a stated runway launch, or `auto` beside a runway on
+    a fixed-wing (which resolves to one, except on a V-tail pusher, which `auto` throws)."""
+    if v["group_constraint"] != 1 or v["airframe_topology"] == "quadplane_vtol":
+        return False
+    is_auto_off_a_runway: bool = (v["launch_method"] == "auto" and bool(v["runway_available"])
+                                  and v["airframe_layout"] != VTAIL_PUSHER_LAYOUT)
+    return v["launch_method"] == "runway" or is_auto_off_a_runway
+
+
+def _group1_launch(v: Mapping[str, Any]) -> Optional[str]:
+    """A stated Group 1 is hand-launched or vertical, never off a runway (GROUP1_NO_RUNWAY)."""
+    if not group1_takes_off_from_a_runway(v):
+        return None
+    return (f"{GROUP1_NO_RUNWAY}: Group 1 is hand-launched and lands on its belly, with no landing gear; set "
+            "launch_method='hand', or group_constraint=2 or 3 for a runway take-off on wheels")
+
+
+def _vtail_pusher_launch(v: Mapping[str, Any]) -> Optional[str]:
+    """A V-tail pusher is launched by hand or vertically, never from a runway (VTAIL_PUSHER_NO_RUNWAY)."""
+    if v["airframe_layout"] != VTAIL_PUSHER_LAYOUT or not takes_off_from_a_runway(v):
+        return None
+    return (f"{VTAIL_PUSHER_NO_RUNWAY}: its propeller, at the end of the tail boom, would need landing gear so tall "
+            "to clear the ground that the aircraft would tip over; set launch_method='hand', choose a VTOL quadplane, "
+            "or take the pod_boom_tractor layout for a runway")
+
+
 def _epp_launch(v: Mapping[str, Any]) -> Optional[str]:
     """An EPP wing needs a hand-launched fixed-wing (quadplanes force launch_method='auto'). Group 1 follows from the
     hand-launch mass limit, which never exceeds the Group 1 ceiling."""
@@ -131,6 +177,9 @@ REQUIREMENT_RULES: Final[tuple[FieldRule, ...]] = (
     FieldRule(("takeoff_altitude_m", "service_ceiling_m"), _takeoff_altitude),
     FieldRule(("airframe_topology", "launch_method", "runway_available"), _launch),
     FieldRule(("airframe_layout", "airframe_topology", "launch_method"), _layout_is_built),
+    FieldRule(("airframe_layout", "airframe_topology", "launch_method"), _vtail_pusher_launch),
+    FieldRule(("group_constraint", "airframe_layout", "airframe_topology", "launch_method", "runway_available"),
+              _group1_launch),
     FieldRule(("wing_material", "launch_method"), _epp_launch),
     FieldRule(("wing_material", "airframe_layout"), _epp_layout),
 )
@@ -184,7 +233,7 @@ class OperationalRequirements(BaseModel):
     airspeed_sensor_fitted: bool = True
     runway_available: bool = False
     # How the aircraft gets airborne. auto: a runway fixed-wing if there is a runway, else a VTOL quadplane.
-    # hand: a hand-launched fixed-wing (no runway, no VTOL; Group 1 only).
+    # hand: a hand-launched fixed-wing (no runway, no VTOL; Group 1 only). A stated Group 1 never takes a runway.
     launch_method: LaunchChoice = "auto"
     # The wing's construction. epp: a hand-launched fixed-wing with a foam (EPP) wing and tail on a carbon spar.
     wing_material: WingMaterial = BUILT_UP_WING
@@ -200,6 +249,9 @@ class OperationalRequirements(BaseModel):
     # What a Custom payload senses, which decides where it sits (see payload_mount); None: an internal nadir box. A
     # named model's catalogue row wins. Defaults None so requirements saved before the field load unchanged.
     payload_sensor_type: Optional[SensorType] = None
+    # The battery chemistry the user asks for (Task 13j); None: the automatic choice, Li-ion or LiPo for an electric
+    # pack and LiPo for a hybrid's buffer, which never picks high-voltage LiPo or semi-solid-state.
+    battery_chemistry: Optional[Chemistry] = None
 
     @field_validator("payload_model")
     @classmethod
@@ -243,6 +295,16 @@ class OperationalRequirements(BaseModel):
         if isinstance(data, dict) and data.get("flight_controller") == ARK_JETSON_PAB:
             return {**data, "companion_computer": False}
         return data
+
+    @property
+    def pack_chemistry(self) -> str:
+        """The chemistry an electric pack is estimated with before a cell is matched."""
+        return self.battery_chemistry or "li_ion"
+
+    @property
+    def buffer_chemistry(self) -> str:
+        """The chemistry a hybrid's buffer pack is matched in."""
+        return self.battery_chemistry or "lipo"
 
     @property
     def jetson_fitted(self) -> bool:

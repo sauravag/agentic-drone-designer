@@ -13,13 +13,15 @@ from src.schemas.state import AeroStabilityOutput, SizingOutput
 from src.tools.aero_cad import build, cad_packer, components, stability
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import PlacedComponent
-from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
+from src.tools.aero_cad.layout import DEFAULT_WING_STATION, AircraftLayout, layout_from_sizing
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.kit import Kit, KitPart, TubePart
 from src.tools.fabrication.kit_gate import clear_payload
 from src.tools.fabrication.fuselage_parts import socket_axis_m
-from src.tools.fabrication.kit_pod import kit_fuselage_diameter_m
+from src.tools.fabrication.kit_pod import kit_pod
 from src.tools.fabrication.tubes import PIN_CHORD_FRACTION  # the pin's aftmost station: clear of any chosen one
+from src.tools.sizing.pod_record import built_pod
+from src.tools.sizing.pod_shape import PodShape
 from tests.reference_designs import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS  # noqa: F401
 
 
@@ -35,10 +37,13 @@ from tests.reference_designs import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EP
 DBOX_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.6
 DBOX_STAND_IN_SETTINGS: FabricationSettings = DEFAULT_FABRICATION.model_copy(update={
     "carbon_shear_modulus_pa": DEFAULT_FABRICATION.carbon_shear_modulus_pa * DBOX_STAND_IN_SHEAR_MODULUS_FACTOR})
-# The same stand-in for the ladder's top rung (K-32's 3 mm sheet, whose inset ribs once failed the kerf): measured on
-# saved g1_hand, 0.59 still takes the 2.5 mm sheet, 0.58 / 0.57 / 0.56 take the 3 mm sheet and nest and export
-# (task17-logs/fix1/k32_probe.log; lower factors were not probed). Test-scoped: the product's settings are unchanged.
-DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.58
+# The same stand-in for the ladder's top rung (K-32's 3 mm sheet, whose inset ribs once failed the kerf). Task 17a
+# (Task 16): measured on the synthetic flat g1_hand kit (`pod_fixtures`, its pinned inputs, at its balanced station;
+# `dbox_3mm_stand_in_kit_inputs`), the factor takes the 1.5 mm sheet at 0.55, 2 mm at 0.50, 2.5 mm at 0.45 / 0.42 and
+# the 3 mm sheet at 0.40 / 0.38 / 0.36 (then 2 mm at 0.34, the ladder restarting on a thicker root); the kit is cut at
+# 0.38 with or without its contents. On g1's own flat wing no factor reaches 3 mm (0.535: 2.5 mm; 0.53: refused). The
+# round g1_hand's 0.58 retired with the round kit. Test-scoped: the product's settings are unchanged.
+DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR: float = 0.38
 DBOX_3MM_STAND_IN_SETTINGS: FabricationSettings = DEFAULT_FABRICATION.model_copy(update={
     "carbon_shear_modulus_pa": DEFAULT_FABRICATION.carbon_shear_modulus_pa * DBOX_3MM_STAND_IN_SHEAR_MODULUS_FACTOR})
 
@@ -54,10 +59,21 @@ def _synthetic_aero(layout: AircraftLayout, np_offset_mac: float = 0.25) -> Aero
 
 def _fitted_layout(sizing: SizingOutput, bom: SelectedBOM, station: float = 0.30,
                    with_propeller: bool = False) -> AircraftLayout:
-    """The pod as build.py sizes it; `with_propeller` places the BOM's propeller (a boom-end pusher needs it)."""
-    diameter: float = max(sizing.fuselage_diameter_m, kit_fuselage_diameter_m(sizing, bom))  # as build.py sizes it
+    """The pod as build.py sizes it; `with_propeller` places the BOM's propeller (a boom-end pusher needs it). A flat
+    pod is the kit pod search's own."""
     propeller: float = bom.cruise_propeller.diameter_m if with_propeller else 0.0
-    return layout_from_sizing(sizing, station, diameter, components.required_fuselage_length_m(sizing, bom, diameter),
+    closed = built_pod(sizing)
+    if closed is not None and not closed.is_round and station == DEFAULT_WING_STATION:
+        # Task 16: a flat design as the closure closed it: its built pod and the joint seated there, as its kit
+        from src.tools.fabrication.kit_gate import default_station_layout  # noqa: PLC0415
+        return default_station_layout(sizing, bom, closed)  # with the parts list's propeller, as the closure's kit
+    found: PodShape = kit_pod(sizing, bom).pod
+    if not found.is_round:
+        return layout_from_sizing(sizing, station, found, propeller_diameter_m=propeller)
+    diameter: float = max(sizing.fuselage_diameter_m, found.width_m)  # as build.py sizes it
+    return layout_from_sizing(sizing, station,
+                              PodShape.round_pod(diameter,
+                                                 components.required_fuselage_length_m(sizing, bom, diameter)),
                               propeller_diameter_m=propeller)
 
 
@@ -83,18 +99,76 @@ def real_components(designs: dict, case: str, layout: AircraftLayout,
     """The reference design's payload and cruise motor, and the test battery at the wing socket's station (the
     payload kept clear of it and of a test's own `keep_clear` parts)."""
     sizing, bom = designs[case]
+    if not layout.pod.is_round and not keep_clear:  # Task 16: a flat kit's parts as the closure places them
+        from src.tools.fabrication.kit_gate import default_station_parts  # noqa: PLC0415
+        return tuple(default_station_parts(sizing, bom, layout, DEFAULT_FABRICATION))
     return _placed_with_battery(sizing, bom, layout, DEFAULT_FABRICATION, keep_clear)
 
 
+SLIVER_M: float = 0.004
+
+
 def _synthetic_oml(layout: AircraftLayout, path: Path) -> Path:
-    """Fuselage cylinder + wing slab exported in metres, like OpenVSP's trimmed STEP."""
-    fus = bd.Pos(layout.fuselage_length_m / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(
-        layout.fuselage_diameter_m / 2, layout.fuselage_length_m)
+    """A straight pod of the full section and a wing slab, exported in metres like OpenVSP's trimmed STEP. The tail
+    panels and the tail boom are only slivers, enough for the loader to find them: whole ones would move the shell
+    model's mass, which many tests rely on."""
+    pod = layout.pod
+    if pod.is_round:
+        fus = bd.Pos(pod.length_m / 2, 0, 0) * bd.Rot(0, 90, 0) * bd.Cylinder(pod.width_m / 2, pod.length_m)
+    else:
+        box = bd.Pos(pod.length_m / 2, 0, 0) * bd.Box(pod.length_m, pod.width_m, pod.height_m)
+        fus = bd.fillet(box.edges().filter_by(bd.Axis.X), pod.corner_radius_m)
     w = layout.wing
     wing = bd.Pos(w.x_le_root_m + w.root_chord_m / 2, 0, w.z_root_m) * bd.Box(
         w.root_chord_m, 2 * w.semi_span_m, 0.1 * w.root_chord_m)
-    bd.export_step(fus + wing, str(path), unit=bd.Unit.M)
+    oml = fus + wing
+    for body in (*_tail_slivers(layout), *_boom_slivers(layout)):
+        oml = oml + body
+    bd.export_step(oml, str(path), unit=bd.Unit.M)
     return path
+
+
+def _tail_slivers(layout: AircraftLayout) -> list[bd.Shape]:
+    """A narrow piece of each tail panel, round its mid-span and 30 % chord."""
+    pieces = []
+    for surface in layout.tail_surfaces:
+        plan, half = surface.planform, surface.planform.semi_span_m / 2
+        piece = bd.Pos(plan.x_le_at(half) + 0.30 * plan.chord_at(half), half, 0.0) * bd.Box(
+            SLIVER_M, SLIVER_M, 0.1 * plan.chord_at(half))
+        right = bd.Pos(0.0, 0.0, plan.z_root_m) * bd.Rot(surface.dihedral_deg, 0.0, 0.0) * piece
+        pieces += [right, right.mirror(bd.Plane.XZ)] if plan.is_symmetric else [right]
+    return pieces
+
+
+def _boom_slivers(layout: AircraftLayout) -> list[bd.Shape]:
+    """A short piece of the boom's underside, a tenth of its length behind the pod, or at the end of a shorter one."""
+    boom = layout.tail_boom
+    if boom is None:
+        return []
+    x = min(max(layout.pod.length_m, boom.x_start_m) + 0.10 * boom.length_m, boom.x_end_m - SLIVER_M / 2)
+    return [bd.Pos(x, boom.y_m, boom.z_m - 0.85 * boom.diameter_m / 2) * bd.Box(SLIVER_M, SLIVER_M, SLIVER_M)]
+
+
+def tail_slabs(layout: AircraftLayout) -> dict[str, bd.Shape]:
+    """Each tail panel as a slab of its root chord, a tenth as thick, standing at its true dihedral."""
+    slabs = {}
+    for surface in layout.tail_surfaces:
+        plan, name = surface.planform, surface.name.replace("_", " ")
+        slab = bd.Pos(plan.x_le_root_m + plan.root_chord_m / 2, plan.semi_span_m / 2, 0.0) * bd.Box(
+            plan.root_chord_m, plan.semi_span_m, 0.1 * plan.root_chord_m)
+        right = bd.Pos(0.0, 0.0, plan.z_root_m) * bd.Rot(surface.dihedral_deg, 0.0, 0.0) * slab
+        slabs[f"right {name}" if plan.is_symmetric else name] = right
+        if plan.is_symmetric:
+            slabs[f"left {name}"] = right.mirror(bd.Plane.XZ)
+    return slabs
+
+
+def boom_rods(layout: AircraftLayout) -> dict[str, bd.Shape]:
+    boom = layout.tail_boom
+    if boom is None:
+        return {}
+    middle = bd.Pos((boom.x_start_m + boom.x_end_m) / 2, boom.y_m, boom.z_m)
+    return {"tail boom": middle * bd.Rot(0, 90, 0) * bd.Cylinder(boom.diameter_m / 2, boom.length_m)}
 
 
 def hole_centre(wire: bd.Wire) -> bd.Vector:

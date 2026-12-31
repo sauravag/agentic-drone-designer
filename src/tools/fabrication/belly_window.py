@@ -81,9 +81,9 @@ def belly_windows(components: Sequence[PlacedComponent]) -> tuple[BellyWindow, .
 def view_columns(components: Sequence[PlacedComponent], layout: AircraftLayout,
                  pad_cap_m: float = PAD_MAX_THICKNESS_M) -> tuple[PlacedComponent, ...]:
     """A zero-mass box `<name>_view` under each windowed part: the aperture's x and y, from the part's bottom face
-    down to VIEW_COLUMN_REACH_M below the skin (radius D/2) plus `pad_cap_m`, the thickest belly pad the kit makes."""
+    down to VIEW_COLUMN_REACH_M below the pod's underside plus `pad_cap_m`, the thickest belly pad the kit makes."""
     columns = []
-    bottom = -(layout.fuselage_diameter_m / 2.0 + pad_cap_m + VIEW_COLUMN_REACH_M)
+    bottom = -(layout.pod.height_m / 2.0 + pad_cap_m + VIEW_COLUMN_REACH_M)
     for c in components:
         if not c.has_window:
             continue
@@ -111,15 +111,16 @@ def _point_at(s: LinearStock, x_m: float) -> Vec3:
     return xa + f * (xb - xa), ya + f * (yb - ya), za + f * (zb - za)
 
 
-def _crosses(s: LinearStock, w: BellyWindow, side_m: float) -> bool:
+def _crosses(s: LinearStock, w: BellyWindow, side_m: float, is_top: bool) -> bool:
     """The stringer passes under the payload, across the window: it reaches into the window's x range, and at the
-    window's mid-x (or its own nearest end) it is below the axis within half_width + side/2 of the window's y."""
+    window's mid-x (or its own nearest end) it is below the axis within half_width + side/2 of the window's y. With
+    `is_top` the opening is in the pod's top (`hatch`) and the stringer above the axis."""
     lo, hi = sorted((s.start_m[0], s.end_m[0]))
     if hi <= w.x0_m or lo >= w.x1_m:
         return False
     mid = min(max((w.x0_m + w.x1_m) / 2.0, lo), hi)
     _, y, z = _point_at(s, mid)
-    return z < 0.0 and abs(y - w.y_m) < w.half_width_m + side_m / 2.0
+    return (z > 0.0 if is_top else z < 0.0) and abs(y - w.y_m) < w.half_width_m + side_m / 2.0
 
 
 def _split(s: LinearStock, w: BellyWindow) -> tuple[LinearStock, ...]:
@@ -137,15 +138,16 @@ def _split(s: LinearStock, w: BellyWindow) -> tuple[LinearStock, ...]:
 
 def crossing_stringers(stringers: Sequence[LinearStock], window: BellyWindow, side_m: float) -> list[str]:
     """Labels of the stringers that cross `window` (and so are split there)."""
-    return [s.label for s in stringers if _crosses(s, window, side_m)]
+    return [s.label for s in stringers if _crosses(s, window, side_m, is_top=False)]
 
 
-def split_stringers(stringers: Sequence[LinearStock], windows: Sequence[BellyWindow],
-                    side_m: float) -> list[LinearStock]:
-    """The stringers, each one crossing a window replaced by its pieces fore and aft of it (module docstring)."""
+def split_stringers(stringers: Sequence[LinearStock], windows: Sequence[BellyWindow], side_m: float,
+                    is_top: bool = False) -> list[LinearStock]:
+    """The stringers, each one crossing a window replaced by its pieces fore and aft of it (module docstring); with
+    `is_top` the windows are in the pod's top."""
     out = list(stringers)
     for w in windows:
-        out = [piece for s in out for piece in (_split(s, w) if _crosses(s, w, side_m) else (s,))]
+        out = [piece for s in out for piece in (_split(s, w) if _crosses(s, w, side_m, is_top) else (s,))]
     return out
 
 

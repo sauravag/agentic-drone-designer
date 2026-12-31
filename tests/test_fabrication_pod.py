@@ -1,7 +1,6 @@
 """R23: kit-aware pod diameter, sliders seated low, crutch slots on steep tail cones, crutch split through openings."""
 
 import dataclasses
-import math
 
 import build123d as bd
 import pytest
@@ -10,22 +9,20 @@ from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.tools.aero_cad import components
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
-from src.tools.aero_cad.layout import DEFAULT_WING_STATION, WING_STATION_SCAN, fuselage_radius_at, layout_from_sizing
+from src.tools.aero_cad.layout import DEFAULT_WING_STATION, fuselage_radius_at, layout_from_sizing
 from src.tools.fabrication.spar_choice import kit_spar_plan
 from src.tools.fabrication.fittings import split_to_bed
 from src.tools.fabrication.fuselage_parts import fuselage_parts, wing_box_floor_m, wing_box_plate_gap_m
 from src.tools.fabrication.kit import KitPart, KitUnavailable
 from src.tools.fabrication.kit_pod import (
     STRUCTURE_CLEARANCE_M,
-    fits_kit_formers,
-    kit_fuselage_diameter_m,
-    pod_fits_kit,
+    kit_pod,
     seat_low,
 )
 from src.tools.fabrication.rib_outline import rect_face
 from src.tools.fabrication.wing_box_bosses import BOSS_LABELS
-from src.tools.fabrication.overwrap import size_overwrap
 from src.tools.fabrication.tubes import MIN_WEB_M, NO_PLATE_LOADS, PinPlan, plate_loads
+from src.tools.sizing.pod_shape import PodShape
 from tests.reference_designs import saved_kit_design
 
 SETTINGS = DEFAULT_FABRICATION
@@ -38,7 +35,7 @@ AREA_TOL_M2 = 1e-9
 def _layout(kit_designs, case: str, diameter_m: float, station: float = DEFAULT_WING_STATION):
     sizing, bom = kit_designs[case]
     length = components.required_fuselage_length_m(sizing, bom, diameter_m)
-    return layout_from_sizing(sizing, station, diameter_m, length)
+    return layout_from_sizing(sizing, station, PodShape.round_pod(diameter_m, length))
 
 
 def _floor(kit_designs, case: str, diameter_m: float, station: float = DEFAULT_WING_STATION) -> float:
@@ -48,37 +45,20 @@ def _floor(kit_designs, case: str, diameter_m: float, station: float = DEFAULT_W
     return wing_box_floor_m(layout, plan, SETTINGS, plate_loads(kit_designs[case][0], SETTINGS))
 
 
-def _battery_top(kit_designs, case: str, diameter_m: float) -> float:
-    battery = seat_low(components.sliders(*kit_designs[case])[0], diameter_m, SETTINGS)
-    return battery.center_m[2] + battery.size_m[2] / 2
-
-
 # ------------------------------------------------------------------------------------ pod diameter ---
 def test_group_3_pod_is_unchanged(kit_designs):
     sizing, bom = kit_designs["g3"]
-    assert kit_fuselage_diameter_m(sizing, bom, SETTINGS) == components.required_fuselage_diameter_m(sizing, bom)
+    assert kit_pod(sizing, bom, SETTINGS).pod.width_m == components.required_fuselage_diameter_m(sizing, bom)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
-def test_kit_pod_seats_the_battery_under_the_wing_box(case, kit_designs):
-    sizing, bom = kit_designs[case]
-    d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
-    assert d > max(sizing.fuselage_diameter_m, components.required_fuselage_diameter_m(sizing, bom))
-    assert _battery_top(kit_designs, case, d) + STRUCTURE_CLEARANCE_M <= _floor(kit_designs, case, d) + 1e-9
-    assert pod_fits_kit(sizing, bom, d, SETTINGS)
-    assert not pod_fits_kit(sizing, bom, d - 0.001, SETTINGS)  # the smallest such pod (to 1 mm)
+# Task 16: the round pod search (the battery seated under the round wing box) went with the round kit; a flat pod's
+# battery stands beside the tubes:
+# test_kit_pod_flat.py::test_the_battery_needs_a_place_beside_the_tubes_not_under_them,
+# test_flat_packing.py::test_the_battery_stands_ahead_of_or_behind_the_tubes_never_under
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
-@pytest.mark.parametrize("station", WING_STATION_SCAN)
-def test_battery_clears_the_wing_box_at_every_station_the_balance_may_pick(case, station, kit_designs):
-    sizing, bom = kit_designs[case]
-    d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
-    try:
-        floor = _floor(kit_designs, case, d, station)
-    except KitUnavailable:
-        pytest.skip("no wing box can be built at this station (no kit there)")
-    assert _battery_top(kit_designs, case, d) + STRUCTURE_CLEARANCE_M <= floor + 1e-9
+# Task 16: the round pod search at every balance station went with the round kit; flat:
+# test_kit_pod_flat.py::test_the_avionics_pass_under_the_tubes_at_every_station_that_builds
 
 
 # The hand-launched G1's pod before pod sizing checked the overwrap: wide enough for the battery under the wing box,
@@ -107,7 +87,7 @@ def test_plate_gap_matches_the_built_plates(case, bossed, kit_designs):
     wing box only at its balanced station and pod (the fallback pin), not on this test's default-station pod, so its
     2026-11-25 record, g1_custom, keeps the g1 case."""
     kit_designs = {**kit_designs, "g1_custom": saved_kit_design("g1_custom")[1:]}
-    d = kit_fuselage_diameter_m(*kit_designs[case], SETTINGS)
+    d = kit_pod(*kit_designs[case], SETTINGS).pod.width_m
     layout, plan, design_loads = _plan_and_loads(kit_designs, case, d)
     loads = design_loads if bossed else NO_PLATE_LOADS
     built = fuselage_parts(layout, plan, (), SETTINGS, loads=loads)
@@ -121,45 +101,22 @@ def test_wing_box_floor_refuses_an_overwrap_longer_than_the_plate_gap(kit_design
         _floor(_old_hand(kit_designs), "g1_hand", HAND_POD_BEFORE_OVERWRAP_RULE_M)
 
 
-def test_kit_pod_widens_until_the_overwrap_fits_between_the_plates(kit_designs):
-    designs = _old_hand(kit_designs)
-    sizing, bom = designs["g1_hand"]
-    d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
-    assert d > HAND_POD_BEFORE_OVERWRAP_RULE_M and pod_fits_kit(sizing, bom, d, SETTINGS)
-    layout, _, loads = _plan_and_loads(designs, "g1_hand", d)
-    # Task 17 group (d): the overwrap is checked on the root the kit builds (`stiffened_spar_plan`, as build_kit).
-    # Under the V_C gust (Task 6) that is no longer the strength-lightest root: saved g1_hand's 24x20 overwrap (135 mm)
-    # does not fit its 133 mm plate gap at this pod, so the kit takes 28x24 (task17-logs/d/two-roots-probe.log). Master
-    # merge: the old g1_hand is the saved g1_hand_custom record (`_old_hand`, payload placement Task 11c)
-    from src.tools.fabrication.build_kit import stiffened_spar_plan  # noqa: PLC0415
-    plan = stiffened_spar_plan(designs["g1_hand"][0], layout, load_airfoil(layout.airfoil), SETTINGS)
-    size_overwrap(plan.centre_moment_nm, plan.socket, wing_box_plate_gap_m(layout, plan, SETTINGS, loads), SETTINGS)
+# Task 16: the round pod search's widening for the overwrap went with the round kit; flat:
+# test_kit_pod_flat.py::test_the_wraps_least_width_is_taken_in_one_step,
+# ::test_the_growth_for_the_wrap_is_a_flat_pods_width_and_costs_skin
 
 
 def test_structure_clearance_is_half_the_component_gap():
     assert STRUCTURE_CLEARANCE_M == COMPONENT_GAP_M / 2  # the kit cuts openings box + half the gap
 
 
-# --------------------------------------------------------------------------------------- seat low ---
-@pytest.mark.parametrize("case", ["g1", "g2"])
-def test_sliders_seat_as_low_as_the_former_openings_allow(case, kit_designs):
-    sizing, bom = kit_designs[case]
-    d = kit_fuselage_diameter_m(sizing, bom, SETTINGS)
-    layout = _layout(kit_designs, case, d)
-    for item in components.sliders(sizing, bom):
-        low = seat_low(item, d, SETTINGS)
-        assert low.center_m[2] <= 0.0 and low.center_m[:2] == item.center_m[:2]  # the pod-sizing slider sits at 0
-        hy, hz = (low.size_m[1] + COMPONENT_GAP_M) / 2, (low.size_m[2] + COMPONENT_GAP_M) / 2
-        corner = math.hypot(hy, abs(low.center_m[2]) + hz)
-        assert corner + MIN_WEB_M + SETTINGS.stringer_side_m == pytest.approx(d / 2 - COVER_M, abs=1e-9)
-        mid = low.at_x(0.5 * layout.fuselage_length_m)
-        assert fits_kit_formers(mid, layout, SETTINGS)
-        assert not fits_kit_formers(mid.at_x(low.size_m[0] / 2 + 0.001), layout, SETTINGS)  # nose cone
+# Task 16: the sliders seated in the round kit's former openings went with the round kit; flat:
+# test_flat_pod_kit.py::test_a_part_on_a_flat_pod_sits_on_the_floor_of_its_formers
 
 
 def test_seat_low_never_raises_a_part_that_cannot_drop():
     big = PlacedComponent("b", "box", 1.0, (0.1, 0.2, 0.1), (0.3, 0.0, 0.0))
-    assert seat_low(big, 0.2, SETTINGS).center_m[2] == 0.0
+    assert seat_low(big, PodShape.round_pod(0.2, 1.0), SETTINGS).center_m[2] == 0.0
 
 
 # ---------------------------------------------------------------------------------- crutch slots ---

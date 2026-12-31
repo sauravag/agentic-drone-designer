@@ -45,6 +45,10 @@ SHEET_LABELS: Final[dict[str, str]] = {
                        for name, label in group}}
 
 
+# The sheet's selects whose "auto" is the requirement's None (the size class; the battery chemistry, Task 13j).
+AUTO_WHEN_NONE: Final[tuple[str, ...]] = ("group_constraint", "battery_chemistry")
+
+
 # --------------------------------------------------------------------------------------------- edits of a run ---
 def edit_values(view: AgentRunView) -> dict[str, Any]:
     """The run's value of every editable field. A hand limit that was never set holds its default (the form's boxes
@@ -54,8 +58,9 @@ def edit_values(view: AgentRunView) -> dict[str, Any]:
     for name, default in HAND_LAUNCH_DEFAULTS.items():
         if values[name] is None:
             values[name] = default
-    if values["group_constraint"] is None:
-        del values["group_constraint"]
+    for name in AUTO_WHEN_NONE:
+        if values[name] is None:
+            del values[name]
     return values
 
 
@@ -115,7 +120,7 @@ def _statable(sheet: Mapping[str, Any]) -> dict[str, Any]:
     """The sheet's values a change set can state: never the "auto" size class (`locked_errors` refuses it where it
     would be a change), nor a separate Jetson on the ARK stack, which holds its own."""
     skipped = {name for name, is_skipped in (
-        ("group_constraint", sheet.get("group_constraint") == AUTO),
+        *((name, sheet.get(name) == AUTO) for name in AUTO_WHEN_NONE),
         ("companion_computer", sheet.get("flight_controller") == ARK_JETSON_PAB)) if is_skipped}
     return {name: sheet[name] for name in EDITABLE_FIELDS if name in sheet and name not in skipped}
 
@@ -167,8 +172,8 @@ def locked_errors(view: AgentRunView, requirements: Mapping[str, Any], assumptio
     run_values = {**_run_sheet(view), **view.design_assumptions.model_dump()}
     sheet = {**run_values, **requirements, **assumptions}
     locked = [name for name in LOCKED_FIELDS if sheet[name] != run_values[name]]
-    if run_values["group_constraint"] != AUTO and sheet["group_constraint"] in (AUTO, None):
-        locked = [*locked, "group_constraint"]
+    locked = [*locked, *(name for name in AUTO_WHEN_NONE  # a change set cannot set one back to auto (None)
+                         if run_values[name] != AUTO and sheet[name] in (AUTO, None))]
     return [f"{SHEET_LABELS[name]}: {LOCKED_REASON}" for name in locked]
 
 

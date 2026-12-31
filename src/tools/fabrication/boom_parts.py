@@ -1,11 +1,11 @@
 """Boom tubes, boom clamps and motor mount plates for the laser-cut kit (frame convention: see `kit.py`).
 
-- Boom tubes: the tail boom `TB-1` is `boom_tube(layout diameter)` stock (R13) where the layout puts it. Each lift boom
-  is the smallest stock tube that carries one lift motor's thrust at its farthest hub from the clamp (R21).
-  `LB-R` / `LB-L` keep their layout x, y and length; its top sits one plate thickness under the rotor hub plane
-  (the layout boom's top), so the motor plates carry the motors at the layout height. Where the spar member is too
-  low for that (the clamp needs a MIN_WEB_M web between the two tubes), the boom drops further and the motor plates
-  sit under the hub plane by the difference.
+- Boom tubes: the tail boom `TB-1` is the design's own tube or R13's (`tail_boom_tube`) where the layout puts it.
+  Each lift boom is the smallest stock tube that carries one lift motor's thrust at its farthest hub from the clamp
+  (R21). `LB-R` / `LB-L` keep their layout x, y and length; its top sits one plate thickness under the rotor hub plane
+  (the layout boom's top), so the motor plates carry the motors at the layout height. Where the spar member is too low
+  for that (the clamp needs a MIN_WEB_M web between the two tubes), the boom drops further and the motor plates sit
+  under the hub plane by the difference.
 - Boom clamps `BC-R1`/`BC-R2` (`BC-L…` mirrored), quadplane only: a laminated pair of 3 mm plates in the boom's
   yz-plane at the spar's x, BC-x1 just ahead of the spar axis and BC-x2 just aft of it (local X -> y, local Y -> z,
   extruded aft like a former). Each plate rings the boom tube (hole = boom OD + fit clearance) and its top edge is the
@@ -37,22 +37,16 @@ from src.tools.aero_cad.components import PlacedComponent
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
 from src.tools.aero_cad.layout import TAIL_AIRFOIL_NAME, AircraftLayout, Boom, PlacedTailSurface
 from src.tools.aero_cad.structure import SPAR_CHORD_STATION
-from src.tools.fabrication.fuselage_parts import socket_axis_m, station_location
+from src.tools.fabrication.formers import station_location
+from src.tools.fabrication.fuselage_parts import socket_axis_m
 from src.tools.fabrication.kit import KitPart, TubePart, TubeRole
 from src.tools.fabrication.rib_outline import Hole, camber_point, circle_face, drill, keeps_web, largest_face, rect_face
 from src.tools.fabrication.tubes import (
-    FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, boom_tube, lift_boom_candidates, lift_boom_refusal,
+    FIT_EPS_M, MIN_WEB_M, KitUnavailable, SparPlan, lift_boom_candidates, lift_boom_refusal, tail_boom_tube,
 )
-from src.tools.fabrication.wing_parts import (
-    RibKeepOut,
-    TailSpars,
-    clear_rib_stations,
-    has_root_block,
-    panel_rib_stations,
-    panel_start_m,
-    spar_hole_m,
-    wing_rib_stations,
-)
+from src.tools.fabrication.tail_parts import TailSpars, has_root_block, panel_start_m
+from src.tools.fabrication.wing_parts import (RibKeepOut, clear_rib_stations, panel_rib_stations, spar_hole_m,
+                                              wing_rib_stations)
 
 CLAMP_LABELS: Final[tuple[str, ...]] = ("BC-R1", "BC-R2", "BC-L1", "BC-L2")
 ROOT_BLOCK_LABEL: Final[str] = "VR-1"
@@ -261,9 +255,9 @@ def tail_root_blocks(layout: AircraftLayout, spars: TailSpars, settings: Fabrica
         raise KitUnavailable(f"{ROOT_BLOCK_LABEL}: the kit has a root block for one V-tail on a centre boom only")
     surface, boom = surfaces[0], layout.tail_boom
     plan, t = surface.planform, settings.sheet_for("clamp").thickness_m
-    hole_d = _hole_d(boom_tube(boom.diameter_m, settings), settings)
+    hole_d = _hole_d(tail_boom_tube(boom, settings), settings)
     start = panel_start_m(layout, surface, settings)
-    spar_x = plan.x_le_root_m + camber_point(load_airfoil(TAIL_AIRFOIL_NAME), plan.chord_at(start),
+    spar_x = plan.x_le_at(start) + camber_point(load_airfoil(TAIL_AIRFOIL_NAME), plan.chord_at(start),
                                              SPAR_CHORD_STATION)[0]
     if not (boom.x_start_m <= spar_x - t / 2.0 and spar_x + t / 2.0 <= boom.x_end_m):
         raise KitUnavailable(f"{ROOT_BLOCK_LABEL}: the V-tail root at x = {spar_x:.3f} m is off the tail boom")
@@ -278,7 +272,7 @@ def _tube(label: str, role: TubeRole, tube: TubeStock, boom: Boom, z_m: float) -
 
 def _tail_tubes(layout: AircraftLayout, settings: FabricationSettings) -> list[TubePart]:
     boom: Optional[Boom] = layout.tail_boom
-    return [] if boom is None else [_tube("TB-1", "tail_boom", boom_tube(boom.diameter_m, settings), boom, boom.z_m)]
+    return [] if boom is None else [_tube("TB-1", "tail_boom", tail_boom_tube(boom, settings), boom, boom.z_m)]
 
 
 def _lift_arm_m(boom: Boom, layout: AircraftLayout) -> float:

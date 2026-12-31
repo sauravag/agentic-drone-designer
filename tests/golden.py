@@ -22,7 +22,9 @@ stored under `tests/data/golden/propulsion_matching/<case>/<key>.json`. A change
 A reference design whose laser-cut kit is refused stores the readable reason as its `kit` snapshot. Since the kit-fix
 Task 12 re-baseline (2026-12-05) the g1 reference keeps the tractor kit geometry under the gate, and `g1_kit` (a
 lighter G1) stores its refusal; since gust-flutter Task 17 g1's snapshot is its refusal and g1_kit carries the tractor
-geometry, sized since the master merge at its building root step (`reference_designs.KIT_VARIANT_KNOBS`).
+geometry, sized since the master merge at its building root step (`reference_designs.KIT_VARIANT_KNOBS`). Task 16
+(the round kit retired, 2026-12-29): a kit snapshot is the kit as the closure builds it on its flat pod; g1_kit (a round
+pod's variant) is retired, g1's own flat kit carrying the tractor kit geometry, and a round design's is its refusal.
 """
 
 import dataclasses
@@ -37,18 +39,15 @@ from pydantic import BaseModel
 
 from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
 from src.schemas.fabrication import DEFAULT_FABRICATION
-from src.tools.aero_cad import components
 from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.as_built.closure import size_as_built
-from src.tools.database.matcher import select_bom
 from src.tools.database.seed_data import seed_database
 from src.tools.flight_control.flight_model import build_flight_model
 from src.tools.flight_control.jsbsim_exporter import export_jsbsim
 from src.tools.flight_control.param_generator import generate_params
 from src.tools.fpv.bom import select_fpv_bom
 from src.tools.fpv.sizing import size_fpv
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
-from tests.reference_designs import CASES, FPV_CASES, KIT_DESIGN_DIR, KIT_VARIANT_KNOBS, KIT_VARIANTS
+from tests.reference_designs import CASES, FPV_CASES, KIT_DESIGN_DIR
 
 GOLDEN_DIR: Final[Path] = Path(__file__).parent / "data" / "golden" / "propulsion_matching"
 FIXED_WING_GOLDEN_ROOTS: Final[tuple[Path, ...]] = (GOLDEN_DIR, KIT_DESIGN_DIR)
@@ -65,7 +64,7 @@ DISPLAY_ONLY_KEYS: Final[frozenset[str]] = frozenset({"reference_price_usd"})
 RUN_RECORD_KEYS: Final[frozenset[str]] = frozenset({"propulsion_choice"})
 SIZING_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g3")
 DESIGN_CASES: Final[tuple[str, ...]] = ("g1", "g2")  # the cases with a saved flight-control design
-KIT_CASES: Final[tuple[str, ...]] = ("g1_kit",)  # kit-only snapshots of designs outside the reference set
+KIT_CASES: Final[tuple[str, ...]] = ()  # kit-only snapshots of designs outside the reference set (g1_kit retired, Task 16)
 VSP_PARMS: Final[tuple[tuple[str, str], ...]] = (
     ("Span", "XSec_1"), ("Root_Chord", "XSec_1"), ("Tip_Chord", "XSec_1"), ("Sweep", "XSec_1"),
     ("Dihedral", "XSec_1"), ("X_Rel_Location", "XForm"), ("Z_Rel_Location", "XForm"))
@@ -197,21 +196,17 @@ def _jsbsim_text(case: str) -> str:
 
 
 def _kit_text(case: str) -> str:
-    from src.tools.fabrication.build_kit import build_kit
+    """The kit as the closure builds it (Task 16: only on a flat pod): on its closed pod at the default wing station,
+    around the fixed parts (`kit_gate.default_station_kit`); a design with no kit stores its readable reason."""
+    from src.tools.fabrication.kit_gate import default_station_kit
     from src.tools.fabrication.tubes import KitUnavailable
-    from tests.cad_helpers import _fitted_layout
-    from tests.cad_helpers import real_components
-    from src.tools.aero_cad.airfoil_geometry import load_airfoil
 
-    req = {**CASES, **KIT_VARIANTS}[case]
-    sizing = size_aircraft(req, KIT_VARIANT_KNOBS.get(case))  # g1_kit at its building root step (master merge)
-    with tempfile.TemporaryDirectory() as tmp:
-        bom = select_bom(seed_database(Path(tmp) / "cots_catalog.db"), component_needs(sizing, req))
-    layout = _fitted_layout(sizing, bom)
-    placed = (*real_components({case: (sizing, bom)}, case, layout), *components.vtol_motors(bom, layout))
+    closed = size_as_built(CASES[case], None, DEFAULT_ASSUMPTIONS, DEFAULT_FABRICATION, _catalog_db())
+    if closed.built is None:  # no kit: the closure's own reason (a round pod's is the Task 16 refusal)
+        return canonical({"no_kit": closed.refusal})
     try:
-        kit = build_kit(sizing, layout, load_airfoil(layout.airfoil), placed, DEFAULT_FABRICATION)
-    except KitUnavailable as exc:  # the design builds no kit: the readable reason is the snapshot
+        kit = default_station_kit(closed.sizing, closed.bom, closed.built.pod, DEFAULT_FABRICATION)
+    except KitUnavailable as exc:
         return canonical({"no_kit": str(exc)})
     parts = [{"name": p.label, "role": p.family, "quantity": p.quantity,
               "vertices": sorted((round(v.X, KIT_DECIMALS), round(v.Y, KIT_DECIMALS), round(v.Z, KIT_DECIMALS))
@@ -220,7 +215,8 @@ def _kit_text(case: str) -> str:
              for p in kit.parts]
     tubes = [{"name": t.label, "role": t.role, "length_m": t.length_m, "start_m": t.start_m, "axis": t.axis}
              for t in kit.tubes]
-    return canonical({"parts": parts, "tubes": tubes}, KIT_DECIMALS)
+    return canonical({"parts": parts, "tubes": tubes, "ready": kit.side_plates is None or kit.side_plates.is_ready},
+                     KIT_DECIMALS)
 
 
 def _boom_size(gid: str) -> dict[str, float]:

@@ -33,15 +33,14 @@ from tests.cad_helpers import _build
 
 S = DEFAULT_FABRICATION
 WEB_TOL_M = 1e-7
-# Task 7: saved g2's kit refuses at WR-01 (tests/test_fabrication_kit.py pins the reason); saved g1_hand (a larger
-# chord, the pin at 70 %, the bolt ahead of it) is the second built kit, g1 (the pin aft of a forward bolt) the first.
-CASES = ("g1", "g1_hand")
+# Task 16 (the round kit retired): g1's flat kit is the one built kit; saved g1_hand's round kit (the pin at 70 %, aft
+# of the bolt) is gone with the round kit, and a hand-launched design gets no kit.
+CASES = ("g1",)
 
 
 @pytest.fixture(scope="module")
-def kits(kit_designs, g1_kit_inputs, g1_hand_kit_inputs):
-    return {"g1": (_build(kit_designs, g1_kit_inputs, "g1"), g1_kit_inputs),
-            "g1_hand": (_build(kit_designs, g1_hand_kit_inputs, "g1_hand"), g1_hand_kit_inputs)}
+def kits(kit_designs, g1_kit_inputs):
+    return {"g1": (_build(kit_designs, g1_kit_inputs, "g1"), g1_kit_inputs)}
 
 
 def _round_holes(face: bd.Face) -> list[bd.Wire]:

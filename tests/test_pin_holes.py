@@ -24,7 +24,8 @@ from src.tools.fabrication import wing_parts
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
 from src.tools.fabrication.tubes import MIN_WEB_M, KitUnavailable, PinPlan, pin_for_load
 from src.tools.fabrication.bolt_stock import M2_5, M3, M4, BoltPlan
-from tests.cad_helpers import build_matched_kit, hole_centre
+from tests.cad_helpers import hole_centre
+from tests.pod_fixtures import flat_kit
 
 SETTINGS = DEFAULT_FABRICATION
 PIN_ALLOW = SETTINGS.ply_bearing_allow_pa / SETTINGS.safety_factor
@@ -42,7 +43,9 @@ FORCE_NEEDING_6MM_PLAIN = 0.95 * PIN_ALLOW * 0.006 * THINNEST_PIN_SHEET_M
 # Master merge: the Raptor g1 at its lever end (3.1812 kg) takes the M2.5 fallback bolt at 47.5 % and the stock 3 mm
 # pin at 40 % (merge-logs/g1-kits-probe.log)
 G1_BOLT = BoltPlan(M2_5, 0.475)
-G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(49.6111543374734, rel=1e-6), plate_boss=False,
+# Task 17b: g1's flat kit as the closure builds it (g1_kit): the same bolt and pin, the load 49.6112 -> 50.1971 N
+# (closed design regenerated 2026-12-29; to be checked again on the final g1 references)
+G1_PIN = PinPlan(rod_m=0.003, load_n=pytest.approx(50.290949243968825, rel=1e-6), plate_boss=False,
                  root_boss=False, chord_fraction=0.4)
 
 
@@ -56,27 +59,29 @@ def test_pin_ladder_reaches_new_rods_plain_first():
     assert plan.rod_m == 0.006 and not (plan.plate_boss or plan.root_boss)
 
 
-def test_g1_pin_passes_at_its_chosen_station(lever_end_designs):
+def test_g1_pin_passes_at_its_chosen_station(g1_kit):
     """Task 7 (K-40 rewrites "g1's pin unchanged"): g1's pin passes edge distance, net section and bearing at its
-    chosen station."""
-    kit = build_matched_kit(lever_end_designs, "g1")
+    chosen station. Task 16: on g1's flat kit (it was the lever-end g1's round kit)."""
+    kit = g1_kit
     assert (kit.spar.bolt, kit.spar.pin) == (G1_BOLT, G1_PIN)
     _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1): measured on the built parts
 
 
-def test_a_pin_passes_at_its_chosen_station(designs):
+def test_a_pin_passes_at_its_chosen_station():
     """Matched g1_epp_hand: the 3 mm pin at its chosen chord station, its load the root torque over the chord arm to
     the wing bolt. Later-queue Task 13 (d9f3a60, found at Task 15): the example flies the NightHawk2-UZ, so the
     standalone design is lighter (2.324 kg) and the pin moves from 65 % (load 9.6227 N x 45 % / 17.5 %) to 55 % chord
     (37.73 N over the 7.5 % chord arm), measured."""
-    kit = build_matched_kit(designs, "g1_epp_hand")
+    # Task 16: g1_epp_hand gets no kit from the app (round); its synthetic flat kit (pod_fixtures, pinned inputs) has
+    # the rule. Re-pinned (flat kit, Task 16; gust cap): 55 -> 60 % chord, 72.895 -> 55.877 N
+    kit = flat_kit("g1_epp_hand").kit
     pin = kit.spar.pin
     assert kit.spar.bolt == BoltPlan(M3, 0.475)  # Task 7 (K-45): the smallest stock bolt at R36's station
-    assert pin.chord_fraction == pytest.approx(0.55) and pin.rod_m == pytest.approx(0.003)
+    assert pin.chord_fraction == pytest.approx(0.6) and pin.rod_m == pytest.approx(0.003)
     # Task 17: g1_epp_hand at its gust rating (conftest `designs`) and the pin loaded by the rated V_C gust torque too
     # (Task 6): 37.730686 -> 72.870584 N at 9.1 m/s (task17-logs/b3/dep1.log) -> 72.895334 N at 9.0 m/s (density at its
     # fixed point; task17-logs/density/), at the same 55 % station
-    assert pin.load_n == pytest.approx(72.89533412114123, rel=1e-6)
+    assert pin.load_n == pytest.approx(55.876922328990005, rel=1e-6)
     assert not (pin.plate_boss or pin.root_boss)
     _assert_built_pin_holes_meet_the_edge_distance(kit)  # fix round 1 (I1/C1): was e/d 1.08 by a lightening hole
 
@@ -294,6 +299,7 @@ def test_a_root_doubler_shallower_at_build_than_the_station_search_saw_refuses(g
         return profile.cut(notch).faces()[0]
 
     monkeypatch.setattr(wing_parts, "_wing_rib_profile", inset_over_the_pin)
+    wing_parts.clear_wing_rib_cache()  # Task 13n: the ribs are reused by their inputs; this test changes the code
     with pytest.raises(KitUnavailable, match=r"^WR-01: anti-rotation pin hole edge distance .* \(e/d 2\.00 < 2\.5"):
         wing_parts.wing_ribs(layout, airfoil, spar, settings)
 

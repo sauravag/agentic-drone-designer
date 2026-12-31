@@ -14,6 +14,7 @@ FIELD_LABELS: Final[dict[str, str]] = {
     "mission_name": "Mission name",
     "group_constraint": "Size class (US DoD group)",
     "propulsion_type": "Propulsion",
+    "battery_chemistry": "Battery chemistry",
     "airframe_topology": "Airframe",
     "airframe_layout": "Airframe layout",
     "payload_model": "Payload",
@@ -44,6 +45,8 @@ AIRFRAME_WORDS: Final[dict[str, str]] = {"fixed_wing": "fixed-wing", "quadplane_
 LAUNCH_WORDS: Final[dict[str, str]] = {"runway": "runway take-off", "hand": "hand launch",
                                        "vertical": "vertical take-off"}
 PROPULSION_ASKED: Final[dict[str, str]] = {"electric": "electric", "series_hybrid": "series hybrid"}
+CHEMISTRY_WORDS: Final[dict[str, str]] = {"li_ion": "Li-ion cells", "lipo": "LiPo", "lipo_hv": "high-voltage LiPo",
+                                          "semi_solid": "semi-solid-state"}
 # The mount each sensor type implies (src.schemas.payload_mount.SENSOR_MOUNTS), in words
 SENSOR_TYPE_WORDS: Final[dict[str, str]] = {
     UNSTATED: "Not stated: inside the pod, looking down (default)",
@@ -60,6 +63,7 @@ CHOICE_LABELS: Final[dict[str, dict[str, str]]] = {
     "airframe_layout": LAYOUT_LABELS, "wing_material": WING_MATERIAL_LABELS,
     "flight_controller": FLIGHT_CONTROLLER_NAMES, "payload_sensor_type": SENSOR_TYPE_WORDS,
     "propulsion_type": {AUTO: AUTO, **PROPULSION_ASKED},
+    "battery_chemistry": {AUTO: AUTO, **CHEMISTRY_WORDS},
     "airframe_topology": {AUTO: AUTO, **AIRFRAME_WORDS},
     "launch_method": {AUTO: AUTO, **LAUNCH_WORDS},
 }
@@ -71,6 +75,7 @@ GROUPS: Final[tuple[int, ...]] = get_args(next(
 # A change's values in plain words: the choice words, and the size class as "auto" / "Group n"
 CHANGE_WORDS: Final[dict[str, dict[Any, str]]] = {
     **CHOICE_LABELS, "group_constraint": {None: AUTO, **{group: f"Group {group}" for group in GROUPS}},
+    "battery_chemistry": {None: AUTO, **CHEMISTRY_WORDS},
 }
 
 

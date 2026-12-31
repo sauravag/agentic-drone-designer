@@ -17,7 +17,7 @@ from src.tools.electrical import run_set
 from src.tools.electrical.avionics_set import PowerModuleError, choose_power_module, select_avionics
 from src.tools.flight_control import avionics_params as ap
 from src.tools.sizing.mission_solver import size_aircraft
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from tests.reference_designs import CASES
 from tests.test_flight_control import KNOWN_PARAMS
 
@@ -37,7 +37,7 @@ def _module(name_start: str) -> PowerModule:
 def test_every_module_states_its_interface() -> None:
     interfaces = {m.name: m.interface for m in catalog_rows("power_modules")}
     assert interfaces == {"ARK PAB power module": "i2c", "Holybro PM06 V2-14S power module": "analog",
-                          "CSKY GaN DroneCAN PMU (4S-14S)": "dronecan"}
+                          "CSKY GaN DroneCAN PMU (10S-14S)": "dronecan"}
 
 
 def test_flight_controller_ports_come_from_the_vendor_docs() -> None:
@@ -58,7 +58,7 @@ def test_selection_only_picks_a_compatible_module() -> None:
         choose_power_module([_module("ARK PAB")], SIX_S_CHARGED_V, LIGHT_CURRENT_A, cube)
 
 
-@pytest.mark.parametrize("case", ["g1", "g1_vtail"])
+@pytest.mark.parametrize("case", ["g1"])
 def test_cube_references_no_longer_pair_with_the_i2c_ark_module(case: str) -> None:
     avionics = size_aircraft(CASES[case]).avionics_set
     assert avionics is not None and avionics.flight_controller_id == CUBE_ORANGE_PLUS

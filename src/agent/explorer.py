@@ -48,7 +48,7 @@ ExplorerMode = Literal["closure", "airframe", "improvement", "none"]
 #   on the idle host and 59.0 s in Docker, where 55 s cut a lever. L-21: the K-22 >= 1.3x rule is held against the
 #   worst environment measured (Docker), so CLOSURE_BUDGET_S goes 55 -> 77 s (1.31x Docker, 1.42x host).
 # - g1's improvement ranking: 6.6 s. The EPP reference's (g1_epp_hand) ranking: 13.0-13.1 s with no budget; at 10 s it
-#   was cut at 10.3 s (`liion_max_c_rate` not evaluated), so IMPROVEMENT_BUDGET_S goes 10 -> 18 s (1.37x the EPP
+#   was cut at 10.3 s (`liion_max_c_rate`, now `liion_power_cell_max_c_rate`, not evaluated), so IMPROVEMENT_BUDGET_S goes 10 -> 18 s (1.37x the EPP
 #   ranking).
 # Worst-case wall times (final review M9), every kit closure outside or in flight past the budget:
 # - closure explorer, built-up kit: the confirm (<= 54 s cold) + 77 s + one kit closure in flight (<= 54 s): ~3.1 min;
@@ -78,7 +78,9 @@ CORRECTED_CLOSES_NOTE: Final[str] = ("Sizing + catalog close with the run's meas
                                      "drag area); the failure is in {where}")
 # Readable names for stage_error stages whose code name is not plain words (others read "the <stage> stage").
 STAGE_LABELS: Final[dict[str, str]] = {PROPULSION_STAGE: "the propulsion matching step"}
-BATTERY_LEVERS: Final[frozenset[str]] = frozenset({"liion_specific_energy", "liion_max_c_rate"})
+# The power cells' current ceiling (Task 13j: the editable pack specific energy is retired; a cell's energy is its
+# datasheet's). Its bound is the top of the delivered-energy table, 5C (pack_rules.F_RATE), never extrapolated.
+BATTERY_LEVERS: Final[frozenset[str]] = frozenset({"liion_power_cell_max_c_rate"})
 # Ruling K-58: a kit closure per lever does not fit IMPROVEMENT_BUDGET_S (g1's cold closure alone takes ~25 s), so the
 # improvement levers are ranked on the plain sizing and only the chosen (first-ranked) option is closed on its kit.
 # Ruling K-67 applies the same to the closure explorer (a kit-eligible failing design's levers would each cost a 14-54 s
@@ -122,8 +124,7 @@ LEVERS: Final[dict[str, Lever]] = {
     "combat_radius": Lever("combat_radius_km", "requirements", 5.0, 1.0, -10.0),
     "payload_mass": Lever("payload_mass_kg", "requirements", 0.1, 0.1, -0.5),
     "cruise_speed": Lever("cruise_speed_ms", "requirements", None, 1.0, -2.0),
-    "liion_specific_energy": Lever("liion_specific_energy_wh_kg", "assumptions", 500.0, 10.0, 50.0),
-    "liion_max_c_rate": Lever("liion_max_c_rate", "assumptions", 30.0, 0.5, 2.0),
+    "liion_power_cell_max_c_rate": Lever("liion_power_cell_max_c_rate", "assumptions", 5.0, 0.5, 1.0),
 }
 
 

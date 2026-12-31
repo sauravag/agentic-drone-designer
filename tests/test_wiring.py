@@ -21,6 +21,7 @@ from src.tools.electrical.wiring_estimate import estimated_wiring_kg  # noqa: E4
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from src.ui import design_archive  # noqa: E402
+from src.tools.electrical.wiring import PLUG_KG, bought_mm  # noqa: E402
 from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
 from tests.reference_designs import CASES, DESIGN_KNOBS  # noqa: E402
 
@@ -34,7 +35,7 @@ BALANCED_CASES: tuple[str, ...] = ("g1", "g3")  # the widest gap before T5-1 (g1
 # Payload placement Phase A (Task 4): g3's untyped Custom payload now rides inside, its station solved with the
 # sliders, and its synthetic search balances again: no case is left unbalanced.
 UNBALANCED_SEARCH_CASES: frozenset[str] = frozenset()
-KIT_CASE: str = "g1_epp_hand"  # builds its EPP kit
+KIT_CASE: str = "g1"  # the one reference with a kit (Task 16: only a flat pod gets one)
 RATING_SLACK: float = 1.0 + 1e-9  # a pack at exactly a part's rating (series x 4.2 V) rounds past it
 
 
@@ -238,7 +239,8 @@ def test_run_lengths_follow_routes(wired: dict[str, Design], packed: dict[str, c
         legs = sum(_route_m(a, b) for a, b in zip(run.path_m, run.path_m[1:]))
         assert run.length_m == pytest.approx(legs) == pytest.approx(_route_m(run.path_m[0], run.path_m[-1]))
         per_m = ampacity.GAUGE_BY_AWG[run.gauge_awg].mass_kg_per_m
-        assert run.mass_kg == pytest.approx(run.length_m * run.conductors * per_m + run.device_kg)  # F-1 rails
+        plugs = 2.0 * PLUG_KG * len(bought_mm(run.note))  # task 17d, review-17d I6: each extension lead's two plugs
+        assert run.mass_kg == pytest.approx(run.length_m * run.conductors * per_m + run.device_kg + plugs)  # F-1 rails
     cruise = next(r for r in runs if r.to_part == "cruise_motor" and r.kind == "power")
     assert cruise.from_part == "power_module"  # g2 is 12S: the module in-line at the battery is the node
     assert cruise.path_m[0] == pytest.approx(by_name["power_module"].center_m)
@@ -327,8 +329,11 @@ def test_artifacts_carry_the_pod_as_built(wired: dict[str, Design], packed: dict
         (layout.fuselage_diameter_m, layout.fuselage_length_m))
 
 
-def test_build_sheet_electrical_section_with_kit(wired: dict[str, Design], tmp_path: Path) -> None:
-    sizing, bom = wired[KIT_CASE]
+def test_build_sheet_electrical_section_with_kit(tmp_path: Path) -> None:
+    """Task 17b: on g1 as the closure closed it, on its flat pod (tests/data/closed_designs): the designs this file sizes
+    are on round pods, which get no kit (Task 16); g1_epp_hand built its EPP kit here before."""
+    from tests.pod_fixtures import closed_design  # noqa: PLC0415  (the CAD stack)
+    sizing, bom = closed_design(KIT_CASE)
 
     def analyse(layout: AircraftLayout) -> OmlAnalysis:
         return OmlAnalysis(_synthetic_aero(layout), tmp_path / "oml.vsp3", _synthetic_oml(layout, tmp_path / "o.step"))

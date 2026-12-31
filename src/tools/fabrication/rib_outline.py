@@ -5,9 +5,12 @@ y in the airfoil thickness direction. Outlines are nominal (no kerf)
 and follow the airfoil exactly: the iron-on film covering adds no thickness.
 """
 
+import copy
+import logging
 import math
 from dataclasses import dataclass
-from typing import Final, Iterable, Optional, Sequence
+from functools import lru_cache
+from typing import Any, Final, Iterable, Optional, Sequence
 
 import build123d as bd
 
@@ -21,6 +24,15 @@ MIN_LIGHTENING_DIAMETER_M: Final[float] = 0.006  # smaller holes save too little
 # up to about 0.4 mm (seen at the D-box step of outboard g2 ribs); the spar web is re-checked on the final outline.
 MIN_OUTLINE_EDGE_M: Final[float] = 0.0003
 CUTTER_REACH_FACTOR: Final[float] = 2.0  # cutting rectangles extend this many chords past the rib
+# Task 13n: the outlines are reused by value. A closure asks for about 2,500 airfoil faces and 2,100 notched profiles
+# of fewer than 200 distinct ones (closure-profile.md: 25 s of OCC booleans on repeats). The key is everything an
+# outline reads: the airfoil (`AirfoilShape`, a frozen dataclass hashed by value: name, coordinates, thickness), the
+# chord, the inset and where it ends, and of the settings only `le_side_m` and `te_chord_m`; the rest are this
+# module's constants (CUTTER_REACH_FACTOR, MIN_OUTLINE_EDGE_M) and `camber_at`, pure in the airfoil. Every caller gets
+# its own deep copy (a new TShape), so nothing a caller does to its face reaches the cache. The key leaves out the
+# module's constants and its patchable internals: a test that patches one after a cached build would get a stale face,
+# so conftest clears the cache before and after each test.
+OUTLINE_CACHE_SIZE: Final[int] = 2048
 
 
 @dataclass(frozen=True)
@@ -53,11 +65,22 @@ def camber_point(airfoil: AirfoilShape, chord_m: float, x_over_c: float) -> tupl
     return x_over_c * chord_m, camber_at(airfoil, x_over_c) * chord_m
 
 
-def airfoil_face(airfoil: AirfoilShape, chord_m: float) -> bd.Face:
+def _airfoil_face(airfoil: AirfoilShape, chord_m: float) -> bd.Face:
     pts = [(chord_m * x, chord_m * z, 0.0) for x, z in airfoil.coordinates]
     if pts[0] == pts[-1]:
         pts = pts[:-1]  # make_polygon closes the loop itself
     return bd.Face(bd.Wire.make_polygon(pts, close=True))
+
+
+_airfoil_face_of = lru_cache(maxsize=OUTLINE_CACHE_SIZE)(_airfoil_face)
+
+
+def airfoil_face(airfoil: AirfoilShape, chord_m: float) -> bd.Face:
+    """The airfoil's outline at `chord_m` (reused by value: OUTLINE_CACHE_SIZE; a copy of its own)."""
+    return copy.deepcopy(_airfoil_face_of(airfoil, chord_m))
+
+
+airfoil_face.__wrapped__ = _airfoil_face  # type: ignore[attr-defined]  # the uncached outline (tests)
 
 
 def without_slivers(face: bd.Face) -> bd.Face:
@@ -70,6 +93,45 @@ def without_slivers(face: bd.Face) -> bd.Face:
     return bd.Face(bd.Wire.make_polygon(points, close=True))
 
 
+# The nose's inward offset: rounded corners (Kind.ARC), as every kit was cut; where the kernel cannot take it, the
+# corners meet as the offset lines' intersection instead (Kind.INTERSECTION). An inward offset rounds only the outline's
+# reflex corners, so the two differ there by under the inset. Review 13p-b, I3: SD7037 at 113.7 mm with the 1.5 mm
+# D-box sheet (g1 re-run at 1.5 h endurance) failed with ARC at every cut tried ("2D offset failed"), not with
+# INTERSECTION.
+logger = logging.getLogger(__name__)
+NOSE_OFFSET_KINDS: Final[tuple[bd.Kind, ...]] = (bd.Kind.ARC, bd.Kind.INTERSECTION)
+
+
+# Where neither offset kind is taken (g1 at 1.5 h: SD7037 at 154.2 mm, both failed), the nose is eroded instead: the
+# common part of the nose moved by the inset in ERODE_DIRECTIONS directions round a circle. That is an inward offset by
+# a polygon inscribed in the inset's circle, so the nose stands back by at least cos(pi / n) of the inset everywhere
+# (n = 32: 0.995, 7 um short at 1.5 mm) and by at most the inset; every step is a boolean, which the kernel takes.
+ERODE_DIRECTIONS: Final[int] = 32
+
+
+def _eroded(face: bd.Face, inset_m: float) -> bd.Face:
+    """`face` eroded by `inset_m` (ERODE_DIRECTIONS)."""
+    eroded = face
+    for k in range(ERODE_DIRECTIONS):
+        angle = 2.0 * math.pi * k / ERODE_DIRECTIONS
+        moved = face.moved(bd.Location((inset_m * math.cos(angle), inset_m * math.sin(angle), 0.0)))
+        eroded = largest_face(eroded.intersect(moved))
+    return eroded
+
+
+def _inset_nose(full: bd.Face, reach: float, inset_m: float, end_x_m: float) -> bd.Face:
+    """The nose cut 2 insets aft of the inset's end, offset inward by `inset_m` (NOSE_OFFSET_KINDS in turn), else
+    eroded (ERODE_DIRECTIONS)."""
+    nose_cut = without_slivers(largest_face(full.cut(rect_face(end_x_m + 2.0 * inset_m, -reach, reach, reach))))
+    for kind in NOSE_OFFSET_KINDS:
+        try:
+            return largest_face(bd.offset(nose_cut, amount=-inset_m, kind=kind))
+        except RuntimeError:  # build123d: "2D offset failed with distance ..."
+            continue
+    logger.info("nose offset refused by the kernel at both corner kinds; eroded instead")
+    return _eroded(nose_cut, inset_m)
+
+
 def inset_airfoil_face(airfoil: AirfoilShape, chord_m: float, inset_m: float, end_x_m: float) -> bd.Face:
     """Airfoil with its skin inset by `inset_m` ahead of local x = `end_x_m` (the D-box sheet sits on the step).
 
@@ -79,32 +141,59 @@ def inset_airfoil_face(airfoil: AirfoilShape, chord_m: float, inset_m: float, en
     cannot take round it (Task 11c: the Raptor G1's sd7037 root, a 0.137 mm edge, "2D offset failed").
     """
     reach = CUTTER_REACH_FACTOR * chord_m
-    full = airfoil_face(airfoil, chord_m)
-    nose_cut = without_slivers(largest_face(full.cut(rect_face(end_x_m + 2.0 * inset_m, -reach, reach, reach))))
-    nose = largest_face(bd.offset(nose_cut, amount=-inset_m))
+    full = _airfoil_face_of(airfoil, chord_m)  # read only: every boolean below returns a new face
+    nose = _inset_nose(full, reach, inset_m, end_x_m)
     inset_nose = largest_face(nose.cut(rect_face(end_x_m, -reach, reach, reach)))
     aft = largest_face(full.cut(rect_face(-reach, -reach, end_x_m, reach)))
     return without_slivers(largest_face(inset_nose.fuse(aft).clean()))
 
 
-def notched_profile(airfoil: AirfoilShape, chord_m: float, settings: FabricationSettings,
-                    inset_m: float = 0.0, inset_end_x_m: float = 0.0) -> bd.Face:
-    """Airfoil with a square LE-stock notch at the nose and cut back to the TE stock; with `inset_m` > 0 the skin
-    ahead of `inset_end_x_m` is inset by `inset_m` (D-box)."""
+def _outline(airfoil: AirfoilShape, chord_m: float, le_side_m: float, te_chord_m: float, inset_m: float,
+             inset_end_x_m: float) -> bd.Face:
+    """`notched_profile` on exactly the inputs it reads (its cache key)."""
     reach = CUTTER_REACH_FACTOR * chord_m
-    le = settings.le_side_m
+    le = le_side_m
     le_y = camber_at(airfoil, 0.0) * chord_m
     le_notch = rect_face(-reach, le_y - le / 2.0, le, le_y + le / 2.0)
-    te_cut = rect_face(chord_m - settings.te_chord_m, -reach, chord_m + reach, reach)
-    if chord_m - settings.te_chord_m <= le:
+    te_cut = rect_face(chord_m - te_chord_m, -reach, chord_m + reach, reach)
+    if chord_m - te_chord_m <= le:
         raise KitUnavailable(f"a {chord_m * 1e3:.0f} mm rib is too short for its LE and TE stock")
     outline = inset_airfoil_face(airfoil, chord_m, inset_m, inset_end_x_m) if inset_m > 0.0 \
-        else airfoil_face(airfoil, chord_m)
+        else _airfoil_face_of(airfoil, chord_m)
     cut = largest_face(outline.cut(le_notch, te_cut))
     # K-32 / K-34: the notch can meet the airfoil (or an inset nose) a hair from its corner and leave an outline edge
     # shorter than MIN_OUTLINE_EDGE_M (0.3 mm, about 4x the 75 um kerf offset), so every outline, plain or inset, is
     # cleaned after the cuts.
     return without_slivers(cut)
+
+
+_outline_of = lru_cache(maxsize=OUTLINE_CACHE_SIZE)(_outline)
+
+
+def _notched_profile(airfoil: AirfoilShape, chord_m: float, settings: FabricationSettings,
+                     inset_m: float = 0.0, inset_end_x_m: float = 0.0) -> bd.Face:
+    return _outline(airfoil, chord_m, settings.le_side_m, settings.te_chord_m, inset_m, inset_end_x_m)
+
+
+def notched_profile(airfoil: AirfoilShape, chord_m: float, settings: FabricationSettings,
+                    inset_m: float = 0.0, inset_end_x_m: float = 0.0) -> bd.Face:
+    """Airfoil with a square LE-stock notch at the nose and cut back to the TE stock; with `inset_m` > 0 the skin
+    ahead of `inset_end_x_m` is inset by `inset_m` (D-box). Reused by value (OUTLINE_CACHE_SIZE); a copy of its own."""
+    return copy.deepcopy(_outline_of(airfoil, chord_m, settings.le_side_m, settings.te_chord_m, inset_m,
+                                     inset_end_x_m))
+
+
+notched_profile.__wrapped__ = _notched_profile  # type: ignore[attr-defined]  # the uncached outline (tests)
+
+
+def clear_outline_cache() -> None:
+    """Empty the outline caches (conftest, between tests)."""
+    _airfoil_face_of.cache_clear()
+    _outline_of.cache_clear()
+
+
+def outline_cache_info() -> dict[str, Any]:
+    return {"airfoil_face": _airfoil_face_of.cache_info(), "notched_profile": _outline_of.cache_info()}
 
 
 def split_at(face: bd.Face, x_m: float) -> tuple[bd.Face, bd.Face]:

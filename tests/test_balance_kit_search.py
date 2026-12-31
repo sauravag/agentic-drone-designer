@@ -11,7 +11,10 @@ import pytest
 pytest.importorskip("build123d")
 
 from src.tools.aero_cad import build  # noqa: E402
+from src.tools.fabrication.kit_pod import KitPod  # noqa: E402
+from src.tools.sizing.pod_shape import POD_PROFILE, PodShape  # noqa: E402
 
+POD = SimpleNamespace(profile=POD_PROFILE)
 BAND = SimpleNamespace(minimum=0.08, maximum=0.14, target=0.11)
 FIRST_STATION: float = 0.30
 KIT_GROUP, SHELL_GROUP = 1, 3
@@ -26,10 +29,17 @@ def _packing(margin: float, has_kit: bool) -> SimpleNamespace:
 STUB_ROOT_CHORD: float = 0.2  # of the stub's 1 m pod: the root's TE meets no section break at the stations used
 
 
+@pytest.fixture(autouse=True)
+def _propeller_as_laid_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stub layouts carry no propeller station; where the BOM's propeller goes is not what these tests are about
+    (`components.with_bom_propeller`, added to the search in Task 13a, is left out of them)."""
+    monkeypatch.setattr(build, "with_bom_propeller", lambda layout, _bom: layout)
+
+
 def _layout(station: float) -> SimpleNamespace:
     """A stub layout: a 1 m pod whose wing root starts at `station` (the search keeps the root off section breaks)."""
     wing = SimpleNamespace(x_le_root_m=station, root_chord_m=STUB_ROOT_CHORD)
-    return SimpleNamespace(wing_station=round(station, 6), wing=wing, fuselage_length_m=1.0)
+    return SimpleNamespace(wing_station=round(station, 6), wing=wing, fuselage_length_m=1.0, pod=POD)
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, group: int, kit_stations: set[float],
@@ -37,7 +47,8 @@ def _run(monkeypatch: pytest.MonkeyPatch, group: int, kit_stations: set[float],
     """Balance a fake design: every station balanced at the target margin (or `margins`), a kit only at
     `kit_stations`."""
     margins = margins or {}
-    monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)  # Task 15: the anchor is a keyword
+    # Task 15: the anchor is a keyword
+    monkeypatch.setattr(build, "kit_pod", lambda *_, **__: KitPod(PodShape.round_pod(0.1, 1.0)))
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
     monkeypatch.setattr(build, "layout_from_sizing", lambda _s, station, *_a, **_k: _layout(station))
     monkeypatch.setattr(build, "pack_layout", lambda _s, _b, _a, layout, *_r: _packing(
@@ -70,14 +81,14 @@ def test_group_3_stops_at_the_first_balanced_station(monkeypatch: pytest.MonkeyP
 
 
 # ------------------------------------------------- OML trim failure at a fuselage section break (fix round 2) ---
-BREAK: float = 0.15  # FUSELAGE_PROFILE's first section break; the stub pod is 1 m, so the wing LE fraction = station
+BREAK: float = 0.15  # POD_PROFILE's first section break; the stub pod is 1 m, so the wing LE fraction = station
 
 
 def _trim_search(monkeypatch: pytest.MonkeyPatch, fails: callable) -> tuple[build._Search, list[float]]:
     """A search whose stub OpenVSP export leaves no solid OML at the stations `fails` names (as g1 at 0.15 did,
     Docker 2026-12-16); every other station packs at the band's target margin. Returns the search and the stations
     analysed, in order."""
-    monkeypatch.setattr(build, "kit_fuselage_diameter_m", lambda *_, **__: 0.1)
+    monkeypatch.setattr(build, "kit_pod", lambda *_, **__: KitPod(PodShape.round_pod(0.1, 1.0)))
     monkeypatch.setattr(build, "required_fuselage_length_m", lambda *_: 1.0)
     monkeypatch.setattr(build, "layout_from_sizing", lambda _s, station, *_a, **_k: _layout(station))
     monkeypatch.setattr(build, "pack_layout", lambda *_a, **_k: _packing(BAND.target, False))
@@ -123,3 +134,41 @@ def test_an_unbuildable_station_is_booked_and_the_search_goes_on(monkeypatch: py
     assert search.evaluate(BREAK) is None  # its retry station fails too: booked, not raised
     assert "OmlNotWatertightError" in search.reasons
     assert search.evaluate(0.30) is not None  # the search continues
+
+
+# ------------------------------------------------------- a margin in the band beside a collision (Task 8c, round 1) ---
+def _strike_search(monkeypatch: pytest.MonkeyPatch, clear_from: float) -> tuple[build.BalancedDesign, list[float]]:
+    """The margin is a hair over its target up to station 0.36 and 0.02 under it behind that, in the band everywhere;
+    the propeller strikes at every station ahead of `clear_from`. Refining towards the target creeps on from 0.35 by
+    half a thousandth a run. Returns the design and the stations tried, in order."""
+    tried: list[float] = []
+
+    def pack(_s: object, _b: object, _a: object, layout: SimpleNamespace, *_r: object) -> SimpleNamespace:
+        tried.append(layout.wing_station)
+        margin = BAND.target + (2e-4 if layout.wing_station < 0.36 else -0.02)
+        packing = _packing(margin, has_kit=True)
+        strikes = int(layout.wing_station < clear_from)
+        return SimpleNamespace(**{**vars(packing), "interference_count": strikes,
+                                  "is_balanced": packing.is_balanced and not strikes})
+    _run(monkeypatch, SHELL_GROUP, set())  # sets the other stubs
+    monkeypatch.setattr(build, "pack_layout", pack)
+    sizing = SimpleNamespace(dod_group=SHELL_GROUP, fuselage_diameter_m=0.1, kit_pod_anchor_m=None)
+    bom = SimpleNamespace(cruise_propeller=SimpleNamespace(diameter_m=0.3))
+    design = build.balance_design(
+        sizing, bom, lambda _: build.OmlAnalysis(None, Path("oml.vsp3"), Path("oml.step")),  # type: ignore[arg-type]
+        wing_station=FIRST_STATION)
+    return design, tried
+
+
+def test_a_strike_in_the_band_does_not_eat_the_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+    """At 0.35 the margin is in the band and the propeller strikes: a better margin cures nothing, so the search goes on
+    to the scan's other stations and finds the clear one."""
+    design, tried = _strike_search(monkeypatch, clear_from=0.44)
+    assert design.packing.is_balanced and design.layout.wing_station == 0.45
+    assert set(tried) <= {FIRST_STATION, *build.SCAN_STATIONS}
+
+
+def test_a_strike_everywhere_still_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    design, tried = _strike_search(monkeypatch, clear_from=9.0)
+    assert not design.packing.is_balanced and len(tried) <= build.MAX_BALANCE_ITERATIONS
+    assert set(build.SCAN_STATIONS) - {0.10, 0.15} <= set(tried)

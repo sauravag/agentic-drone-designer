@@ -20,7 +20,7 @@ from src.tools.fabrication.tail_boom import (
 from src.tools.fabrication.yaw_inertia import yaw_gyration
 from src.tools.fabrication.tubes import elliptic_root_moment_nm
 from src.tools.fabrication.tail_spars import tail_spar_loads
-from src.tools.fabrication.wing_parts import panel_start_m
+from src.tools.fabrication.tail_parts import panel_start_m
 from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.structures import spar_tube
 from src.tools.structures.gust_basis import GUST_UDE_AT_VC_MS
@@ -29,7 +29,8 @@ from src.tools.structures.gust_loads import (
     vertical_gust_alleviation, vtail_gust_increment_n, wing_gust_basis, wing_gust_cases,
 )
 from tests.cad_helpers import fitted_layout
-from tests.reference_designs import CASES, G1_EPP_HAND_GUST_RATING_MS, saved_kit_design
+from tests.reference_designs import (CASES, DESIGN_KNOBS, G1_EPP_HAND_GUST_RATING_MS, G1_HAND_REFERENCE_AR,
+                                     saved_kit_design)
 
 SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
@@ -47,8 +48,9 @@ def g1():
 
 
 @pytest.fixture(scope="module")
-def g1_vtail():
-    sizing = size_aircraft(CASES["g1_vtail"])
+def vtail():
+    """The hand-launched V-tail pusher at its gust rating (Task 13g: for the retired wheeled g1_vtail)."""
+    sizing = size_aircraft(CASES["g1_epp_hand"], DESIGN_KNOBS["g1_epp_hand"])
     return sizing, layout_from_sizing(sizing)
 
 
@@ -91,8 +93,8 @@ def _kgt(sizing, layout, surface, slope: float) -> float:
                                      plan.area_m2 / span, slope)
 
 
-def test_vtail_panel_gust_uses_its_normal_components(g1_vtail):
-    sizing, layout = g1_vtail
+def test_vtail_panel_gust_uses_its_normal_components(vtail):
+    sizing, layout = vtail
     (surface,) = layout.tail_surfaces
     assert surface.planform.is_symmetric and 0.0 < surface.dihedral_deg < 90.0
     plan = surface.planform
@@ -211,28 +213,33 @@ def test_spar_tube_tail_panel_load_is_the_larger_of_r35_and_the_gust():
     assert spar_tube.tail_panel_load_n(0.05, 9.0, 12.0, SETTINGS, gust_load_n=r35 - 1.0) == r35
 
 
-def _record_tail_loads(monkeypatch) -> list[float]:
-    """Spy on the shared EPP tail spar selection (sizing imports it lazily from spar_tube, the kit by name)."""
-    seen: list[float] = []
-    real = spar_tube.epp_tail_spar
+def _record_tail_panels(monkeypatch) -> list[tuple[float, float]]:
+    """(wing area, panel load) of every EPP tail panel built, by sizing (`epp_mass`) or by the kit (`epp_kit`)."""
+    from src.tools.sizing import epp_mass  # noqa: PLC0415
+    seen: list[tuple[float, float]] = []
+    real = epp_mass.tail_panel_inputs
 
-    def spy(panel, settings):
-        seen.append(panel.load_n)
-        return real(panel, settings)
+    def spy(surface, foam, wing, settings, *args, **kwargs):
+        panel = real(surface, foam, wing, settings, *args, **kwargs)
+        seen.append((wing.wing_area_m2, panel.load_n))
+        return panel
 
-    monkeypatch.setattr(spar_tube, "epp_tail_spar", spy)
-    monkeypatch.setattr(epp_kit, "epp_tail_spar", spy)
+    monkeypatch.setattr(epp_mass, "tail_panel_inputs", spy)
+    monkeypatch.setattr(epp_kit, "tail_panel_inputs", spy)
     return seen
 
 
 def test_epp_tail_spar_sizing_and_kit_use_the_same_gust_load(monkeypatch):
-    seen = _record_tail_loads(monkeypatch)
+    seen = _record_tail_panels(monkeypatch)
     sizing = size_aircraft(CASES["g1_epp_hand"], {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS})
     assert sizing.gust_rating_ms == G1_EPP_HAND_RATING_MS
-    booked = seen[-len(sizing.tail_surfaces):]  # the last sizing pass: one selection per surface
+    # Rebaseline fixes 2 (p): sizing's last tail selections are not its settled design's (the bus closure and the
+    # one-string-fewer step size other candidates afterwards); the booked loads are those on the settled wing
+    booked = [load for area, load in seen if area == sizing.wing_area_m2][-len(sizing.tail_surfaces):]
     seen.clear()
     epp_kit.epp_tail_spars(sizing, SETTINGS)
-    assert seen == pytest.approx(booked, rel=1e-6)
+    seen = [load for _, load in seen]
+    assert len(booked) == len(sizing.tail_surfaces) and seen == pytest.approx(booked, rel=1e-6)
     foam = epp_kit.kit_epp_foam(sizing)
     for surface, load in zip(sizing.tail_surfaces, seen):
         count = 2 if surface.is_symmetric else 1
@@ -270,27 +277,6 @@ def test_gust_figures_are_ed_a():
     assert math.isclose(GUST_DERIVED_VELOCITY_MS, GUST_UDE_AT_VC_MS)
 
 
-def test_epp_sizing_books_its_tail_spars_with_the_runs_settings(monkeypatch):
-    """Review I2: with a kit structure, the tail spars are selected with the run's settings, as the wing spar is."""
-    from src.tools.sizing import mass_model  # noqa: PLC0415
-    from src.tools.sizing.kit_structure import KitStructure  # noqa: PLC0415
-
-    run_settings = SETTINGS.model_copy()  # equal values, a distinct object: identity tells which one was passed
-    seen = []
-    real = mass_model.epp_tail_spar_mass_kg
-
-    def spy(surface, foam, wing, settings=SETTINGS):
-        seen.append(settings)
-        return real(surface, foam, wing, settings)
-
-    monkeypatch.setattr(mass_model, "epp_tail_spar_mass_kg", spy)
-    # the wing spar's own kit checks are not under test here: a fixed spar mass keeps sizing on the tail call
-    monkeypatch.setattr(mass_model, "epp_wing_spar_mass_kg", lambda *_, **__: STUB_WING_SPAR_KG)
-    size_aircraft(CASES["g1_epp_hand"], {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS},
-                  kit_structure=KitStructure(run_settings, 0.176))
-    assert seen and all(s is run_settings for s in seen)
-
-
 def test_one_rule_counts_a_tail_surfaces_panels(g1):
     """Review minor 3: the panel count has one home (gust_loads.panel_count), used by the kit, EPP sizing and the
     gust maths alike."""
@@ -325,57 +311,36 @@ def test_hand_worked_g1_hand_tail_gust_loads_at_the_upper_bound():
     assert htail == pytest.approx(49.1744, abs=1e-4)
 
 
-# Review minor 1: g1_hand at its Task 6 lever end (AR 9.07) is a kit/no-kit cycle. With the tail gust its pass 2
-# (6.574 kg) is refused on the overwrap, so it resolves to pass 1 (task7-logs/g1_hand-limits.log).
-G1_HAND_AR = 9.073724
-# Master merge: g1_hand on the NextVision Raptor (payload placement Task 11c) at the same AR: pass 1 4.4168 kg, as
-# built 4.6958 kg, pass 2 (4.829 kg) refused at its wing spar (merge-logs/g1-hand-closed-probe.log)
-G1_HAND_RESOLVED_MTOW_KG = 4.4168
-# Task 10 (Task 17 re-pin; notes, Task 10 table): the stiffer tail tubes move the as-built mass 6.3588 -> 6.3894 kg and
-# the refused pass 2 6.574 -> 6.606 kg (task17-logs/e/g1-hand-cycle-probe.log)
-G1_HAND_AS_BUILT_KG = 4.6958
+# Task 16 (the round kit retired): g1_hand is hand-launched, so round, and gets no kit: its kit/no-kit cycle at AR 9.07
+# (resolved to pass 1, 4.4168 kg, as built 4.6958 kg) went with the round kit. The stall failure's words are tested
+# on its model sizing with a stand-in as-built mass.
+G1_HAND_AR = G1_HAND_REFERENCE_AR  # held in tests/reference_designs.py (Task 13q)
+STAND_IN_KIT_KG = 0.3  # a test stand-in for what a kit would add, not a design figure
 
 
 @pytest.fixture(scope="module")
-def g1_hand_closed(tmp_path_factory):
-    from src.schemas.assumptions import DEFAULT_ASSUMPTIONS  # noqa: PLC0415
-    from src.tools.as_built.closure import size_as_built  # noqa: PLC0415
+def g1_hand_sized(tmp_path_factory):
+    from src.tools.database.matcher import select_bom  # noqa: PLC0415
     from src.tools.database.seed_data import seed_database  # noqa: PLC0415
+    from src.tools.sizing.mission_solver import component_needs  # noqa: PLC0415
 
     db = seed_database(tmp_path_factory.mktemp("g1-hand") / "cots_catalog.db")
-    return size_as_built(CASES["g1_hand"], {"aspect_ratio": G1_HAND_AR}, DEFAULT_ASSUMPTIONS, SETTINGS, db)
+    sizing = size_aircraft(CASES["g1_hand"], {"aspect_ratio": G1_HAND_AR})
+    return sizing, select_bom(db, component_needs(sizing, CASES["g1_hand"]))
 
 
-def test_g1_hand_resolves_its_kit_cycle_to_pass_one(g1_hand_closed):
-    from src.tools.as_built.limits import as_built_limit_failures  # noqa: PLC0415
-
-    closed = g1_hand_closed
-    sizing = closed.sizing
-    assert closed.built is not None and sizing.structure_source == "kit (cycle-resolved; model breakdown)"
-    assert sizing.mtow_kg == pytest.approx(G1_HAND_RESOLVED_MTOW_KG, abs=5e-4)
-    assert any("pass 2: 4.829 kg, kit no" in note for note in closed.warning_notes)
-    as_built = sizing.mtow_kg + math.fsum(mass - sizing.empty_mass_breakdown.get(key, 0.0)
-                                          for key, mass in closed.built.items.items())
-    assert as_built == pytest.approx(G1_HAND_AS_BUILT_KG, abs=5e-4)
-    # K-70 at the as-built mass: hand-launch mass (9.07 kg), kit cap (Group 1) and reserve (17 % >= 15 %) hold; the
-    # stall does not: sized on the 8.33 m/s hand-launch stall cap, any heavier as-built mass breaks it (8.61 m/s; 8.59
-    # before Task 10's tail tubes; master merge, on the Raptor: 8.59 m/s at 4.696 kg)
-    (failure,) = as_built_limit_failures(CASES["g1_hand"], sizing, closed.bom, as_built)
-    assert "hand-launch stall cap" in failure and "8.59 m/s" in failure
-
-
-def test_g1_hand_stall_failure_says_why_and_what_to_change(g1_hand_closed):
+def test_g1_hand_stall_failure_says_why_and_what_to_change(g1_hand_sized):
     """Task 18 (user ruling): a run that ends on the hand-launch stall says plainly that the gust-sized structure made
     the as-built aircraft stall above the limit, with the run's own figures, and what the user could change; the web
-    form and API read the same failure (`gate_text`)."""
+    form and API read the same failure (`gate_text`). Task 16: on g1_hand's model sizing (sized on the 8.33 m/s
+    hand-launch stall cap) with a stand-in as-built mass 0.3 kg over it (it was its round kit's 4.696 kg, 8.59 m/s)."""
     from src.tools.as_built.limits import as_built_limit_failures  # noqa: PLC0415
     from src.ui import gate_text  # noqa: PLC0415
 
-    sizing = g1_hand_closed.sizing
-    as_built = sizing.mtow_kg + math.fsum(mass - sizing.empty_mass_breakdown.get(key, 0.0)
-                                          for key, mass in g1_hand_closed.built.items.items())
-    (failure,) = as_built_limit_failures(CASES["g1_hand"], sizing, g1_hand_closed.bom, as_built)
-    assert "sized for the gust cases" in failure and "stalls at 8.59 m/s" in failure  # 8.61 before the master merge
+    sizing, bom = g1_hand_sized
+    failures = as_built_limit_failures(CASES["g1_hand"], sizing, bom, sizing.mtow_kg + STAND_IN_KIT_KG)
+    (failure,) = [f for f in failures if "hand-launch stall cap" in f]
+    assert "sized for the gust cases" in failure and "stalls at " in failure
     assert "above the 8.33 m/s hand-launch stall cap" in failure
     assert all(fix in failure for fix in ("a bigger wing", "a lighter payload"))
     assert "gust rating" not in failure  # the rating is rule-only (knobs.py): no user path sets it

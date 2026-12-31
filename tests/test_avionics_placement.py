@@ -22,13 +22,13 @@ from src.tools.electrical.wiring import WIRING_ITEM_PREFIX  # noqa: E402
 from src.tools.fabrication.kit import KitUnavailable  # noqa: E402
 from src.tools.sizing.mass_model import booked_systems_kg  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
-from tests.cad_helpers import (RAPTOR_EPP_PUSHER_RATING_MS, _fitted_layout, _synthetic_aero,  # noqa: E402
-                               _synthetic_oml)
-from tests.reference_designs import CASES, LEVER_END_KNOBS, saved_kit_design  # noqa: E402
+from src.tools.sizing.pod_shape import PodShape  # noqa: E402
+from tests.cad_helpers import _fitted_layout, _synthetic_aero, _synthetic_oml  # noqa: E402
+from tests.reference_designs import CASES, saved_kit_design  # noqa: E402
 
 Design = tuple[SizingOutput, SelectedBOM]
 TRACTOR: str = "g1"
-PUSHER: str = "g1_vtail"
+PUSHER: str = "g1_epp_hand"  # Task 13g: the hand-launched V-tail, for the retired g1_vtail
 BAY_ROLES: tuple[str, ...] = ("flight_controller", "power_module", "rc_receiver", "telemetry")
 NAMED_PARTS: tuple[str, ...] = ("gps", "pitot", *BAY_ROLES)
 BIG_LINK: str = "DTC BluSDR-200"  # 254 x 210 x 71 mm: far wider than a Group 1 pod
@@ -40,17 +40,6 @@ def placed_designs(catalog: Path) -> dict[str, Design]:
     out: dict[str, Design] = {}
     for case in (TRACTOR, PUSHER):
         sizing = size_aircraft(CASES[case])
-        out[case] = (sizing, select_bom(catalog, component_needs(sizing, CASES[case])))
-    return out
-
-
-@pytest.fixture(scope="module")
-def kit_placed_designs(catalog: Path) -> dict[str, Design]:
-    """As `placed_designs`, with g1 at its capacity levers' end (Task 17 group (d): at the default knobs the V_C gust
-    refuses its kit; `LEVER_END_KNOBS`)."""
-    out: dict[str, Design] = {}
-    for case in (TRACTOR, PUSHER):
-        sizing = size_aircraft(CASES[case], LEVER_END_KNOBS.get(case))
         out[case] = (sizing, select_bom(catalog, component_needs(sizing, CASES[case])))
     return out
 
@@ -149,7 +138,7 @@ def test_boxes_inside_pod_no_collisions(placed_designs: dict[str, Design], tmp_p
         parts = _by_name(result.components)
         assert set(NAMED_PARTS) <= set(parts) and "avionics_tray" not in parts
         for role in BAY_ROLES:
-            assert parts[role].is_internal and components.fits_radially(parts[role], layout), role
+            assert parts[role].is_internal and components.fits_section(parts[role], layout), role
         assert result.collision_count == 0 and result.containment_violations == 0
 
 
@@ -236,15 +225,20 @@ def test_external_avionics_inside_a_surface_count_as_interference(placed_designs
 
 
 @pytest.mark.parametrize("case", [TRACTOR, PUSHER])
-def test_kit_openings_stay_clear_of_the_gps_mast_and_pitot(case: str, kit_placed_designs: dict[str, Design]) -> None:
+def test_kit_openings_stay_clear_of_the_gps_mast_and_pitot(case: str) -> None:
     """The external avionics change no kit part: the formers and crutch cut nothing for the mast (its foot stands
-    half a gap above the skin) or the pusher's nose pitot (ahead of the nose)."""
+    half a gap above the skin) or the pusher's nose pitot (ahead of the nose). Task 17b: on the flat kits of
+    `pod_fixtures` (g1 as the closure closed it; g1_epp_hand on its synthetic flat pod), at the station each is built
+    at there: the designs this file sizes are on round pods, which get no kit (Task 16)."""
     from src.tools.aero_cad.airfoil_geometry import load_airfoil
     from src.tools.fabrication.build_kit import build_kit
     from src.schemas.fabrication import DEFAULT_FABRICATION
+    from tests.pod_fixtures import FLAT_CASES, closed_design, flat_design, flat_layout
 
-    sizing, bom = kit_placed_designs[case]
-    layout = _layout(kit_placed_designs[case])
+    closed, bom = closed_design(case)
+    flat = FLAT_CASES[case]
+    sizing = flat_design(closed, bom, flat.pod, flat.balanced)
+    layout = flat_layout(sizing, bom, flat.balanced)
     fixed = [components.payload(bom, layout), components.cruise_motor(bom, layout)]
     airfoil = load_airfoil(layout.airfoil)
     plain = build_kit(sizing, layout, airfoil, fixed, DEFAULT_FABRICATION)
@@ -255,25 +249,15 @@ def test_kit_openings_stay_clear_of_the_gps_mast_and_pitot(case: str, kit_placed
         {p.label: round(p.outline.area, 12) for p in with_avionics.parts}
 
 
-def test_epp_example_kit_builds_on_the_gated_pod(catalog: Path) -> None:
-    """Ruling T4-1: the kit pod grows until every kit check passes, so the user's EPP example (the V-tail pusher)
-    builds its kit (it was refused on the overwrap / payload crutch rails at the slider-fit pod)."""
-    from src.schemas.fabrication import DEFAULT_FABRICATION
-    from tests.cad_helpers import epp_case
-
-    case = epp_case(catalog, "single_boom_vtail_pusher", DEFAULT_FABRICATION,
-                    gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
-    assert case.kit is not None, case.refusal
-    assert case.layout.fuselage_diameter_m > 0.14  # the overwrap needs about 0.145 m at the default station
-
-
 def test_gps_refused_readably_when_the_constant_section_is_shorter_than_the_puck(
         placed_designs: dict[str, Design]) -> None:
     """Review M11: the refusal states the section and the footprint in that order, the section the shorter."""
     import re
 
     sizing, bom = placed_designs[TRACTOR]
-    stub = dataclasses.replace(_layout(placed_designs[TRACTOR]), fuselage_length_m=0.1)  # 55 mm constant section
+    layout = _layout(placed_designs[TRACTOR])
+    # 55 mm constant section
+    stub = dataclasses.replace(layout, pod=PodShape.round_pod(layout.fuselage_diameter_m, 0.1))
     with pytest.raises(placement.AvionicsPlacementError) as refused:
         placement.gps_parts(bom, stub)
     match = re.search(r"constant section \(([\d.]+) m\) is shorter than the ([\d.]+) m GPS footprint",
@@ -296,3 +280,13 @@ def test_internal_payload_does_not_block_the_gps_mast(kit_designs: dict) -> None
     assert "payload" not in {what for what, _, _ in placement._blocked_bands(bom, layout, base_z)}
     _, turret = _with_payload((sizing, bom), "SIYI ZT30")
     assert "payload" in {what for what, _, _ in placement._blocked_bands(turret, layout, base_z)}
+
+
+def test_the_gps_mast_stands_on_the_top_of_a_flat_pod(placed_designs: dict[str, Design]) -> None:
+    """The mast's foot is half the pod's height up, whatever its width."""
+    _, bom = placed_designs[TRACTOR]
+    layout = _layout(placed_designs[TRACTOR])
+    width = layout.pod.width_m
+    flat = dataclasses.replace(layout, pod=PodShape.flat(width, 0.8 * width, layout.pod.length_m))
+    mast, _ = placement.gps_parts(bom, flat)
+    assert mast.center_m[2] - mast.size_m[2] / 2 == pytest.approx(0.4 * width + placement.GPS_MAST_FOOT_M)

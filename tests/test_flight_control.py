@@ -23,6 +23,8 @@ from src.tools.flight_control.flight_model import (ELEVATOR_MAX_RAD, FlightModel
 from src.tools.flight_control.jsbsim_exporter import export_jsbsim, lift_table, lift_thrust_curve
 from src.tools.flight_control.step_metrics import StepAnalysisError, altitude_loss_m, analyse_step
 from src.tools.gear import TIP_BACK_ANGLE_DEG, GearInputs, PropellerDisc, landing_gear
+from src.tools.sizing.pod_record import record_of
+from src.tools.sizing.pod_shape import PodShape
 
 DATA = Path(__file__).parent / "data"
 KNOWN_PARAMS: frozenset[str] = frozenset((DATA / "arduplane_4.7.2_param_names.txt").read_text().split())
@@ -52,8 +54,9 @@ def g2() -> tuple[DesignInputs, FlightModel]:
 
 
 def load_vtail_design() -> DesignInputs:
-    """The saved V-tail G1 design (scripts/generate_flight_control_fixtures.py)."""
-    return load_design("g1_vtail")
+    """The saved V-tail pusher design, the hand-launched g1_epp_hand (scripts/generate_flight_control_fixtures.py;
+    Task 13g: it replaced the retired wheeled g1_vtail)."""
+    return load_design("g1_epp_hand")
 
 
 # ---------------------------------------------------------------- flight model ---
@@ -172,7 +175,9 @@ def test_envelope_follows_the_srs_formulas(design: Any) -> None:
 
 def test_feed_forward_is_steady_state_deflection_per_rate_within_srs_clamp(design: Any) -> None:
     _, _, model = design
-    gains = pg.fixed_wing_gains(model)
+    # the uncut feed-forward: the written one is cut in 5 % steps by roll_step.ff_factor since Task 13p (item 10; g1 and
+    # g2 take 0.95), which this test's formula does not include (Task 17a)
+    gains = pg.fixed_wing_gains(model, roll_ff=1.0)
     a, v = model.aero, model.v_cruise_ms
     deflection_per_rate = -a.cl_p * model.wingspan_m / (2 * v * a.cl_delta_a)  # = -L_p / L_delta_a
     expected = deflection_per_rate * pg.AP_FULL_SCALE_DEG / 20.0  # 20 deg aileron throw
@@ -293,7 +298,7 @@ def test_exporter_refuses_a_derivative_it_has_no_coefficient_for(design: Any, tm
 def test_gear_meets_the_tip_back_rule_and_clears_the_propeller(design: Any) -> None:
     _, _, model = design
     nose, left, right = landing_gear(GearInputs(
-        "runway", model.fuselage_length_m, model.fuselage_diameter_m, model.mean_chord_m, model.wingspan_m,
+        "runway", model.pod, model.mean_chord_m, model.wingspan_m,
         model.x_cg_m, PropellerDisc(0.0, 0.0, model.cruise_prop_diameter_m))).contacts
     assert nose.x_m < model.x_cg_m < left.x_m == right.x_m
     assert math.degrees(math.atan2(left.x_m - model.x_cg_m, -left.z_m)) >= TIP_BACK_ANGLE_DEG - 1e-9
@@ -436,3 +441,17 @@ def test_altitude_loss() -> None:
     assert altitude_loss_m([40.0, 41.0], 40.0) == 0.0
     with pytest.raises(StepAnalysisError):
         altitude_loss_m([], 40.0)
+
+
+# --------------------------------------------------------------------------------- the pod's shape ---
+def test_belly_contacts_sit_at_half_the_height(tmp_path: Path) -> None:
+    """A gearless aircraft with a flat pod rests on its belly, half the pod's height below the axis."""
+    req, sizing, bom, aero, cad = load_design("g1")
+    pod = PodShape.flat(0.130, 0.090, sizing.fuselage_length_m)
+    flat = sizing.model_copy(update={"pod": record_of(pod), "launch_method": "hand"})
+    model = build_flight_model(req, flat, bom, aero, cad)
+    assert model.pod == pod
+    root = ET.parse(export_jsbsim(model, tmp_path).xml_path).getroot()
+    belly = {c.get("name"): float(c.find("location/z").text) for c in root.findall("ground_reactions/contact")
+             if c.get("name").startswith("BELLY")}
+    assert belly == {"BELLY_CG": pytest.approx(-0.045), "BELLY_AFT": pytest.approx(-0.045)}

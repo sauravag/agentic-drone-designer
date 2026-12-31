@@ -35,7 +35,7 @@ SITL (Docker), pytest; Streamlit UI and the FastAPI web API.
 - The Streamlit app and the web API keep working; the API returns text verbatim (presenter strings unchanged in kind).
 - Kit export is blocked only where it is today (no stock tube fits → `KitUnavailable`); flutter and flight-gust
   shortfalls are critic gates (run not converged, shortfall reported), never a kit refusal.
-- Host tests: `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`
+- Host tests: `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables <repo>/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`
   (written `HOST <files>` below).
 - Docker tests: `docker run --rm --user root -v "$PWD":/app -w /app isr-forge:latest sh -c 'pip install -q --root-user-action=ignore "fastapi>=0.115" "httpx>=0.27" && runuser -u forge -- env PATH="$PATH" python -m pytest -q -p no:cacheprovider <files>'`
   (written `DOCKER <files>` below). Pass files as separate arguments; never an unbounded wait loop.
@@ -371,7 +371,7 @@ def test_checks_round_trip_through_json(): ...
   1.22 V_D (TAS at the ceiling), margin, gated/advisory, panel AR and t/c; the FoS check. A case whose spar or tail
   choice refuses prints its `KitUnavailable` text in place of its flutter rows (the gust rows need no kit).
 
-- [ ] **Step 1: Run** `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python scripts/gust_flutter_margins.py`
+- [ ] **Step 1: Run** `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables <repo>/.venv/bin/python scripts/gust_flutter_margins.py`
   — expect five tables, no traceback.
 - [ ] **Step 2: Write the notes** — section "Task 5: reference margins (not gated)": the tables verbatim, the commit
   they were computed on, and one line per case on what gating would change (e.g. "wing gust n above n_limit: heavier
@@ -1560,7 +1560,7 @@ def test_api_run_detail_returns_the_new_tables_verbatim(): ...  # in tests/test_
   capacity addendum (Tasks 6/6b)"; "g1_epp_hand spar 18x16 + 16x14 insert, MTOW A → B (Tasks 6/6c)"; "snapshots gain
   `root_thickness_scale` / the `wing_capacity` gate row (Tasks 6e/6g)"). Figures come from the regenerated snapshots,
   never estimates.
-- [ ] **Step 3: Regenerate** with `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python scripts/regenerate_layout_golden.py`
+- [ ] **Step 3: Regenerate** with `<repo>/.venv/bin/python scripts/regenerate_layout_golden.py`
   on the host, then `vsp_geometry` in Docker (the same script in the image); update the digest pin and the listed pins.
 - [ ] **Step 4: Run** `HOST tests/test_layout_golden.py tests/test_fpv_isolation.py tests/test_fpv_golden.py`, then the
   full host suite — PASS; `DOCKER tests/test_layout_golden.py` — PASS. The FPV goldens must not move (no FPV code

@@ -9,6 +9,8 @@ visible file (README, `*.CSV`, `.xlsx`, a spreadsheet's `~$` lock file) is rejec
 """
 
 import argparse
+import contextlib
+import contextvars
 import csv
 import datetime as dt
 import functools
@@ -18,7 +20,7 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, Optional, Sequence
+from typing import Final, Iterator, Optional, Sequence
 
 from pydantic import ValidationError
 
@@ -153,26 +155,81 @@ def load_price_list(price_dir: Path) -> PriceList:
 
 
 FileState = tuple[tuple[str, int, int], ...]
+MAX_STATE_READS: Final[int] = 3  # tries to read the folder in one state before reading it uncached
+
+
+# Task 13n: a closure looks at the price folder once (`frozen_file_state`), not on every sizing pass; outside one,
+# every look is fresh. A context variable, so concurrent closures (threads) each hold their own.
+_FROZEN_STATES: contextvars.ContextVar[Optional[dict[Path, FileState]]] = contextvars.ContextVar(
+    "frozen_price_file_states", default=None)
+
+
+@contextlib.contextmanager
+def frozen_file_state() -> Iterator[None]:
+    """Within this block `_file_state` reads each folder once (one closure: the folder does not change in a run)."""
+    token = _FROZEN_STATES.set({})
+    try:
+        yield
+    finally:
+        _FROZEN_STATES.reset(token)
 
 
 def _file_state(price_dir: Path) -> FileState:
-    """(name, mtime_ns, size) of every visible file: an edited, added or removed file changes the cache key."""
+    """(name, mtime_ns, size) of every visible file: an edited, added or removed file changes the cache key. Read
+    once per folder inside `frozen_file_state`."""
+    frozen = _FROZEN_STATES.get()
+    if frozen is None:
+        return _read_file_state(price_dir)
+    if price_dir not in frozen:
+        frozen[price_dir] = _read_file_state(price_dir)
+    return frozen[price_dir]
+
+
+def _read_file_state(price_dir: Path) -> FileState:
     if not price_dir.is_dir():
         return ()
     stats = ((p.name, p.stat()) for p in price_dir.iterdir() if p.is_file() and not p.name.startswith("."))
     return tuple(sorted((name, st.st_mtime_ns, st.st_size) for name, st in stats))
 
 
+class _StateMoved(Exception):
+    """The folder is not in the state a cache key names (it changed): the list read is not cached under that key."""
+
+    def __init__(self, state: FileState) -> None:
+        super().__init__("the price folder changed")
+        self.state = state
+
+
 @functools.lru_cache(maxsize=PRICE_CACHE_SIZE)
 def _cached_list(price_dir: Path, state: FileState) -> PriceList:
-    """`state` is only the cache key (a failed load is not cached, so a fixed file is read again)."""
-    return load_price_list(price_dir)
+    """The list read while the folder is in `state`, the cache key (fix round 1, M7: a closure's frozen state may be
+    older than the folder; what is read then is kept under the state actually read, never under the frozen one). A
+    failed load is not cached, so a fixed file is read again."""
+    if _read_file_state(price_dir) != state:
+        raise _StateMoved(_read_file_state(price_dir))
+    loaded = load_price_list(price_dir)
+    after = _read_file_state(price_dir)
+    if after != state:  # changed while it was read
+        raise _StateMoved(after)
+    return loaded
 
 
 def default_price_list() -> PriceList:
     """The repo's researched price list, read once per file state (`DEFAULT_PRICE_DIR` is read at call time so tests
-    can monkeypatch it). Raises PriceListError: the estimate turns that into a run warning (R10)."""
-    return _cached_list(DEFAULT_PRICE_DIR, _file_state(DEFAULT_PRICE_DIR))
+    can monkeypatch it). Raises PriceListError: the estimate turns that into a run warning (R10). Inside a closure the
+    folder's state is looked at once (`frozen_file_state`); a list no longer cached for it is read and kept under the
+    state actually read, which the rest of the closure then uses."""
+    folder = DEFAULT_PRICE_DIR
+    state = _file_state(folder)
+    for _ in range(MAX_STATE_READS):
+        try:
+            return _cached_list(folder, state)
+        except _StateMoved as moved:
+            state = moved.state
+            frozen = _FROZEN_STATES.get()
+            if frozen is not None:
+                frozen[folder] = state
+    return load_price_list(folder)  # a folder still changing: read it, uncached
 
 
 @functools.lru_cache(maxsize=PRICE_CACHE_SIZE)

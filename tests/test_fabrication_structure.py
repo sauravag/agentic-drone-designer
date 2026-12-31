@@ -8,27 +8,21 @@ import build123d as bd
 import pytest
 
 from src.schemas.fabrication import DEFAULT_FABRICATION, TubeStock
+from src.schemas.state import NO_KIT_PREFIX
 from src.tools.aero_cad.airfoil_geometry import load_airfoil
-from src.tools.aero_cad.components import COMPONENT_GAP_M, PlacedComponent
 from src.tools.fabrication.kit_structure import structure_boxes
-from src.tools.aero_cad.layout import fuselage_radius_at
 from src.tools.fabrication.build_kit import stiffened_spar_plan
 from src.tools.fabrication.spar_choice import kit_spar_plan, kit_spar_torsion
 from src.tools.aero_cad import build, cad_packer
-from src.tools.fabrication import fuselage_parts as fuselage_parts_module
-from src.tools.fabrication.fuselage_parts import former_stations, fuselage_parts, socket_axis_m, wing_box_floor_m
+from src.tools.fabrication.fuselage_parts import fuselage_parts, socket_axis_m, wing_box_floor_m
 from src.tools.fabrication.wing_box_bosses import (
     PIN_BOSS_LABELS,
-    SOCKET_BOSS_DEPTH_STEP_M,
-    SOCKET_BOSS_MAX_DEPTH_M,
-    SOCKET_BOSS_WIDTH_M,
     check_skirt_clears_crutch,
     pin_boss_blank,
     socket_boss_depth_m,
 )
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.kit_mass import kit_mass_items, kit_mass_kg
-from src.tools.fabrication.kit_pod import crutch_rails_fit
 from src.tools.fabrication.overwrap import size_overwrap
 from src.tools.fabrication.tail_boom import BoomTipMass, tail_boom_check, tail_boom_loads, tail_boom_ratio
 from src.tools.fabrication.tubes import (
@@ -50,6 +44,8 @@ from src.tools.fabrication.tubes import (
     tube_ratio,
 )
 from src.tools.sizing.aero_model import air_properties
+from src.tools.sizing.pod_pass import ROUND_FOR_BOOMS
+from src.tools.fabrication.round_pod_kit import round_pod_text, without_lead
 from src.tools.fabrication.rib_outline import Hole, circle_face, rect_face
 from src.tools.fabrication.pin_holes import pin_boss_width_m
 from src.tools.fabrication.wing_parts import wing_ribs
@@ -176,8 +172,9 @@ def test_kit_has_an_overwrap_and_its_mass_counts(g1_kit):
     wrap = g1_kit.overwrap
     # Task 7: g1's kit (g2's refuses at WR-01; it took 9 layers). Task 6 (Task 17 re-pin): 4 -> 6 layers, the socket
     # and its overwrap carry the V_C gust's centreline moment. Master merge: saved g1 on the Raptor at root x1.06
-    # (conftest `kit_designs`): 5 layers (merge-logs/g1-kits-probe.log)
-    assert wrap is not None and wrap.layers == 5
+    # (conftest `kit_designs`): 5 layers (merge-logs/g1-kits-probe.log). Task 16 re-pin (flat kit): 5 -> 4 layers on the
+    # flat g1 as closed (16x14 socket)
+    assert wrap is not None and wrap.layers == 4
     items = {i.name: i for i in kit_mass_items(g1_kit, SETTINGS)}
     assert items["OW-1"].mass_kg == pytest.approx(wrap.mass_kg)
     assert items["OW-1"].cg_m[1] == pytest.approx(0.0, abs=1e-9)
@@ -193,40 +190,26 @@ def test_overwrap_is_a_packing_obstacle_at_its_wrapped_od(g1_kit, g1_kit_inputs)
     assert lowest <= centre_z - wrap.od_m / 2 + 1e-9
 
 
-def test_wing_box_floor_sits_under_the_wrap(kit_designs, g2_kit_inputs):
-    layout, airfoil = g2_kit_inputs[0], g2_kit_inputs[1]
-    # Task 7: g2's pin no station takes sits at its best station (the floor does not depend on it)
-    spar = kit_spar_plan(kit_designs["g2"][0], layout, airfoil, SETTINGS, strict_pin=False)
+def test_wing_box_floor_sits_under_the_wrap(kit_designs, g1_kit_inputs):
+    layout, airfoil = g1_kit_inputs[0], g1_kit_inputs[1]
+    # Task 16: on g1's flat kit (was saved g2's round kit, which no longer builds: a VTOL gets no kit)
+    spar = kit_spar_plan(kit_designs["g1"][0], layout, airfoil, SETTINGS, strict_pin=False)
     wrap = size_overwrap(spar.centre_moment_nm, spar.socket, WIDE_GAP_M, SETTINGS)
     wrap_bottom = socket_axis_m(layout, 0.0)[1] - wrap.od_m / 2
     assert wing_box_floor_m(layout, spar, SETTINGS, NO_PLATE_LOADS) <= wrap_bottom + 1e-9
 
 
-# -------------------------------------------------------------------------------------- torsion ---
-def test_hover_pitch_torque_checked_at_boom_station(kit_designs, g2_kit_inputs):
-    sizing = kit_designs["g2"][0]
-    layout, airfoil = g2_kit_inputs[0], g2_kit_inputs[1]
-    spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS, strict_pin=False)  # Task 7: g2's pin refuses; not checked
-    torsion = kit_spar_torsion(sizing, layout, SETTINGS)
-    boom_y = max(abs(b.y_m) for b in layout.vtol_booms)
-    spar_x = socket_axis_m(layout, boom_y)[0]
-    arm = max(abs(x - spar_x) for x, y, _ in layout.rotor_positions if y > 0)
-    assert torsion.hover_torque_nm == pytest.approx(sizing.vtol_thrust_per_motor_n * arm)
-    mtow, semi = sizing.mtow_kg, layout.wing.semi_span_m
-    at_clamp = load_cases(mtow, semi, boom_y, boom_y, torsion, SETTINGS)
-    assert max(t for _, t in at_clamp) >= torsion.hover_torque_nm
-    outboard = load_cases(mtow, semi, boom_y + 0.01, boom_y, torsion, SETTINGS)
-    assert max(t for _, t in outboard) < torsion.hover_torque_nm
-    for seg in spar.segments:
-        for y in (seg.y_start_m, min(max(boom_y, seg.y_start_m), seg.y_end_m)):
-            assert tube_ratio(seg.tube, load_cases(mtow, semi, y, boom_y, torsion, SETTINGS), SETTINGS) <= 1.0
+# Task 16: the hover pitch torque at the lift booms' station was checked on saved g2's round kit; a VTOL gets no kit
 
 
 # ------------------------------------------------------------------------------------ tail boom ---
-def test_tail_boom_too_weak_falls_back(kit_designs, g1_hand_kit_inputs):
-    # Task 11c: on saved g1_hand (saved g1 on the Raptor is light enough for even a 10x tail on the thinnest boom)
-    sizing, layout = kit_designs["g1_hand"][0], g1_hand_kit_inputs[0]
-    scale = 10.0  # each tail surface's chords: ten times the area, and the load
+def test_tail_boom_too_weak_falls_back(kit_designs, g1_kit_inputs):
+    # Task 11c: on saved g1_hand (saved g1 on the Raptor was light enough for even a 10x tail on the thinnest boom).
+    # Task 16: on the flat g1 as closed (saved g1_hand's round kit no longer builds)
+    sizing, layout = kit_designs["g1"][0], g1_kit_inputs[0]
+    # Task 16 re-pin: x10 -> x20 on the flat g1 (its thinnest boom takes the x10 tail at 0.52 of its limit, x15 at 0.98,
+    # x20 at 1.58; probe 2026-12-29)
+    scale = 20.0  # each tail surface's chords: twenty times, the area and the load more
     big = tuple(dataclasses.replace(t, planform=dataclasses.replace(
         t.planform, root_chord_m=scale * t.planform.root_chord_m, tip_chord_m=scale * t.planform.tip_chord_m))
         for t in layout.tail_surfaces)
@@ -236,7 +219,7 @@ def test_tail_boom_too_weak_falls_back(kit_designs, g1_hand_kit_inputs):
         tail_boom_check(tiny, sizing, big_tail, SETTINGS)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", ["g1"])  # Task 16: g2 (lift booms, round pod) gets no kit
 def test_reference_tail_booms_pass(case, kit_designs, request):
     layout = request.getfixturevalue(f"{case}_kit_inputs")[0]
     tube = boom_tube(layout.tail_boom.diameter_m, SETTINGS)
@@ -250,83 +233,24 @@ def test_no_tail_boom_needs_no_check(kit_designs, g1_kit_inputs):
     assert tail_boom_ratio(boom_tube(0.0, SETTINGS), kit_designs["g1"][0], layout, SETTINGS) == 0.0
 
 
-# -------------------------------------------------------------------------------------- bearing ---
-def test_bearing_adds_socket_boss_doublers_only_when_needed(g1_kit_inputs):
-    layout, _, spar, settings = g1_kit_inputs
-    t = settings.sheet_for("plate").thickness_m
-    plain_limit = settings.ply_bearing_allow_pa / settings.safety_factor * spar.socket.od_m * t
-    low = fuselage_parts(layout, spar, (), settings, loads=PlateLoads(0.5 * plain_limit, 0.0))
-    assert not [p for p in low if p.label in ("WM-RD", "WM-LD")]
-    high = fuselage_parts(layout, spar, (), settings, loads=PlateLoads(1.5 * plain_limit, 0.0))
-    bosses = {p.label: p for p in high if p.label in ("WM-RD", "WM-LD")}
-    assert sorted(bosses) == ["WM-LD", "WM-RD"] and all(p.family == "plate" for p in bosses.values())
-    plate = next(p for p in high if p.label == "WM-R")
-    boss = bosses["WM-RD"]
-    assert boss.location.position.Y == pytest.approx(plate.location.position.Y - t)  # on the plate's inner face
-    assert len(boss.outline.inner_wires()) == 1
-    with pytest.raises(KitUnavailable, match="bearing"):
-        fuselage_parts(layout, spar, (), settings, loads=PlateLoads(2.5 * plain_limit, 0.0))
+# Task 16: the round kit's socket bosses WM-RD / WM-LD are not cut on a flat pod; the flat kit's socket boss is the
+# fore tab's second sheet (WM-RT / WM-LT), checked with the flat box: test_flat_wing_box.py::test_the_ratios_by_hand,
+# ::test_every_ratio_is_at_most_one
 
 
 # --------------------------------------------------------------------------------- crutch rails ---
-def _between_formers(layout, spar, settings) -> PlacedComponent:
-    """A short, flat component in a former bay aft of the wing box (only the crutch has to open for it)."""
-    length = 0.03
-    probe = PlacedComponent("battery", "box", 0.3, (length, 0.05, 0.02), (0.0, 0.0, -0.02))
-    stations = former_stations(layout, spar, settings, ())
-    t = settings.sheet_for("former").thickness_m
-    for a, b in zip(stations, stations[1:]):
-        if a > socket_axis_m(layout, 0.0)[0] and b - (a + t) > length + 2 * COMPONENT_GAP_M:
-            return probe.at_x(0.5 * (a + t + b))
-    raise AssertionError("no former bay found")
+# Task 16: the crutch rails measured on a round skin; the rail rules:
+# test_crutch_rails.py::test_a_rail_that_never_reaches_the_minimum_refuses, the flat pod's:
+# test_flat_pod_kit.py::test_crutch_rails_leave_the_flat_pods_former_tabs_their_room
 
 
-def _with_rail(probe: PlacedComponent, layout, settings, rail_m: float) -> PlacedComponent:
-    inner = min(fuselage_radius_at(layout, x) for x in (probe.x_min, probe.x_max)) - settings.fuselage_cover_thickness_m
-    return dataclasses.replace(probe, size_m=(probe.size_m[0], 2 * (inner - rail_m) - COMPONENT_GAP_M, 0.02))
+# Task 16: measured on a round skin; the rule (K-53):
+# test_crutch_rails.py::test_an_open_slot_counts_against_the_rail_minimum,
+# ::test_a_slot_filled_by_its_glued_tab_does_not_count
 
 
-def test_crutch_rail_below_minimum_is_unavailable(g1_kit_inputs):
-    layout, _, spar, settings = g1_kit_inputs
-    probe = _between_formers(layout, spar, settings)
-    narrow = _with_rail(probe, layout, settings, 0.5 * (settings.crutch_rail_min_m + MIN_WEB_M))
-    with pytest.raises(KitUnavailable, match="rail"):
-        fuselage_parts(layout, spar, (narrow,), settings, loads=NO_PLATE_LOADS)
-    wide = _with_rail(probe, layout, settings, settings.crutch_rail_min_m + 0.004)
-    assert any(p.label == "C-1" for p in fuselage_parts(layout, spar, (wide,), settings, loads=NO_PLATE_LOADS))
-
-
-STRAY_SLOT_STRIP_M = 0.003  # a stray slot this far outside the battery opening, in its 12 mm rail
-
-
-def _stray_slot(probe: PlacedComponent) -> tuple[str, bd.Face]:
-    """A 3 mm x 6 mm slot in the battery's +y crutch rail, 3 mm outside its opening (crutch frame: aircraft x, y)."""
-    edge = probe.center_m[1] + (probe.size_m[1] + COMPONENT_GAP_M) / 2.0 + STRAY_SLOT_STRIP_M
-    return ("F-99", rect_face(probe.center_m[0] - 0.0015, edge, probe.center_m[0] + 0.0015, edge + 0.006))
-
-
-def test_a_crutch_slot_with_no_tab_counts_against_the_rail(g1_kit_inputs, monkeypatch):
-    """Ruling K-53 (re-review): a slot counts as filled only where a former tab really covers it; a slot with no tab
-    leaves its 3 mm strip, under the 8 mm rail minimum."""
-    layout, _, spar, settings = g1_kit_inputs
-    probe = _with_rail(_between_formers(layout, spar, settings), layout, settings, settings.crutch_rail_min_m + 0.004)
-    slot = _stray_slot(probe)
-    real_slots = fuselage_parts_module._crutch_slots
-    monkeypatch.setattr(fuselage_parts_module, "_crutch_slots", lambda frame: [*real_slots(frame), slot])
-    with pytest.raises(KitUnavailable, match=r"side rail beside the battery is 3\.0 mm wide"):
-        fuselage_parts(layout, spar, (probe,), settings, loads=NO_PLATE_LOADS)
-    real_tabs = fuselage_parts_module._tab_footprints
-    monkeypatch.setattr(fuselage_parts_module, "_tab_footprints", lambda frame: [*real_tabs(frame), slot[1]])
-    assert any(p.label == "C-1" for p in fuselage_parts(layout, spar, (probe,), settings, loads=NO_PLATE_LOADS))
-
-
-def test_pod_sizing_checks_the_crutch_rails(g1_kit_inputs):
-    layout, settings = g1_kit_inputs[0], g1_kit_inputs[3]
-    mid = 0.5 * layout.fuselage_length_m
-    probe = PlacedComponent("battery", "box", 0.3, (0.05, 0.05, 0.02), (mid, 0.0, 0.0))
-    assert crutch_rails_fit(_with_rail(probe, layout, settings, settings.crutch_rail_min_m + 0.001), layout, settings)
-    assert not crutch_rails_fit(_with_rail(probe, layout, settings, settings.crutch_rail_min_m - 0.001), layout,
-                                settings)
+# Task 16: the round pod search's rail check; the flat pod's:
+# test_kit_pod_flat.py::test_wider_rails_than_the_contents_pod_has_are_made_up_for
 
 
 # ------------------------------------------------------------------------------------ the kits ---
@@ -348,12 +272,14 @@ def test_g1_g2_still_build_kits_with_positive_margin(case, kit_designs, tmp_path
     assert result.band.minimum <= result.static_margin <= result.band.maximum and result.static_margin > 0.0
     assert result.interference_count == 0
     # g1 was 5 before the 2026-11-23 boom re-baseline, 4 until Task 6's V_C gust moment on the socket (Task 17 re-pin)
-    # master merge: 5 on saved g1 on the Raptor at root x1.06 (merge-logs/g1-kits-probe.log)
-    assert result.kit.overwrap.layers == {"g1": 5, "g2": 9}[case]
+    # master merge: 5 on saved g1 on the Raptor at root x1.06 (merge-logs/g1-kits-probe.log); Task 16 re-pin (flat kit):
+    # 4 on the flat g1 as closed
+    assert result.kit.overwrap.layers == {"g1": 4, "g2": 9}[case]
     # Task 6 (Task 17 re-pin): saved g1's kit pod widens 0.1658 -> 0.1809 m for its 6-layer gust overwrap
     # (task17-logs/d/saved-g1-kit-probe.log). Master merge: saved g1 on the Raptor at root x1.06: 0.1650 m
-    # (merge-logs/rerun2)
-    assert layout.fuselage_diameter_m == pytest.approx({"g1": 0.1650, "g2": 0.2701}[case], abs=POD_D_TOL_M)
+    # (merge-logs/rerun2). Task 16 re-pin (flat kit): the flat g1 as closed, 110 x 112 mm, 0.1650 -> 0.1244 m (the
+    # flat pod's equivalent diameter)
+    assert layout.fuselage_diameter_m == pytest.approx({"g1": 0.1244, "g2": 0.2701}[case], abs=POD_D_TOL_M)
     assert kit_mass_kg(result.kit, SETTINGS) > 0.0
 
 
@@ -387,20 +313,24 @@ def test_pin_beyond_bosses_is_unavailable():
         size_pin(5.0 * PIN_ALLOW * 0.005 * PLATE_T * 0.1, 0.1, SETTINGS)
 
 
-def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_hand_kit_inputs):
+def test_kit_spar_plan_sizes_the_pin_for_the_root_torque(kit_designs, g1_kit_inputs):
     """Task 7 (K-41; on a design whose stock pin a station takes: saved g1_hand since Task 11c, saved g1 on the Raptor
-    taking the fallbacks): the pin reacts the root torque as a couple with the wing bolt, so its load is the torque
-    over its arm to the bolt at its chosen station."""
-    sizing, (layout, airfoil) = kit_designs["g1_hand"][0], g1_hand_kit_inputs[:2]
+    taking the fallbacks; Task 16: the flat g1 as closed, whose 3 mm stock rod a station takes): the pin reacts the
+    root torque as a couple with the wing bolt, so its load is the torque over its arm to the bolt at its chosen
+    station."""
+    sizing, (layout, airfoil) = kit_designs["g1"][0], g1_kit_inputs[:2]
     spar = kit_spar_plan(sizing, layout, airfoil, SETTINGS)
     torsion = kit_spar_torsion(sizing, layout, SETTINGS)
     # Master merge: the gust-flutter branch's R31 pin also takes the V_C / V_Cmax gust torques (Task 6, `spar_gusts`),
-    # which govern on saved g1_hand (the design master moved this test to)
+    # which governed on saved g1_hand (the design master moved this test to)
     joint = spar.joint_y_m
     torque = max(torsion.hover_torque_nm, torsion.flight_torque_at(joint), *(g.torque_at(joint) for g in torsion.gusts))
-    station = spar.pin.chord_fraction  # g1_hand: 70 % (the first station), its lever to the M3 bolt at 47.5 %
+    # Task 16 re-pin (flat kit): g1 takes its pin at 40 % chord, its lever to the M2.5 bolt at 47.5 % (saved g1_hand
+    # took 70 %, the first station, and an M3 bolt at 47.5 %)
+    station = spar.pin.chord_fraction
     arm = abs(station - spar.bolt.chord_fraction) * layout.wing.chord_at(spar.joint_y_m)
-    assert (station, spar.bolt.chord_fraction, spar.bolt.size.name) == (pytest.approx(0.70), pytest.approx(0.475), "M3")
+    assert (station, spar.bolt.chord_fraction, spar.bolt.size.name) == (pytest.approx(0.40), pytest.approx(0.475),
+                                                                         "M2.5")
     assert spar.pin.load_n == pytest.approx(torque / arm)
     assert spar.pin == dataclasses.replace(size_pin(torque, arm, SETTINGS), chord_fraction=station)
 
@@ -409,34 +339,29 @@ def test_g1_pin_is_a_plain_rod_and_bossed_pins_cut_their_bosses(g1_kit, g1_kit_i
     """Task 7 (was "g2's pin is a bossed 5 mm rod"; g2's kit refuses at WR-01): g1's pin is the plain 3 mm rod (K-42).
     A pin calling for bosses gets the plate bosses `WM-RPD`/`WM-LPD`, each one drilled hole; a root boss that crowds
     the nut plate is refused. Task 11c: saved g1 on the Raptor takes the plain 2 mm fallback rod (its root is too
-    shallow for the 3 mm rod's hole at e/d 2.5)."""
-    assert g1_kit.spar.pin.rod_m == pytest.approx(0.002) and not g1_kit.spar.pin.plate_boss
+    shallow for the 3 mm rod's hole at e/d 2.5). Task 16 re-pin (flat kit): the flat g1 as closed takes the 3 mm stock
+    rod (was the 2 mm fallback)."""
+    assert g1_kit.spar.pin.rod_m == pytest.approx(0.003) and not g1_kit.spar.pin.plate_boss
     assert not [p for p in g1_kit.parts if p.label in (*PIN_BOSS_LABELS, "WR-PD", "WL-PD")]
-    assert [t.tube.od_m for t in g1_kit.tubes if t.role == "pin"] == pytest.approx([0.002, 0.002])
+    assert [t.tube.od_m for t in g1_kit.tubes if t.role == "pin"] == pytest.approx([0.003, 0.003])
     layout, airfoil, spar, settings = g1_kit_inputs
     labels = {p.label: p for p in fuselage_parts(layout, _bossed(spar), (), settings, loads=NO_PLATE_LOADS)}
     for label in PIN_BOSS_LABELS:
         assert label in labels and len(labels[label].outline.inner_wires()) == 1
     # A root boss's ring, (e/d - 1/2) d wide, that crowds the nut plate is refused, never cut. Task 11c: g1's pin at
-    # 50 % clears its M2.5 nut plate at 40 %, so the ring is brought to it: the pin 5 % chord aft of the bolt
-    near = dataclasses.replace(spar, pin=dataclasses.replace(spar.pin, chord_fraction=spar.bolt.chord_fraction + 0.05))
+    # 50 % cleared its M2.5 nut plate at 40 %, so the ring was brought to it. Task 16 (flat kit): g1's own pin at 40 %,
+    # 7.5 % chord ahead of its M2.5 bolt, already crowds it (5 % aft of the bolt the root doubler's e/d refuses first)
     with pytest.raises(KitUnavailable, match=r"^wing bolt: NP-R comes within 2 mm of the spar, the pin or its boss"):
-        wing_ribs(layout, airfoil, _bossed(near), settings)
+        wing_ribs(layout, airfoil, _bossed(spar), settings)
 
 
 # ------------------------------------------------------------------------- downward socket web ---
 SHEAR_ALLOW = SETTINGS.ply_shear_allow_pa / SETTINGS.safety_factor
-WEB_LIMIT_N = SHEAR_ALLOW * 2 * MIN_WEB_M * PLATE_T  # plain web shear-out capacity under the socket
 
 
-def test_downward_load_on_the_socket_web_adds_the_socket_bosses(g1_kit_inputs):
-    layout, _, spar, settings = g1_kit_inputs
-    plain = fuselage_parts(layout, spar, (), settings, loads=PlateLoads(0.0, 0.9 * WEB_LIMIT_N))
-    assert not [p for p in plain if p.label in ("WM-RD", "WM-LD")]
-    bossed = fuselage_parts(layout, spar, (), settings, loads=PlateLoads(0.0, 1.1 * WEB_LIMIT_N))
-    assert {"WM-RD", "WM-LD"} <= {p.label for p in bossed}
-    with pytest.raises(KitUnavailable, match="socket web shear"):
-        fuselage_parts(layout, spar, (), settings, loads=PlateLoads(0.0, 100.0 * WEB_LIMIT_N))
+# Task 16: the round kit's socket bosses WM-RD / WM-LD are not cut on a flat pod; the flat kit's socket boss is the
+# fore tab's second sheet (WM-RT / WM-LT), checked with the flat box: test_flat_wing_box.py::test_the_ratios_by_hand,
+# ::test_every_ratio_is_at_most_one
 
 
 def test_socket_web_shear_uses_the_shear_allowable_not_the_bearing_allowable(g1_kit_inputs):
@@ -448,34 +373,15 @@ def test_socket_web_shear_uses_the_shear_allowable_not_the_bearing_allowable(g1_
     assert socket_boss_depth_m(spar, lenient, PlateLoads(0.0, between)) is None
 
 
-def test_socket_boss_grows_below_the_socket_in_steps_until_the_web_passes(g1_kit_inputs):
-    layout, _, spar, settings = g1_kit_inputs
-    t = PLATE_T
-    needed_depth = 0.015 - MIN_WEB_M  # a load the web carries with exactly 15 mm of material under the hole
-    load = SHEAR_ALLOW * 2 * (MIN_WEB_M + needed_depth) * t * 0.999
-    depth = socket_boss_depth_m(spar, settings, PlateLoads(0.0, load))
-    steps = math.ceil((needed_depth * 0.999 - SOCKET_BOSS_WIDTH_M) / SOCKET_BOSS_DEPTH_STEP_M - 1e-9)
-    assert depth == pytest.approx(SOCKET_BOSS_WIDTH_M + steps * SOCKET_BOSS_DEPTH_STEP_M)
-    assert load / (2 * (MIN_WEB_M + depth) * t) <= SHEAR_ALLOW
-    assert load / (2 * (MIN_WEB_M + depth - SOCKET_BOSS_DEPTH_STEP_M) * t) > SHEAR_ALLOW  # the smallest step
-    parts = fuselage_parts(layout, spar, (), settings, loads=PlateLoads(0.0, load))
-    boss = next(p for p in parts if p.label == "WM-RD")
-    hole_wire = boss.outline.inner_wires()[0]
-    hole_bottom = hole_wire.bounding_box().min.Y
-    assert boss.outline.bounding_box().min.Y == pytest.approx(hole_bottom - depth, abs=1e-6)
-    beyond = SHEAR_ALLOW * 2 * (MIN_WEB_M + SOCKET_BOSS_MAX_DEPTH_M) * t * 1.01
-    with pytest.raises(KitUnavailable, match="socket web shear"):
-        socket_boss_depth_m(spar, settings, PlateLoads(0.0, beyond))
+# Task 16: the round kit's socket bosses WM-RD / WM-LD are not cut on a flat pod (the depth rule itself:
+# test_socket_web_shear_uses_the_shear_allowable_not_the_bearing_allowable); the flat kit's socket boss is the fore
+# tab's second sheet (WM-RT / WM-LT), checked with the flat box: test_flat_wing_box.py::test_the_ratios_by_hand,
+# ::test_every_ratio_is_at_most_one
 
 
-def test_pod_sizing_rejects_a_wing_box_whose_skirt_reaches_the_crutch(g1_kit_inputs, monkeypatch):
-    """M7: the wing-box floor runs the skirt check, so pod sizing never accepts a pod the kit then falls back on."""
-    from src.tools.fabrication import fuselage_parts as fp
-
-    layout, _, spar, settings = g1_kit_inputs
-    monkeypatch.setattr(fp, "socket_boss_depth_m", lambda *_args: 1.0)  # a skirt far below the crutch
-    with pytest.raises(KitUnavailable, match="reach down to the crutch"):
-        wing_box_floor_m(layout, spar, settings, PlateLoads(shear_n=1.0, down_n=1.0))
+# Task 16: the round kit's socket-boss skirt (the skirt rule itself: test_socket_skirt_must_clear_the_crutch); a flat
+# pod too low for the wood under its sleeve:
+# test_flat_wing_box.py::test_a_pod_too_low_for_the_wood_under_the_sleeve_says_by_how_much
 
 
 def test_socket_skirt_must_clear_the_crutch():
@@ -535,15 +441,9 @@ def test_pin_bosses_lie_on_their_plates(g1_kit_inputs):
         assert parts[boss].outline.cut(filled).area == pytest.approx(0.0, abs=1e-10)
 
 
-def test_wing_box_floor_counts_the_socket_bosses(g1_kit_inputs):
-    layout, _, spar, settings = g1_kit_inputs
-    web_limit = WEB_LIMIT_N
-    bossed = PlateLoads(0.0, 1.1 * web_limit)
-    parts = fuselage_parts(layout, spar, (), settings, loads=bossed)
-    boss = next(p for p in parts if p.label == "WM-RD")
-    bottom = boss.outline.bounding_box().min.Y  # local Y is aircraft z
-    assert wing_box_floor_m(layout, spar, settings, bossed) <= bottom + 1e-9
-    assert wing_box_floor_m(layout, spar, settings, bossed) < wing_box_floor_m(layout, spar, settings, NO_PLATE_LOADS)
+# Task 16: the round kit's socket bosses WM-RD / WM-LD are not cut on a flat pod; the flat kit's socket boss is the
+# fore tab's second sheet (WM-RT / WM-LT), checked with the flat box: test_flat_wing_box.py::test_the_ratios_by_hand,
+# ::test_every_ratio_is_at_most_one
 
 
 def test_plate_loads_are_the_wing_shear_and_the_limit_lift(kit_designs):
@@ -551,12 +451,15 @@ def test_plate_loads_are_the_wing_shear_and_the_limit_lift(kit_designs):
     loads = plate_loads(sizing, SETTINGS)
     assert loads.down_n == pytest.approx(SETTINGS.n_limit * sizing.mtow_kg * 9.80665 / 2)
     # Task 6: R27's shear takes the wing's up load factor, n_limit or the V_C/V_Cmax up-gust n, whichever is larger;
-    # on saved g2 the V_C gust governs (389.898 -> 511.499 N, task17-logs/full2/shard_ak.log), the down load does not
+    # on saved g2 the V_C gust governed (389.898 -> 511.499 N, task17-logs/full2/shard_ak.log), the down load does not.
+    # Re-pin (gust cap, cbee9ada: the up-gust capped by the wing's lift): saved g2's gust n is now 3.676, under n_limit
+    # 4.0, so n_limit governs again: 511.499 -> 389.898 N (measured 2026-12-29)
     from src.tools.fabrication.tubes import design_gust_cases  # noqa: PLC0415
     up_n = max(case.load_factor for case in design_gust_cases(sizing))
-    assert up_n > SETTINGS.n_limit
-    assert loads.shear_n == pytest.approx(max(up_n * sizing.mtow_kg * 9.80665 / 2, 2 * sizing.vtol_thrust_per_motor_n))
-    assert loads.shear_n == pytest.approx(511.4992265, rel=1e-8)
+    assert up_n < SETTINGS.n_limit
+    n = max(up_n, SETTINGS.n_limit)
+    assert loads.shear_n == pytest.approx(max(n * sizing.mtow_kg * 9.80665 / 2, 2 * sizing.vtol_thrust_per_motor_n))
+    assert loads.shear_n == pytest.approx(389.8976544706383, rel=1e-8)
 
 
 def test_flight_dynamic_pressure_never_below_the_loiter_speed(kit_designs):
@@ -564,8 +467,9 @@ def test_flight_dynamic_pressure_never_below_the_loiter_speed(kit_designs):
     slow_stall = sizing.model_copy(update={"v_stall_ms": 1.0})
     rho = air_properties(0.0)[0]
     assert flight_dynamic_pressure_pa(slow_stall, SETTINGS) == pytest.approx(0.5 * rho * sizing.v_loiter_ms**2)
-    assert flight_dynamic_pressure_pa(sizing, SETTINGS) == pytest.approx(
-        max(manoeuvre_dynamic_pressure_pa(sizing.v_stall_ms, SETTINGS), 0.5 * rho * sizing.v_loiter_ms**2))
+    assert flight_dynamic_pressure_pa(sizing, SETTINGS) == pytest.approx(  # V_A not above V_C (Task 13k)
+        max(manoeuvre_dynamic_pressure_pa(sizing.v_stall_ms, SETTINGS, sizing.v_cruise_ms),
+            0.5 * rho * sizing.v_loiter_ms**2))
 
 
 def _stiffened(kit_designs, case):
@@ -575,25 +479,28 @@ def _stiffened(kit_designs, case):
     return stiffened_spar_plan(sizing, layout, load_airfoil(layout.airfoil), SETTINGS, strict_pin=False)
 
 
-@pytest.mark.parametrize("case", ["g1", "g2"])
+@pytest.mark.parametrize("case", ["g1"])  # Task 16: g2 (lift booms, round pod) gets no kit
 def test_reference_kits_pass_both_stiffness_checks(case, kit_designs):
     assert _stiffened(kit_designs, case).stiffness.passes
 
 
-def test_g2_needs_the_dbox(kit_designs):
-    assert _stiffened(kit_designs, "g2").dbox is True
+# Task 16: saved g2's round kit (lift booms) no longer builds; a wing that fails reversal takes the ladder's D-box:
+# test_dbox_ladder.py::test_a_wing_failing_reversal_bare_builds_with_a_ladder_dbox
 
 
 # ------------------------------------------------------------------- V-tail boom-end motor (Task 8) ---
-def test_vtail_boom_check_includes_motor_mass(vtail_g1):
+def test_vtail_boom_check_includes_motor_mass():
     """The boom-end motor (with its propeller) at n_limit g adds its moment about the boom root to the tail loads'
-    bending; the torque is unchanged; the reference V-tail boom still passes with it."""
+    bending; the torque is unchanged; the reference V-tail boom still passes with it (Task 13g: saved g2_vtail at its
+    balanced station, for the retired g1_vtail; Task 16: the V-tail pusher g1_epp_hand on its flat test pod,
+    `pod_fixtures.flat_kit`, as the round V-tail pusher kit is gone)."""
     from src.tools.aero_cad import components
     from src.units import G0
+    from tests.pod_fixtures import closed_design, flat_kit
 
-    sizing, bom = vtail_g1
-    layout = _fitted_layout(sizing, bom, 0.45, with_propeller=True)
-    motor = components.cruise_motor(bom, layout)
+    built = flat_kit("g1_epp_hand")
+    sizing, layout = built.sizing, built.layout
+    motor = components.cruise_motor(closed_design("g1_epp_hand")[1], layout)
     tip = BoomTipMass(mass_kg=motor.mass_kg, x_m=motor.center_m[0])
     bare, loaded = tail_boom_loads(sizing, layout, SETTINGS), tail_boom_loads(sizing, layout, SETTINGS, tip)
     arm = motor.center_m[0] - layout.tail_boom.x_start_m
@@ -604,19 +511,14 @@ def test_vtail_boom_check_includes_motor_mass(vtail_g1):
     assert tail_boom_ratio(tube, sizing, layout, SETTINGS) < tail_boom_ratio(tube, sizing, layout, SETTINGS, tip) <= 1.0
 
 
-# Task 7: the packer's warning wraps the kit's own refusal (`G2_PIN_REFUSAL` in tests/test_fabrication_kit.py)
-# Task 7 (K-47): the refusal flattened to "WR-01: <bolt reason>; pin: <pin reason>".
-G2_PACK_REFUSAL = "No laser kit: " + (  # fix round 2 (K-45): no wing bolt and pin pair passes
-    "WR-01: the best wing bolt, M3 at 35 % chord (M3 to M5, then M2.5 at 27.5 to 50 % searched), passes; pin: no "
-    "station from 70 % to 20 % chord passes, the best, 70 % chord, gives e/d 1.49 (anti-rotation pin hole edge "
-    "distance 9.7 mm < 16.3 mm (e/d 1.49 < 2.5, ANC-18 2.9050)); the 2 mm fallback pin rod was tried too")
-# Task 6 (Task 17 re-pin): e/d 1.50 -> 1.49, the R31 pin takes the gust; master merge: Task 11c's wording (the M2.5
-# fallback bolt searched, the 2 mm fallback pin rod tried) with the gust's e/d
+# Task 7: the packer's warning wraps the kit's own refusal. Task 16: g2 (lift booms) is on a round pod, which gets no
+# kit, before any wing bolt or pin is tried (was the WR-01 pin refusal)
+G2_PACK_REFUSAL = NO_KIT_PREFIX + without_lead(round_pod_text(ROUND_FOR_BOOMS))
 
 
 def test_g2_packs_no_kit_and_says_why(kit_designs, tmp_path):
     """Task 7 (was the g2 case of `test_g1_g2_still_build_kits_with_positive_margin`): the packer falls back to the
-    shell model, saying the root doubler refuses the anti-rotation pin."""
+    shell model and says why. Task 16: the reason is its round pod (it has lift booms)."""
     sizing, bom = kit_designs["g2"]
     layout = _fitted_layout(sizing, bom)
     result = cad_packer.pack_layout(sizing, bom, _synthetic_aero(layout), layout,

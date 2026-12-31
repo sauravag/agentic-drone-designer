@@ -9,6 +9,11 @@ between packs (A -> B -> A) takes the heaviest pack of the cycle (the `propulsio
 its evaluation, and re-picks at that evaluation's MTOW: a pick heavier than the chosen pack is a readable failure. The
 payload is booked once before sizing starts (ruling K1), so within one loop the state is the pack.
 
+A design near a whole-string step can have two fixed points: g1 on the Samsung 50E bus (Task 13r) is one at 6S4P
+(4.556 kg) and one at 6S3P (3.917 kg), and the pack-free start reaches the heavier. So from a fixed point the loop
+tries one string fewer (`fewer`): when the pick repeats that pack it is a fixed point too, and the lighter one is kept,
+down to the first that does not hold.
+
 Like `propulsion_loop`, this module never imports mission_solver: the solver hands in callables.
 """
 
@@ -70,21 +75,51 @@ def _cycle_choice(found: Battery, history: tuple[Battery, ...], evaluations: dic
     return heaviest, evaluation, note
 
 
-def size_with_pack(size_fixed: Callable[[Optional[Battery]], E], pick: Callable[[E], Battery],
-                   mtow_of: Callable[[E], float]) -> PackSizing[E]:
-    """Size with the continuous battery estimate, then pick the pack and re-size with it fixed until the pick repeats
-    the pack the evaluation was sized with. SizingDivergenceError (naming the packs tried) when no pack settles within
-    MAX_PACK_PASSES sizings with a pack. `mtow_of` names each pass in the log."""
-    evaluation: E = size_fixed(None)
-    history: tuple[Battery, ...] = ()
-    evaluations: dict[str, E] = {}
+def _no_fewer(_pack: Battery) -> Optional[Battery]:
+    return None
+
+
+def _lighter_fixed_point(found: PackSizing[E], size_fixed: Callable[[Optional[Battery]], E],
+                         pick: Callable[[E], Battery], mtow_of: Callable[[E], float],
+                         fewer: Callable[[Battery], Optional[Battery]]) -> PackSizing[E]:
+    """From a fixed point, each pack one string down that the pick repeats at its own sizing (module docstring). When
+    the pick at a trial's sizing is another pack lighter than the one found (another cell of the class at the same
+    series: review minor of Task 13r), the ordinary loop runs on from that sizing, and its result is kept when it
+    settles on a lighter pack; the search goes on from there. Every step keeps a strictly lighter pack, so it ends."""
+    while (trial := fewer(found.pack)) is not None:
+        evaluation: E = size_fixed(trial)
+        picked: Battery = pick(evaluation)
+        if picked.name == trial.name:
+            logger.info("Pack %s is a lighter fixed point than %s", _describe(trial), _describe(found.pack))
+            found = PackSizing(evaluation, trial, found.passes + 1, found.notes)
+            continue
+        if picked.mass_kg >= found.pack.mass_kg:
+            break
+        try:
+            other, _ = _settled(evaluation, (trial,), {trial.name: evaluation}, size_fixed, pick, mtow_of)
+        except SizingDivergenceError:
+            break
+        if other.pack.mass_kg >= found.pack.mass_kg:
+            break
+        logger.info("Pack %s, picked at the sizing one string down, settles lighter than %s", _describe(other.pack),
+                    _describe(found.pack))
+        found = PackSizing(other.evaluation, other.pack, found.passes + other.passes, (*found.notes, *other.notes))
+    return found
+
+
+def _settled(evaluation: E, history: tuple[Battery, ...], evaluations: dict[str, E],
+             size_fixed: Callable[[Optional[Battery]], E], pick: Callable[[E], Battery],
+             mtow_of: Callable[[E], float]) -> tuple[PackSizing[E], bool]:
+    """The ordinary loop from `evaluation` (sized with history[-1], or pack-free with no history): the pack it settles
+    on, and whether that is a fixed point (False: a cycle's heaviest pack). SizingDivergenceError (naming the packs
+    tried) when no pack settles within MAX_PACK_PASSES sizings with a pack."""
     for _ in range(MAX_PACK_PASSES + 1):
         pack: Battery = pick(evaluation)
         if history and pack.name == history[-1].name:
-            return PackSizing(evaluation, history[-1], len(history), ())
+            return PackSizing(evaluation, history[-1], len(history), ()), True
         if pack.name in evaluations:
             chosen, chosen_evaluation, note = _cycle_choice(pack, history, evaluations, pick)
-            return PackSizing(chosen_evaluation, chosen, len(history), (note,))
+            return PackSizing(chosen_evaluation, chosen, len(history), (note,)), False
         if len(history) == MAX_PACK_PASSES:
             break
         logger.info("Pack pass %d: %s (picked at %.3f kg)", len(history) + 1, _describe(pack), mtow_of(evaluation))
@@ -93,6 +128,17 @@ def size_with_pack(size_fixed: Callable[[Optional[Battery]], E], pick: Callable[
         evaluations = {**evaluations, pack.name: evaluation}
     tried: str = "; ".join(_describe(p) for p in (*history, pack))
     raise SizingDivergenceError(f"the battery pack did not settle in {MAX_PACK_PASSES} passes (packs tried: {tried})")
+
+
+def size_with_pack(size_fixed: Callable[[Optional[Battery]], E], pick: Callable[[E], Battery],
+                   mtow_of: Callable[[E], float],
+                   fewer: Callable[[Battery], Optional[Battery]] = _no_fewer) -> PackSizing[E]:
+    """Size with the continuous battery estimate, then pick the pack and re-size with it fixed until the pick repeats
+    the pack the evaluation was sized with; then the lighter fixed points one string down (`fewer`: the pack with one
+    string fewer, None at the last; module docstring). SizingDivergenceError (naming the packs tried) when no pack
+    settles within MAX_PACK_PASSES sizings with a pack. `mtow_of` names each pass in the log."""
+    found, is_fixed_point = _settled(size_fixed(None), (), {}, size_fixed, pick, mtow_of)
+    return _lighter_fixed_point(found, size_fixed, pick, mtow_of, fewer) if is_fixed_point else found
 
 
 def pack_output_fields(pack: Optional[Battery], passes: Optional[int], notes: tuple[str, ...],
@@ -109,3 +155,11 @@ def pack_output_fields(pack: Optional[Battery], passes: Optional[int], notes: tu
         f"the matched bus voltages, sag check, currents and ratings are unchanged)",)
     return {"battery_pack_name": pack.name, "battery_cell_name": pack.cell_name, "battery_series": pack.series,
             "battery_parallel": pack.parallel, "pack_passes": passes, "sizing_notes": (summary, *cell_note, *notes)}
+
+
+def with_solver_notes(fields: dict[str, object], notes: tuple[str, ...]) -> dict[str, object]:
+    """The pack's record fields (`pack_output_fields`) with the mass root find's notes added to the sizing notes."""
+    if not notes:
+        return fields
+    kept = fields.get("sizing_notes", ())
+    return {**fields, "sizing_notes": (*(kept if isinstance(kept, tuple) else ()), *notes)}

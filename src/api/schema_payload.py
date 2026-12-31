@@ -17,12 +17,10 @@ PARSE_MAX_CHARS: Final[int] = 2000
 IMAGES_DIR: Final[Path] = Path(__file__).resolve().parents[2] / "docs" / "images" / "references"
 # Example name -> white-background render in IMAGES_DIR (served by id, never by a name from the URL).
 REFERENCE_IMAGES: Final[dict[str, str]] = {
-    "G1 electric fixed-wing (reference)": "g1_tractor.png",
+    "G1 hand-launched fixed-wing (reference)": "g1_hand.png",
     "G2 electric quadplane (reference)": "g2_quad.png",
     "G3 hybrid quadplane (reference, experimental)": "g3_hybrid.png",
-    "G1 V-tail pusher fixed-wing (reference)": "g1_vtail.png",
     "G2 V-tail pusher quadplane (reference)": "g2_vtail_quad.png",
-    "G1 hand-launched fixed-wing (reference)": "g1_hand.png",
     "G1 hand-launched EPP fixed-wing (reference)": "g1_epp.png",
 }
 FALLBACK_SECTION: Final[str] = "More"
@@ -38,7 +36,7 @@ SHEET_PLACEMENT: Final[tuple[tuple[str, tuple[str, ...]], ...]] = (
     ("Payload", ("payload_model", "payload_sensor_type", *_number_keys("Payload"))),
     ("Mission", _number_keys("Mission")),
     ("Envelope", _number_keys("Envelope")),
-    ("Configuration", ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type",
+    ("Configuration", ("airframe_topology", "airframe_layout", "launch_method", "propulsion_type", "battery_chemistry",
                        "group_constraint", "runway_available", "wing_material", *_number_keys("Hand launch"))),
     ("Avionics", ("flight_controller", "companion_computer", "airspeed_sensor_fitted")),
 )
@@ -69,6 +67,7 @@ def _choices(payloads: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
         "airframe_layout": [{"value": v, "label": LAYOUT_LABELS[v]} for v in form_choices.LAYOUTS],
         "launch_method": _options("launch_method", form_choices.LAUNCHES),
         "propulsion_type": _options("propulsion_type", form_choices.PROPULSION),
+        "battery_chemistry": _options("battery_chemistry", form_choices.BATTERY_CHEMISTRIES),
         "group_constraint": _options("group_constraint", form_choices.GROUPS),
         "wing_material": [{"value": v, "label": label} for v, label in WING_MATERIAL_LABELS.items()],
         "flight_controller": [{"value": v, "label": label} for v, label in FLIGHT_CONTROLLER_NAMES.items()],

@@ -36,8 +36,9 @@ from typing import Callable, Final, Hashable, Optional, Sequence, Union
 from src.schemas.fabrication import FabricationSettings, TubeStock
 from src.schemas.state import SizingOutput
 from src.tools.aero_cad.airfoil_geometry import AirfoilShape
-from src.tools.aero_cad.layout import WING_Z_FRACTION, AircraftLayout, fuselage_radius_at
+from src.tools.aero_cad.layout import AircraftLayout
 from src.tools.fabrication import epp_kit
+from src.tools.fabrication.aileron_load import wing_aileron_load
 from src.tools.fabrication.fuselage_parts import fuselage_parts, socket_axis_m, wing_box_plate_gap_m
 from src.tools.fabrication.kit_mass import areal_density_kg_m2
 from src.tools.fabrication.pin_station import longest_pin_arm_m, overload_refusal, place_pin
@@ -52,13 +53,14 @@ from src.tools.fabrication.tubes import (
     design_gust_cases,
     flight_dynamic_pressure_pa,
     hover_pitch_torque_nm,
-    joint_y_m,
     lightest_buildable,
     load_cases,
     plan_spar,
     plate_loads,
     root_candidates,
     root_torque_nm,
+    spar_gusts,
+    tube_ratio,
     wing_gust_torques,
 )
 from src.tools.fabrication.overwrap import size_overwrap
@@ -81,14 +83,16 @@ _CHOICE_LOCK: Final[threading.Lock] = threading.Lock()
 
 
 def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> SparTorsion:
-    """R25 torque sources: the flight torque at the flight dynamic pressure (R30) with the default airfoil Cm0,
+    """R25 torque sources: the flight torque at the flight dynamic pressure (R30) with the default airfoil Cm0 and
+    the aileron's pitching-moment increment (`aileron_load`, Task 13k fix round 2),
     hover pitch control, one lift rotor at full thrust times the longer fore/aft arm from the spar at the boom
     station (none without lift booms), and the design's wing gust cases (`design_gust_cases`: V_C and V_Cmax, each
     torque at its own q with its n_gust lift; none for a record without a cruise speed)."""
     wing, q = layout.wing, flight_dynamic_pressure_pa(sizing, settings)
+    aileron = wing_aileron_load(wing.semi_span_m, sizing.v_stall_ms, sizing.v_loiter_ms, settings, sizing.v_cruise_ms)
 
     def flight(y: float) -> float:
-        return aero_torque_nm(sizing.mtow_kg, wing.semi_span_m, wing.chord_at, q, y, settings)
+        return aero_torque_nm(sizing.mtow_kg, wing.semi_span_m, wing.chord_at, q, y, settings, aileron=aileron)
 
     gusts = wing_gust_torques(design_gust_cases(sizing), sizing.mtow_kg, wing.semi_span_m, wing.chord_at, settings)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
@@ -99,6 +103,26 @@ def kit_spar_torsion(sizing: SizingOutput, layout: AircraftLayout, settings: Fab
     thrust = sizing.vtol_thrust_per_motor_n
     return SparTorsion(flight, hover_torque_nm=hover_pitch_torque_nm(thrust, arm), hover_thrust_n=thrust,
                        gusts=gusts)
+
+
+def spar_strength_worst(sizing: SizingOutput, layout: AircraftLayout, spar: SparPlan,
+                        settings: FabricationSettings) -> tuple[str, float]:
+    """The spar's worst strength ratio at sizing's take-off mass, with what it is: each plain member at its inboard
+    end against the load cases it was chosen on (`tubes.load_cases`, gusts included) and the fuselage socket against
+    the centreline moment. A member with bonded inserts is left out (its plain tube is not what carries it; the
+    inserts were sized on the same cases). Review of Task 13r: what the CAD stage scales to the as-built mass."""
+    torsion = kit_spar_torsion(sizing, layout, settings)
+    boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
+    found = [(f"the fuselage socket ({spar.socket.od_m * 1e3:.0f} mm) under the centreline moment",
+              tube_ratio(spar.socket, ((spar.centre_moment_nm, 0.0),), settings))]
+    for segment in spar.segments:
+        if segment.inserts or segment.sleeved:
+            continue
+        cases = load_cases(sizing.mtow_kg, layout.wing.semi_span_m, segment.y_start_m, boom_y, torsion, settings,
+                           gusts=spar_gusts(torsion))
+        found.append((f"the spar's {segment.tube.od_m * 1e3:.0f} mm member at y = {segment.y_start_m:.3f} m",
+                      tube_ratio(segment.tube, cases, settings)))
+    return max(found, key=lambda item: item[1])
 
 
 @dataclass(frozen=True)
@@ -114,8 +138,7 @@ class _SparInputs:
 
 def _spar_inputs(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
                  settings: FabricationSettings) -> _SparInputs:
-    radius = fuselage_radius_at(layout, socket_axis_m(layout, 0.0)[0])
-    joint = joint_y_m(radius, WING_Z_FRACTION * layout.fuselage_diameter_m)
+    joint = epp_kit.layout_joint_y_m(layout)
     boom_y = max((abs(b.y_m) for b in layout.vtol_booms), default=None)
     depth = spar_depth_at(layout.wing, airfoil, settings, root_doubler_m=joint,
                           root_scale=layout.root_thickness_scale)
@@ -131,12 +154,12 @@ def _strength_plan(sizing: SizingOutput, layout: AircraftLayout, inputs: _SparIn
 def kit_spar_plan(sizing: SizingOutput, layout: AircraftLayout, airfoil: AirfoilShape,
                   settings: FabricationSettings, *, strict_pin: bool = True,
                   root: Optional[TubeStock] = None) -> SparPlan:
-    """Spar plan with the joint where the spar meets the skin at wing height (as the spar tests build it), sized
-    against bending and torsion, with its anti-rotation pin sized for the root torque at the pin's chordwise arm
-    to the wing bolt (R31, K-41), at the first chord station the root doubler takes (K-40, `place_pin`). With
-    `strict_pin` False (the pod search's wing-box floor) a pin no station takes sits at its best station instead of
-    refusing: the kit build still refuses it, but every pod no longer looks infeasible for it. A forced `root`
-    (K-36, `wing_spar_choice`) is passed to `plan_spar`; None: its first passing root."""
+    """Spar plan with the joint where the spar leaves the pod (`wing_seat.wing_joint_y_m`: a round pod's skin at the
+    wing's height, a flat pod's side), sized against bending and torsion, with its anti-rotation pin sized for the
+    root torque at the pin's chordwise arm to the wing bolt (R31, K-41), at the first chord station the root doubler
+    takes (K-40, `place_pin`). With `strict_pin` False (the pod search's wing-box floor) a pin no station takes sits at
+    its best station instead of refusing: the kit build still refuses it, but every pod no longer looks infeasible for
+    it. A forced `root` (K-36, `wing_spar_choice`) is passed to `plan_spar`; None: its first passing root."""
     inputs = _spar_inputs(sizing, layout, airfoil, settings)
     arm = longest_pin_arm_m(layout, inputs.joint_m)  # the lightest pin load: plan_spar refuses only what none bears
     try:
@@ -169,7 +192,7 @@ def wing_box_overwrap(layout: AircraftLayout, spar: SparPlan, loads: PlateLoads,
 def _built_up_spar_mass_kg(spar: SparPlan, overwrap: Overwrap, layout: AircraftLayout, airfoil: AirfoilShape,
                            settings: FabricationSettings) -> float:
     """What a root choice costs (K-36): the spar members and sockets, the centreline overwrap and the D-box sheet
-    (its ladder sheet over the area `build_kit._dbox` books)."""
+    (its ladder sheet over the area `covering._dbox` books)."""
     mass = wing_spar_mass_kg(spar, settings) + overwrap.mass_kg
     if spar.dbox_thickness_m is None:
         return mass

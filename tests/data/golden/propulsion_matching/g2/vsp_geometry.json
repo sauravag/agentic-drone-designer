@@ -10,107 +10,107 @@
  {
   "name": "Wing",
   "parms": {
-   "XForm.X_Rel_Location": 0.489260012,
-   "XForm.Z_Rel_Location": 0.0582452395,
+   "XForm.X_Rel_Location": 0.468670947,
+   "XForm.Z_Rel_Location": 0.0557941604,
    "XSec_1.Dihedral": 3.0,
-   "XSec_1.Root_Chord": 0.465948928,
-   "XSec_1.Span": 2.09677017,
+   "XSec_1.Root_Chord": 0.438625893,
+   "XSec_1.Span": 1.97381652,
    "XSec_1.Sweep": 0.0,
-   "XSec_1.Tip_Chord": 0.232974464
+   "XSec_1.Tip_Chord": 0.219312947
   },
   "type": "Wing"
  },
  {
   "name": "HTail",
   "parms": {
-   "XForm.X_Rel_Location": 1.493105,
+   "XForm.X_Rel_Location": 1.43038614,
    "XForm.Z_Rel_Location": 0.0,
    "XSec_1.Dihedral": 0.0,
-   "XSec_1.Root_Chord": 0.319720257,
-   "XSec_1.Span": 0.511552412,
+   "XSec_1.Root_Chord": 0.298359535,
+   "XSec_1.Span": 0.477375256,
    "XSec_1.Sweep": 0.0,
-   "XSec_1.Tip_Chord": 0.191832154
+   "XSec_1.Tip_Chord": 0.179015721
   },
   "type": "Wing"
  },
  {
   "name": "VTail",
   "parms": {
-   "XForm.X_Rel_Location": 1.45393927,
+   "XForm.X_Rel_Location": 1.3938371,
    "XForm.Z_Rel_Location": 0.0,
    "XSec_1.Dihedral": 0.0,
-   "XSec_1.Root_Chord": 0.511552412,
-   "XSec_1.Span": 0.613862894,
+   "XSec_1.Root_Chord": 0.477375256,
+   "XSec_1.Span": 0.572850307,
    "XSec_1.Sweep": 0.0,
-   "XSec_1.Tip_Chord": 0.306931447
+   "XSec_1.Tip_Chord": 0.286425154
   },
   "type": "Wing"
  },
  {
   "name": "TailBoom",
   "parms": {
-   "XForm.X_Rel_Location": 1.46778004,
+   "XForm.X_Rel_Location": 1.40601284,
    "XForm.Z_Rel_Location": 0.0
   },
   "size": {
-   "diameter_m": 0.058245,
-   "length_m": 0.497712
+   "diameter_m": 0.055794,
+   "length_m": 0.4652
   },
   "type": "Fuselage"
  },
  {
   "name": "VtolBoom0",
   "parms": {
-   "XForm.X_Rel_Location": -0.328886555,
-   "XForm.Z_Rel_Location": 0.0582656944
+   "XForm.X_Rel_Location": -0.332778209,
+   "XForm.Z_Rel_Location": 0.0555577041
   },
   "size": {
    "diameter_m": 0.056885,
-   "length_m": 1.817495
+   "length_m": 1.773475
   },
   "type": "Fuselage"
  },
  {
   "name": "VtolBoom1",
   "parms": {
-   "XForm.X_Rel_Location": -0.328886555,
-   "XForm.Z_Rel_Location": 0.0582656944
+   "XForm.X_Rel_Location": -0.332778209,
+   "XForm.Z_Rel_Location": 0.0555577041
   },
   "size": {
    "diameter_m": 0.056885,
-   "length_m": 1.817495
+   "length_m": 1.773475
   },
   "type": "Fuselage"
  },
  {
   "name": "LiftRotor0",
   "parms": {
-   "XForm.X_Rel_Location": -0.222206555,
-   "XForm.Z_Rel_Location": 0.0867136944
+   "XForm.X_Rel_Location": -0.226098209,
+   "XForm.Z_Rel_Location": 0.0840057041
   },
   "type": "Propeller"
  },
  {
   "name": "LiftRotor1",
   "parms": {
-   "XForm.X_Rel_Location": 1.38192894,
-   "XForm.Z_Rel_Location": 0.0867136944
+   "XForm.X_Rel_Location": 1.33401684,
+   "XForm.Z_Rel_Location": 0.0840057041
   },
   "type": "Propeller"
  },
  {
   "name": "LiftRotor2",
   "parms": {
-   "XForm.X_Rel_Location": -0.222206555,
-   "XForm.Z_Rel_Location": 0.0867136944
+   "XForm.X_Rel_Location": -0.226098209,
+   "XForm.Z_Rel_Location": 0.0840057041
   },
   "type": "Propeller"
  },
  {
   "name": "LiftRotor3",
   "parms": {
-   "XForm.X_Rel_Location": 1.38192894,
-   "XForm.Z_Rel_Location": 0.0867136944
+   "XForm.X_Rel_Location": 1.33401684,
+   "XForm.Z_Rel_Location": 0.0840057041
   },
   "type": "Propeller"
  }

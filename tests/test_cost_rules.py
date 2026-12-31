@@ -295,9 +295,9 @@ def test_cell_key_chemistry_format_capacity() -> None:
     prices = PriceList(rows=(cell_row("p42a", "li_ion", "21700", 4.2, 1), cell_row("p45b", "li_ion", "21700", 4.5, 2),
                              cell_row("30q", "li_ion", "18650", 4.2, 3), cell_row("big", "li_ion", "21700", 5.0, 4),
                              cell_row("lipo", "lipo", "21700", 4.2, 5)))
-    cell = Cell(name="Li-ion 21700 power 4.2Ah", mass_kg=0.07, chemistry="li_ion", nominal_voltage_v=3.6,
-                max_voltage_v=4.2, capacity_wh=4.2 * 3.6, max_current_a=45, length_m=0.07, width_m=0.021,
-                height_m=0.021)
+    cell = Cell(name="Li-ion 21700 power 4.2Ah", mass_kg=0.07, chemistry="li_ion", cell_class="power",
+                nominal_voltage_v=3.6, max_voltage_v=4.2, capacity_wh=4.2 * 3.6, max_current_a=45, length_m=0.07,
+                width_m=0.021, height_m=0.021)
     found = comparables.cell_matches(cell, prices)
     assert [r.item_key for r, _ in found] == ["cmp:cell:p42a", "cmp:cell:p45b"]
 
@@ -449,14 +449,19 @@ def test_repo_prices_reference_pack_assemblies() -> None:
     # g1_epp_hand: one 30 A ESC -> the 30 A board. Task 5: the 100 A Batteryspace board (added 2026-12-10 for the 2S
     # g1) also meets the same key (4S li_ion, continuous A within the band), so the pack has two comparables, widened
     # x0.75 / x1.25: 57.50 x 0.75 to 143.75 x 1.25. g1_vtail (40 A) now gets the 100 A board alone (the key is
-    # "at least the need"); g2 (180 A) -> none
+    # "at least the need"); g2 (180 A) -> none. 6S board price added (bf39f1bd): the 6S 70 A board is a price
+    # comparable for a 4S pack too (PACK_SERIES_BAND), so 30 A gets three boards, enough to go unwidened (57.50 to
+    # 143.75), and 40 A two, widened from 58.65 and 143.75 (its low end falls: the estimate's range honestly widens)
     four = rules.comparable_price(comparables.pack_assembly_matches("li_ion", 4, 30.0, prices))
     assert four is not None
-    assert sorted(r.continuous_a for r in four.sources) == [30.0, 100.0]  # type: ignore[attr-defined]
-    assert four.low_usd == pytest.approx(57.50 * 0.75)
-    assert four.high_usd == pytest.approx(143.75 * 1.25)
+    assert sorted(r.continuous_a for r in four.sources) == [30.0, 70.0, 100.0]  # type: ignore[attr-defined]
+    assert four.low_usd == pytest.approx(57.50)
+    assert four.high_usd == pytest.approx(143.75)
     forty = comparables.pack_assembly_matches("li_ion", 4, 40.0, prices)
-    assert [r.continuous_a for r, _ in forty] == [100.0]
+    assert sorted(r.continuous_a for r, _ in forty) == [70.0, 100.0]
+    forty_price = rules.comparable_price(forty)
+    assert forty_price is not None
+    assert (forty_price.low_usd, forty_price.high_usd) == pytest.approx((58.65 * 0.75, 143.75 * 1.25))
     assert comparables.pack_assembly_matches("li_ion", 12, 180.0, prices) == ()
     assert len(comparables.pack_assembly_matches("li_ion", 12, 15.0, prices)) == 2
     assert comparables.pack_assembly_matches("lipo", 49, 1.0, prices) == ()

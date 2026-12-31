@@ -31,7 +31,7 @@ from src.tools.structures.gust_basis import (FLUTTER_MARGIN_ON_VD, ULTIMATE_FOS_
 from src.tools.structures.spar_tube import TailPanelInputs, epp_tail_spar
 from src.ui import gate_text
 from src.ui.agent_service import AgentRunView
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from tests.cad_helpers import fitted_layout
 from tests.gate_fixtures import cad_artifacts
 from tests.reference_designs import saved_g1_at_its_lever_end

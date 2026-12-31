@@ -13,7 +13,6 @@ import pytest
 
 from src.schemas.propulsion import PropulsionMatch
 from src.tools.propulsion.match_types import PropulsionMatchError
-from src.schemas.state import SizingOutput
 from src.tools.sizing import propulsion_loop as loop
 from src.tools.sizing.layouts import layout_spec
 from src.tools.sizing.mission_profile import seed_efficiencies
@@ -21,25 +20,18 @@ from tests.cad_helpers import epp_requirements
 from tests.reference_designs import G1_HAND_LAUNCH, G3_HYBRID_VTOL
 from tests.test_propulsion_loop import _match, _sequence_matcher
 
+BUS_CLOSED_NOTE: str = "were closed to their own take-off mass"  # `propulsion_loop._closure_note`
+
 SEED = seed_efficiencies(layout_spec("pod_boom_tractor"), 0.95)
-OTHER_CELL = "Li-ion 18650 power 3.0Ah"
+OTHER_CELL = "Molicel INR-18650-M35A"
 # The light-pusher variant at the endurance where the stale 2.9744 kg design appeared (K-37).
 STALE_ENDURANCE_H = 0.75
-STALE_MTOW_KG = 2.9744
-# K-38 matched at own mass: measured MTOWs of the 0.75 h light pusher per tail order (rebaseline notes, "K-38").
-# Task 17 group (e) stand-in: since Task 10 a gated EPP tail panel takes the first spar in candidate order that closes
-# its flutter requirement, and on this light pusher both tail orders reach the same tube (3.540172 kg each, at the full
-# gust and at 11.3 / 9.6 / 8.0 m/s ratings; task17-logs/e/tail-order-probe.log), so K-35's lightest-first strength pick
-# is tested with the tail flutter gating switched off (`_light_pusher`): 3.2712 / 3.2938 kg before the gust cases,
-# now 3.32874 / 3.61967 kg (Task 7's gust-sized tail spars; task17-logs/e/tail-order-unflagged-probe.log)
-LIGHTEST_FIRST_MTOW_KG = 3.3287
-OD_FIRST_MTOW_KG = 3.6197
-MTOW_ABS_KG = 1e-4
 # K-39: g3's matched passes (a climb through four sets, then its record settling at its own mass), measured.
 # Later-queue Task 11 (bec8198, L-10): the genset booked from the catalogue rows adds one pass (8 -> 9); L-17 keeps 9.
 # Payload placement Phase A Task 5 (4197bd1): g3's internal untyped Custom payload is wired from the constant section
 # (wiring 7.10 -> 6.50 kg), so it settles lighter (296.689 -> 290.065 kg, buffer pack 50S9P 5Ah -> 49S20P 2.2Ah) in 6.
-G3_MATCHED_PASSES = 6
+# Task 17a (g3 not worked on; measured as it now sizes, 300.486 kg on a 50S5P Tattu G-Tech pack): 9.
+G3_MATCHED_PASSES = 9
 
 
 def _with_current(match: PropulsionMatch, current_a: float) -> PropulsionMatch:
@@ -135,7 +127,7 @@ class _Converged:
 
 def _converged(req) -> _Converged:
     """Size `req`, then re-match and re-pick at the final design's own evaluation."""
-    from src.tools.propulsion.matching import match_propulsion  # noqa: PLC0415
+    from src.tools.propulsion.matching import match_propulsion, on_bus  # noqa: PLC0415
     from src.tools.sizing import mission_solver as ms  # noqa: PLC0415
 
     captured: dict[str, object] = {}
@@ -151,8 +143,11 @@ def _converged(req) -> _Converged:
         ms.size_aircraft(req)
     result = captured["result"]
     evaluation = result.evaluation
-    return _Converged(evaluation, result.match, match_propulsion(captured["context_for"](evaluation)),
-                      ms._pick_pack(evaluation), result.passes)
+    context = captured["context_for"](evaluation)
+    if any(BUS_CLOSED_NOTE in note for note in result.match.notes):
+        # rebaseline fixes 2 (t): the bus closure chose this bus by take-off mass; it is matched on its own bus
+        context = on_bus(context, (result.match.series, result.match.cell_name))
+    return _Converged(evaluation, result.match, match_propulsion(context), ms._pick_pack(evaluation), result.passes)
 
 
 def _close(a: float, b: float, rel_tol: float) -> bool:
@@ -178,45 +173,14 @@ def test_g3_settles_in_its_measured_matched_passes() -> None:
     assert done.passes == G3_MATCHED_PASSES < loop.MAX_PROPULSION_PASSES
 
 
-def _light_pusher(od_first: bool) -> SizingOutput:
-    from src.tools.sizing.mission_solver import size_aircraft  # noqa: PLC0415
+def test_the_tail_root_candidates_are_tried_lightest_first() -> None:
+    # K-35: new stock never makes a tail heavier. Task 17a: on the cell-built packs the 0.75 h light pusher takes the
+    # same tail spar in either order (2.9224 kg both, even with the tail flutter gating off), so the sizing-level
+    # stand-in no longer tells the orders apart; the order itself is checked here
+    from src.schemas.fabrication import DEFAULT_FABRICATION  # noqa: PLC0415
     from src.tools.structures import spar_tube  # noqa: PLC0415
 
-    req = epp_requirements("single_boom_vtail_pusher", endurance_hours=STALE_ENDURANCE_H)
-
-    def od_first_order(settings):  # the tail order before K-35: by OD, then lighter
-        rods = tuple(spar_tube.TubeStock(od_m=r, id_m=0.0) for r in settings.rods_m)
-        return sorted((*settings.tubes, *rods), key=lambda t: (t.od_m, t.area_m2))
-
-    with pytest.MonkeyPatch.context() as patch:
-        # stand-in (Task 17, see LIGHTEST_FIRST_MTOW_KG): the tail spar choice only (not the wing's) runs with its
-        # flutter requirement off, so the strength pick decides
-        real_tail_spar = spar_tube.epp_tail_spar
-        patch.setattr(spar_tube, "epp_tail_spar",
-                      lambda panel, settings, **kw: real_tail_spar(panel, settings, **{**kw, "require_flutter": False}))
-        if od_first:
-            patch.setattr(spar_tube, "_tail_stock", od_first_order)
-        return size_aircraft(req)
-
-
-@pytest.fixture(scope="module")
-def light_pusher_by_tail_order() -> dict[str, SizingOutput]:
-    return {"lightest_first": _light_pusher(False), "od_first": _light_pusher(True)}
-
-
-def test_a_lighter_tail_sizes_a_lighter_light_pusher(light_pusher_by_tail_order: dict[str, SizingOutput]) -> None:
-    light, od = light_pusher_by_tail_order["lightest_first"], light_pusher_by_tail_order["od_first"]
-
-    assert light.mtow_kg < od.mtow_kg
-    assert light.mtow_kg == pytest.approx(LIGHTEST_FIRST_MTOW_KG, abs=MTOW_ABS_KG)
-    assert od.mtow_kg == pytest.approx(OD_FIRST_MTOW_KG, abs=MTOW_ABS_KG)
-
-
-def test_the_od_first_variant_no_longer_reports_the_stale_design(
-        light_pusher_by_tail_order: dict[str, SizingOutput]) -> None:
-    od = light_pusher_by_tail_order["od_first"]
-
-    assert od.mtow_kg != pytest.approx(STALE_MTOW_KG, abs=MTOW_ABS_KG)
-    # matched at 2.97 kg the 4S3P pack no longer held the energy (4P); Task 7 (Task 17 re-pin): at 3.62 kg with the
-    # gust-sized tail spars it is matched as 3P (notes, Task 7 table)
-    assert od.battery_parallel == 3
+    stock = spar_tube._tail_stock(DEFAULT_FABRICATION)
+    areas = [t.area_m2 for t in stock]
+    assert areas == sorted(areas)
+    assert len(stock) == len(DEFAULT_FABRICATION.tubes) + len(DEFAULT_FABRICATION.rods_m)

@@ -62,6 +62,7 @@ test("an unknown verdict kind reads neutral with its label", () => {
   expect(screen.getByText("Brand new")).toHaveClass("tone-neutral");
   expect(VERDICT_TONES.works).toBe("good");
   expect(VERDICT_TONES.flight_test_failed).toBe("warn");
+  expect(VERDICT_TONES.kit_not_ready).toBe("warn");
   expect(VERDICT_TONES.error).toBe("bad");
   expect(VERDICT_TONES.needs_info).toBe("neutral");
 });

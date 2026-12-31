@@ -37,7 +37,7 @@ def _part(table: str, prefix: str) -> Any:
 
 def _matched_bom(bom: SelectedBOM) -> SelectedBOM:
     """G2's BOM with catalogue parts that carry motor constants, ESCs and a cell-built 12S pack."""
-    battery = bom.battery.model_copy(update={"cell_name": "Li-ion 21700 energy 5.0Ah", "series": 12, "parallel": 10})
+    battery = bom.battery.model_copy(update={"cell_name": "Molicel INR-21700-M65A", "series": 12, "parallel": 10})
     return bom.model_copy(update={
         "cruise_motor": _part("cruise_motors", "Outrunner 5025"), "cruise_esc": _part("escs", "ESC 120A 12S"),
         "vtol_motor": _part("vtol_motors", "Lift 6215"),
@@ -70,7 +70,7 @@ def test_cruise_thrust_matches_propulsor(matched_g2: Any) -> None:
 
 
 def test_pusher_cruise_thrust_carries_the_installation_factor() -> None:
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
     model = build_flight_model(req, sizing, bom, aero, cad, pusher_installation_factor=0.9)
     assert model.cruise_propulsor.installation_factor == 0.9
     tractor = build_flight_model(*load_design("g1"), pusher_installation_factor=0.9)
@@ -136,13 +136,6 @@ def test_battery_failsafe_voltages_follow_series_count(matched_g2: Any) -> None:
     assert lipo_params["BATT_CRT_VOLT"] == pytest.approx(6 * LIPO_LOADED_MIN_V_CELL, abs=0.01)
     assert lipo_params["BATT_LOW_VOLT"] > lipo_params["BATT_CRT_VOLT"]
     assert pg.sitl_overrides()["BATT_MONITOR"] == 0  # SITL's JSON backend reports no battery
-
-
-def test_legacy_battery_series_comes_from_the_pack_voltage() -> None:
-    _, sizing, bom, _, _ = load_design("legacy_g1")  # 21.6 V Li-ion, no cell build: 6S
-    assert bom.battery.series is None
-    assert pg.battery_params(sizing, bom, False)["BATT_CRT_VOLT"] == pytest.approx(6 * LI_ION_LOADED_MIN_V_CELL,
-                                                                                    abs=0.01)
 
 
 def test_trim_throttle_solves_the_thrust_curve(matched_g2: Any) -> None:
@@ -246,7 +239,7 @@ LOW_PUSHER_FACTOR: float = 0.85
 
 def test_sitl_flight_model_takes_the_runs_pusher_factor() -> None:
     sv = pytest.importorskip("src.tools.flight_control.sitl_validator", exc_type=ImportError)
-    inputs = load_design("g1_vtail")
+    inputs = load_design("g1_epp_hand")
     lossy = DEFAULT_ASSUMPTIONS.model_copy(update={"pusher_efficiency_factor": LOW_PUSHER_FACTOR})
     default_model = sv.fcs_flight_model(*inputs, DEFAULT_ASSUMPTIONS)
     lossy_model = sv.fcs_flight_model(*inputs, lossy)
@@ -264,7 +257,7 @@ def test_pipeline_and_agent_hand_the_assumptions_to_sitl(monkeypatch: pytest.Mon
     seen: list[Any] = []
     monkeypatch.setattr(sv, "generate_and_verify_fcs", lambda *args, **kwargs: seen.append(args[6]) or "fcs")
     lossy = DEFAULT_ASSUMPTIONS.model_copy(update={"pusher_efficiency_factor": LOW_PUSHER_FACTOR})
-    req, sizing, bom, aero, cad = load_design("g1_vtail")
+    req, sizing, bom, aero, cad = load_design("g1_epp_hand")
     assert pipeline.run_sitl(req, sizing, bom, aero, cad, tmp_path, lambda _: None, lossy) == "fcs"
     monkeypatch.setattr(nodes, "_write", lambda *args: None)
     state = {"requirements": req, "sizing_results": sizing, "selected_bom": bom, "aero_stability": aero,

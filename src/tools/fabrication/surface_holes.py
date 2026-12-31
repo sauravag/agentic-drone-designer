@@ -6,7 +6,7 @@ mid-plane. The line lies on the base section's camber line, which the blended ro
 """
 
 import math
-from typing import Optional, Sequence
+from typing import Final, Optional, Sequence
 
 import build123d as bd
 
@@ -16,6 +16,8 @@ from src.tools.aero_cad.layout import SurfacePlanform
 from src.tools.fabrication.rib_outline import Hole, camber_point, keeps_web, oblique_diameter_m
 from src.tools.fabrication.tubes import MIN_WEB_M, KitUnavailable
 
+LEAD_HOLE_M: Final[float] = 0.004  # in a rib, for the three thin wires of a servo (26 AWG) without their plug
+
 
 def line_lean(surface: SurfacePlanform, airfoil: AirfoilShape, fraction: float) -> float:
     """Off-normal travel per unit span (fin: per unit height) of the surface's line at `fraction` chord on the
@@ -23,7 +25,8 @@ def line_lean(surface: SurfacePlanform, airfoil: AirfoilShape, fraction: float) 
     span = surface.semi_span_m
     (x0, v0), (x1, v1) = (camber_point(airfoil, surface.chord_at(s), fraction) for s in (0.0, span))
     rise = surface.z_at(span) - surface.z_at(0.0) if surface.is_symmetric else 0.0
-    return math.hypot(x1 - x0, v1 - v0 + rise) / span
+    back = surface.x_le_at(span) - surface.x_le_at(0.0)
+    return math.hypot(x1 - x0 + back, v1 - v0 + rise) / span
 
 
 def oblique_hole(surface: SurfacePlanform, airfoil: AirfoilShape, fraction: float, station_m: float, mid_m: float,
@@ -33,6 +36,7 @@ def oblique_hole(surface: SurfacePlanform, airfoil: AirfoilShape, fraction: floa
     mid-plane is at `mid_m`: centred where the line crosses the mid-plane, OD/cos + t tan + clearance across (the
     settings' fit clearance unless `clearance_m` is given, e.g. 0 for a bolt's own clearance hole)."""
     dx, dv = camber_point(airfoil, surface.chord_at(mid_m), fraction)
+    dx += surface.x_le_at(mid_m) - surface.x_le_at(station_m)  # the rib is placed at its station's leading edge
     if surface.is_symmetric:  # the rib is placed at its station's dihedral height
         dv += surface.z_at(mid_m) - surface.z_at(station_m)
     lean = line_lean(surface, airfoil, fraction)

@@ -20,7 +20,7 @@ from src.tools.flight_control import param_generator as pg
 from src.tools.flight_control.flight_model import FlightModelError, build_flight_model
 from src.tools.flight_control.perturbation import HOT, SLUGGISH, PlantCase, perturbed_model
 from src.tools.sizing.layouts import TAILED_BAND, StaticMarginBand
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from tests.test_flight_control import (KNOWN_PARAMS, design, load_design,  # noqa: F401 (design is a fixture)
                                         load_vtail_design)
 
@@ -417,12 +417,13 @@ def test_reversed_elevator_fails_sitl(tmp_path: Path) -> None:
         assert "SitlFlightError" in reversed_.error
         assert "Floating point exception" in reversed_.error or "timed out" in reversed_.error  # divergence / no climb
     else:  # flew the sequence tumbling (matched G1, 2026-11-25): the validator's pitch criterion fails it
-        assert reversed_.pitch is not None and not reversed_.pitch.passes(sv.MAX_OVERSHOOT, sv.MAX_SETTLING_S)
+        limits = (sv.MAX_OVERSHOOT, sv.MAX_SETTLING_S, sv.MAX_STEADY_STATE_ERROR)
+        assert reversed_.pitch is not None and not reversed_.pitch.passes(*limits)
 
 
 @pytest.mark.docker
 def test_reversed_ruddervator_fails_sitl(tmp_path: Path) -> None:
-    """The V-tail G1 flies its generated parameters through ArduPilot's own V-tail mixer; reversing one ruddervator
+    """The V-tail pusher (g1_epp_hand) flies its generated parameters through ArduPilot's own V-tail mixer; reversing one ruddervator
     servo must fail SITL (each panel is its own JSBSim surface, so nothing un-mixes the wrong sign)."""
     sv = pytest.importorskip("src.tools.flight_control.sitl_validator", exc_type=ImportError)
     if not sv.sitl_available():
@@ -446,7 +447,7 @@ def test_reversed_ruddervator_fails_sitl(tmp_path: Path) -> None:
 
 @pytest.mark.docker
 def test_vtail_passes_the_full_robustness_check(tmp_path: Path) -> None:
-    """The as-built V-tail G1 (kit inertia) passes the SITL check on all three plants (nominal, hot, sluggish), within
+    """The as-built V-tail pusher, g1_epp_hand (kit inertia), passes the SITL check on all three plants (nominal, hot, sluggish), within
     the retry budget and the unchanged limits: the capped rate D keeps the hot corner from ringing at the gains the
     sluggish corner needs."""
     sv = pytest.importorskip("src.tools.flight_control.sitl_validator", exc_type=ImportError)
@@ -508,13 +509,19 @@ def test_arduplane_vtail_mixer_matches_the_modelled_mix(tmp_path: Path, monkeypa
     pg.write_param_file(params, tmp_path / sv.PARAM_FILE)
     pg.write_param_file(pg.sitl_overrides(), tmp_path / sv.SITL_PARAM_FILE)
     received: list[tuple[int, ...]] = []
-    real_apply = sitl_bridge._apply_channels
+    real_handle = sitl_bridge.JsonPhysicsBridge._handle
 
-    def spy(fdm: Any, channels: Any, pwm: Any) -> None:
-        received.append(tuple(pwm))
-        real_apply(fdm, channels, pwm)
+    # The spy reads every servo packet ArduPilot sends, held or not: a hand-launched fixture (g1_epp_hand) rests in the
+    # hand until the throttle passes the throw (sitl_bridge.py JsonPhysicsBridge._handle), and these MANUAL sticks hold
+    # the throttle low, so the physics step (_apply_channels) is never reached
+    def spy(bridge: Any, data: bytes) -> bytes:
+        try:
+            received.append(tuple(sitl_bridge.decode_servo_packet(data)[2]))
+        except ValueError:
+            pass  # a malformed packet: the bridge itself skips and logs it
+        return real_handle(bridge, data)
 
-    monkeypatch.setattr(sitl_bridge, "_apply_channels", spy)
+    monkeypatch.setattr(sitl_bridge.JsonPhysicsBridge, "_handle", spy)
     sticks = {"pitch_up": (1.0, 0.0, [1500, 2000, 1000, 1500]), "yaw_right": (0.0, 1.0, [1500, 1500, 1000, 2000])}
     with (sitl_bridge.JsonPhysicsBridge(export_jsbsim(model, tmp_path / "jsbsim"), config.home,
                                         config.physics_port) as bridge, ExitStack() as stack):

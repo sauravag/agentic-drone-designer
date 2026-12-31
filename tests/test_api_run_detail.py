@@ -18,7 +18,7 @@ from src.schemas.kit_files import BUILD_SHEET_FILE, KIT_SUBDIR
 from src.ui.agent_service import AgentRunView
 from src.ui.design_archive import DesignRecord, OutsideRunFolderError
 from src.ui.cost_presenters import GROUP_LABELS
-from src.ui.examples import G1_ELECTRIC_FW
+from tests.reference_designs import G1_ELECTRIC_FW
 from src.ui.presenters import bom_rows, form_defaults, sizing_summary
 from src.ui.results_summary import VERDICT_LABELS, verdict, weight_text
 from src.ui.run_files import downloadable_files, open_run_file, resolve_download
