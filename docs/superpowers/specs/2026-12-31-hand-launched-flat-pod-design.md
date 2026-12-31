@@ -68,7 +68,7 @@ hand-launched design a flat-sided plywood and balsa pod, and a kit that is READY
 | 5 | The V-tail spars through both walls of the boom. | The tail-hold refusal gone. |
 | 6 | The gimbal in the nose tip; the pitot on the wing; the nose block as a collar. | The camera above the skid line from 0 to 7 degrees; balance. |
 | 7 | Checks of the boom-end motor plate and clamp; a propeller stopper or ESC-brake line in the parts list. | New check rows; the parts-list line. |
-| 8 | The live `g1_epp_hand` closes READY; expected failures retired or moved; stored records regenerated; README. | The closure's readiness; the strict expected failures flip. |
+| 8 | The live `g1_epp_hand` closes READY; expected failures retired or moved; stored records regenerated; README. Also owns, from Task 1: (a) the wing-box plates reaching the crutch on sizing's own flat pod (0.2 mm on `g1_epp_hand` at its gust rating, 1.5 mm on the Raptor pusher); (b) the avionics bay with no place beside the battery at the default wing station; (c) moving the studies kept on a forced round pod (`epp_spar_inserts`, `wing_capacity_gate`, `foam_gust`; `fabrication_tail`'s V-tail rows move in Task 5) onto the flat pod; (d) the README's final figures. | The closure's readiness; the strict expected failures flip. |
 
 If a cure in task 2 or 3 needs a second ruling in the same area, the choice goes to the owner.
 

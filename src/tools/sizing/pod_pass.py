@@ -27,7 +27,7 @@ from src.tools.database.matcher import payload_class
 from src.tools.database.packs import planning_energy_density_wh_l, planning_specific_energy_wh_kg
 from src.tools.database.seed_data import catalog_rows, pack_box
 from src.tools.electrical.avionics_boxes import module_rides_in_line
-from src.tools.gear import nose_camera_on_wheels
+from src.tools.gear import has_wheels, nose_camera_on_wheels
 from src.tools.sizing.aero_model import air_properties, reynolds_number
 from src.tools.sizing.genset_mass import in_window_genset
 from src.tools.sizing.layouts import layout_spec
@@ -52,7 +52,6 @@ POD_PASS_TOL_BASIS: Final[str] = (
     "under half of the kit pod search's 0.5 mm, so a settled pod is the same pod to it. Only a pass without a pack, "
     "whose battery grows with the energy, comes near it: with a pack the pod repeats exactly")
 FLAT_LAUNCH: Final[str] = "runway"
-BELLY_LAUNCH: Final[str] = "hand"
 BELLY_FLAT_PROPELLER: Final[str] = "pusher_boom_end"  # LayoutSpec.propeller of the belly lander with a flat pod
 
 
@@ -93,9 +92,10 @@ def round_pod_reason_for(launch: str, layout: str, wing_material: str, payload_i
                          mtow_kg: float = 0.0) -> Optional[str]:
     """Why an aircraft with this launch, airframe layout, wing, payload and weight keeps a round pod; None when it gets
     a flat one (the one owner of the rule's sentences: the kit's round-pod refusal quotes them, Task 16)."""
-    if launch == BELLY_LAUNCH and not lands_on_a_flat_belly(layout, wing_material):
-        return ROUND_FOR_BELLY
-    if launch not in (FLAT_LAUNCH, BELLY_LAUNCH):
+    if not has_wheels(launch):  # a hand launch, which lands on its belly (`gear.has_wheels`)
+        if not lands_on_a_flat_belly(layout, wing_material):
+            return ROUND_FOR_BELLY
+    elif launch != FLAT_LAUNCH:
         return ROUND_FOR_BOOMS
     if payload_inside:
         return ROUND_FOR_INSIDE
