@@ -5,12 +5,12 @@ current code. Needs the Docker toolchain (OpenVSP/VSPAERO):
     docker run --rm -v "$PWD":/app -w /app isr-forge:latest \
         python scripts/generate_flight_control_fixtures.py [case ...]
 
-Cases: g1 and g2 (the reference missions) and g1_epp_hand (the hand-launched V-tail pusher, sized at its gust
-rating, `DESIGN_KNOBS`), the V-tail design of the flight-control tests since Task 13g retired the wheeled g1_vtail (a
-V-tail pusher never takes off from a runway). No case named: all three. g1 regenerated 2026-12-28 (Task 13p) as the app
-designs it at the default settings (PIPELINE_CASES); g1_epp_hand written 2026-12-26 (Task 13g); g1
-before that 2026-12-17 (Task 11c: the G1 references carry the NextVision Raptor); g1 and g2 before it 2026-12-02
-on the named avionics (before it 2026-11-25, matched propulsion).
+Cases: g1 and g2 (the reference missions) and g1_epp_hand (the hand-launched V-tail pusher, sized at its gust rating,
+`DESIGN_KNOBS`), the V-tail design of the flight-control tests since Task 13g retired the wheeled g1_vtail (a V-tail
+pusher never takes off from a runway), and g1_hand (the hand-launched tractor, written 2026-12-31). No case named: all
+four. g1 regenerated 2026-12-28 (Task 13p) as the app designs it at the default settings (PIPELINE_CASES); g1_epp_hand
+written 2026-12-26 (Task 13g); g1 before that 2026-12-17 (Task 11c: the G1 references carry the NextVision Raptor); g1
+and g2 before it 2026-12-02 on the named avionics (before it 2026-11-25, matched propulsion).
 """
 
 import json
@@ -32,7 +32,7 @@ from src.tools.database.seed_data import seed_database  # noqa: E402
 from src.tools.sizing.mission_solver import component_needs, size_aircraft  # noqa: E402
 from tests.reference_designs import CASES, DESIGN_KNOBS  # noqa: E402
 
-FIXTURE_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g1_epp_hand")
+FIXTURE_CASES: Final[tuple[str, ...]] = ("g1", "g2", "g1_epp_hand", "g1_hand")
 PIPELINE_CASES: Final[tuple[str, ...]] = ("g1",)  # Task 13p: g1 as the app designs it (closure, CAD, CAD re-size)
 FIXTURE_PREFIX: Final[str] = "fixture"
 DATA_DIR: Final[Path] = Path(__file__).resolve().parents[1] / "tests" / "data" / "flight_control"

@@ -1,0 +1,212 @@
+{
+  "oml_vsp3_path": "fixture/oml.vsp3",
+  "oml_step_path": "fixture/oml.step",
+  "assembly_step_path": "fixture/assembly.step",
+  "x_cg_m": 0.3942621486229968,
+  "static_margin": 0.10999423220783662,
+  "collision_count": 0,
+  "as_built_mass_kg": 4.050129903506874,
+  "ixx_kgm2": 0.6001354861715069,
+  "iyy_kgm2": 0.2678873760636636,
+  "izz_kgm2": 0.8318837847586926,
+  "ixz_kgm2": 0.02360799330950547,
+  "viewer_model_path": "fixture/viewer_model.json",
+  "kit_dir": null,
+  "build_sheet_path": null,
+  "kit_mass_kg": null,
+  "kit_warning": "No laser kit: its pod is round, and kits are built on flat-sided pods only. The pod is round because it lands on its belly, and a flat pod that can land on its belly does not exist yet.",
+  "stations_without_oml": [],
+  "oml_fused_booms": null,
+  "pod_length_note": null,
+  "connections_path": "fixture/electrical/connections.csv",
+  "routed_wiring_kg": 0.20484093319284405,
+  "routed_regulator_kg": 0.0275,
+  "fuselage_diameter_m": 0.12503971190114266,
+  "fuselage_length_m": 0.8752779833079986,
+  "as_built_ledger": null,
+  "built_pod_m": [
+    0.12503971190114266,
+    0.8752779833079986
+  ],
+  "cad_reruns": 0,
+  "cad_rerun_flag": null,
+  "propeller_x_m": 0.0,
+  "propeller_z_m": 0.0,
+  "prop_strike": null,
+  "needs_folding_prop": true,
+  "spar_insert_note": null,
+  "wing_station": 0.35,
+  "z_cg_m": 0.028632034077822235,
+  "avl": {
+    "version": "3.52",
+    "chordwise_vortices": 12,
+    "spanwise_vortices": 48,
+    "trailing_leg_forces": true,
+    "tail": "conventional",
+    "z_cg_m": 0.028632034077822235,
+    "pod_cm_alpha_per_rad": 0.05962171662455817,
+    "pitch_travel_deg": 20.0,
+    "points": [
+      {
+        "name": "cruise",
+        "speed_ms": 18.0,
+        "cl_trim": 0.23419783240346803,
+        "alpha_deg": 0.78756,
+        "pitch_trim_deg": -0.26399,
+        "pitch_trim_with_pod_deg": -0.224604609593068,
+        "aileron_trim_deg": 0.0,
+        "yaw_trim_deg": -0.0,
+        "cl_alpha": 5.575807,
+        "cl_q": 9.212079,
+        "cm_alpha": -0.758157,
+        "cm_q": -6.471403,
+        "cy_beta": -0.472124,
+        "cl_beta": -0.06428062176503269,
+        "cn_beta": 0.08137814520803976,
+        "cy_p": -0.05914255817518776,
+        "cy_r": 0.2452492489070956,
+        "cl_p": -0.5212636222229869,
+        "cl_r": 0.06920039492161137,
+        "cn_p": -0.027533605078388628,
+        "cn_r": -0.045086377777013076,
+        "x_np_m": 0.437536,
+        "controls": [
+          {
+            "name": "aileron",
+            "cl": -0.0,
+            "cy": 0.02154321309691895,
+            "cl_roll": 0.28853653834326315,
+            "cm": 0.0,
+            "cn": -0.001821087323440382
+          },
+          {
+            "name": "elevator",
+            "cl": 0.8380080711583421,
+            "cy": -0.0,
+            "cl_roll": 0.0,
+            "cm": -1.192210580108217,
+            "cn": 0.0
+          },
+          {
+            "name": "rudder",
+            "cl": -0.0,
+            "cy": 0.32452329516209827,
+            "cl_roll": 0.017253308126281505,
+            "cm": 0.0,
+            "cn": -0.07127471788113109
+          }
+        ]
+      },
+      {
+        "name": "near_stall",
+        "speed_ms": 9.189056952945883,
+        "cl_trim": 0.8986405152460295,
+        "alpha_deg": 8.47006,
+        "pitch_trim_deg": -5.52006,
+        "pitch_trim_with_pod_deg": -5.091472385382767,
+        "aileron_trim_deg": -0.0,
+        "yaw_trim_deg": -0.0,
+        "cl_alpha": 5.450686,
+        "cl_q": 9.024679,
+        "cm_alpha": -0.868496,
+        "cm_q": -6.438667,
+        "cy_beta": -0.483507,
+        "cl_beta": -0.0964458447844955,
+        "cn_beta": 0.07679889085660681,
+        "cy_p": -0.0009985778657642733,
+        "cy_r": 0.26475662631791863,
+        "cl_p": -0.5156946194641909,
+        "cl_r": 0.1504769934707005,
+        "cn_p": -0.14197000652929953,
+        "cn_r": -0.045714380535809104,
+        "x_np_m": 0.444972,
+        "controls": [
+          {
+            "name": "aileron",
+            "cl": -0.0,
+            "cy": 0.028074931961410338,
+            "cl_roll": 0.28026702727450176,
+            "cm": 0.0,
+            "cn": 0.016248331415737713
+          },
+          {
+            "name": "elevator",
+            "cl": 0.8314190565143376,
+            "cy": -0.0,
+            "cl_roll": 0.0,
+            "cm": -1.178287705686538,
+            "cn": 0.0
+          },
+          {
+            "name": "rudder",
+            "cl": -0.0,
+            "cy": 0.3302528731134065,
+            "cl_roll": 0.014699221561141089,
+            "cm": 0.0,
+            "cn": -0.073812046943983
+          }
+        ]
+      },
+      {
+        "name": "stall",
+        "speed_ms": 8.353688139041711,
+        "cl_trim": 1.0873550234476959,
+        "alpha_deg": 10.7263,
+        "pitch_trim_deg": -7.22296,
+        "pitch_trim_with_pod_deg": -6.674498649412447,
+        "aileron_trim_deg": -0.0,
+        "yaw_trim_deg": -0.0,
+        "cl_alpha": 5.381589,
+        "cl_q": 8.946465,
+        "cm_alpha": -0.901298,
+        "cm_q": -6.405528,
+        "cy_beta": -0.485096,
+        "cl_beta": -0.10554437367410666,
+        "cn_beta": 0.07514734503454223,
+        "cy_p": 0.015953255449410765,
+        "cy_r": 0.26948272776852666,
+        "cl_p": -0.5122893415684294,
+        "cl_r": 0.173804828538316,
+        "cn_p": -0.17511617146168396,
+        "cn_r": -0.045740658431570456,
+        "x_np_m": 0.447563,
+        "controls": [
+          {
+            "name": "aileron",
+            "cl": -0.0,
+            "cy": 0.029736509567289727,
+            "cl_roll": 0.27598949372509807,
+            "cm": 0.0,
+            "cn": 0.021314878184871735
+          },
+          {
+            "name": "elevator",
+            "cl": 0.8245435629727677,
+            "cy": -0.0,
+            "cl_roll": 0.0,
+            "cm": -1.1660264088707384,
+            "cn": 0.0
+          },
+          {
+            "name": "rudder",
+            "cl": -0.0,
+            "cy": 0.3295653237592495,
+            "cl_roll": 0.013843290108125503,
+            "cm": 0.0,
+            "cn": -0.0740031970724529
+          }
+        ]
+      }
+    ],
+    "apparent_mass": {
+      "mxx": 0.0,
+      "myy": 0.06176,
+      "mzz": 0.3211,
+      "ixx": 0.1242,
+      "iyy": 0.1165,
+      "izz": 0.06176,
+      "ixz": 0.01654
+    },
+    "seconds": 12.15131141099846
+  }
+}
