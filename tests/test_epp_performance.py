@@ -27,6 +27,7 @@ from src.tools.sizing.pod_record import sized_pod
 from src.tools.structures import foam_impact, spar_tube
 from src.ui.examples import G1_HAND_LAUNCH
 from tests.reference_designs import RAPTOR_EPP_HAND, RAPTOR_EPP_PUSHER_RATING_MS, rated
+from tests.round_pods import size_on_a_round_pod
 
 FLOAT_NOISE_REL: Final[float] = 1e-9
 # Step 1 re-baseline (kit-fix spec §5.1): every value below moved with the heavier design (module docstring).
@@ -77,8 +78,10 @@ EPP_TIME_SLACK_S: Final[float] = 1.0
 
 @pytest.fixture(scope="module")
 def epp_sized() -> SizingOutput:
-    # Gust-flutter Task 17: the Raptor EPP pusher sizes at its gust rating only (Task 6 decision A; reference_designs)
-    return size_aircraft(RAPTOR_EPP_HAND, rated(RAPTOR_EPP_PUSHER_RATING_MS))
+    # Gust-flutter Task 17: the Raptor EPP pusher sizes at its gust rating only (Task 6 decision A; reference_designs).
+    # On the round pod it had when these were pinned: since 2026-12-31 a hand-launched EPP pusher is flat (Task 1 of the
+    # hand-launched flat pod plan; flat, it sizes to 2.727 kg), and these pins hold the speed-ups' physics, not the pod
+    return size_on_a_round_pod(RAPTOR_EPP_HAND, rated(RAPTOR_EPP_PUSHER_RATING_MS))
 
 
 def _wing_spar(s: SizingOutput) -> spar_tube.WingSpar:

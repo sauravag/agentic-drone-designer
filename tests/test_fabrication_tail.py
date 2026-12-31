@@ -154,22 +154,30 @@ def test_a_tail_too_thin_for_any_stock_is_unavailable(kit_designs, g1_kit_inputs
 
 # --------------------------------------------------------------------------------------- V-tail (Task 8) ---
 @pytest.fixture(scope="module")
-def vtail_layout(vtail_hand):
+def vtail_round(round_designs):
+    """The V-tail pusher g1_epp_hand sized on the round pod (`round_pods`): these rows hand-work the spar's moment from
+    the panel's root rib, as on a round pod. Since 2026-12-31 the app sizes it flat, where the spar is held at the
+    boom's wall instead (`tail_spars.tail_spar_loads`; its V-tail spars through the boom: the plan's Task 5)."""
+    return round_designs["g1_epp_hand"]
+
+
+@pytest.fixture(scope="module")
+def vtail_layout(vtail_round):
     """The V-tail of saved g2_vtail at its balanced station (Task 13g: the built-up g1_vtail is retired). Task 16: the
     V-tail pusher g1_epp_hand as sized, on its own round layout without a kit (saved g2_vtail's kit inputs no longer
     build), at the V-tail kit's station 0.45 (test_fabrication_kit_vtail)."""
     from tests.cad_helpers import _fitted_layout
 
-    return _fitted_layout(*vtail_hand, station=0.45, with_propeller=True)
+    return _fitted_layout(*vtail_round, station=0.45, with_propeller=True)
 
 
-def test_vtail_panel_spar_moment_is_its_own_elliptic_root_moment(vtail_hand, vtail_layout):
+def test_vtail_panel_spar_moment_is_its_own_elliptic_root_moment(vtail_round, vtail_layout):
     """Per panel: each V-tail panel lifts its design load (the larger of R35's q S_panel CL_max and its gust load;
     Task 16 rewrite: R35's alone before, which the gust now exceeds) normal to its plane, elliptically along the panel
     from its root (the root block's face)."""
     from src.tools.fabrication.tail_parts import panel_start_m
 
-    sizing, surface = vtail_hand[0], vtail_layout.tail_surfaces[0]
+    sizing, surface = vtail_round[0], vtail_layout.tail_surfaces[0]
     loads = tail_spar_loads(sizing, vtail_layout, SETTINGS)
     panel = tail_panel_load_n(sizing, vtail_layout, surface, SETTINGS)
     start = panel_start_m(vtail_layout, surface, SETTINGS)
@@ -180,11 +188,11 @@ def test_vtail_panel_spar_moment_is_its_own_elliptic_root_moment(vtail_hand, vta
     assert 0.0 < tube_ratio(spars["vtail_pair"], ((loads["vtail_pair"], 0.0),), SETTINGS) <= 1.0
 
 
-def test_vtail_boom_loads_project_each_panel(vtail_hand, vtail_layout):
+def test_vtail_boom_loads_project_each_panel(vtail_round, vtail_layout):
     """R26 per surface: each panel's load L (normal to it; its design load, Task 16 rewrite as above) bends the boom
     through its components, L cos G (pitch) and L sin G (side); in the antisymmetric (yaw) case each panel twists it
     by its full L at its MAC station's lever."""
-    sizing, surface = vtail_hand[0], vtail_layout.tail_surfaces[0]
+    sizing, surface = vtail_round[0], vtail_layout.tail_surfaces[0]
     g = math.radians(surface.dihedral_deg)
     panel = tail_panel_load_n(sizing, vtail_layout, surface, SETTINGS)
     arm = surface.planform.x_ac_m - vtail_layout.tail_boom.x_start_m

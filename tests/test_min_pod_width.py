@@ -12,9 +12,9 @@ from src.schemas.changes import KnobChanges
 from src.schemas.fabrication import DEFAULT_FABRICATION
 from src.schemas.knobs import MIN_POD_DIAMETER_KEY, OVERRIDE_BOUNDS, OVERRIDE_DEFAULTS, ROOT_THICKNESS_CAP
 from src.tools.fabrication import epp_kit
-from src.tools.fabrication.kit_gate import default_station_layout
 from src.tools.fabrication.kit_pod import kit_pod
 from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.pod_record import sized_pod
 from src.tools.database.matcher import select_bom
 from src.ui.examples import G1_EPP_HAND
 
@@ -48,9 +48,11 @@ def test_a_set_width_is_sizings_pod_and_the_kit_pod_is_at_least_it(catalog) -> N
     plain = size_aircraft(G1_EPP_HAND)
     assert plain.fuselage_diameter_m < WIDTH_M
     sizing = size_aircraft(G1_EPP_HAND, {MIN_POD_DIAMETER_KEY: WIDTH_M, "root_thickness_scale": ROOT_THICKNESS_CAP})
-    assert sizing.fuselage_diameter_m == WIDTH_M
+    # flat since 2026-12-31 (a hand-launched EPP pusher): the width is the flat pod's
+    assert sized_pod(sizing).width_m == pytest.approx(WIDTH_M)
     bom = select_bom(catalog, component_needs(sizing, G1_EPP_HAND))
-    layout = default_station_layout(sizing, bom, kit_pod(sizing, bom, S).pod)
-    assert layout.fuselage_diameter_m >= WIDTH_M  # the kit pod is never narrower than sizing's
+    # the kit pod is never narrower than sizing's (on the flat pod its wing box at the default station stands off the
+    # full section, `flat_box.WingBoxOffSection`, which the balance search moves the wing for: the pod itself is asked)
+    assert kit_pod(sizing, bom, S).pod.width_m >= WIDTH_M
     # the EPP kit selects its spar from sizing's pod, the inputs sizing selected it from
     assert epp_kit.kit_wing_spar_inputs(sizing, S).joint_y_m > epp_kit.kit_wing_spar_inputs(plain, S).joint_y_m

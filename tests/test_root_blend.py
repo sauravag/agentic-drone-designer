@@ -27,11 +27,11 @@ from src.tools.fabrication.epp_kit import kit_wing_spar_inputs
 from src.tools.fabrication.tubes import depth_limit_m, foam_channel_depth_m
 from src.tools.sizing.aero_model import (parasite_drag_coefficient, profile_drag_cd, section_cd_min,
                                          wing_profile_drag_delta)
-from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures.spar_tube import WingSparInputs, foam_depth_at, wing_foam_depth_at
 from src.ui.examples import G1_EPP_HAND
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
+from tests.round_pods import size_on_a_round_pod
 
 SETTINGS: Final[FabricationSettings] = DEFAULT_FABRICATION
 G1_SIZING: Final[Path] = Path(__file__).parent / "data" / "kit_designs" / "g1" / "sizing.json"
@@ -198,13 +198,13 @@ def test_a_sizing_record_refuses_a_scale_below_one() -> None:
 def epp_sized() -> SizingOutput:
     # Task 17 group (e): g1_epp_hand at its gust rating (Task 6 decision A), as every other g1_epp_hand fixture; at the
     # full gust the blended root also moves its spar choice and MTOW, so the root-drag row would not isolate the drag
-    # (task17-logs/e/root-drag-probe.log)
-    return size_aircraft(G1_EPP_HAND, EPP_RATED)
+    # (task17-logs/e/root-drag-probe.log). On the round pod, as pinned (`size_on_a_round_pod`)
+    return size_on_a_round_pod(G1_EPP_HAND, EPP_RATED)
 
 
 @pytest.fixture(scope="module")
 def epp_blended() -> SizingOutput:
-    return size_aircraft(G1_EPP_HAND, {**EPP_RATED, ROOT_THICKNESS_SCALE_KEY: 1.06})
+    return size_on_a_round_pod(G1_EPP_HAND, {**EPP_RATED, ROOT_THICKNESS_SCALE_KEY: 1.06})
 
 
 def test_default_sizing_records_scale_one(epp_sized: SizingOutput) -> None:
@@ -280,7 +280,7 @@ def test_sizing_selects_the_epp_spar_on_the_blended_envelope_and_the_kit_selects
         return seen[-1][1]
 
     monkeypatch.setattr(mass_model, "epp_wing_spar_mass_kg", spy)
-    sized = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06})
+    sized = size_on_a_round_pod(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06})
     assert seen and all(wing.root_thickness_scale == 1.06 for wing, _ in seen)
     # rewritten (battery model): the pack loop closes several buses to their own masses and keeps the lightest, so
     # sizing's last evaluation need not be the kept design's; its evaluation is the one at the sized MTOW
@@ -320,7 +320,7 @@ def test_the_root_drag_enters_cd0_times_the_finish_and_misc_factors(monkeypatch:
         return epp_surface_mass_kg(area_m2, mean_chord_m, thickness_ratio, density_kg_m3)
 
     monkeypatch.setattr(mass_model, "epp_wing_foam_mass_kg", base_foam)
-    blended = size_aircraft(G1_EPP_HAND, {**EPP_RATED, ROOT_THICKNESS_SCALE_KEY: 1.06})
+    blended = size_on_a_round_pod(G1_EPP_HAND, {**EPP_RATED, ROOT_THICKNESS_SCALE_KEY: 1.06})
     # the same geometry (MTOW equal to ~1e-12 relative: the pack and every part are unchanged)
     assert blended.wing_area_m2 == pytest.approx(epp_sized.wing_area_m2, rel=1e-9)
     assert raw and all(delta > 0.0 for delta in raw)
