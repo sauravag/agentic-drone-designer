@@ -76,9 +76,10 @@ ROUND_FOR_INSIDE: Final[str] = "its payload rides inside, and beside it the flat
 ROUND_FOR_GROUP: Final[str] = "it is past Group 1, and the flat pod's kit was checked in Group 1 only"
 
 
-def round_pod_reason_for(launch: str, payload_inside: bool, mtow_kg: float = 0.0) -> Optional[str]:
-    """Why an aircraft with this launch, payload and weight keeps a round pod; None when it gets a flat one (the one
-    owner of the rule's sentences: the kit's round-pod refusal quotes them, Task 16)."""
+def round_pod_reason_for(launch: str, layout: str, wing_material: str, payload_inside: bool,
+                         mtow_kg: float = 0.0) -> Optional[str]:
+    """Why an aircraft with this launch, airframe layout, wing, payload and weight keeps a round pod; None when it gets
+    a flat one (the one owner of the rule's sentences: the kit's round-pod refusal quotes them, Task 16)."""
     if launch == "hand":
         return ROUND_FOR_BELLY
     if launch != FLAT_LAUNCH:
@@ -92,7 +93,8 @@ def round_pod_reason_for(launch: str, payload_inside: bool, mtow_kg: float = 0.0
 
 def round_pod_reason(req: OperationalRequirements, mtow_kg: float = 0.0) -> Optional[str]:
     """Why this aircraft keeps a round pod; None when it gets a flat one. `mtow_kg`: what it sized to with one."""
-    return round_pod_reason_for(resolved_launch_method(req), is_internal_mount(requirement_mount(req)), mtow_kg)
+    return round_pod_reason_for(resolved_launch_method(req), req.airframe_layout, req.wing_material,
+                                is_internal_mount(requirement_mount(req)), mtow_kg)
 
 
 def same_pod(a: Optional[PodPass], b: Optional[PodPass]) -> bool:

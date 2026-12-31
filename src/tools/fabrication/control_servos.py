@@ -154,12 +154,16 @@ def _note(kit: Kit, layout: AircraftLayout, outputs: Mapping[str, int], has_plat
             "that work against each other roll the aircraft instead of pitching it")
 
 
+def controller_servos(layout: AircraftLayout, launch: str) -> tuple[str, ...]:
+    """The servos the flight controller drives on this aircraft: one for each moving half, and the nose wheel's."""
+    return (*servo_stations(layout), *([SERVO_NAME] if layout.pod.has_blunt_nose else []))
+
+
 def with_servos(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` with its servos on the shopping list, the report on them and their note; any other kit as it
     is."""
-    names = tuple(servo_stations(layout))
-    outputs = output_numbers(layout, (*names, *([SERVO_NAME] if layout.pod.has_blunt_nose else [])),
-                             bool(layout.rotor_positions), has_wheels(sizing.launch_method))
+    outputs = output_numbers(layout, controller_servos(layout, sizing.launch_method), bool(layout.rotor_positions),
+                             has_wheels(sizing.launch_method))
     fitted = dataclasses.replace(kit, extras=(*kit.extras, *_bought(layout, outputs)))
     said = fault(fitted, layout, settings, is_epp(sizing) and not kit.foam)
     return dataclasses.replace(fitted, controls=MountReport((), (said,) if said else ()),

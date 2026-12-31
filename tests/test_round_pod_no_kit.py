@@ -27,7 +27,7 @@ def test_the_reason_for_a_hand_launched_round_pod_promises_no_foam_pod() -> None
     ("runway", True, 3.0, "rides inside"), ("runway", False, GROUP1_UPPER_KG + 1.0, "past Group 1"),
     ("runway", False, 3.0, None)])
 def test_one_source_gives_why_a_pod_is_round(launch: str, inside: bool, mtow: float, words: str) -> None:
-    reason = round_pod_reason_for(launch, inside, mtow)
+    reason = round_pod_reason_for(launch, "pod_boom_tractor", "built_up", inside, mtow)
     assert reason is None if words is None else words in reason
 
 
