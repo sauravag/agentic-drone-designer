@@ -5,7 +5,7 @@ loaders come from test_flight_control.
 
 import json
 import xml.etree.ElementTree as ET
-from dataclasses import replace
+from dataclasses import astuple, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -14,20 +14,27 @@ import pytest
 from src.schemas.state import ControlSurfaceDerivatives
 from src.tools.flight_control import param_generator as pg
 from src.tools.flight_control import sitl_bridge
-from src.tools.flight_control.control_channels import (ControlChannel, SurfaceDerivatives, channels_with_steering,
-                                                       control_channels, jsbsim_stem, steering_channel)
+from src.tools.flight_control.control_channels import (STEERING_SERVO_FUNCTION, ControlChannel, SurfaceDerivatives,
+                                                       channels_with_steering, control_channels, jsbsim_stem,
+                                                       steering_channel)
 from src.tools.flight_control.flight_model import (ELEVATOR_MAX_RAD, SERVO_TIME_CONSTANT_S, FlightModel,
                                                    build_flight_model)
 from src.tools.flight_control.jsbsim_exporter import export_jsbsim
 from src.tools.flight_control.perturbation import SLUGGISH, perturbed_model
 from src.tools.gear import GearInputs, PropellerDisc, landing_gear
-from src.tools.sizing.layouts import TAILED_BAND
+from src.tools.sizing.layouts import TAILED_BAND, layout_spec
 from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.topology import HAND_LAUNCH_HEIGHT_M, HAND_LAUNCH_PITCH_DEG, HAND_LAUNCH_SPEED_MS
 from tests.test_flight_control import (KNOWN_PARAMS, DesignInputs, g2, load_design,  # noqa: F401 (g2 is a fixture)
                                        load_vtail_design)
 
 XML_REL: Final[float] = 1e-5  # the JSBSim export writes numbers to 6 significant digits ("%.6g")
+# The hand-launched Group 1 reference with a conventional tail (tests/reference_designs.py `g1_hand`): a round-pod nose
+# tractor with elevator and rudder and no landing gear, written by scripts/generate_flight_control_fixtures.py
+# (`generate("g1_hand")`, in Docker). The tests of a hand-launched design's tractor surfaces read it; the wheeled g1
+# record stays for what only a wheeled aircraft has (nose-wheel steering, the landing gear).
+HAND_TRACTOR: Final[str] = "g1_hand"
+NOSE_HUB_TOLERANCE_M: Final[float] = 0.01  # a nose tractor's hub stands within a centimetre of the pod's nose point
 
 
 # ------------------------------------------- per-servo surfaces, steering, servo allocation (phase 2, Task 4) ---
@@ -37,11 +44,13 @@ def _surface(name: str, **overrides: float) -> ControlSurfaceDerivatives:
 
 
 def _tractor_surfaces(a: Any) -> tuple[ControlSurfaceDerivatives, ...]:
-    """Tractor records built from the aggregated derivatives, to prove the per-surface mapping path matches."""
+    """Tractor records built from the aggregated derivatives, to prove the per-surface mapping path matches. The
+    rudder carries its roll and side force too (AVL's Cl_dr and CY_dr; zero on the formula path)."""
     return (
         _surface("aileron", cl_per_rad=0.0, cl_roll_per_rad=a.cl_delta_a, cm_per_rad=0.0, cn_per_rad=a.cn_delta_a),
         _surface("elevator", cl_per_rad=a.cl_delta_e, cl_roll_per_rad=0.0, cm_per_rad=a.cm_delta_e, cn_per_rad=0.0),
-        _surface("rudder", cl_per_rad=0.0, cl_roll_per_rad=0.0, cm_per_rad=0.0, cn_per_rad=a.cn_delta_r),
+        _surface("rudder", cl_per_rad=0.0, cl_roll_per_rad=a.cl_delta_r, cm_per_rad=0.0, cn_per_rad=a.cn_delta_r,
+                 cy_per_rad=a.cy_delta_r),
     )
 
 
@@ -64,7 +73,8 @@ def test_legacy_aero_record_gives_tractor_channels() -> None:
 
 
 def test_channels_from_surface_records_keep_tractor_values() -> None:
-    model = build_flight_model(*load_design("g1"))
+    model = build_flight_model(*load_design(HAND_TRACTOR))
+    assert model.aero.from_avl and model.aero.cy_delta_r != 0.0  # the rudder's cross terms are AVL's, not zero
     assert control_channels(model.aero, _tractor_surfaces(model.aero)) == control_channels(model.aero)
 
 
@@ -214,20 +224,34 @@ def test_runway_export_is_unchanged_bogeys(tmp_path: Path) -> None:
     assert xml.count('type="BOGEY"') == 3 and 'type="STRUCTURE"' not in xml
 
 
+@pytest.mark.parametrize("case", [HAND_TRACTOR, "g1_epp_hand"])
+def test_a_hand_launched_reference_flies_without_gear(case: str) -> None:
+    """The launch method sets the gear: the hand-launched references are belly-landed, with no wheel contacts."""
+    model = build_flight_model(*load_design(case))
+    assert model.launch == "hand" and model.gear.kind == "none" and model.gear.contacts == ()
+
+
 def test_hand_launch_params_omit_runway_takeoff() -> None:
-    inputs = _hand_design()
-    params = pg.generate_params(build_flight_model(*inputs), inputs[1], inputs[2])
-    runway = load_design("g1")
-    runway_params = pg.generate_params(build_flight_model(*runway), runway[1], runway[2])
+    """The hand-launched tractor against the same aircraft flown from a runway: only the take-off roll differs (its
+    rudder steers the nose wheel, so the wheels add no output of their own)."""
+    req, sizing, bom, aero, cad = load_design(HAND_TRACTOR)
+    assert sizing.launch_method == "hand"
+    params = pg.generate_params(build_flight_model(req, sizing, bom, aero, cad), sizing, bom)
+    on_wheels = sizing.model_copy(update={"launch_method": "runway", "gear_kind": "tricycle"})
+    runway_params = pg.generate_params(build_flight_model(req, on_wheels, bom, aero, cad), on_wheels, bom)
     assert "TKOFF_ROTATE_SPD" in runway_params
     assert not {name for name in params if name.startswith("TKOFF_")}
     assert set(runway_params) - set(params) == {name for name in runway_params if name.startswith("TKOFF_")}
 
 
-def test_gearless_aircraft_needs_no_steering_channel() -> None:
-    model = replace(build_flight_model(*_hand_design()), surfaces=_vtail_surfaces())
-    assert [c.surface for c in model.channels] == ["aileron", "ruddervator_left", "ruddervator_right"]
-    assert "SERVO5_FUNCTION" not in pg.fw_servo_functions(model)
+def test_gearless_aircraft_needs_no_steering_channel(vtail_model: FlightModel) -> None:
+    """The hand-launched V-tail has no rudder to steer with and no wheel to steer: no ground-steering channel, and no
+    ground-steering output on the first free one (5)."""
+    assert vtail_model.gear.kind == "none"
+    assert [c.surface for c in vtail_model.channels] == ["aileron", "ruddervator_left", "ruddervator_right"]
+    assert not any(c.steers_nose_wheel for c in vtail_model.channels)
+    functions = pg.fw_servo_functions(vtail_model)
+    assert "SERVO5_FUNCTION" not in functions and STEERING_SERVO_FUNCTION not in functions.values()
 
 
 def test_gearless_aircraft_is_caught_by_the_ground_model_in_jsbsim(tmp_path: Path) -> None:
@@ -327,13 +351,21 @@ def test_vtail_channels_and_servos(vtail_design: DesignInputs, vtail_model: Flig
 
 def test_vtail_panels_carry_their_own_measured_derivatives(vtail_design: DesignInputs,
                                                            vtail_model: FlightModel) -> None:
-    aero = vtail_design[3]
+    """Each panel's lift, pitch and yaw are its own VSPAERO record's; its roll and side force are AVL's at cruise, one
+    panel alone being half the sum (right) or the difference (left) of AVL's rv_pitch and rv_yaw (`flight_model`)."""
+    aero, cad = vtail_design[3], vtail_design[4]
+    assert cad.avl is not None
+    cruise = cad.avl.point("cruise")
+    pitch, yaw = cruise.control("rv_pitch"), cruise.control("rv_yaw")
+    assert pitch is not None and yaw is not None
+    side = {"ruddervator_left": -1.0, "ruddervator_right": 1.0}
     left, right = _panels(vtail_model)
     records = {s.name: s for s in aero.control_surfaces}
     for channel in (left, right):
-        record = records[channel.surface]
-        assert channel.derivatives == SurfaceDerivatives(cl=record.cl_per_rad, cl_roll=record.cl_roll_per_rad,
-                                                         cm=record.cm_per_rad, cn=record.cn_per_rad)
+        record, sign = records[channel.surface], side[channel.surface]
+        expected = SurfaceDerivatives(cl=record.cl_per_rad, cl_roll=0.5 * (pitch.cl_roll + sign * yaw.cl_roll),
+                                      cm=record.cm_per_rad, cn=record.cn_per_rad, cy=0.5 * (pitch.cy + sign * yaw.cy))
+        assert astuple(channel.derivatives) == pytest.approx(astuple(expected), rel=1e-12, abs=1e-15)
     assert left.derivatives.cm < 0 and right.derivatives.cm < 0  # positive panel deflection = trailing edge down
     assert left.derivatives.cl_roll * right.derivatives.cl_roll < 0  # roll coupling of opposite sign
     assert aero.cm_delta_e_per_rad == pytest.approx(left.derivatives.cm + right.derivatives.cm)  # by linearity
@@ -404,11 +436,17 @@ def test_tractor_params_have_no_mixing_or_reversal() -> None:
 
 def test_vtail_damping_reads_the_effective_tail_areas(vtail_design: DesignInputs,
                                                       vtail_model: FlightModel) -> None:
+    """Where the damping is estimated (no AVL run, no lattice: outside Docker), the V-tail's formulas read its
+    effective tail areas. With AVL the damping is AVL's, from the built geometry, which the sizing's areas do not move."""
     req, sizing, bom, aero, cad = vtail_design
+    assert vtail_model.aero.from_avl
+    estimated = cad.model_copy(update={"avl": None, "asb_vlm": None})
+    plain = build_flight_model(req, sizing, bom, aero, estimated)
     bigger = tuple(t.model_copy(update={"area_m2": 2 * t.area_m2}) for t in sizing.tail_surfaces)
-    doubled = build_flight_model(req, sizing.model_copy(update={"tail_surfaces": bigger}), bom, aero, cad)
-    assert doubled.aero.cm_q / vtail_model.aero.cm_q == pytest.approx(2.0, rel=0.05)
-    assert doubled.aero.cy_beta == pytest.approx(2 * vtail_model.aero.cy_beta)
+    doubled = build_flight_model(req, sizing.model_copy(update={"tail_surfaces": bigger}), bom, aero, estimated)
+    assert not plain.aero.from_avl and plain.aero.source_of("cm_q") == doubled.aero.source_of("cm_q")
+    assert doubled.aero.cm_q / plain.aero.cm_q == pytest.approx(2.0, rel=0.05)
+    assert doubled.aero.cy_beta == pytest.approx(2 * plain.aero.cy_beta)
 
 
 def _cruise_force(root: ET.Element) -> ET.Element:
@@ -430,9 +468,15 @@ def test_pusher_thrust_at_propeller_station(vtail_design: DesignInputs, vtail_mo
 
 
 def test_tractor_thrust_stays_at_the_nose(tmp_path: Path) -> None:
-    force = _cruise_force(ET.parse(export_jsbsim(build_flight_model(*load_design("g1")), tmp_path).xml_path)
-                          .getroot())
-    assert _xyz(force.find("location")) == (0.0, 0.0, 0.0)  # type: ignore[arg-type]
+    """The hand-launched tractor's thrust acts at its hub, which the CAD stage packed at the nose (ahead of the CG)."""
+    inputs = load_design(HAND_TRACTOR)
+    sizing, cad = inputs[1], inputs[4]
+    assert layout_spec(sizing.airframe_layout).propeller == "tractor_nose" and cad.propeller_x_m is not None
+    assert abs(cad.propeller_x_m) <= NOSE_HUB_TOLERANCE_M < cad.x_cg_m
+    force = _cruise_force(ET.parse(export_jsbsim(build_flight_model(*inputs), tmp_path).xml_path).getroot())
+    assert _xyz(force.find("location")) == pytest.approx(  # type: ignore[arg-type]
+        (cad.propeller_x_m, 0.0, cad.propeller_z_m), rel=XML_REL, abs=1e-9)
+    assert _xyz(force.find("direction")) == (1.0, 0.0, 0.0)  # type: ignore[arg-type] # pulls forward
 
 
 def test_vtail_jsbsim_has_one_coefficient_set_per_panel(vtail_model: FlightModel, tmp_path: Path) -> None:

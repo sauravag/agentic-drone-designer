@@ -7,8 +7,6 @@ from typing import Final, Iterable, Sequence
 
 WHEELED_KIT: Final[str] = ("after-merge: the wheeled test kit is replaced by the hand-launched kit (Group 1 has no landing "
                            "gear since 2026-12-30; the wheeled g1 is a test fixture whose nose and tail moved in 17d)")
-WHEELED_FLIGHT_FIXTURE: Final[str] = ("after-merge: the flight-control tests move from the wheeled g1 fixture (nose-wheel "
-                                      "steering of 17d) to the hand-launched Group 1 reference")
 CRUTCH_TIE: Final[str] = ("after-merge: crutch openings that touch (the 0.01 mm tie between component openings on C-1; "
                           "progress.md AFTER-MERGE LIST (crutch) item 1)")
 CLOSURE_TIME: Final[str] = ("after-merge: closure time (the 77 s closure budget no longer covers the kit-eligible "
@@ -50,14 +48,12 @@ EXPECTED_FAILURES: Final[dict[str, str]] = {
     "tests/test_tail_hold.py::test_without_room_ahead_of_the_tail_the_leads_come_out_at_the_boom_s_end": WHEELED_KIT,
     "tests/test_tail_hold.py::test_the_sheet_gives_the_holes_the_angle_and_the_load_test": WHEELED_KIT,
     "tests/test_tail_hold.py::test_the_last_load_test_twists_the_boom_as_hard_as_its_check[g1]": WHEELED_KIT,
-    "tests/test_flight_control_surfaces.py::test_channels_from_surface_records_keep_tractor_values": WHEELED_FLIGHT_FIXTURE,
-    "tests/test_flight_control_surfaces.py::test_fixed_wing_does_not_reserve_quad_servos": WHEELED_FLIGHT_FIXTURE,
-    "tests/test_flight_control_surfaces.py::test_flight_model_gear_comes_from_the_launch_method_and_the_real_propeller": WHEELED_FLIGHT_FIXTURE,
-    "tests/test_flight_control_surfaces.py::test_hand_launch_params_omit_runway_takeoff": WHEELED_FLIGHT_FIXTURE,
-    "tests/test_flight_control_surfaces.py::test_gearless_aircraft_needs_no_steering_channel": WHEELED_FLIGHT_FIXTURE,
-    "tests/test_flight_control_surfaces.py::test_vtail_panels_carry_their_own_measured_derivatives": WHEELED_FLIGHT_FIXTURE,
-    "tests/test_flight_control_surfaces.py::test_vtail_damping_reads_the_effective_tail_areas": WHEELED_FLIGHT_FIXTURE,
-    "tests/test_flight_control_surfaces.py::test_tractor_thrust_stays_at_the_nose": WHEELED_FLIGHT_FIXTURE,
+    # Wheeled only (2026-12-31): the nose-wheel steering output and the runway gear's geometry, on the wheeled g1 record
+    # (flat pod since 17d: the split servos take outputs after the steering). The hand-launched half of the gear test is
+    # test_a_hand_launched_reference_flies_without_gear; the other flight-control tests of that reason moved to g1_hand
+    # and g1_epp_hand.
+    "tests/test_flight_control_surfaces.py::test_fixed_wing_does_not_reserve_quad_servos": WHEELED_KIT,
+    "tests/test_flight_control_surfaces.py::test_flight_model_gear_comes_from_the_launch_method_and_the_real_propeller": WHEELED_KIT,
     "tests/test_cost_wiring.py::test_g1_wire_metres_and_connectors": WHEELED_KIT,
     "tests/test_flat_packing.py::test_a_flat_reference_packs_without_collisions[g1_epp_hand]": CRUTCH_TIE,
     "tests/test_flat_packing.py::test_a_pointed_g1_balances_at_041_by_the_codes_own_neutral_point[0.39-0.044-False]": WHEELED_KIT,
@@ -123,9 +119,10 @@ EXPECTED_FAILURES: Final[dict[str, str]] = {
     "tests/test_cad_rerun_docker.py::test_a_rerun_that_loses_the_kit_keeps_the_first_cad": HAND_LAUNCHED_KIT,
     "tests/test_blunt_nose.py::test_the_openvsp_drag_adds_nose_and_camera_as_sizing_does[pod0]": DRAG_BUILDUP,
     "tests/test_blunt_nose.py::test_the_openvsp_drag_adds_nose_and_camera_as_sizing_does[pod1]": DRAG_BUILDUP,
-    "tests/test_layouts.py::test_gear_is_one_description": WHEELED_FLIGHT_FIXTURE,
-    "tests/test_layouts.py::test_flight_model_gear_uses_the_cad_propeller_station": WHEELED_FLIGHT_FIXTURE,
-    "tests/test_layouts.py::test_flight_model_gear_uses_the_cad_tail_point": WHEELED_FLIGHT_FIXTURE,
+    # Wheeled only (2026-12-31): the runway tricycle's contacts, legs and tail-strike clearance on the wheeled g1 record
+    "tests/test_layouts.py::test_gear_is_one_description": WHEELED_KIT,
+    "tests/test_layouts.py::test_flight_model_gear_uses_the_cad_propeller_station": WHEELED_KIT,
+    "tests/test_layouts.py::test_flight_model_gear_uses_the_cad_tail_point": WHEELED_KIT,
     "tests/test_cost_references.py::test_g1_kits_price_their_airframe[g1_epp_hand]": HAND_LAUNCHED_KIT,
     "tests/test_nose_without_camera.py::test_g1_with_an_internal_window_payload_builds_a_kit_with_its_nose_checked": WHEELED_KIT,
     "tests/test_cad_rerun_docker.py::test_a_forced_resize_past_the_group_2_line_reports_the_resized_design_without_a_kit": RERUN_FLAG,
