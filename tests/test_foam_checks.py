@@ -214,8 +214,8 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
                                                                             report.nose_length_m), abs=1e-6)
     tractor = epp_case(catalog, "pod_boom_tractor", SETTINGS, gust_rating_ms=RAPTOR_EPP_TRACTOR_RATING_MS)
     assert tractor.kit is None and str(tractor.refusal).startswith(NO_ROUND_KIT), tractor.refusal
-    # Since 2026-12-31 the pusher is flat (pointed nose): at sizing's own pod, with no pod search, its kit is refused in
-    # words of its own, not the round pod's (the flat hand-launched kit is ready only after its plan's Task 8)
+    # Since 2026-12-31 the pusher is flat (pointed nose): at sizing's own pod, with no pod search, its wing-box plates
+    # reach the crutch (the hand-launched flat pod plan's Task 8 owns it; the kit pod search grows the pod past it)
     pusher = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert not pusher.layout.pod.is_round and not pusher.layout.pod.has_blunt_nose
-    assert pusher.kit is None and pusher.refusal and not pusher.refusal.startswith(NO_ROUND_KIT), pusher.refusal
+    assert pusher.kit is None and str(pusher.refusal).startswith("the wing-box plates would reach down to the crutch"), pusher.refusal

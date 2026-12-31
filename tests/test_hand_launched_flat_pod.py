@@ -5,7 +5,7 @@ such."""
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Final
+from typing import Final, Optional
 
 import pytest
 
@@ -13,22 +13,20 @@ from src.schemas.assumptions import DEFAULT_ASSUMPTIONS as A
 from src.schemas.fabrication import DEFAULT_FABRICATION as S
 from src.schemas.requirements import OperationalRequirements
 from src.schemas.state import SizingOutput
-from src.tools.aero_cad.layout import layout_from_sizing
+from src.tools.aero_cad.layout import AircraftLayout, layout_from_sizing
 from src.tools.aero_cad.nose_gear import SERVO_NAME
 from src.tools.database.seed_data import seed_database
 from src.tools.electrical.wiring import output_numbers
-from src.tools.fabrication import control_servos
+from src.tools.fabrication.control_servos import controller_servos
 from src.tools.fabrication.round_pod_kit import NO_ROUND_KIT
 from src.tools.sizing.mission_solver import size_aircraft
-from src.tools.sizing.pod_pass import ROUND_FOR_BELLY, ROUND_FOR_INSIDE, round_pod_reason, round_pod_reason_for
+from src.tools.sizing.pod_pass import (ROUND_FOR_BELLY, ROUND_FOR_BOOMS, ROUND_FOR_INSIDE, round_pod_reason,
+                                      round_pod_reason_for)
 from src.tools.sizing.pod_record import sized_pod
-from tests.reference_designs import G1_ELECTRIC_FW, G1_EPP_HAND, G1_HAND_LAUNCH
+from tests.reference_designs import BUILT_UP_PUSHER, G1_ELECTRIC_FW, G1_EPP_HAND, G1_HAND_LAUNCH
 
 PUSHER: Final[str] = "single_boom_vtail_pusher"
 TRACTOR: Final[str] = "pod_boom_tractor"
-# The live pusher with the balsa-and-film wing instead of the foam one (validated, as `examples._variant` does)
-BUILT_UP_PUSHER: Final[OperationalRequirements] = OperationalRequirements.model_validate(
-    {**G1_EPP_HAND.model_dump(), "mission_name": "G1 hand-launched built-up pusher", "wing_material": "built_up"})
 
 
 @lru_cache(maxsize=None)
@@ -36,22 +34,18 @@ def _sized(req: OperationalRequirements) -> SizingOutput:
     return size_aircraft(req)
 
 
-def _controller_servos(layout: object, launch: str) -> tuple[str, ...]:
-    """The servos the kit asks the flight controller to drive (`control_servos.controller_servos`)."""
-    return control_servos.controller_servos(layout, launch)  # type: ignore[attr-defined, arg-type]
-
-
 # ------------------------------------------------------------------------------------------- the rule ---
-@pytest.mark.parametrize(("layout", "wing", "inside", "reason"), [
-    (PUSHER, "epp", False, None),
-    (PUSHER, "built_up", False, ROUND_FOR_BELLY),
-    (TRACTOR, "built_up", False, ROUND_FOR_BELLY),
-    (TRACTOR, "epp", False, ROUND_FOR_BELLY),
-    (PUSHER, "epp", True, ROUND_FOR_INSIDE),
+@pytest.mark.parametrize(("launch", "layout", "wing", "inside", "reason"), [
+    ("hand", PUSHER, "epp", False, None),
+    ("hand", PUSHER, "built_up", False, ROUND_FOR_BELLY),
+    ("hand", TRACTOR, "built_up", False, ROUND_FOR_BELLY),
+    ("hand", TRACTOR, "epp", False, ROUND_FOR_BELLY),
+    ("hand", PUSHER, "epp", True, ROUND_FOR_INSIDE),
+    ("vertical", PUSHER, "epp", False, ROUND_FOR_BOOMS),  # the layout and wing count only for a hand launch
 ])
-def test_only_a_hand_launched_epp_boom_end_pusher_gets_a_flat_pod(layout: str, wing: str, inside: bool,
-                                                                   reason: object) -> None:
-    assert round_pod_reason_for("hand", layout, wing, inside, 2.0) == reason  # type: ignore[call-arg, arg-type]
+def test_only_a_hand_launched_epp_boom_end_pusher_gets_a_flat_pod(launch: str, layout: str, wing: str, inside: bool,
+                                                                   reason: Optional[str]) -> None:
+    assert round_pod_reason_for(launch, layout, wing, inside, 2.0) == reason
 
 
 def test_the_belly_reason_stays_true_for_the_designs_that_stay_round() -> None:
@@ -82,9 +76,9 @@ def test_every_other_hand_launched_design_stays_round_with_its_reason(req: Opera
 def test_the_runway_g1_stays_flat_and_blunt_with_its_steering_servo() -> None:
     # Arrange
     sizing = _sized(G1_ELECTRIC_FW)
-    layout = layout_from_sizing(sizing)
+    layout: AircraftLayout = layout_from_sizing(sizing)
     # Act
-    names = _controller_servos(layout, sizing.launch_method)
+    names = controller_servos(layout, sizing.launch_method)
     # Assert
     assert not layout.pod.is_round and layout.pod.has_blunt_nose
     assert SERVO_NAME in names
@@ -94,8 +88,8 @@ def test_the_runway_g1_stays_flat_and_blunt_with_its_steering_servo() -> None:
 def test_the_flat_pusher_asks_for_no_steering_servo_and_gets_its_outputs() -> None:
     """The crash a rule-only change met (`KeyError: 'steering'`): a flat pod with no wheels asks for no steering."""
     sizing = _sized(G1_EPP_HAND)
-    layout = layout_from_sizing(sizing)
-    names = _controller_servos(layout, sizing.launch_method)
+    layout: AircraftLayout = layout_from_sizing(sizing)
+    names = controller_servos(layout, sizing.launch_method)
     assert SERVO_NAME not in names
     assert set(output_numbers(layout, names, False, False)) == set(names)
 

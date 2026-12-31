@@ -205,7 +205,8 @@ def round_designs(catalog: Path) -> Designs:
 
 @pytest.fixture(scope="module")
 def designs(catalog: Path, round_designs: Designs) -> Designs:
-    """The references as a user gets them: g1 on a flat pod (Task 13a), the rest on round ones."""
+    """The references as a user gets them: g1 on a flat pod (Task 13a), g1_epp_hand on a flat pointed one (the
+    hand-launched flat pod plan's Task 1, 2026-12-31), the rest on round ones."""
     return _sized_designs(catalog, DESIGN_KNOBS, False, round_designs)
 
 
@@ -335,7 +336,8 @@ def g1_lever_end_kit_inputs(round_lever_end_designs: dict) -> KitInputs:
 
 @pytest.fixture(scope="module")
 def vtail_hand(designs: Designs) -> tuple[SizingOutput, SelectedBOM]:
-    """The hand-launched V-tail pusher (g1_epp_hand: EPP wing, round pod, at its gust rating) with its matched BOM.
+    """The hand-launched V-tail pusher (g1_epp_hand: EPP wing, flat pointed pod since 2026-12-31, at its gust rating)
+    with its matched BOM.
     Task 13g: it took over the V-tail pusher tests of the retired wheeled g1_vtail (a V-tail pusher has no wheels)."""
     return designs["g1_epp_hand"]
 

@@ -12,8 +12,7 @@ from src.tools.fabrication.round_pod_kit import NO_ROUND_KIT, ROUND_POD_CAUSE, R
 from src.tools.sizing.pod_pass import ROUND_FOR_BELLY, round_pod_reason, round_pod_reason_for
 from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.topology import GROUP1_UPPER_KG
-from tests.reference_designs import G1_HAND_LAUNCH, saved_kit_design
-from tests.test_hand_launched_flat_pod import BUILT_UP_PUSHER
+from tests.reference_designs import BUILT_UP_PUSHER, G1_HAND_LAUNCH, saved_kit_design
 
 # Since the owner's decision of 2026-12-31 the hand-launched EPP pusher (g1_epp_hand) is flat: test_hand_launched_flat_pod
 HAND = ("it lands on its belly, and a flat pod that lands on its belly is made only for a pusher with its propeller at "
