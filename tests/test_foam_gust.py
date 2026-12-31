@@ -24,11 +24,12 @@ from src.tools.fabrication.foam_checks import bond_length_check, panel_crush_che
 from src.tools.fabrication.kit import KitUnavailable
 from src.tools.fabrication.tubes import AC_CHORD_FRACTION, design_gust_cases
 from src.tools.sizing.epp_mass import tail_panel_inputs
-from src.tools.sizing.mission_solver import component_needs, size_aircraft
+from src.tools.sizing.mission_solver import component_needs
 from src.tools.structures.gust_loads import wing_gust_basis
 from src.tools.structures.spar_tube import flight_q_pa, tail_panel_load_n
 from tests.cad_helpers import fitted_layout
 from tests.reference_designs import CASES, G1_EPP_HAND_GUST_RATING_MS
+from tests.round_pods import size_on_a_round_pod
 
 SETTINGS = DEFAULT_FABRICATION
 REL = 1e-9
@@ -41,9 +42,11 @@ OFFSET = abs(SPAR_CHORD_STATION - AC_CHORD_FRACTION)
 
 @pytest.fixture(scope="module")
 def epp(catalog: Path):
-    """(sizing, layout, wing spar, tail members) of g1_epp_hand sized at its gust rating, on its fitted pod."""
+    """(sizing, layout, wing spar, tail members) of g1_epp_hand sized at its gust rating, on its fitted pod: the round
+    one these were pinned on (`size_on_a_round_pod`; flat, the wing-box plates of sizing's own 90.4 mm pod reach the
+    crutch, which the kit pod search cures by growing it)."""
     req = CASES["g1_epp_hand"]
-    sizing = size_aircraft(req, {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS})
+    sizing = size_on_a_round_pod(req, {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS})
     layout = fitted_layout(sizing, select_bom(catalog, component_needs(sizing, req)), with_propeller=True)
     return (sizing, layout, epp_kit.epp_spar_plan(sizing, layout, SETTINGS),
             epp_kit.epp_tail_spars(sizing, SETTINGS))

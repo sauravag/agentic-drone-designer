@@ -40,6 +40,10 @@ from src.tools.sizing import layouts as sizing_layouts  # noqa: E402
 
 
 def _pusher_layout(sizing, bom, station: float = 0.30) -> AircraftLayout:
+    """The pusher's layout on its own pod: a round pod grown for its parts, or a flat one as sized (the hand-launched
+    EPP pusher since 2026-12-31: a flat pod with a pointed nose)."""
+    if not sized_pod(sizing).is_round:
+        return layout_from_sizing(sizing, station, propeller_diameter_m=bom.cruise_propeller.diameter_m)
     diameter: float = max(sizing.fuselage_diameter_m, kit_pod(sizing, bom).pod.width_m)
     return layout_from_sizing(sizing, station,
                               PodShape.round_pod(diameter,
@@ -149,9 +153,11 @@ def test_vtail_pusher_balances_on_host(vtail_hand, tmp_path: Path) -> None:
     assert design.layout.propeller.diameter_m == bom.cruise_propeller.diameter_m
     assert packing.gear.kind == "none" and packing.clearance.ground_m is None
     assert packing.clearance.tail_gap_m > 0 and packing.clearance.belly_m is not None
-    # Task 16 rewrite (was: Task 8's kit, with its motor wiring note): a hand-launched design keeps a round pod and gets
-    # no kit; the V-tail pusher kit's own notes: test_fabrication_kit_vtail.py
-    assert packing.kit is None and packing.kit_warning == NO_KIT_PREFIX + without_lead(round_pod_text(ROUND_FOR_BELLY))
+    # Task 16 rewrite (was: Task 8's kit, with its motor wiring note); since 2026-12-31 (Task 1 of the hand-launched
+    # flat pod plan) the EPP pusher is flat with a pointed nose. At the default station its kit is refused because the
+    # wing-box plates reach the crutch (that plan's Task 8 owns it), not for a round pod
+    assert not design.layout.pod.is_round and not design.layout.pod.has_blunt_nose
+    assert packing.kit is None and (packing.kit_warning or "").startswith(NO_KIT_PREFIX + "the wing-box plates would reach down to the crutch")
 
 
 # Task 16: the round V-tail pusher's kit at every balance station went with the round kit (a hand-launched design

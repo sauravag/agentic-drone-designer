@@ -199,7 +199,7 @@ def test_each_failure_is_a_readable_no_kit() -> None:
 
 def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     """The kit path sizes the blocks and runs every check: the flat foam kit passes them all, with the blocks sizing
-    booked. (Task 16: it was the round Raptor pusher's kit; the round examples now get no kit: their pod is round.)"""
+    booked. (Task 16: it was the round Raptor pusher's kit; the round tractor gets no kit: its pod is round.)"""
     built = _foam_kit(FLAT_STATION)
     sizing, kit = built.sizing, built.kit
     thickness = foam_checks.pad_thickness_m(sizing, built.layout, built.components, SETTINGS)
@@ -212,7 +212,10 @@ def test_epp_kits_run_the_foam_checks(catalog: Path) -> None:
     # STEP 3's invariant, booked == built, holds on the flat kit (the round pusher's pinned pairs differed)
     assert (booked.pad_thickness_m, booked.nose_length_m) == pytest.approx((report.pad_thickness_m,
                                                                             report.nose_length_m), abs=1e-6)
-    for layout_name, rating in (("single_boom_vtail_pusher", RAPTOR_EPP_PUSHER_RATING_MS),
-                                ("pod_boom_tractor", RAPTOR_EPP_TRACTOR_RATING_MS)):
-        case = epp_case(catalog, layout_name, SETTINGS, gust_rating_ms=rating)
-        assert case.kit is None and str(case.refusal).startswith(NO_ROUND_KIT), case.refusal
+    tractor = epp_case(catalog, "pod_boom_tractor", SETTINGS, gust_rating_ms=RAPTOR_EPP_TRACTOR_RATING_MS)
+    assert tractor.kit is None and str(tractor.refusal).startswith(NO_ROUND_KIT), tractor.refusal
+    # Since 2026-12-31 the pusher is flat (pointed nose): at sizing's own pod, with no pod search, its wing-box plates
+    # reach the crutch (the hand-launched flat pod plan's Task 8 owns it; the kit pod search grows the pod past it)
+    pusher = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
+    assert not pusher.layout.pod.is_round and not pusher.layout.pod.has_blunt_nose
+    assert pusher.kit is None and str(pusher.refusal).startswith("the wing-box plates would reach down to the crutch"), pusher.refusal

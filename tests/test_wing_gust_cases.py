@@ -265,11 +265,12 @@ def test_reference_wings_build_under_the_gust_cases(case, overrides, db_path):
 
 def test_g1_epp_hand_at_the_default_knobs_sizes_with_no_kit(db_path):
     """Task 17b (rewritten): with the gust capped, g1_epp_hand sizes at the default knobs (it was a wing capacity
-    sizing failure); its pod is round, so it is sized once on the model estimate with no kit (Task 16)."""
+    sizing failure). Since 2026-12-31 its pod is flat (Task 1 of the hand-launched flat pod plan) and its kit is refused,
+    so it closes on the model estimate with no kit; the refusal is the boom-end motor's strike, which that plan's Task 2
+    cures (Task 16 before: its pod was round)."""
     closed = size_as_built(CASES["g1_epp_hand"], None, DEFAULT_ASSUMPTIONS, SETTINGS, db_path)
     assert closed.built is None and closed.sizing.structure_source == "model estimate"
-    assert closed.notes[0].startswith("structure: model estimate (no kit: No laser-cut kit is made for this aircraft: "
-                                      "its pod is round")
+    assert closed.notes[0].startswith("structure: model estimate (no kit: EPP belly landing: cruise_motor strikes before the belly pad")
 
 
 # User decision A (2026-12-18): g1_epp_hand's levers stop past its 9.07 kg hand-launch limit, so it is built for the
@@ -280,15 +281,15 @@ G1_EPP_HAND_RATING_MS = G1_EPP_HAND_GUST_RATING_MS
 
 
 def test_g1_epp_hand_is_sized_at_its_gust_rating_with_no_kit(db_path):
-    """Task 16: at its gust rating g1_epp_hand is sized once on the model estimate and gets no kit (its pod is round);
-    the rating and its row stand. (Its rated kit's spar, a plain 18x16 root on a 178 mm kit pod, went with the round
-    kit.)"""
+    """Task 16: at its gust rating g1_epp_hand is sized once on the model estimate and gets no kit; the rating and its
+    row stand. (Its rated kit's spar, a plain 18x16 root on a 178 mm kit pod, went with the round kit.) Since
+    2026-12-31 its pod is flat, and the kit is refused at the boom-end motor's strike (the plan's Task 2), not for a
+    round pod."""
     closed = size_as_built(CASES["g1_epp_hand"], {GUST_RATING_KEY: G1_EPP_HAND_RATING_MS}, DEFAULT_ASSUMPTIONS,
                            SETTINGS, db_path)
     sizing = closed.sizing
     assert closed.built is None and closed.passes == 1 and sizing.gust_rating_ms == G1_EPP_HAND_RATING_MS
-    assert closed.notes[0].startswith("structure: model estimate (no kit: No laser-cut kit is made for this aircraft: "
-                                      "its pod is round")
+    assert closed.notes[0].startswith("structure: model estimate (no kit: EPP belly landing: cruise_motor strikes before the belly pad")
     assert sizing.mtow_kg <= hard_mass_limit(G1_EPP_HAND).kg
     assert [c.gust_ms for c in design_gust_cases(sizing)] == pytest.approx([9.0, 4.5])
     assert ("Gust rating", "rated to 9.0 m/s gust, below STANAG 4703's 15.2 m/s (a gust rating at which the kit "

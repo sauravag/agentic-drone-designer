@@ -22,12 +22,14 @@ from src.schemas.state import SizingOutput  # noqa: E402
 from src.tools.aero_cad import components, payload_fit  # noqa: E402
 from src.tools.aero_cad.camera_fit import camera_open_m2  # noqa: E402
 from src.tools.aero_cad.layout import layout_from_sizing  # noqa: E402
+from src.tools.aero_cad.nose_gear import SERVO_NAME  # noqa: E402
 from src.tools.as_built import closure, pod_growth  # noqa: E402
 from src.tools.as_built.closure import ClosedDesign, ClosureState, size_as_built, size_from_cad  # noqa: E402
 from src.tools.as_built.gust_rating import NOT_CLOSING_ERRORS  # noqa: E402
 from src.tools.database.matcher import select_bom  # noqa: E402
 from src.tools.fabrication import closure_kit  # noqa: E402
 from src.tools.fabrication.boom_choice import TailBoomRefusal  # noqa: E402
+from src.tools.fabrication.control_servos import controller_servos  # noqa: E402
 from src.tools.fabrication.kit_pod import KitPod, PodRefusal  # noqa: E402
 from src.tools.sizing import mission_solver, pod_pass  # noqa: E402
 from src.tools.sizing.built_mass import BuiltMass  # noqa: E402
@@ -42,7 +44,10 @@ from tests.reference_designs import CASES, DESIGN_KNOBS, G1_CUSTOM_PAYLOAD, LEVE
 from tests.round_pods import round_pods  # noqa: E402
 
 WHEELED: Final[tuple[str, ...]] = ("g1",)  # Task 13g: a V-tail pusher has no wheels (g1_vtail is retired)
-BELLY: Final[tuple[str, ...]] = ("g1_epp_hand", "g1_hand")
+# The belly landers that keep the round pod: g1_epp_hand, the EPP boom-end pusher, is flat since the owner's decision
+# of 2026-12-31 (test_hand_launched_flat_pod)
+BELLY: Final[tuple[str, ...]] = ("g1_hand",)
+FLAT_BELLY: Final[tuple[str, ...]] = ("g1_epp_hand",)
 NEW_FIELDS: Final[tuple[str, ...]] = ("pod", "built_pod", "battery_box_m", "avionics_lanes", "wing_joint",
                                       "tail_arm_chords", "tail_boom_od_m", "tail_boom_id_m", "contents_pod_width_m")
 ROOT: Final[dict[str, float]] = LEVER_END_KNOBS["g1"]
@@ -87,6 +92,22 @@ def test_an_aircraft_on_wheels_is_sized_with_a_flat_pod_and_the_default_arm(case
     assert (s.fuselage_diameter_m, s.fuselage_length_m) == (sized_pod(s).equivalent_diameter_m, s.pod.length_m)
 
 
+@pytest.mark.parametrize("case", FLAT_BELLY)
+def test_the_epp_boom_end_pusher_lands_on_its_belly_on_a_flat_pointed_pod(case: str) -> None:
+    """The hand-launched flat pod plan's Task 1 (2026-12-31): the flat record's invariants, with a pointed nose, no
+    gear and no steering servo."""
+    s = sized(case)
+    pod = sized_pod(s)
+    assert not pod.is_round and s.pod is not None and pod.nose_length_m == 0.0 and not pod.has_blunt_nose
+    assert s.launch_method == "hand" and s.gear_kind == "none"
+    assert s.tail_arm_chords == DEFAULT_TAIL_ARM_CHORDS == 4.0 and s.tail_arm_m == pytest.approx(4.0 * s.mean_chord_m)
+    # the flat record's fields that sizing writes alone (the built pod, the joint and the tube come with a kit)
+    assert set(NEW_FIELDS) - {"built_pod", "wing_joint", "tail_boom_od_m", "tail_boom_id_m"} <= set(
+        json.loads(s.model_dump_json()))
+    assert (s.fuselage_diameter_m, s.fuselage_length_m) == (pod.equivalent_diameter_m, s.pod.length_m)
+    assert SERVO_NAME not in controller_servos(layout_from_sizing(s), s.launch_method)
+
+
 @pytest.mark.parametrize("case", BELLY)
 def test_an_aircraft_that_lands_on_its_belly_keeps_its_round_pod(case: str) -> None:
     s = sized(case)
@@ -99,6 +120,7 @@ def test_the_rule_reads_how_the_aircraft_lands_not_its_name() -> None:
     thrown = CASES["g1"].model_copy(update={"launch_method": "hand", "runway_available": False})
     assert pod_pass.round_pod_reason(renamed) is None
     assert "belly" in pod_pass.round_pod_reason(thrown)
+    assert pod_pass.round_pod_reason(CASES["g1_epp_hand"]) is None  # a belly lander, but the EPP boom-end pusher
     assert "lift booms" in pod_pass.round_pod_reason(CASES["g2"])
     assert "inside" in pod_pass.round_pod_reason(G1_CUSTOM_PAYLOAD)
     assert pod_pass.round_pod_reason(G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "eo_ir"})) is None

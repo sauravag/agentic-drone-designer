@@ -23,11 +23,12 @@ MAX_TABLE_ROWS: Final[int] = 100
 MAX_LIST_CHARS: Final[int] = 500
 MAX_CELL_CHARS: Final[int] = 200
 
-# Task 16 (the user's decision of 2026-12-29): only a flat-sided pod gets a kit (`pod_pass.round_pod_reason_for`)
+# Task 16 (the user's decision of 2026-12-29): only a flat-sided pod can get a kit (`pod_pass.round_pod_reason_for`)
 KIT_CAPTION: Final[str] = ("The laser bed, sheet and tube stock, and structural allowables for the cut kit. Only a "
-                           "Group 1 tractor that takes off from a runway with its payload outside gets a kit, on its "
-                           "flat-sided pod; every other design is sized, checked and flown without one, because its "
-                           "pod is round. Defaults describe a 600 x 400 mm bed and birch ply")
+                           "Group 1 design with its payload outside can get a kit, on its flat-sided pod: a tractor that "
+                           "takes off from a runway, or a hand-launched V-tail pusher with an EPP wing; every other "
+                           "design is sized, checked and flown without one, because its pod is round. Defaults "
+                           "describe a 600 x 400 mm bed and birch ply")
 ADVANCED_TITLE: Final[str] = "Structural allowables (advanced)"
 ADVANCED_CAPTION: Final[str] = ("Stock sizes, material properties and structural allowables the kit sizing uses. "
                                 "Defaults are typical values; change them to match your material test data.")

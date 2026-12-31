@@ -35,7 +35,8 @@ def round_pod_text(reason: Optional[str]) -> str:
 
 
 def round_pod_refusal(sizing: SizingOutput, payload_inside: bool) -> RoundPodKitRefusal:
-    return RoundPodKitRefusal(round_pod_text(round_pod_reason_for(sizing.launch_method, payload_inside,
+    return RoundPodKitRefusal(round_pod_text(round_pod_reason_for(sizing.launch_method, sizing.airframe_layout,
+                                                                  sizing.wing_material, payload_inside,
                                                                   sizing.mtow_kg)))
 
 

@@ -31,7 +31,6 @@ from src.tools.fabrication.tubes import (NOMINAL_PIN, RATIO_EPS, LoadCase, SparP
                                          load_cases, tube_ratio)
 from src.tools.sizing.epp_mass import wing_spar_inputs
 from src.tools.sizing.errors import SparTubeError
-from src.tools.sizing.mission_solver import size_aircraft
 from src.tools.sizing.pod_shape import PodShape
 from src.tools.structures import spar_tube
 from src.tools.structures.spar_tube import (TIGHT_INSERTION_FACTOR, WingSpar, WingSparInputs, epp_wing_spar,
@@ -39,6 +38,7 @@ from src.tools.structures.spar_tube import (TIGHT_INSERTION_FACTOR, WingSpar, Wi
 from src.ui.examples import G1_EPP_HAND
 from tests.pod_fixtures import closed_design
 from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
+from tests.round_pods import size_on_a_round_pod
 
 SETTINGS: Final[FabricationSettings] = DEFAULT_FABRICATION
 KIT_JOINT_M: Final[float] = 0.055  # Task 6 report: g1_epp_hand's kit pod joint under the gust closure
@@ -67,7 +67,7 @@ def sized() -> SizingOutput:
     """g1_epp_hand at its 9.1 m/s gust rating (Task 17): there the 18x16 root's gust cases at the joint stay below
     every stand-in factor here (ratio 0.503, task17-logs/c/epp_cases_probe.log), so the n_limit-scaled flight case
     governs at the factor; at the full gust they alone take it to 0.81 and stacked on top of the stand-in."""
-    return size_aircraft(G1_EPP_HAND, rated(G1_EPP_HAND_GUST_RATING_MS))
+    return size_on_a_round_pod(G1_EPP_HAND, rated(G1_EPP_HAND_GUST_RATING_MS))  # as pinned (`size_on_a_round_pod`)
 
 
 @pytest.fixture(scope="module")

@@ -1,8 +1,9 @@
 """Which pod a sizing pass flies, and the flat one from what is inside it (SI). The only caller of `best_pod`.
 
-**Who gets a flat pod** (`round_pod_reason`, the one owner of the rule): an aircraft that rolls on wheels off a runway,
-carries its camera outside and sizes to Group 1. One that lands on its belly keeps the round pod until its foam pod
-exists (the user, 2026-12-24).
+**Who gets a flat pod** (`round_pod_reason`, the one owner of the rule): an aircraft that carries its camera outside,
+sizes to Group 1 and either rolls on wheels off a runway or is a hand-launched pusher with its propeller at the tail
+boom's end and an EPP wing (the owner's decision of 2026-12-31). Every other hand-launched aircraft lands on its belly
+on the round pod. The flat pod's nose is blunt only on wheels (`gear.nose_camera_on_wheels`).
 
 **One pass.** The contents (battery, avionics, an internal payload, a generator, fuel), the wing's joint, the tail
 boom's tube and the two rates that rank the packs are worked out before a mass iteration and held through it, so that the
@@ -20,14 +21,16 @@ from src.schemas.components import Battery, Cell, Payload
 from src.schemas.knobs import MIN_POD_DIAMETER_KEY, TAIL_ARM_CHORDS_KEY
 from src.schemas.payload_catalog import payload_spec
 from src.schemas.payload_mount import is_internal_mount, requirement_mount
-from src.schemas.requirements import OperationalRequirements
+from src.schemas.requirements import EPP_WING, OperationalRequirements
 from src.tools.clearances import FUEL_DENSITY_KG_M3
 from src.tools.database.matcher import payload_class
 from src.tools.database.packs import planning_energy_density_wh_l, planning_specific_energy_wh_kg
 from src.tools.database.seed_data import catalog_rows, pack_box
 from src.tools.electrical.avionics_boxes import module_rides_in_line
+from src.tools.gear import has_wheels, nose_camera_on_wheels
 from src.tools.sizing.aero_model import air_properties, reynolds_number
 from src.tools.sizing.genset_mass import in_window_genset
+from src.tools.sizing.layouts import layout_spec
 from src.tools.sizing.mass_model import FlatPodSizes, pod_shell_areal_kg_m2
 from src.tools.sizing.mission_profile import drag_area_kg_per_m2
 from src.tools.sizing.pod_contents import (Box, NoPackArrangementError, PodOption, best_pod, pack_arrangements,
@@ -49,6 +52,7 @@ POD_PASS_TOL_BASIS: Final[str] = (
     "under half of the kit pod search's 0.5 mm, so a settled pod is the same pod to it. Only a pass without a pack, "
     "whose battery grows with the energy, comes near it: with a pack the pod repeats exactly")
 FLAT_LAUNCH: Final[str] = "runway"
+BELLY_FLAT_PROPELLER: Final[str] = "pusher_boom_end"  # LayoutSpec.propeller of the belly lander with a flat pod
 
 
 @dataclass(frozen=True)
@@ -70,18 +74,28 @@ class PodPass:
         return FlatPodSizes(self.pod, self.tail_arm_chords, self.tail_boom_tube_m)
 
 
-ROUND_FOR_BELLY: Final[str] = "it lands on its belly, and a flat pod that can land on its belly does not exist yet"
+ROUND_FOR_BELLY: Final[str] = ("it lands on its belly, and a flat pod that lands on its belly is made only for a pusher "
+                                "with its propeller at the end of the tail boom and an EPP wing")
 ROUND_FOR_BOOMS: Final[str] = "it has lift booms, and the flat pod's kit was never built with any"
 ROUND_FOR_INSIDE: Final[str] = "its payload rides inside, and beside it the flat pod's kit has no place for the battery"
 ROUND_FOR_GROUP: Final[str] = "it is past Group 1, and the flat pod's kit was checked in Group 1 only"
 
 
-def round_pod_reason_for(launch: str, payload_inside: bool, mtow_kg: float = 0.0) -> Optional[str]:
-    """Why an aircraft with this launch, payload and weight keeps a round pod; None when it gets a flat one (the one
-    owner of the rule's sentences: the kit's round-pod refusal quotes them, Task 16)."""
-    if launch == "hand":
-        return ROUND_FOR_BELLY
-    if launch != FLAT_LAUNCH:
+def lands_on_a_flat_belly(layout: str, wing_material: str) -> bool:
+    """Whether a hand-launched aircraft of this layout and wing gets the flat pod (the owner's decision of 2026-12-31):
+    a pusher with its propeller at the tail boom's end, behind the thrower's hand and off the ground, and an EPP wing.
+    The nose tractor and a built-up wing keep the round pod."""
+    return layout_spec(layout).propeller == BELLY_FLAT_PROPELLER and wing_material == EPP_WING
+
+
+def round_pod_reason_for(launch: str, layout: str, wing_material: str, payload_inside: bool,
+                         mtow_kg: float = 0.0) -> Optional[str]:
+    """Why an aircraft with this launch, airframe layout, wing, payload and weight keeps a round pod; None when it gets
+    a flat one (the one owner of the rule's sentences: the kit's round-pod refusal quotes them, Task 16)."""
+    if not has_wheels(launch):  # a hand launch, which lands on its belly (`gear.has_wheels`)
+        if not lands_on_a_flat_belly(layout, wing_material):
+            return ROUND_FOR_BELLY
+    elif launch != FLAT_LAUNCH:
         return ROUND_FOR_BOOMS
     if payload_inside:
         return ROUND_FOR_INSIDE
@@ -92,7 +106,8 @@ def round_pod_reason_for(launch: str, payload_inside: bool, mtow_kg: float = 0.0
 
 def round_pod_reason(req: OperationalRequirements, mtow_kg: float = 0.0) -> Optional[str]:
     """Why this aircraft keeps a round pod; None when it gets a flat one. `mtow_kg`: what it sized to with one."""
-    return round_pod_reason_for(resolved_launch_method(req), is_internal_mount(requirement_mount(req)), mtow_kg)
+    return round_pod_reason_for(resolved_launch_method(req), req.airframe_layout, req.wing_material,
+                                is_internal_mount(requirement_mount(req)), mtow_kg)
 
 
 def same_pod(a: Optional[PodPass], b: Optional[PodPass]) -> bool:
@@ -139,7 +154,7 @@ def _options(ev: "_Evaluation", pack: Optional[Battery]) -> tuple[tuple[PodOptio
     in_line = match is not None and module_rides_in_line(match, design.avionics.power_module)
     fuel_m3 = ev.storage.fuel_mass_kg / FUEL_DENSITY_KG_M3
     boxes, usual = _pack_boxes(design, ev, pack)
-    has_nose_camera = payload is None  # it has wheels: `round_pod_reason`
+    has_nose_camera = nose_camera_on_wheels(resolved_launch_method(req), payload is None)
 
     def of(pack_boxes: tuple[Box, ...]) -> tuple[PodOption, ...]:
         return pod_options(pack_boxes, design.avionics, in_line, payload, None if genset is None else _box_of(genset),

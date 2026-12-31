@@ -104,12 +104,12 @@ def _bought(layout: AircraftLayout, outputs: Mapping[str, int]) -> tuple[BoughtP
     return tuple(found)
 
 
-def _yaw_words(layout: AircraftLayout, halves: Mapping[str, int]) -> str:
+def _yaw_words(halves: Mapping[str, int], steers_a_wheel: bool) -> str:
     """Right rudder turns the nose to the right, so the air has to push the tail to the left. A fin does that with its
     trailing edge to the right. A V's right panel leans out to the right, and more lift on it pushes up and to the left:
     its edge goes down, the left one's up. Leads swapped between the two panels pitch as they should and yaw the wrong
     way."""
-    wheel = ", and the nose wheel turns right" if layout.pod.has_blunt_nose else ""
+    wheel = ", and the nose wheel turns right" if steers_a_wheel else ""
     if "VR" in halves:
         return (f"the right panel's trailing edge goes down and the left one's up{wheel}. If they do it the other way "
                 f"round though both rose before, the leads of the two are swapped between outputs {halves['VL']} and "
@@ -149,17 +149,22 @@ def _note(kit: Kit, layout: AircraftLayout, outputs: Mapping[str, int], has_plat
             f"on the flight controller, as the parameter file sets them.{where} Before the first flight, with the "
             "propeller off, in FBWA: tilt the aircraft's nose down by hand, and both trailing edges rise at the tail; "
             f"bank it to the right, and the right aileron goes down and the left one up. Then push the right rudder "
-            f"stick: {_yaw_words(layout, halves)}. Where one half goes the wrong "
+            f"stick: {_yaw_words(halves, SERVO_NAME in outputs)}. Where one half goes the wrong "
             f"way, reverse its own output (for WL that is SERVO{halves['WL']}_REVERSED) and try again: two halves "
             "that work against each other roll the aircraft instead of pitching it")
+
+
+def controller_servos(layout: AircraftLayout, launch: str) -> tuple[str, ...]:
+    """The servos the flight controller drives on this aircraft: one for each moving half, and the one that steers the
+    nose wheel wherever there are wheels (`gear.has_wheels`), never on a belly lander."""
+    return (*servo_stations(layout), *([SERVO_NAME] if has_wheels(launch) else []))
 
 
 def with_servos(kit: Kit, sizing: SizingOutput, layout: AircraftLayout, settings: FabricationSettings) -> Kit:
     """A flat pod's `kit` with its servos on the shopping list, the report on them and their note; any other kit as it
     is."""
-    names = tuple(servo_stations(layout))
-    outputs = output_numbers(layout, (*names, *([SERVO_NAME] if layout.pod.has_blunt_nose else [])),
-                             bool(layout.rotor_positions), has_wheels(sizing.launch_method))
+    outputs = output_numbers(layout, controller_servos(layout, sizing.launch_method), bool(layout.rotor_positions),
+                             has_wheels(sizing.launch_method))
     fitted = dataclasses.replace(kit, extras=(*kit.extras, *_bought(layout, outputs)))
     said = fault(fitted, layout, settings, is_epp(sizing) and not kit.foam)
     return dataclasses.replace(fitted, controls=MountReport((), (said,) if said else ()),

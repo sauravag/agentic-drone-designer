@@ -31,6 +31,12 @@ REQ_FAILED: OperationalRequirements = OperationalRequirements(
     cruise_speed_ms=30.0, service_ceiling_m=550.0, max_stall_speed_ms=13.0, runway_available=False,
 )
 
+# The hand-launched EPP pusher with the balsa-and-film wing instead of the foam one: a hand-launched boom-end pusher that
+# keeps its round pod (the hand-launched flat pod plan's Task 1, 2026-12-31). A test input only; validated, as
+# `examples._variant` does.
+BUILT_UP_PUSHER: OperationalRequirements = OperationalRequirements.model_validate(
+    {**G1_EPP_HAND.model_dump(), "mission_name": "G1 hand-launched built-up pusher", "wing_material": "built_up"})
+
 CASES: dict[str, OperationalRequirements] = {
     "g1": G1_ELECTRIC_FW, "g2": G2_ELECTRIC_VTOL, "g3": G3_HYBRID_VTOL,
     "g2_vtail": G2_VTAIL_PUSHER_VTOL, "g1_hand": G1_HAND_LAUNCH,

@@ -1,7 +1,8 @@
 """The kit pod's areal density, which sizing books a kit-built pod's shell at (`mass_model.pod_shell_areal_kg_m2`) and
 the overwrap's pod growth is costed at (`as_built.pod_growth`). The kit-structure sizing model that it was made for
 (later-queue item A: an EPP kit's pod, tail boom and glue booked on the closure's first pass) was removed with the
-round kit (Task 16, the user's decision of 2026-12-29): EPP designs are hand-launched, so round, and get no kit."""
+round kit (Task 16, the user's decision of 2026-12-29), when every EPP design was hand-launched, so round, with no kit.
+Since 2026-12-31 the hand-launched EPP pusher has a flat pod again (`pod_pass.lands_on_a_flat_belly`)."""
 
 from typing import Final
 

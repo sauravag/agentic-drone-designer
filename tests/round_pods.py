@@ -8,9 +8,11 @@ wraps each of them whole."""
 
 import contextlib
 import sys
-from typing import Final, Iterator
+from typing import Final, Iterator, Optional
 from unittest import mock
 
+from src.schemas.requirements import OperationalRequirements
+from src.schemas.state import SizingOutput
 from src.tools.sizing import mission_solver
 
 ROUND_POD_FILES: Final[dict[str, str]] = {
@@ -35,6 +37,15 @@ def _forget_closures() -> None:
 def round_pods() -> Iterator[None]:
     with mock.patch.object(mission_solver, "round_pod_reason", lambda *_: "a test of the round pod"):
         yield
+
+
+def size_on_a_round_pod(req: OperationalRequirements, overrides: Optional[dict[str, float]] = None) -> SizingOutput:
+    """`req` sized on the round pod whatever the rule says. For the EPP wing studies pinned on g1_epp_hand (and the
+    Raptor pusher) as they sized before the hand-launched EPP pusher got its flat pod (Task 1 of the hand-launched flat
+    pod plan, 2026-12-31): their subject is the foam wing and its spar, and their figures are the round-pod design's
+    until the flat design settles (that plan's Task 8)."""
+    with round_pods():
+        return mission_solver.size_aircraft(req, overrides)
 
 
 @contextlib.contextmanager

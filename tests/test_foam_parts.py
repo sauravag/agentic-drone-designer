@@ -3,11 +3,13 @@ OD plus the fit clearance, control surfaces cut from the core at the hinge line,
 pad; no ribs, LE/TE stock, film or D-box on foam surfaces; the plywood root rib and the V-tail root block kept; foam
 mass from solid volume x density, and the as-built mass agreeing with sizing (`MASS_CONVERGENCE_TOLERANCE`).
 
-Task 16 (the round kit retired, 2026-12-29): the app builds no kit for an EPP design (hand-launched, so on a round pod).
+Task 16 (the round kit retired, 2026-12-29): the app built no kit for an EPP design (hand-launched, so on a round pod;
+since 2026-12-31 the EPP boom-end pusher is flat, `test_hand_launched_flat_pod`).
 The foam kit's rules live on in the flat kit: the kit here is g1_epp_hand's, a foam-winged V-tail pusher, on the flat
 pod the kit pod search finds for it (`test_flat_foam_blocks._foam_kit`, from the pinned inputs of
 tests/data/flat_kit_inputs). The round examples (the pusher and tractor on the NextVision Raptor) stay for what needs no
-kit: their sizing, their spar plan and the tractor's surface parts; asked for a kit they get the round-pod refusal."""
+kit: their sizing, their spar plan and the tractor's surface parts (the pusher sized round on purpose); asked for a kit
+they get the round-pod refusal."""
 
 import dataclasses
 import re
@@ -39,8 +41,11 @@ from src.tools.fabrication.tubes import FOAM_CHANNEL_WALL_M, SparSegment
 from src.tools.fabrication.wing_parts import AILERON_HINGE_FRACTION, SERVO_CHORD_FRACTION, spar_member_at
 from src.tools.sizing.errors import SparTubeError
 from src.tools.sizing.pod_shape import PodShape  # noqa: E402
-from tests.cad_helpers import RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS, EppCase, epp_case
+from src.tools.sizing.pod_pass import round_pod_reason
+from tests.cad_helpers import (RAPTOR_EPP_LIGHT_PUSHER_RATING_MS, RAPTOR_EPP_PUSHER_RATING_MS, EppCase, epp_case,
+                               epp_requirements)
 from tests.pod_fixtures import contents_design
+from tests.round_pods import round_pods
 from tests.test_flat_foam_blocks import CASE, RUNNER_M, _foam_kit, _with_window
 
 SETTINGS = DEFAULT_FABRICATION
@@ -75,8 +80,11 @@ def tractor(catalog: Path) -> EppCase:
 
 @pytest.fixture(scope="module")
 def pusher(catalog: Path) -> EppCase:
-    """The reference pusher, sized and placed: the app makes it no kit (its pod is round)."""
-    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
+    """The reference pusher, sized and placed on the round pod (`round_pods`): no kit on a round pod. Since
+    2026-12-31 the app gives it a flat pod (`test_the_app_now_gives_the_pusher_a_flat_pod`); this round one stays for
+    its spar plan, as the round tractor does."""
+    with round_pods():
+        case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, gust_rating_ms=RAPTOR_EPP_PUSHER_RATING_MS)
     assert case.kit is None and case.refusal is not None and case.refusal.startswith(NO_ROUND_KIT), case.refusal
     return case
 
@@ -88,8 +96,9 @@ LIGHT_EPP_ENDURANCE_H = 0.6
 
 @pytest.fixture(scope="module")
 def light_pusher(catalog: Path) -> EppCase:
-    case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, endurance_hours=LIGHT_EPP_ENDURANCE_H,
-                    gust_rating_ms=RAPTOR_EPP_LIGHT_PUSHER_RATING_MS)
+    with round_pods():  # as `pusher`
+        case = epp_case(catalog, "single_boom_vtail_pusher", SETTINGS, endurance_hours=LIGHT_EPP_ENDURANCE_H,
+                        gust_rating_ms=RAPTOR_EPP_LIGHT_PUSHER_RATING_MS)
     assert case.kit is None and case.refusal is not None and case.refusal.startswith(NO_ROUND_KIT), case.refusal
     return case
 
@@ -159,9 +168,11 @@ def _wing_panels(kit: Kit, side: str = "R") -> list[FoamPart]:
     return [f for f in _foam(kit, "panel") if f.label.startswith(f"FP-W{side}")]
 
 
-def test_the_app_makes_the_round_pusher_no_kit(pusher: EppCase) -> None:
-    """The reference pusher is hand-launched, so its pod is round: no kit, and the refusal says why."""
-    assert "it lands on its belly" in str(pusher.refusal)
+def test_the_app_now_gives_the_pusher_a_flat_pod(pusher: EppCase) -> None:
+    """Task 1 of the hand-launched flat pod plan (2026-12-31): the app gives the hand-launched EPP boom-end pusher a
+    flat pod. Sized on a round pod all the same, it is refused a kit in the round pod's words."""
+    assert round_pod_reason(epp_requirements("single_boom_vtail_pusher")) is None
+    assert pusher.layout.pod.is_round and str(pusher.refusal).startswith(NO_ROUND_KIT)
 
 
 # ------------------------------------------------------------------------------------------ panels ---

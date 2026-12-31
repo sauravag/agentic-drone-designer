@@ -297,17 +297,17 @@ def test_the_plain_epp_refusal_at_a_blended_root_names_the_station_that_binds() 
     from src.schemas.fabrication import DEFAULT_FABRICATION
     from src.tools.fabrication import epp_kit
     from src.tools.fabrication.tubes import load_cases, tube_ratio
-    from src.tools.sizing.mission_solver import size_aircraft
     from src.tools.structures import spar_tube
     from src.ui.examples import G1_EPP_HAND
     from tests.reference_designs import G1_EPP_HAND_GUST_RATING_MS, rated
+    from tests.round_pods import size_on_a_round_pod  # the design as pinned, on its round pod
 
     s, at_rating = DEFAULT_FABRICATION, rated(G1_EPP_HAND_GUST_RATING_MS)
-    wing0 = dataclasses.replace(epp_kit.kit_wing_spar_inputs(size_aircraft(G1_EPP_HAND, at_rating), s), joint_y_m=0.055)
+    wing0 = dataclasses.replace(epp_kit.kit_wing_spar_inputs(size_on_a_round_pod(G1_EPP_HAND, at_rating), s), joint_y_m=0.055)
     cases = load_cases(wing0.mtow_kg, wing0.semi_span_m, wing0.joint_y_m, None, spar_tube._wing_torsion(wing0, s), s)
     need = s.model_copy(update={"n_limit": s.n_limit * 1.5 / tube_ratio(TubeStock(od_m=0.018, id_m=0.016),
                                                                           cases, s)})
-    sized = size_aircraft(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06, **at_rating})
+    sized = size_on_a_round_pod(G1_EPP_HAND, {ROOT_THICKNESS_SCALE_KEY: 1.06, **at_rating})
     wing = dataclasses.replace(epp_kit.kit_wing_spar_inputs(sized, need), root_thickness_scale=1.06)
     with pytest.raises(SparTubeError) as refused:
         spar_tube.epp_wing_spar(wing, need)

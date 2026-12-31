@@ -154,13 +154,14 @@ def test_g1_settles_on_its_kit(g1_closed: ClosedDesign) -> None:
 
 
 def test_epp_hand_at_its_gust_rating_is_sized_once_with_no_kit(epp_closed: ClosedDesign) -> None:
-    """Task 16 (the round kit retired): g1_epp_hand lands on its belly, so its pod is round and no kit is made: its
-    closure sizes it once on the model estimate and says why (it resolved a kit/no-kit cycle to its kit in 3 passes,
-    3.79623 kg on a 177.8 mm pod)."""
+    """Task 16 (the round kit retired; it resolved a kit/no-kit cycle to its kit in 3 passes, 3.79623 kg on a 177.8 mm
+    pod) made its pod round and its kit none. Since 2026-12-31 (Task 1 of the hand-launched flat pod plan) the pod is
+    flat with a pointed nose and the kit pod search refuses its kit, so the closure still sizes it once on the model
+    estimate, and says why: the boom-end motor strikes before the belly pad (that plan's Task 2 cures it)."""
     assert epp_closed.built is None and epp_closed.sizing.structure_source == "model estimate"
     assert epp_closed.passes == 1 and epp_closed.sizing.gust_rating_ms == G1_EPP_HAND_GUST_RATING_MS
-    assert epp_closed.notes[0].startswith("structure: model estimate (no kit: No laser-cut kit is made for this "
-                                          "aircraft: its pod is round")
+    assert epp_closed.notes[0].startswith("structure: model estimate (no kit: EPP belly landing: cruise_motor strikes "
+                                          "before the belly pad")
 
 
 def as_built_kg_of(closed: ClosedDesign) -> float:

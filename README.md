@@ -43,7 +43,7 @@ designs.*
 | | Status |
 |---|---|
 | **Group 1 and Group 2**, battery-electric or series-hybrid, fixed-wing (Group 1 by hand launch; Group 2 from a runway) or quadplane VTOL (vertical take-off and landing) | Supported. |
-| **Laser-cut kits** | No reference design produces a laser-cut kit at present. The kit code builds only the flat-sided pod on wheels, which is kept as an internal test kit; the flat pod for a hand-launched Group 1 is the next piece of work. Every other design is sized, checked and flown without a kit (its pod is round). |
+| **Laser-cut kits** | No reference design produces a laser-cut kit at present. The kit code builds the flat-sided pod on wheels, which is kept as an internal test kit. The hand-launched foam-wing (EPP) pusher now sizes onto a flat pod, but its kit is still refused (its boom-end motor touches the ground before the belly pad); making that kit ready is the work in progress. Every other design is sized, checked and flown without a kit (its pod is round). |
 | **Group 3** | Experimental. Designs are sized, but the results page and the report label them experimental. The models are not validated at this size: there is no Group 3 structure model (masses are extrapolated from small-UAV methods), parked-rotor drag and the high-Reynolds airfoil switch are not recalibrated, high-voltage hybrid buses have no off-the-shelf power module, and convergence is not reliable. No laser-cut kit is built. |
 | **FPV quadcopter** (7-inch) | In progress. Step 1 sizes a 7-inch quad and picks its parts list, through the design pipeline only (`src.pipeline.run_design`). It is not in the web form, the command line or the agent yet. 3- to 6-inch quads are refused: no maker publishes thrust tables for those propellers to calibrate on. |
 | Twin-boom and flying-wing layouts | Recognised but rejected with "not available yet". |
@@ -367,11 +367,13 @@ ISR_FORGE_MODEL=openai/gpt-5.6-sol      # the name your router uses; there is no
   "pusher" to it.
 
 **The pod.** A stated Group 1 aircraft never takes off from a runway (the user's decision of 2026-12-30: the form, the
-API and the agent refuse it). A flat-sided pod, given as width × height × length, arises only for a runway aircraft
-whose size class is left on automatic and that sizes into Group 1 with its payload outside (the wheeled G1 test kit:
-110 × 112 × 750 mm as built). Every other design keeps a round pod, given as its diameter
-and length: a hand-launched aircraft lands on its belly, and a flat pod that can land on its belly does not exist yet;
-a quadplane has lift booms; an internal payload, or Group 2 and up, was never checked on a flat pod's kit. **No kit is
+API and the agent refuse it). A flat-sided pod, given as width × height × length, arises for a Group 1 aircraft with
+its payload outside in two cases: a runway aircraft whose size class is left on automatic (the wheeled G1 test kit:
+110 × 112 × 750 mm as built, its nose blunt for the nose wheel's leg), and a hand-launched V-tail pusher with an EPP
+wing (the owner's decision of 2026-12-31; its nose is pointed, since it has no wheels). Every other design keeps a
+round pod, given as its diameter and length: any other hand-launched aircraft lands on its belly, and a flat pod that
+lands on its belly is made only for a pusher with its propeller at the end of the tail boom and an EPP wing; a
+quadplane has lift booms; an internal payload, or Group 2 and up, was never checked on a flat pod's kit. **No kit is
 made on a round pod** (the user's decision of 2026-12-29): those designs are sized once on the model estimate, and
 their reports say "no kit" with the reason. The pod is
 sized on its contents, widened when the wing joint's carbon overwrap needs more room between the plates that hold the
@@ -410,13 +412,13 @@ and lands vertically. Neither has wheels: a V-tail pusher on a runway needs gear
 V-tail pusher on wheels was retired on 2026-12-26 (the user's decision). Group 1 has no wheels either: it is
 hand-launched and lands on its belly (2026-12-30, the user's decision), so the G1 electric fixed-wing on a runway is no
 longer an example; its flat-pod kit on wheels is kept only as an internal test kit. No reference design gets a
-laser-cut kit at present: no kit is made on a round pod (2026-12-29), and the flat pod for a hand-launched Group 1 is
-the next piece of work.
+laser-cut kit at present: no kit is made on a round pod (2026-12-29), and the hand-launched EPP pusher's flat pod
+(2026-12-31) is refused its kit until the work in progress makes it ready.
 
 | Example | MTOW kg (group) | Pod | Laser kit | As built kg | Result |
 |---|---|---|---|---|---|
 | G1 hand-launched fixed-wing | 4.562 (G1) | 130 mm round × 912 mm | no kit: round pod (it lands on its belly, and a flat pod that can land on its belly does not exist yet) | 4.577 | **converged**, SITL pass. Molicel P50B 4S4P; static margin 0.110; L/D 10.9. |
-| G1 hand-launched EPP fixed-wing | 2.215 (G1) | 102 mm round × 717 mm | no kit: round pod (as above) | 2.238 | **converged**, SITL pass. Samsung 50E 4S2P; static margin 0.110; L/D 9.6. |
+| G1 hand-launched EPP fixed-wing | 2.135 (G1) | 89 × 82 × 636 mm flat, pointed nose | no kit: refused (the boom-end motor strikes 5.4 mm before the belly pad at 5° nose-up) | not re-run since the flat pod | not re-run since the flat pod (on its earlier 102 mm round pod it converged with a SITL pass). Samsung 50E 4S2P. |
 | G2 electric quadplane | 22.917 (G2) | 236 mm round × 1562 mm | no kit: round pod (lift booms) | 22.901 | **converged**, SITL pass. Molicel P50B 12S10P; static margin 0.110; L/D 17.8. |
 | G2 V-tail pusher quadplane | 24.185 (G2) | 236 mm round × 1591 mm | no kit: round pod (lift booms) | 24.253 | **converged**, SITL pass (gain scale 1.33). Molicel M35A 12S16P; static margin 0.081; L/D 17.9. |
 | G3 hybrid quadplane (experimental) | 343.32 (G3) | 716 mm round × 4399 mm | no kit (Group 3; round pod) | 343.22 | not converged: VSPAERO L/D 19.5 against sizing's 14.8 (+31 %), outside the ±15 % gate; static margin 0.098. No SITL. |
@@ -505,8 +507,8 @@ series hybrid and passes SITL, the same figures as the notes.*
 
 ## Building the laser-cut kit
 
-No reference design gets a kit at present (see "What it will and won't design"): the kit code builds only the flat-sided
-pod on wheels, kept as an internal test kit. That pod gets a laser-cut internal structure: plywood ribs, formers, crutch and wing-mount plates cut from sheet, with stock carbon tubes for the spars and booms. Everything is in `kit/` inside the
+No reference design gets a kit at present (see "What it will and won't design"): the kit code builds the flat-sided
+pod on wheels, kept as an internal test kit; the hand-launched EPP pusher's flat pod is refused its kit for now. That pod gets a laser-cut internal structure: plywood ribs, formers, crutch and wing-mount plates cut from sheet, with stock carbon tubes for the spars and booms. Everything is in `kit/` inside the
 run folder:
 
 - `kit/sheets/<stock>-<n>.dxf`: one file per sheet, in millimetres, with parts nested on the bed. Layers are
@@ -733,11 +735,12 @@ built when you download and exists only inside the zip.
 - **The drag correction is one-sided.** It closes a gap where VSPAERO's zero-lift drag is higher than sizing's. A
   VSPAERO L/D above sizing's (the G3 case) or an induced-drag gap is not corrected.
 - **Kit load cases are incomplete**: cruise-speed torsion, tail gust and landing loads are not checked.
-- **No reference design gets a laser-cut kit.** The kit code builds only the flat pod on wheels, kept as an internal
-  test kit since Group 1 has no wheels (the user's decision of 2026-12-30). Hand-launched designs, quadplanes, designs
-  with an internal payload and anything past Group 1 have a round pod and get no kit (2026-12-29); they are sized on
-  the model estimate, checked and flown in simulation. The flat pod for a hand-launched Group 1 is the next piece of
-  work.
+- **No reference design gets a laser-cut kit.** The kit code builds the flat pod on wheels, kept as an internal
+  test kit since Group 1 has no wheels (the user's decision of 2026-12-30). The hand-launched EPP pusher sizes onto a
+  flat pod with a pointed nose (2026-12-31), but its kit is refused: its boom-end motor strikes before the belly pad at
+  5° nose-up. Other hand-launched designs, quadplanes, designs with an internal payload and anything past Group 1 have
+  a round pod and get no kit (2026-12-29). All of them are sized on the model estimate, checked and flown in
+  simulation. A ready kit for the hand-launched EPP pusher is the work in progress.
 - **FPV quads** are sizing and parts list only, 7-inch only, and pipeline only.
 - The COTS catalogue is representative, not vendor-verified. A Custom payload is matched to the next generic class up
   for the parts list; the design is still sized at your stated mass and power, and the run says so.
