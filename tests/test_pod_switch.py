@@ -42,7 +42,9 @@ from tests.reference_designs import CASES, DESIGN_KNOBS, G1_CUSTOM_PAYLOAD, LEVE
 from tests.round_pods import round_pods  # noqa: E402
 
 WHEELED: Final[tuple[str, ...]] = ("g1",)  # Task 13g: a V-tail pusher has no wheels (g1_vtail is retired)
-BELLY: Final[tuple[str, ...]] = ("g1_epp_hand", "g1_hand")
+# The belly landers that keep the round pod: g1_epp_hand, the EPP boom-end pusher, is flat since the owner's decision
+# of 2026-12-31 (test_hand_launched_flat_pod)
+BELLY: Final[tuple[str, ...]] = ("g1_hand",)
 NEW_FIELDS: Final[tuple[str, ...]] = ("pod", "built_pod", "battery_box_m", "avionics_lanes", "wing_joint",
                                       "tail_arm_chords", "tail_boom_od_m", "tail_boom_id_m", "contents_pod_width_m")
 ROOT: Final[dict[str, float]] = LEVER_END_KNOBS["g1"]
@@ -99,6 +101,7 @@ def test_the_rule_reads_how_the_aircraft_lands_not_its_name() -> None:
     thrown = CASES["g1"].model_copy(update={"launch_method": "hand", "runway_available": False})
     assert pod_pass.round_pod_reason(renamed) is None
     assert "belly" in pod_pass.round_pod_reason(thrown)
+    assert pod_pass.round_pod_reason(CASES["g1_epp_hand"]) is None  # a belly lander, but the EPP boom-end pusher
     assert "lift booms" in pod_pass.round_pod_reason(CASES["g2"])
     assert "inside" in pod_pass.round_pod_reason(G1_CUSTOM_PAYLOAD)
     assert pod_pass.round_pod_reason(G1_CUSTOM_PAYLOAD.model_copy(update={"payload_sensor_type": "eo_ir"})) is None
