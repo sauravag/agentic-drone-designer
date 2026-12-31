@@ -284,6 +284,13 @@ def has_wheels(launch: str) -> bool:
     return launch != "hand"
 
 
+def nose_camera_on_wheels(launch: str, camera_outside: bool) -> bool:
+    """Whether a flat pod's nose is blunt (`PodShape.nose_length_m`): its camera hangs outside under the nose, ahead of
+    the nose leg and its steering servo, which only an aircraft on wheels has. A belly lander's flat pod is pointed (the
+    owner's decision of 2026-12-31: a blunt nose, a nose leg and a steering servo belong to wheels only)."""
+    return camera_outside and has_wheels(launch)
+
+
 def landing_gear(inputs: GearInputs) -> GearGeometry:
     """The one landing-gear rule, in structural axes (x aft of nose, y right, z up; fuselage axis at z = 0).
     hand launch: no gear. Otherwise a tricycle whose leg is the tallest of: the ground clearance of the larger of

@@ -41,6 +41,7 @@ from src.tools.clearances import (  # noqa: F401  (re-exported under their names
     TANK_SECTION_FRACTION as TANK_DIAMETER_FRACTION,
 )
 from src.tools.electrical.placement import avionics_bay, battery_group
+from src.tools.gear import nose_camera_on_wheels
 from src.tools.sizing.mass_model import FUEL_SYSTEM_FRACTION, lift_unit_mass_kg
 from src.tools.sizing.pod_contents import PodContents
 from src.tools.sizing.pod_shape import PodSection, PodShape
@@ -251,7 +252,7 @@ def pod_contents(sizing: SizingOutput, bom: SelectedBOM, include_payload: bool =
     return PodContents(battery.size_m, bay.size_m, None if payload_box is None else payload_box.size_m,
                        None if gen is None else (gen.length_m, gen.width_m, gen.height_m),
                        sizing.fuel_mass_kg / FUEL_DENSITY_KG_M3 if is_fuelled else 0.0,
-                       has_nose_camera and sizing.launch_method != HAND_LAUNCH)
+                       nose_camera_on_wheels(sizing.launch_method, has_nose_camera))
 
 
 def _tank_width_height_m(section: PodSection) -> tuple[float, float]:

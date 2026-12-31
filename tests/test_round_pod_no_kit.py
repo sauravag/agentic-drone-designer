@@ -9,16 +9,20 @@ from src.tools.aero_cad.layout import layout_from_sizing
 from src.tools.fabrication.build_kit import build_kit
 from src.tools.fabrication.kit_gate import kit_refusal_cause
 from src.tools.fabrication.round_pod_kit import NO_ROUND_KIT, ROUND_POD_CAUSE, RoundPodKitRefusal
-from src.tools.sizing.pod_pass import round_pod_reason, round_pod_reason_for
+from src.tools.sizing.pod_pass import ROUND_FOR_BELLY, round_pod_reason, round_pod_reason_for
 from src.tools.sizing.pod_record import sized_pod
 from src.tools.sizing.topology import GROUP1_UPPER_KG
-from tests.reference_designs import G1_EPP_HAND, G1_HAND_LAUNCH, saved_kit_design
+from tests.reference_designs import G1_HAND_LAUNCH, saved_kit_design
+from tests.test_hand_launched_flat_pod import BUILT_UP_PUSHER
 
-HAND = "it lands on its belly, and a flat pod that can land on its belly does not exist yet"
+# Since the owner's decision of 2026-12-31 the hand-launched EPP pusher (g1_epp_hand) is flat: test_hand_launched_flat_pod
+HAND = ("it lands on its belly, and a flat pod that lands on its belly is made only for a pusher with its propeller at "
+        "the end of the tail boom and an EPP wing")
 
 
 def test_the_reason_for_a_hand_launched_round_pod_promises_no_foam_pod() -> None:
-    assert round_pod_reason(G1_EPP_HAND) == HAND
+    assert ROUND_FOR_BELLY == HAND
+    assert round_pod_reason(G1_HAND_LAUNCH) == round_pod_reason(BUILT_UP_PUSHER) == HAND
     assert "foam" not in HAND
 
 
@@ -50,10 +54,11 @@ def test_the_kit_gate_refuses_a_round_pod_with_its_cause() -> None:
     assert kit_refusal_cause(sizing, bom, sized_pod(sizing), DEFAULT_FABRICATION) == ROUND_POD_CAUSE
 
 
-@pytest.mark.parametrize("req", [G1_EPP_HAND, G1_HAND_LAUNCH], ids=["g1_epp_hand", "g1_hand"])
+@pytest.mark.parametrize("req", [BUILT_UP_PUSHER, G1_HAND_LAUNCH], ids=["built_up_pusher", "g1_hand"])
 def test_a_round_design_closes_once_on_the_model_estimate_with_the_refusal(req, tmp_path) -> None:
-    """The hand-launched references through the app's own closure: round, so no kit pass, no kit-model re-size, no
-    kit / no-kit cycle, and the round-pod refusal."""
+    """The hand-launched round designs (the nose tractor g1_hand, and the pusher with a built-up wing) through the
+    app's own closure: round, so no kit pass, no kit-model re-size, no kit / no-kit cycle, and the round-pod
+    refusal."""
     from src.schemas.assumptions import DEFAULT_ASSUMPTIONS
     from src.tools.as_built.closure import MODEL_ESTIMATE, size_as_built
     from src.tools.database.seed_data import seed_database
