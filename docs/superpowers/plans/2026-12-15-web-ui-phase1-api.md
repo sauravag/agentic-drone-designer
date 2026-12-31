@@ -18,7 +18,7 @@
 - Localhost single-user.
 - Never invent a figure.
 - Host tests: in every "Run:" line below, `pytest` means
-  `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables /Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`.
+  `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables <repo>/.venv/bin/python -m pytest -q -p no:cacheprovider <files>`.
 - Docker tests: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider <files>` (Phase 1 only: install the API packages first, see Task 8 Step 5, because the image gets the `api` extra in Phase 6; the image's venv is root-owned, so the install runs as root and pytest as the image user `forge`).
 - Every commit message ends with:
   ```
@@ -44,7 +44,7 @@
   a note for a field the user edited by hand is dropped (Phase 2 implements the client side; the API cap of 20 notes
   × 500 characters stands).
 - **Reference images:** all seven references get an image. Copy the seven white-background renders from
-  `/Users/sauravagarwal/Engineering/marketing/launch/carousel/assets/wide_<key>.png` into the repo (Task 3, under the
+  `<workspace>/marketing/launch/carousel/assets/wide_<key>.png` into the repo (Task 3, under the
   folder Task 3 serves images from) and map each `EXAMPLE_MISSIONS` entry to its render: G1 electric → wide_g1_tractor,
   G2 electric quadplane → wide_g2_quad, G3 hybrid → wide_g3_hybrid, G1 V-tail pusher → wide_g1_vtail, G2 V-tail pusher
   quadplane → wide_g2_vtail_quad, G1 hand-launched → wide_g1_hand, G1 hand-launched EPP → wide_g1_epp. No
@@ -121,8 +121,8 @@ Tests (flat, like the repo): `tests/api_helpers.py`, `tests/test_api_app.py`, `t
 
 - [ ] **Step 1: Install the API packages into the host venv by name** (not `pip install -e .`: the venv's editable `isr-forge` points at the main checkout and must keep doing so)
 
-Run: `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m pip install "fastapi>=0.115" "uvicorn>=0.30" "httpx>=0.27"`
-Expected: `Successfully installed ...` (or "Requirement already satisfied"); `.venv/bin/python -m pip show isr-forge` still prints `Editable project location: /Users/sauravagarwal/Engineering/agentic-drone-designer`.
+Run: `<repo>/.venv/bin/python -m pip install "fastapi>=0.115" "uvicorn>=0.30" "httpx>=0.27"`
+Expected: `Successfully installed ...` (or "Requirement already satisfied"); `.venv/bin/python -m pip show isr-forge` still prints `Editable project location: <repo>`.
 
 - [ ] **Step 2: Write the failing tests** (`tests/test_api_app.py`, `tests/test_streamlit_free.py`)
 
@@ -1242,7 +1242,7 @@ Expected: no failures.
 
 - [ ] **Step 3: Smoke-start the server**
 
-Run: `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python -m src.api.server --host 127.0.0.1 --port 8090` in the background, then `curl -s http://127.0.0.1:8090/api/meta`, then stop the server with Ctrl-C (SIGINT) and check it exits.
+Run: `<repo>/.venv/bin/python -m src.api.server --host 127.0.0.1 --port 8090` in the background, then `curl -s http://127.0.0.1:8090/api/meta`, then stop the server with Ctrl-C (SIGINT) and check it exits.
 Expected: a JSON body with `"llm"`, `"toolchain"` and three `"depths"`.
 
 - [ ] **Step 4: Commit only if a step forced a fix** (same trailer lines).

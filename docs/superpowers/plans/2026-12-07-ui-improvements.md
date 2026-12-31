@@ -24,11 +24,11 @@ contradicted.
 
 ## Global Constraints
 
-- Worktree `/Users/sauravagarwal/Engineering/agentic-drone-designer-ui`, branch `feat/ui-improvements`. Do not push.
+- Worktree `<repo>-ui`, branch `feat/ui-improvements`. Do not push.
 - Test commands, run from the worktree root:
-  - `$PY` = `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python`.
+  - `$PY` = `<repo>/.venv/bin/python`.
   - `$PYTEST <paths>` =
-    `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables $PY -m pytest -q -p no:cacheprovider <paths>`.
+    `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables $PY -m pytest -q -p no:cacheprovider <paths>`.
     The variable's name is `prop_tables.CACHE_DIR_ENV`.
   - Docker: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider`.
 - The full host suite takes about 65 min and Docker about 2.5 h. Tasks 1–13 run only the focused files they name.

@@ -29,7 +29,7 @@ Streamlit UI (`src/ui`).
 - No change to any design whose L/D gate passes today: goldens, digests and pins stay byte-identical.
 - Change source for the measured move: `"measured"`.
 - Never invent a figure: integration numbers come from runs, recorded with the run id.
-- Host tests: `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables .venv/bin/python -m pytest -q -p no:cacheprovider <files>`; Docker: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider <files>`. Pass file lists as separate arguments; never an unbounded wait loop.
+- Host tests: `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables .venv/bin/python -m pytest -q -p no:cacheprovider <files>`; Docker: `docker run --rm -v "$PWD":/app -w /app isr-forge:latest python -m pytest -q -p no:cacheprovider <files>`. Pass file lists as separate arguments; never an unbounded wait loop.
 - Commit messages end with `Co-Authored-By: WOZCODE <contact@withwoz.com>` and
   `Claude-Session: https://claude.ai/code/session_01RJfaxdHYf7KowUaPPCoa8G`.
 

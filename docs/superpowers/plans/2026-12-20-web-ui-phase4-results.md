@@ -42,7 +42,7 @@ The browser has five layers:
 Also binding:
 - the Phase 3 plan, `docs/superpowers/plans/2026-12-19-web-ui-phase3-designing.md`, and its Global Constraints, which carry over unless restated below;
 - the Phase 3 ledger, `.superpowers/sdd/2026-12-19-web-ui-phase3-designing/progress.md`;
-- the Phase 2 ledger, `/Users/sauravagarwal/Engineering/agentic-drone-designer/.worktrees/web2/.superpowers/sdd/2026-12-19-web-ui-phase2-setup/progress.md`.
+- the Phase 2 ledger, `<repo>/.worktrees/web2/.superpowers/sdd/2026-12-19-web-ui-phase2-setup/progress.md`.
 
 The rulings that bind this phase:
 - `RunOutcome` and `EndedRun` are the hand-off. Only `RunEnded`'s `finished` branch is replaced; `question`, `failed` and `lost` keep the Phase 3 panel.

@@ -19,10 +19,10 @@ calls). Read it with this plan.
 
 ## Global Constraints
 
-- Worktree `/Users/sauravagarwal/Engineering/agentic-drone-designer-cost`, branch `feat/bom-cost` (master 1b5fc51 +
+- Worktree `<repo>-cost`, branch `feat/bom-cost` (master 1b5fc51 +
   the spec merge). Touch no other worktree.
-- From the worktree root, `$PY` = `/Users/sauravagarwal/Engineering/agentic-drone-designer/.venv/bin/python` and
-  `$PYTEST <paths>` = `PROP_TABLE_CACHE_DIR=/Users/sauravagarwal/Engineering/agentic-drone-designer/.cache/prop_tables
+- From the worktree root, `$PY` = `<repo>/.venv/bin/python` and
+  `$PYTEST <paths>` = `PROP_TABLE_CACHE_DIR=<repo>/.cache/prop_tables
   $PY -m pytest -q -p no:cacheprovider <paths>`. build123d is on the host; OpenVSP/SITL tests are
   `@pytest.mark.docker`.
 - Every commit message ends with these two lines:
