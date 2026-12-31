@@ -51,7 +51,9 @@ EXPECTED_FAILURES: Final[dict[str, str]] = {
     # Wheeled only (2026-12-31): the nose-wheel steering output and the runway gear's geometry, on the wheeled g1 record
     # (flat pod since 17d: the split servos take outputs after the steering). The hand-launched half of the gear test is
     # test_a_hand_launched_reference_flies_without_gear; the other flight-control tests of that reason moved to g1_hand
-    # and g1_epp_hand.
+    # and g1_epp_hand. test_fixed_wing_does_not_reserve_quad_servos has one assertion, wholly about the steering output:
+    # that a fixed wing's ground steering takes output 5 (function 26) rather than skipping the lift-motor outputs. A
+    # hand-launched fixed wing has no steering and uses no output past 4, so there is nothing of it to move to g1_hand.
     "tests/test_flight_control_surfaces.py::test_fixed_wing_does_not_reserve_quad_servos": WHEELED_KIT,
     "tests/test_flight_control_surfaces.py::test_flight_model_gear_comes_from_the_launch_method_and_the_real_propeller": WHEELED_KIT,
     "tests/test_cost_wiring.py::test_g1_wire_metres_and_connectors": WHEELED_KIT,

@@ -232,8 +232,8 @@ def test_a_hand_launched_reference_flies_without_gear(case: str) -> None:
 
 
 def test_hand_launch_params_omit_runway_takeoff() -> None:
-    """The hand-launched tractor against the same aircraft flown from a runway: only the take-off roll differs (its
-    rudder steers the nose wheel, so the wheels add no output of their own)."""
+    """The hand-launched tractor against the same aircraft set to a runway launch with tricycle gear: the two
+    parameter sets differ only in the runway one's `TKOFF_*` parameters."""
     req, sizing, bom, aero, cad = load_design(HAND_TRACTOR)
     assert sizing.launch_method == "hand"
     params = pg.generate_params(build_flight_model(req, sizing, bom, aero, cad), sizing, bom)
