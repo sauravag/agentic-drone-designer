@@ -35,14 +35,16 @@ def test_a_missing_sleeve_doubler_is_named_by_the_cover_check():
 def test_a_programming_error_is_not_swallowed(monkeypatch, error):
     def broken(*_args, **_kwargs):
         raise error
+    built = flat_kit("g1")  # before the patch: the kit is cached for every test file, and must be the real one
     monkeypatch.setattr(flat_wing_box, "_checked", broken)
     with pytest.raises(type(error)):
-        _again(flat_kit("g1"))
+        _again(built)
 
 
 def test_a_kit_that_cannot_be_measured_is_still_reported(monkeypatch):
     def refused(*_args, **_kwargs):
         raise KitUnavailable("a plate has no room")
+    built = flat_kit("g1")  # before the patch: built under it, the cached kit would have no wing box for anyone
     monkeypatch.setattr(flat_wing_box, "_checked", refused)
-    report = _again(flat_kit("g1")).side_plates
+    report = _again(built).side_plates
     assert report is not None and not report.is_ready and "a plate has no room" in (report.fault or "")

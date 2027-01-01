@@ -389,3 +389,30 @@ def test_the_memos_a_test_may_patch_are_all_emptied() -> None:
     clear_memos()
     assert all(info.currsize == 0 for info in rib_outline.outline_cache_info().values())
     assert wing_parts._fit_profile.cache_info().currsize == 0 == wing_parts._wing_ribs_of.cache_info().currsize
+
+
+# ------------------------------------------------------------ the parent's main script, which spawn re-runs in a worker
+
+def test_a_worker_that_imports_the_form_does_not_run_it(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """`streamlit run` makes src/ui/app.py the process's main module, and each spawned worker runs that file again as
+    `__mp_main__`: unguarded, every worker drew the whole form first (2.8 s and 1 300 log lines, 2027-01-01)."""
+    import runpy
+
+    import streamlit as st
+
+    drawn: list[object] = []
+    monkeypatch.setattr(st, "set_page_config", lambda **_: drawn.append("the form"))
+    runpy.run_path(str(REPO_ROOT / "src" / "ui" / "app.py"), run_name="__mp_main__")
+    assert drawn == []
+
+
+def test_a_form_test_gives_the_main_module_back() -> None:
+    """AppTest leaves its temporary script as `__main__`; workers a later test starts then died on that script."""
+    import types
+
+    from tests.conftest import main_module_kept
+
+    before = sys.modules["__main__"]
+    with main_module_kept():
+        sys.modules["__main__"] = types.ModuleType("__main__")
+    assert sys.modules["__main__"] is before

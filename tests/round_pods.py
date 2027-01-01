@@ -23,6 +23,8 @@ ROUND_POD_FILES: Final[dict[str, str]] = {
     "test_wiring": "routing in a packed round pod (flat: test_flat_packing, test_control_servos)",
     "test_payload_invariant": "every catalogue payload in a round pod sized for it",
     "test_pod_weight": "the weight rates, on the battery that the round g1 carries (3S8P)",
+    "test_rematch_on_its_bus": "the closure's bus differs from the matcher's own choice on the round-pod pusher its "
+                               "figures were worked on (2.942 kg); on the flat pod (2.707 kg) the two agree",
 }
 
 

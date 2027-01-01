@@ -153,4 +153,5 @@ def main() -> None:
         results_panel.render_results(st.session_state[LAST_RUN_KEY], OUTPUTS_ROOT, DB_PATH)
 
 
-main()
+if __name__ == "__main__":  # `streamlit run` sets it; a spawned pool worker runs this file as `__mp_main__`
+    main()
