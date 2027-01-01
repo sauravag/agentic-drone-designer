@@ -166,6 +166,23 @@ def _round_pods_where_they_are_the_subject(request: pytest.FixtureRequest) -> It
         yield
 
 
+@contextlib.contextmanager
+def main_module_kept() -> Iterator[None]:
+    """Streamlit's AppTest leaves its temporary script as `__main__`, and a spawned pool worker re-runs the main script:
+    left in place, every worker a later test starts dies on it."""
+    main_module = sys.modules["__main__"]
+    try:
+        yield
+    finally:
+        sys.modules["__main__"] = main_module
+
+
+@pytest.fixture(autouse=True)
+def _main_module_given_back() -> Iterator[None]:
+    with main_module_kept():
+        yield
+
+
 # ---------------------------------------------------------------------------- shared design fixtures ---
 @pytest.fixture(scope="module")
 def catalog(tmp_path_factory: pytest.TempPathFactory) -> Path:
